@@ -296,7 +296,7 @@ Permissions:
 - `answer` → `permission_outcome`.
 - `interrupt` → answer every open request `{"outcome": "cancelled"}`, then notify `session/cancel`.
 
-- [ ] **Step 1: Write failing tests** with stub children built by `_stub_argv` and a fake `config_reader` returning a fixture dict:
+- [x] **Step 1: Write failing tests** with stub children built by `_stub_argv` and a fake `config_reader` returning a fixture dict:
   - `test_open_new_applies_options_in_order`: the stub records calls; `set_config_option` order is model, effort, mode, and the stub's env `OPENCODE_CONFIG_CONTENT` equals the expected launch config.
   - `test_open_refused_when_config_unreadable`: the reader raises `ConfigError("x")` → `AdapterError("x")`, and the stub is never started.
   - `test_blueprint_instructions_file_and_env` (tmp `data_dir`): the file exists under `opencode/instructions`, holds the instructions text, and its path is in the env's `instructions`.
@@ -310,10 +310,10 @@ Permissions:
   - `test_unknown_model_rejected_at_open`: the stub answers `set_config_option model=opus` with a JSON-RPC error → `AdapterError` naming the model; the child is closed.
   - `test_launch_notes_go_to_stderr_not_events`: an operator bash object in the resolved config → the stub env has no `permission.bash`, stderr gets the note, and no `error` event is emitted.
   - `test_unknown_update_becomes_error_and_session_continues`.
-- [ ] **Step 2:** `uv run pytest tests/test_opencode_adapter.py -q` → FAIL.
-- [ ] **Step 3:** Implement `bridge/adapters/opencode.py`. Follow the `AgyAdapterSession` structure (emit lock, `_check_alive`, `_on_exit`, prompt watcher) in its own class, without importing agy's session.
-- [ ] **Step 4:** `uv run pytest tests/test_opencode_adapter.py tests/test_agy_adapter.py -q` → pass.
-- [ ] **Step 5: Commit** `Add opencode ACP adapter (ON-024)`.
+- [x] **Step 2:** `uv run pytest tests/test_opencode_adapter.py -q` → FAIL.
+- [x] **Step 3:** Implement `bridge/adapters/opencode.py`. Follow the `AgyAdapterSession` structure (emit lock, `_check_alive`, `_on_exit`, prompt watcher) in its own class, without importing agy's session.
+- [x] **Step 4:** `uv run pytest tests/test_opencode_adapter.py tests/test_agy_adapter.py -q` → pass.
+- [x] **Step 5: Commit** `Add opencode ACP adapter (ON-024)`.
 
 ### Task 6: Mode guard (O10), `set_option`, and `probe_options`
 
