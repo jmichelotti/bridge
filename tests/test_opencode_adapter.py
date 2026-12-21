@@ -868,6 +868,48 @@ def test_prompt_error_reply_records_unknown_usage(tmp_path: Path) -> None:
     asyncio.run(run())
 
 
+def test_prompt_error_reply_flushes_held_tool_calls_into_its_own_turn(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+    stub = _oc_stub(log, """
+    n = 0
+    for msg in messages():
+        if common(msg):
+            continue
+        if msg.get("method") == "session/prompt":
+            n += 1
+            if n == 1:
+                cost(0.2)
+                update({"sessionUpdate": "tool_call", "toolCallId": "call_t", "title": "task",
+                        "kind": "other", "status": "pending", "rawInput": {}})
+                error(msg, -32603, "provider exploded")
+            else:
+                cost(0.5)
+                reply(msg, {"stopReason": "end_turn"})
+    """)
+
+    async def run() -> None:
+        rec = _Recorder()
+        adapter = OpencodeAdapter(stub, config_reader=_reader)
+        sess = await adapter.open(tmp_path, {}, None, rec.emit)
+        try:
+            await sess.send([{"type": "text", "text": "one"}], "t1")
+            await rec.wait_for(_turn_done("t1"))
+            await sess.send([{"type": "text", "text": "two"}], "t2")
+            await rec.wait_for(_turn_done("t2"))
+        finally:
+            await sess.close()
+        assert rec.kinds("t1") == ["context", "tool_started", "usage", "error", "turn_done"]
+        started = rec.turn("t1")[1]
+        assert started.data["tool_id"] == "call_t" and started.data["name"] == "task"
+        assert rec.kinds("t2") == ["context", "usage", "turn_done"]
+        # The held task call belonged to the failed turn: turn 2 stays an exact Go turn.
+        u2 = next(e for e in rec.turn("t2") if e.kind == "usage").data
+        assert u2["dollars"] == pytest.approx(0.3)
+        assert u2["dollars_source"] == "subscription"
+
+    asyncio.run(run())
+
+
 def test_unknown_model_rejected_at_open(tmp_path: Path) -> None:
     log = tmp_path / "log.jsonl"
     stub = _oc_stub(log, """

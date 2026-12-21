@@ -304,6 +304,11 @@ class OpencodeAdapterSession:
             self._cancel_pending_permissions()
             if self._current_turn_id == turn_id:
                 self._current_turn_id = None
+                # AcpClient skips on_reply for an error reply, so flush this turn's held calls
+                # here; otherwise they would start under the next turn's id. A flushed task
+                # call sets task_ran, which send() resets before the next turn.
+                for ev in flush_held(self._state, turn_id=turn_id):
+                    await self._emit_locked(ev)
                 usage = self._tracker.end_turn(None)
                 await self._emit_locked(Event("usage", usage, turn_id=turn_id))
                 await self._emit_locked(Event("error", {"message": str(exc)}, turn_id=turn_id))
