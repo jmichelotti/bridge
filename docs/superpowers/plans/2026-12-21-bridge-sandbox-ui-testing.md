@@ -234,7 +234,7 @@ def test_buffer_overflow_sets_flag(): ...                # buffer_limit=3, 5 eve
 - Consumes: frames as decoded JSON from `Network.webSocketFrameReceived` (`{"type": "event", "session": str, "record": {"seq": int, "kind": str, "turn_id": str | None, "data": dict}}`; other `type` values ignored).
 - Produces: `class WireLog` with `feed(frame: dict) -> None`, `snapshot() -> dict[str, int]` (highest `seq` per session), `records(session_id: str) -> list[dict]` (unique by `seq`, ascending), `async wait_user_message(text: str, since: dict[str, int], *, session_id: str | None = None, timeout: float = 10.0) -> tuple[str, str]` (session id, turn id), `async wait_turn_done(turn_id: str, *, timeout: float = 10.0) -> str` (`ended`), `async wait_request(turn_id: str, *, timeout: float = 10.0) -> dict` (`request_opened` data). A user message's text is the concatenated `text` of its `data.blocks`. A match needs `seq > since.get(session, 0)`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_replayed_records_are_not_new(): ...            # feed seq 1..5, snapshot, re-feed 1..5 → wait_user_message times out
@@ -246,10 +246,10 @@ def test_queued_message_resolves_on_dispatch(): ...     # user_message arrives a
 def test_non_event_frames_ignored(): ...                # "reply", "sessions", "gap"
 ```
 
-- [ ] **Step 2: Run to verify they fail.** `uv run pytest tests/test_testkit_wire.py -q` → FAIL.
-- [ ] **Step 3: Implement** with plain dicts and one `asyncio.Condition` (or per-waiter futures) notified on every `feed`.
-- [ ] **Step 4: Run.** → PASS.
-- [ ] **Step 5: Commit** `"Add testkit wire record tracking (ON-025)"`.
+- [x] **Step 2: Run to verify they fail.** `uv run pytest tests/test_testkit_wire.py -q` → FAIL.
+- [x] **Step 3: Implement** with plain dicts and one `asyncio.Condition` (or per-waiter futures) notified on every `feed`.
+- [x] **Step 4: Run.** → PASS.
+- [x] **Step 5: Commit** `"Add testkit wire record tracking (ON-025)"`.
 
 ### Task 6: `sandbox.py` — scratch, environment, launch, readiness, artefacts, restart, close
 
