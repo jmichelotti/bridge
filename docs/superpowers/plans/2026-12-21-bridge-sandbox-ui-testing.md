@@ -208,7 +208,7 @@ Expected: PASS.
 **Interfaces:**
 - Produces: `class CdpError(RuntimeError)`, `class CdpDisconnected(CdpError)`. `class CdpConnection` with `async connect(ws_url: str, *, http: aiohttp.ClientSession, buffer_limit: int = 10_000) -> CdpConnection` (classmethod), `async call(method: str, params: dict | None = None, *, timeout: float = 10.0) -> dict`, `on(method: str, callback: Callable[[dict], None]) -> None` (params of each event), `events: collections.deque[dict]` (method + params, bounded), `overflowed: bool`, `async close() -> None`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_responses_routed_by_id_out_of_order(): ...      # server answers id 2 before id 1
@@ -219,10 +219,10 @@ def test_call_timeout(): ...                             # no reply → asyncio.
 def test_buffer_overflow_sets_flag(): ...                # buffer_limit=3, 5 events → overflowed is True
 ```
 
-- [ ] **Step 2: Run to verify they fail.** `uv run pytest tests/test_testkit_cdp.py -q` → FAIL.
-- [ ] **Step 3: Implement** a single receiver task that dispatches by `id` to futures and by `method` to callbacks plus the deque; on socket close it sets `CdpDisconnected` on every pending future.
-- [ ] **Step 4: Run.** Same command → PASS.
-- [ ] **Step 5: Commit** `"Add testkit CDP connection (ON-025)"`.
+- [x] **Step 2: Run to verify they fail.** `uv run pytest tests/test_testkit_cdp.py -q` → FAIL.
+- [x] **Step 3: Implement** a single receiver task that dispatches by `id` to futures and by `method` to callbacks plus the deque; on socket close it sets `CdpDisconnected` on every pending future.
+- [x] **Step 4: Run.** Same command → PASS.
+- [x] **Step 5: Commit** `"Add testkit CDP connection (ON-025)"`.
 
 ### Task 5: `wire.py` — Bridge wire records by session `seq` and `turn_id`
 
