@@ -15,6 +15,9 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   ACP system-prompt spikes, and Task 11 live verification).
 - Completed Stage 2 plan: `docs/superpowers/plans/2026-12-11-bridge-stage2.md`
   (Milestones 1–4, Tasks 1–11 including 10b complete).
+- opencode harness (ON-024): design `docs/superpowers/specs/2026-12-20-bridge-opencode-design.md`,
+  plan `docs/superpowers/plans/2026-12-20-bridge-opencode.md`. opencode is optional: Bridge
+  registers it only on a machine where `opencode` is on PATH and otherwise hides it entirely.
 - Future stages (Stage 3 live `agy-workers` / round-table view, Stage 4 cross-harness subagents,
   terminal session resume, rich usage charts, and plan-to-session linking) are outlined under
   "Later" / "Seams Left Clean" in the design docs; write a new spec and plan before implementing a
@@ -40,12 +43,21 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   `tests/conftest.py` isolates `BRIDGE_CLAUDE_CONFIG_DIR` so unit tests never scan `~/.claude`).
 - Never use `--dangerously-skip-permissions`, `toolPermission: always-proceed`, Claude's
   `bypassPermissions`, or Claude's `allowed_tools` (use `tools` for blueprint tool restriction).
-  Never edit `~/.gemini/antigravity-cli/settings.json`, any Claude settings file, or any user
-  repo's `.claude/agents/` directory.
-- Harnesses are driven only through claude-agent-sdk and `agy acp`. No terminal scraping.
+  Never edit `~/.gemini/antigravity-cli/settings.json`, any Claude settings file, opencode's
+  own config or auth files (`~/.config/opencode/`, `~/.local/share/opencode/`, any
+  `opencode.json`), or any user repo's `.claude/agents/` directory. Bridge may hand opencode
+  extra `ask` rules, blueprint instructions and tool limits at launch through
+  `OPENCODE_CONFIG_CONTENT`. It writes nothing into opencode's folders or the session folder;
+  blueprint instructions go only in a file under Bridge's own data folder.
+- Harnesses are driven only through claude-agent-sdk, `agy acp` and `opencode acp`. No
+  terminal scraping.
 - agy may spend paid or shared org credits. Unit tests never call agy or Claude. Every step the
   plan marks **Gate** needs the operator's yes first; for agy, state the number of calls and a
   token estimate, use `gemini-4-hydrogen` at thinking level `low`, in a scratch repo.
+- opencode (personal machine, OpenCode Go flat subscription): small one-turn live checks
+  against `opencode acp` in a scratch folder outside this repo need no yes; anything long or
+  multi-turn-heavy needs the operator's yes first. Unit tests never call opencode; use the
+  recorded fixtures under `tests/fixtures/opencode/`.
 - "Cost unknown" is stored as unknown, never as zero.
 - The default "bridge" theme is original work: no Star Wars (or other film or game) names,
   logos, fonts, sounds or artwork.

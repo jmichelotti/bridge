@@ -187,6 +187,66 @@ source; all read-only or in the scratch repo):
   0.9 s. On this machine it shows no `permission` block, one MCP server (`searx`), and a
   `plugin` list.
 
+### Task 9 live verification (2026-12-20)
+
+Versions: opencode 1.19.5 (npm `.cmd` shim, signed in to OpenCode Go); Bridge branch
+`bridge-opencode` at `ce46a0b`; Windows 10 Pro 10.0.19045; Python 3.12.13; model
+`opencode-go/deepseek-v4.1-flash`, effort `low`, mode `build`.
+
+How run: `uv run bridge --browser --data-dir <scratch>`, driven with Playwright. Browser mode
+serves the same server and GUI files as the pywebview window; the window itself cannot be driven
+by the automation tooling. Scratch git repo outside this repo, no remote, one file `notes.txt`,
+with `outside.txt` one folder up. One opencode session, 6 turns, then Stop and Resume.
+
+| Check | Outcome |
+|---|---|
+| Draft picker | OpenCode offered; 32 Go models; defaults deepseek-v4.1-flash / low / build. Pass |
+| Streaming text, thinking, tool call with diff | Turn 1 edit tool: `read` and `edit +1 -0` cards with a rendered diff; reply streamed; opencode's title applied; context 14.2k/1.0M. Pass |
+| Outside-folder read | Permission card (READ, full outside path) with Allow / Deny only; Allow once ran the read. Pass |
+| `git push` | Permission card (BASH, `git push origin main`); Deny once, tool shown failed, turn ended. Pass |
+| Interrupt | Pressed during streamed thinking: "Turn interrupted.", composer back to Send. Pass |
+| Stop, Resume | No opencode process left after Stop; after Resume every earlier message, tool result and reply appears exactly once; context survived (turn 5 recalled the appended line). Pass |
+| Usage row vs opencode | See table below. Pass |
+| Probe cache after the session | Draft picker still offers per-model efforts (for example deepseek-v4.1-flash low/high/max/default). Pass |
+| Logs | No warnings, errors or tracebacks in the data dir's logs; Bridge stderr empty; no opencode process left after Bridge exit. Pass |
+
+Ledger versus `opencode export <sid>` (read-only), summed per user turn over assistant step costs:
+
+| Turn | Ledger dollars (source) | opencode export |
+|---|---|---|
+| 1 | 0.002100804 (subscription) | 0.002100804 |
+| 2 | 0.000224964 (subscription) | 0.000224964 |
+| 3 | 0.000129258 (subscription) | 0.000129258 |
+| 4 | unknown (interrupted) | 0.0 |
+| 5 | unknown (first turn after resume) | 0.000080826 |
+| 6 | 0.000063426 (subscription) | 0.000063426 |
+
+Every exact row equals opencode's delta to the 9th decimal. Unknown rows are stored as unknown, not
+zero (the statusline shows `+1?` and `+2?`), and tokens are stored NULL on every row. The usage page
+shows OPENCODE with 6 turns, token cells "not reported", dollars "unknown" and Go usage about $0.0025.
+
+**Off-PATH run:** opencode's shim folder removed from PATH (`opencode` not found) and a fresh empty
+data dir. Zero visible "opencode" text in the main window, the harness picker (Claude Code,
+Antigravity (unavailable)), the statusline or the usage page; the server's harness list was
+`["claude"]`; zero lines containing "opencode" in the data dir's `logs\`. The static `index.html`
+holds three "Go usage" header cells with the `hidden` attribute (display none), never shown. Pass.
+
+**Review items recorded without code change:**
+- M9: opencode 1.19.5 normalises a one-word `permission` value (for example `"allow"`) into
+  `{"*": "allow"}` in the config from `opencode debug config`, so the branch that handles a bare
+  string `permission` probably never fires. Fail-safe: a non-dict inherited permission adds no ask
+  rules and a blueprint tool list is refused.
+- M10: a restricted blueprint session needs an `agent` entry for its mode in opencode's resolved
+  config; without one the open is refused (fails closed).
+- M7 (deferred risk): if `opencode debug config` ever printed a JSON log line before the config
+  object, Bridge would read that line as the config. Not seen in 1.19.5.
+- Pre-existing hangs on this machine (not opencode, not fixed):
+  `tests/test_manager.py::test_recover_after_restart_derives_true_last_active_ignoring_stop_lost_and_title`
+  and `tests/test_claude_titles.py::test_recover_after_restart_backfills_existing_claude_titles_idempotently`
+  hang under `uv run pytest -q`: `asyncio.run` cancels git branch-refresh tasks mid
+  `create_subprocess_exec` and the Windows subprocess transport never finishes cancelling. Full-suite
+  runs deselect both; the suite result is `443 passed, 2 deselected`.
+
 ## Design
 
 ### Isolation: what a claude + agy machine sees

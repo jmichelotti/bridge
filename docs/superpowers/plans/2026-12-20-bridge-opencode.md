@@ -406,9 +406,9 @@ Permissions:
 
 **Files:** Modify `AGENTS.md`, `docs/superpowers/specs/2026-12-20-bridge-opencode-design.md` (spike section: live results), `docs/notes/operator-notes.md` (ON-024 agent notes only)
 
-- [ ] **Step 1:** Apply the spec's "AGENTS.md changes (exact wording)" verbatim: the "Where things are" bullet, the harness rule, the never-edit rule, and the opencode live-call bullet after the agy gate bullet. Leave every other line as it is (`git diff AGENTS.md` shows only those hunks).
-- [ ] **Step 2:** `uv run pytest -q` → all pass; paste the summary line into the report.
-- [ ] **Step 3: Live verification** in the Bridge window, in a scratch git repo outside this repo with no remote, using `opencode-go/deepseek-v4.1-flash` and effort `low`. This is one short session of about 6 turns, so it needs the operator's yes first, with the turn count stated. Check:
+- [x] **Step 1:** Apply the spec's "AGENTS.md changes (exact wording)" verbatim: the "Where things are" bullet, the harness rule, the never-edit rule, and the opencode live-call bullet after the agy gate bullet. Leave every other line as it is (`git diff AGENTS.md` shows only those hunks).
+- [x] **Step 2:** `uv run pytest -q` → all pass; paste the summary line into the report.
+- [x] **Step 3: Live verification** in the Bridge window, in a scratch git repo outside this repo with no remote, using `opencode-go/deepseek-v4.1-flash` and effort `low`. This is one short session of about 6 turns, so it needs the operator's yes first, with the turn count stated. Check:
   - streaming text and thinking;
   - a tool call with a diff;
   - a permission card for an outside-folder read, allowed once;
@@ -416,9 +416,9 @@ Permissions:
   - Interrupt;
   - Stop, then Resume, with no duplicated history;
   - the usage row equals the turn's delta of opencode's total, compared with `opencode export <sid>` (read-only).
-- [ ] **Step 4: Off-PATH run.** Launch Bridge with a PATH that excludes the opencode shim folder and `BRIDGE_DATA_DIR` set to a fresh temp folder. Confirm that no "opencode" text appears in the window, the harness pickers, the statusline, the usage page or `logs\` in that data dir.
-- [ ] **Step 5:** Record the results, with versions, in the spec's spike section and in ON-024's agent notes. Mark ON-024 `done` only if Steps 2–4 all passed.
-- [ ] **Step 6: Commit** `Document and verify opencode harness (ON-024)`.
+- [x] **Step 4: Off-PATH run.** Launch Bridge with a PATH that excludes the opencode shim folder and `BRIDGE_DATA_DIR` set to a fresh temp folder. Confirm that no "opencode" text appears in the window, the harness pickers, the statusline, the usage page or `logs\` in that data dir.
+- [x] **Step 5:** Record the results, with versions, in the spec's spike section and in ON-024's agent notes. Mark ON-024 `done` only if Steps 2–4 all passed.
+- [x] **Step 6: Commit** `Document and verify opencode harness (ON-024)`.
 - [ ] **Step 7: Push** after the operator signs off: `git push origin main` (no force, no rebase).
 
 **Milestone 4 stop:** final report with test output, live results and the off-PATH check.
