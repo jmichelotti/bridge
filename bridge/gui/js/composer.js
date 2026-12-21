@@ -249,9 +249,12 @@ export function formatStatuslineSegments({
     const oc = byHarness.opencode;
     if (oc && typeof oc === "object") {
       const oUnk = Number(oc.unknown_turns) || 0;
+      const oTurns = Number(oc.turns) || 0;
+      // No known Go figure but turns this month: a dash, never a zero beside unknown turns.
+      const oBase = oc.quota_dollars == null && oTurns > 0 ? "—" : formatDollars(oc.quota_dollars ?? 0);
       segs.push({
         kind: "month-opencode",
-        text: `opencode: ${formatDollars(oc.quota_dollars ?? 0)} Go${oUnk > 0 ? ` +${oUnk}?` : ""}`,
+        text: `opencode: ${oBase} Go${oUnk > 0 ? ` +${oUnk}?` : ""}`,
         title:
           "OpenCode Go usage this month at opencode's list prices, counted against your Go limits; not billed per turn",
         tone: oUnk > 0 ? "warn" : "",

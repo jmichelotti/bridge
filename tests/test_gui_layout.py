@@ -7179,6 +7179,22 @@ const oc = segs.find((s) => s.kind === "month-opencode");
 if (!oc || oc.text !== "opencode: $0.42 Go +1?") throw new Error("Bad opencode seg: " + JSON.stringify(oc));
 if (oc.title !== "OpenCode Go usage this month at opencode's list prices, counted against your Go limits; not billed per turn") throw new Error("Bad title: " + oc.title);
 
+// Every opencode turn this month unknown: a dash, never a zero next to unknown turns.
+segs = statusline({{ ...base, month_by_harness: {{ ...base.month_by_harness, opencode: {{ quota_dollars: null, unknown_turns: 2, turns: 2 }} }} }});
+let ocText = segs.find((s) => s.kind === "month-opencode").text;
+if (ocText !== "opencode: — Go +2?") throw new Error("Bad all-unknown opencode seg: " + ocText);
+segs = statusline({{ ...base, month_by_harness: {{ ...base.month_by_harness, opencode: {{ quota_dollars: null, unknown_turns: 0, turns: 0 }} }} }});
+ocText = segs.find((s) => s.kind === "month-opencode").text;
+if (ocText !== "opencode: $0.00 Go") throw new Error("Bad no-turn opencode seg: " + ocText);
+
+// Go-only day: no money, no unknown turns -> $0.00, not "0 unknown".
+setUsageSummary({{ ...base, today: {{ dollars: null, unknown_turns: 0, turns: 3 }} }});
+if (store.todaySpendLabel !== "$0.00 · today") throw new Error("Bad Go-only today label: " + store.todaySpendLabel);
+setUsageSummary({{ ...base, today: {{ dollars: null, unknown_turns: 2, turns: 2 }} }});
+if (store.todaySpendLabel !== "2 unknown · today") throw new Error("Unknown today label changed: " + store.todaySpendLabel);
+setUsageSummary({{ ...base, today: {{ dollars: 1.5, unknown_turns: 1, turns: 3 }} }});
+if (store.todaySpendLabel !== "$1.50 (+1?) · today") throw new Error("Known today label changed: " + store.todaySpendLabel);
+
 // Session spend reads the Go figure for an opencode session.
 segs = statusline(base, {{ harness: "opencode", sessionDollars: 0, sessionQuotaDollars: 0.0018 }});
 const sess = segs.find((s) => s.kind === "session");

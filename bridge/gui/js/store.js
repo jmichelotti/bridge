@@ -1146,7 +1146,8 @@ export function setUsageSummary(summary) {
     monthly_spend_cap: cap,
   };
 
-  if (today.turns === 0) {
+  if (today.turns === 0 || (today.dollars == null && today.unknown_turns === 0)) {
+    // No turns, or only subscription (Go) turns: no money was spent today.
     store.todaySpendLabel = "$0.00 · today";
   } else if (today.dollars != null) {
     const suffix = today.unknown_turns > 0 ? ` (+${today.unknown_turns}?)` : "";
