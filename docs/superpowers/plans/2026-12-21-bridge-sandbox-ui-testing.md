@@ -362,11 +362,11 @@ def test_restart_keeps_history(run): ...                            # send "hell
 **Interfaces:**
 - Produces: `main(argv: list[str] | None = None) -> int`; subcommand `look [--real] [--folder P]... [--send TEXT] [--out DIR] [--on-screen]`. Prints one JSON object: `{"screen": path, "text": path, "errors": path, "turn": {"session": id, "turn_id": id, "ended": str} | null}`. `--real` omits `--fake` and first prints to stderr: `look --real starts a real harness; a harness turn needs the operator's yes (AGENTS.md).` Exit code 0 on success, 1 on `SandboxError` (message on stderr). Default `--out`: a new folder under the system temp.
 
-- [ ] **Step 1: Failing tests** — parsing defaults and `--real` warning text (unit); `look --send "hi"` writes the three files, `turn.ended == "normal"`, and no process is left (acceptance).
-- [ ] **Step 2: Run to verify they fail.**
-- [ ] **Step 3: Implement** with `Sandbox.launch(fake=not real, offscreen=not on_screen, folders=...)`.
-- [ ] **Step 4: Run.** → PASS.
-- [ ] **Step 5: Milestone 2 suite and commit.** `uv run pytest -q` (known deselects) and `uv run pytest -m e2e_acceptance -q`; commit `"Add testkit look command (ON-025)"`. Stop for the Milestone 2 report.
+- [x] **Step 1: Failing tests** — parsing defaults and `--real` warning text (unit); `look --send "hi"` writes the three files, `turn.ended == "normal"`, and no process is left (acceptance).
+- [x] **Step 2: Run to verify they fail.**
+- [x] **Step 3: Implement** with `Sandbox.launch(fake=not real, offscreen=not on_screen, folders=...)`.
+- [x] **Step 4: Run.** → PASS.
+- [x] **Step 5: Milestone 2 suite and commit.** `uv run pytest -q` (known deselects) and `uv run pytest -m e2e_acceptance -q`; commit `"Add testkit look command (ON-025)"`. Stop for the Milestone 2 report.
 
 ---
 

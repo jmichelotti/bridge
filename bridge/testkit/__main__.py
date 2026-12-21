@@ -1,0 +1,83 @@
+"""``python -m bridge.testkit look``: one look at the real Bridge window (ON-025).
+
+Launches a sandboxed Bridge (fake adapter, off-screen by default), optionally
+sends one message, then writes a screenshot, the page text and the page's
+logged errors to a folder and prints one JSON object naming them.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+from bridge.testkit import _page
+from bridge.testkit.sandbox import Sandbox, SandboxError
+
+REAL_WARNING = (
+    "look --real starts a real harness; a harness turn needs the operator's yes (AGENTS.md)."
+)
+_REAL_TURN_TIMEOUT = 120.0
+_FAKE_TURN_TIMEOUT = 30.0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m bridge.testkit")
+    sub = parser.add_subparsers(dest="command", required=True)
+    look = sub.add_parser("look", help="launch a sandboxed Bridge and capture it")
+    look.add_argument("--real", action="store_true", help="use a real harness (Claude), not the fake")
+    look.add_argument("--folder", action="append", default=[], metavar="P",
+                      help="folder to pin and use for --send (repeatable)")
+    look.add_argument("--send", default=None, metavar="TEXT", help="send TEXT into a new session")
+    look.add_argument("--out", default=None, metavar="DIR", help="where to write the files")
+    look.add_argument("--on-screen", action="store_true", help="show the window (for a human)")
+    return parser
+
+
+async def _look(args: argparse.Namespace, out: Path) -> dict:
+    folders = [Path(f) for f in args.folder]
+    async with Sandbox.launch(
+        fake=not args.real,
+        offscreen=not args.on_screen,
+        folders=folders,
+        allow_outside=bool(folders),
+    ) as app:
+        turn = None
+        if args.send is not None:
+            if args.real:
+                # A real draft picks the first available harness; ask for Claude.
+                pane = await app.eval(_page.FOCUSED_PANE)
+                await app.eval(_page.choose_harness(int(pane["index"]), "claude"))
+            target = folders[0] if folders else app.paths.work
+            session, turn_id = await app.send(args.send, folder=target)
+            wait = _REAL_TURN_TIMEOUT if args.real else _FAKE_TURN_TIMEOUT
+            ended = await app.wait_turn_done(turn_id, timeout=wait)
+            turn = {"session": session, "turn_id": turn_id, "ended": ended}
+        out.mkdir(parents=True, exist_ok=True)
+        screen = await app.screenshot(out / "screen.png")
+        text = out / "text.txt"
+        text.write_text(await app.text(), encoding="utf-8")
+        errors = out / "errors.json"
+        errors.write_text(json.dumps(app.errors(), indent=2), encoding="utf-8")
+    return {"screen": str(screen), "text": str(text), "errors": str(errors), "turn": turn}
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.real:
+        print(REAL_WARNING, file=sys.stderr)
+    out = Path(args.out) if args.out else Path(tempfile.mkdtemp(prefix="bridge-look-"))
+    try:
+        result = asyncio.run(_look(args, out))
+    except SandboxError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(json.dumps(result))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

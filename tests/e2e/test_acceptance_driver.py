@@ -8,7 +8,11 @@ sessions. The module ends by checking that the page logged no error.
 
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -204,3 +208,39 @@ def test_restart_keeps_history(run, sandbox):
         assert await app.eval("window.pywebview.api.pick_folder()") == str(app.paths.work)
 
     run(scenario())
+
+
+def _sandbox_pids() -> set[int]:
+    """Pids whose command line names a ``bridge-sandbox-`` folder."""
+    script = (
+        "$p = 'bridge-sandbox' + '-'; "
+        "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and "
+        "$_.CommandLine -and $_.CommandLine.Contains($p) } | ForEach-Object { $_.ProcessId }"
+    )
+    out = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", script],
+        capture_output=True, text=True, timeout=60, check=True,
+    ).stdout
+    return {int(x) for x in out.split()}
+
+
+def test_look_command(tmp_path):
+    before = _sandbox_pids()
+    out_dir = tmp_path / "look-out"
+    done = subprocess.run(
+        [sys.executable, "-m", "bridge.testkit", "look", "--send", "hi", "--out", str(out_dir)],
+        capture_output=True, text=True, timeout=120,
+    )
+    assert done.returncode == 0, done.stderr
+    result = json.loads(done.stdout)
+    for key in ("screen", "text", "errors"):
+        assert Path(result[key]).is_file(), key
+        assert Path(result[key]).parent == out_dir
+    assert result["turn"]["ended"] == "normal"
+    assert result["turn"]["session"] and result["turn"]["turn_id"]
+    assert "echo: hi" in Path(result["text"]).read_text(encoding="utf-8")
+    assert json.loads(Path(result["errors"]).read_text(encoding="utf-8")) == []
+    deadline = time.monotonic() + 10
+    while _sandbox_pids() - before and time.monotonic() < deadline:
+        time.sleep(0.5)
+    assert _sandbox_pids() - before == set()
