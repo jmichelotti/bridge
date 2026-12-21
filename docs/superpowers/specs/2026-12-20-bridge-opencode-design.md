@@ -303,9 +303,11 @@ out later, once a fourth ACP harness exists.
         they cannot be denied; this machine has none);
       - `OPENCODE_PERMISSION` is set in Bridge's environment (it merges after the inline
         config);
-      - the agent behind the chosen mode (`build`, `plan` or another) has its own
-        `permission` or `tools` entries in the resolved config (agent rules are evaluated after
-        top-level ones).
+      - the agent behind the chosen mode (`build`, `plan` or another) has a **non-empty**
+        `permission` or `tools` entry in the resolved config (agent rules are evaluated after
+        top-level ones). An empty `{}` does not count: opencode resolves the operator's
+        `build` and `plan` agents, which set only a model and variant, with
+        `permission: {}`.
     - **Documented limit (accepted by the operator, 2026-12-20):** listing Read also leaves
       opencode's three MCP resource-reading tools available, because opencode checks them
       against the `read` key. The blueprint editor's opencode hint says so.
@@ -592,7 +594,8 @@ Every other rule stays as it is.
 - **Blueprint tool tests:** an exact list such as Read/Grep/Glob gives the expected denies,
   including `read`-key and MCP-server denies; partial edit group, partial MCP server and
   unmappable names are refused with the named item; also refused when plugins are configured,
-  when `OPENCODE_PERMISSION` is set, or when the mode's agent has its own permission or tools.
+  when `OPENCODE_PERMISSION` is set, or when the mode's agent has non-empty permission or tools
+  (an empty `{}` is allowed).
 - **The `AcpClient` `env` default** keeps inheriting the environment.
 - `uv run pytest -q` in full at each milestone.
 
