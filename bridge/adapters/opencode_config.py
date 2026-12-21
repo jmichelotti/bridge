@@ -73,6 +73,9 @@ class LaunchConfig:
     content: dict[str, Any]
     notes: list[str]
     restricted: bool
+    # A restricted session opened without a mode runs the agent Bridge checked;
+    # the adapter sets this mode at open so that agent is the one that runs.
+    open_mode: str | None = None
 
 
 def opencode_exe(found: str) -> str:
@@ -255,12 +258,22 @@ def build_launch_config(
         content["instructions"] = [*existing_list, str(instructions_path)]
 
     deny: dict[str, str] = {}
+    open_mode: str | None = None
     if tools:
         if opencode_permission_set:
             raise BlueprintRefused("a tool list cannot be applied because OPENCODE_PERMISSION is set")
         if resolved.get("plugin"):
             raise BlueprintRefused("a tool list cannot be applied because opencode plugins are configured")
-        reason = mode_refusal(resolved, mode or "build")
+        checked = mode
+        if not checked:
+            default_agent = resolved.get("default_agent")
+            if default_agent is not None and not isinstance(default_agent, str):
+                raise BlueprintRefused(
+                    "a tool list cannot be applied: default_agent in your opencode config is not a name"
+                )
+            checked = default_agent or "build"
+            open_mode = checked
+        reason = mode_refusal(resolved, checked)
         if reason:
             raise BlueprintRefused(f"a tool list cannot be applied: {reason}")
         deny = map_blueprint_tools(tools, resolved)
@@ -284,4 +297,4 @@ def build_launch_config(
                 notes.append(note)
             if overlay is not None:
                 content.setdefault("permission", {})["bash"] = overlay
-    return LaunchConfig(content=content, notes=notes, restricted=bool(tools))
+    return LaunchConfig(content=content, notes=notes, restricted=bool(tools), open_mode=open_mode)

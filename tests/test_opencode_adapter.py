@@ -413,7 +413,10 @@ def test_blueprint_instructions_file_and_env(
     assert seen_env[0]["OPENCODE_CONFIG_CONTENT"] == '{"instructions": ["C:/operator/rules.md"]}'
     # Nothing written into the session folder; set_config_option never gets blueprint keys.
     assert list(work.iterdir()) == []
-    assert _calls(log, "session/set_config_option") == []
+    # Only the checked agent is set at open; the prompt and tool list are never forwarded.
+    assert [c["params"] for c in _calls(log, "session/set_config_option")] == [
+        {"sessionId": "ses_new", "configId": "mode", "value": "build"}
+    ]
 
 
 def test_blueprint_instructions_need_data_dir(tmp_path: Path) -> None:
@@ -1085,7 +1088,7 @@ def test_restricted_mode_change_refused_without_call(tmp_path: Path) -> None:
                 await sess.set_option("mode", "custom")
             err = next(e for e in rec.events if e.kind == "error")
             assert "custom" in err.data["message"]
-            assert _mode_calls(log) == []
+            assert [c["value"] for c in _mode_calls(log)] == ["build"]  # set at open only
             assert sess._option_value("mode") == "build"
         finally:
             await sess.close()
@@ -1100,7 +1103,7 @@ def test_restricted_mode_change_to_plan_allowed(tmp_path: Path) -> None:
         sess, rec = await _open_with_mode_agents(tmp_path, log, {}, _RESTRICTED_TOOLS)
         try:
             await sess.set_option("mode", "plan")
-            assert [c["value"] for c in _mode_calls(log)] == ["plan"]
+            assert [c["value"] for c in _mode_calls(log)] == ["build", "plan"]
             assert sess._option_value("mode") == "plan"
             assert not [e for e in rec.events if e.kind == "error"]
         finally:
@@ -1119,7 +1122,7 @@ def test_restricted_mode_change_unknown_or_malformed_refused(tmp_path: Path) -> 
             for mode in ("ghost", "bad", "oldtools"):
                 with pytest.raises(AdapterError, match=mode):
                     await sess.set_option("mode", mode)
-            assert _mode_calls(log) == []
+            assert [c["value"] for c in _mode_calls(log)] == ["build"]  # set at open only
             assert len([e for e in rec.events if e.kind == "error"]) == 3
             assert sess._option_value("mode") == "build"
         finally:
@@ -1214,3 +1217,83 @@ def test_probe_options_keeps_initial_values(tmp_path: Path) -> None:
     cycled = [c["params"]["value"] for c in _calls(log, "session/set_config_option")]
     assert cycled == [GO_MODEL, "opencode-go/glm-5.3-flash", "zen/other-model"]
     assert _log(log)[-1] == {"eof": True}
+
+
+def _default_agent_reader(agents: dict[str, Any], default_agent: Any) -> Any:
+    async def reader(folder: Path, env: Any) -> dict[str, Any]:
+        resolved = json.loads(json.dumps(RESOLVED))
+        resolved["agent"].update(agents)
+        if default_agent is not None:
+            resolved["default_agent"] = default_agent
+        return resolved
+
+    return reader
+
+
+def _open_default_agent(
+    tmp_path: Path, log: Path, agents: dict[str, Any], default_agent: Any, tools: str | None
+) -> Any:
+    rec = _Recorder()
+    adapter = OpencodeAdapter(
+        _oc_stub(log, _MODE_STUB), config_reader=_default_agent_reader(agents, default_agent)
+    )
+    options = {"tools": tools} if tools is not None else {}
+    return adapter.open(tmp_path, options, None, rec.emit)
+
+
+def test_restricted_default_agent_with_rules_refused(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+
+    async def run() -> None:
+        with pytest.raises(AdapterError, match="custom"):
+            await _open_default_agent(
+                tmp_path, log, {"custom": {"permission": {"edit": "allow"}}}, "custom",
+                _RESTRICTED_TOOLS,
+            )
+        assert not log.exists() or _calls(log, "session/new") == []
+
+    asyncio.run(run())
+
+
+def test_restricted_default_agent_without_rules_is_set_at_open(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+
+    async def run() -> None:
+        sess = await _open_default_agent(
+            tmp_path, log, {"open": {"permission": {}}}, "open", _RESTRICTED_TOOLS
+        )
+        try:
+            assert [c["value"] for c in _mode_calls(log)] == ["open"]
+            assert sess._option_value("mode") == "open"
+        finally:
+            await sess.close()
+
+    asyncio.run(run())
+
+
+def test_restricted_without_default_agent_sets_build_at_open(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+
+    async def run() -> None:
+        sess = await _open_default_agent(tmp_path, log, {}, None, _RESTRICTED_TOOLS)
+        try:
+            assert [c["value"] for c in _mode_calls(log)] == ["build"]
+        finally:
+            await sess.close()
+
+    asyncio.run(run())
+
+
+def test_unrestricted_open_sends_no_mode(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+
+    async def run() -> None:
+        sess = await _open_default_agent(
+            tmp_path, log, {"custom": {"permission": {"edit": "allow"}}}, "custom", None
+        )
+        try:
+            assert _mode_calls(log) == []
+        finally:
+            await sess.close()
+
+    asyncio.run(run())

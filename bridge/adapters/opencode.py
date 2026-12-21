@@ -434,7 +434,7 @@ class OpencodeAdapter:
 
     async def _launch_env(
         self, folder: Path, options: dict[str, str]
-    ) -> tuple[dict[str, str], dict[str, Any], bool]:
+    ) -> tuple[dict[str, str], dict[str, Any], bool, str | None]:
         env = dict(os.environ)
         try:
             resolved = await self._read_config(folder, dict(env))
@@ -462,7 +462,7 @@ class OpencodeAdapter:
         for note in launch.notes:
             _log_note(folder, note)
         env["OPENCODE_CONFIG_CONTENT"] = json.dumps(launch.content, separators=(",", ":"))
-        return env, resolved, launch.restricted
+        return env, resolved, launch.restricted, launch.open_mode
 
     async def open(
         self,
@@ -472,7 +472,11 @@ class OpencodeAdapter:
         emit: Emit,
     ) -> OpencodeAdapterSession:
         folder = Path(folder)
-        env, resolved, restricted = await self._launch_env(folder, options)
+        env, resolved, restricted, open_mode = await self._launch_env(folder, options)
+        apply = {key: options.get(key) for key in _OPTION_APPLY_ORDER}
+        if open_mode:
+            # Restricted session with no mode: run the agent the blueprint check passed.
+            apply["mode"] = open_mode
 
         state = OpencodeMapState()
         tracker = CostTracker(baseline=0.0 if resume_id is None else None)
@@ -560,7 +564,7 @@ class OpencodeAdapter:
 
             # Only Bridge's picker options are forwarded; never append_system_prompt or tools.
             for key in _OPTION_APPLY_ORDER:
-                value = options.get(key)
+                value = apply[key]
                 if not value:
                     continue
 

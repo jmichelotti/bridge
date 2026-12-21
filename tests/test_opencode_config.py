@@ -313,3 +313,37 @@ def test_launch_config_inherited_invalid_refused(inherited):
     with pytest.raises(ConfigError) as ei:
         _build(inherited=inherited)
     assert inherited not in str(ei.value)
+
+
+def test_launch_config_restricted_checks_default_agent():
+    r = resolved(default_agent="custom", agent={"custom": {"permission": {"edit": "allow"}}})
+    with pytest.raises(BlueprintRefused, match="custom"):
+        _build(r, tools=["Read"])
+
+
+def test_launch_config_restricted_default_agent_without_rules_sets_open_mode():
+    r = resolved(default_agent="open", agent={"open": {"permission": {}}})
+    lc = _build(r, tools=["Read"])
+    assert lc.restricted is True and lc.open_mode == "open"
+
+
+def test_launch_config_restricted_without_default_agent_sets_build():
+    lc = _build(tools=["Read"])
+    assert lc.open_mode == "build"
+
+
+@pytest.mark.parametrize("bad", [5, ["build"], {"x": 1}, True])
+def test_launch_config_restricted_malformed_default_agent_refused(bad):
+    with pytest.raises(BlueprintRefused, match="default_agent"):
+        _build(resolved(default_agent=bad), tools=["Read"])
+
+
+def test_launch_config_restricted_with_mode_has_no_open_mode():
+    lc = _build(resolved(default_agent="custom"), tools=["Read"], mode="plan")
+    assert lc.open_mode is None
+
+
+def test_launch_config_unrestricted_ignores_default_agent():
+    r = resolved(default_agent="custom", agent={"custom": {"permission": {"edit": "allow"}}})
+    lc = _build(r)
+    assert lc.restricted is False and lc.open_mode is None
