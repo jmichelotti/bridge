@@ -53,7 +53,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-022](#on-022--leave-active-sessions-exposed-when-a-folder-is-collapsed) | 2026-12-17 | `done` | Leave active sessions exposed when a sidebar folder is collapsed |
 | [ON-023](#on-023--collapse-folders-by-default-when-first-opening-bridge) | 2026-12-17 | `done` | Collapse folders by default when first opening Bridge |
 | [ON-024](#on-024--add-opencode-as-a-harness-without-affecting-the-work-setup) | 2026-12-20 | `done` | Add opencode as a harness on the personal machine without affecting the work setup |
-| [ON-025](#on-025--let-agents-launch-and-drive-the-real-bridge-app-in-a-sandbox-for-testing) | 2026-12-21 | `open` | Let agents launch and drive the real Bridge app in a sandbox for testing |
+| [ON-025](#on-025--let-agents-launch-and-drive-the-real-bridge-app-in-a-sandbox-for-testing) | 2026-12-21 | `planned` | Let agents launch and drive the real Bridge app in a sandbox for testing |
 
 ---
 
@@ -440,7 +440,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 
 ### ON-025 — Let agents launch and drive the real Bridge app in a sandbox for testing
 - **Captured:** 2026-12-21
-- **Status:** `open`
+- **Status:** `planned`
 - **Operator (verbatim):**
   > signed off, push it and delete the branch and I want to understand why you weren't able to test in the Bridge app itself. In my head it would be super nice if whenever we are working on something and you need to test you would be able to just launch the Bridge app yourself and do whatever actions are needed, even if you need to launch it in some kind of "sandbox" environment or folder where it doesn't interfere with all the folders I have already selected
 - **Operator (verbatim, 2026-12-21 follow-up):**
@@ -463,5 +463,5 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Sandbox: `--data-dir` (or `BRIDGE_DATA_DIR`) gives a separate pins, sessions, ledger, backlog and logs store, so the operator's folders and history are untouched. Not sandboxed: the harnesses themselves (real Claude/opencode/agy accounts, costs and config), and the Claude month-to-date figure, which reads the local Claude transcripts read-only.
   - Caution: the debugging port lets any local process control that window. Use it only for test launches, never for the operator's everyday launch.
   - Possible follow-up (needs the operator's choice): a small tracked helper (launch script plus a CDP driver with click/type/read/screenshot) and an AGENTS.md line telling agents to test in the real window this way.
-  - 2026-12-21 ON-025 session: measured the options (`docs/spikes/sandbox-ui/`): port `0` via `DevToolsActivePort`, ready in ~3 s, reads ~1.5 ms, `WM_CLOSE` cleans up the whole tree; Playwright attaches at the same speed (not adopted, operator's choice); screen reading on six ground-truth screenshots: DOM exact, Opus and Haiku 6/6 (~27 s per `claude -p` call, mostly start-up), a local 35B-A3B vision model 11/12 with no speed gain, so no vision model in the loop. Draft spec `docs/superpowers/specs/2026-12-21-bridge-sandbox-ui-testing-design.md`; round table `round-table/2026-12-21-sandbox-ui-testing/` (codex-a, gpt-6-astra medium) closed by operator ruling with the O1/O2/O9 fixes accepted (spec `1222b6f`). Awaiting the operator's approval of the spec before the plan.
+  - 2026-12-21 ON-025 session: measured the options (`docs/spikes/sandbox-ui/`): port `0` via `DevToolsActivePort`, ready in ~3 s, reads ~1.5 ms, `WM_CLOSE` cleans up the whole tree; Playwright attaches at the same speed (not adopted, operator's choice); screen reading on six ground-truth screenshots: DOM exact, Opus and Haiku 6/6 (~27 s per `claude -p` call, mostly start-up), a local 35B-A3B vision model 11/12 with no speed gain, so no vision model in the loop. Draft spec `docs/superpowers/specs/2026-12-21-bridge-sandbox-ui-testing-design.md`; round table `round-table/2026-12-21-sandbox-ui-testing/` (codex-a, gpt-6-astra medium) closed by operator ruling with the O1/O2/O9 fixes accepted (spec `1222b6f`). Operator approved the spec (`930712f`); plan `docs/superpowers/plans/2026-12-21-bridge-sandbox-ui-testing.md` (4 milestones, 11 tasks) awaiting operator review.
   - On the follow-up: the "five minutes" was the agent's time to work out and write the one-off probe, not the run time. Running it (connect, read the picker and statusline, screenshot) took about a second. The readings came from the page's text (DOM) through `Runtime.evaluate`, which is exact and needs no vision model; the screenshot was only for a visual look. Whether a small local vision or decision model (the operator's llm tool in the sibling thunderhead repo) can speed up or cheapen visual checks is open for the ON-025 session to measure. Keep machine names and private endpoints from that repo out of this public repo (use gitignored `docs/notes/local-*.md`).
