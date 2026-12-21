@@ -47,6 +47,15 @@ def _require_webview2() -> None:
         pytest.skip(reason)
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    # Kept on the item so ``fresh_pane`` can tell whether the test failed.
+    report = yield
+    if report.when == "call":
+        item.bridge_call_failed = report.failed
+    return report
+
+
 @pytest.fixture(scope="module")
 def run():
     """Run a coroutine on this module's own event loop."""
@@ -62,3 +71,75 @@ def run():
         loop.run_until_complete(loop.shutdown_asyncgens())
         loop.run_until_complete(loop.shutdown_default_executor())
         loop.close()
+
+
+@pytest.fixture(scope="module")
+def app(run):
+    """One fake, off-screen Bridge window for the whole module."""
+    from bridge.testkit import Sandbox
+
+    launch = Sandbox.launch(fake=True, offscreen=True)
+    sandbox = run(launch.__aenter__())
+    try:
+        yield sandbox
+    finally:
+        run(launch.__aexit__(None, None, None))
+
+
+# Selectors read from bridge/gui/js: store.js keeps the panes, panes.js
+# marks each ``.pane`` with ``data-pane-index``, header.js gives a session
+# pane ``.pane-close-btn`` ("Close pane", or "Close session view" when it is
+# the only pane) and a draft pane a "Close pane" button when there are two
+# or more.
+_PANES = (
+    "(() => { const s = window.__bridge.store; "
+    "return { count: s.panes.length, "
+    "session: s.panes.length ? s.panes[0].session || null : null }; })()"
+)
+
+
+def _close_control(index: int) -> str:
+    pane = f'.pane[data-pane-index="{int(index)}"]'
+    return f'{pane} .pane-close-btn, {pane} .pane-win-btns button[title="Close pane"]'
+
+
+async def _reset_layout(app) -> None:
+    """Close every pane through its close control until one draft pane is left."""
+    for _ in range(8):
+        state = await app.eval(_PANES)
+        if state["count"] == 1 and not state["session"]:
+            return
+        if state["count"] > 1:
+            await app.click(_close_control(state["count"] - 1), timeout=5.0)
+        else:
+            await app.click(_close_control(0), timeout=5.0)
+        await app.wait_until(
+            "(() => { const s = window.__bridge.store; "
+            f"return s.panes.length !== {state['count']} || !s.panes[0].session; }})()",
+            timeout=5.0,
+        )
+    raise AssertionError(f"the layout did not reset to one draft pane: {await app.eval(_PANES)}")
+
+
+@pytest.fixture(autouse=True)
+def fresh_pane(request, run):
+    """Around each test that uses ``app``: close its panes, reset the layout
+    to one draft pane, and check the page logged no new error (spec O6)."""
+    if "app" not in request.fixturenames:
+        yield
+        return
+    app = request.getfixturevalue("app")
+    before = len(app.errors())
+    yield
+    failed = getattr(request.node, "bridge_call_failed", False)
+    try:
+        run(_reset_layout(app))
+    except Exception:
+        if not failed:
+            raise
+    new = app.errors()[before:]
+    if failed:
+        if new:
+            print(f"page errors during the failed test: {new}")
+        return
+    assert new == [], f"the page logged errors during the test: {new}"

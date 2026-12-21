@@ -382,7 +382,7 @@ def test_restart_keeps_history(run): ...                            # send "hell
 - Consumes: `Sandbox` and its actions (Tasks 6–7).
 - Produces: module-scoped fixture `app` (one fake, off-screen `Sandbox`); autouse function fixture `fresh_pane` that, after each test, closes the test's pane, resets the layout to one pane, and asserts `app.errors()` gained no entries during the test.
 
-- [ ] **Step 1: Write the failing scenarios**
+- [x] **Step 1: Write the failing scenarios**
 
 ```python
 def test_boot_has_no_errors_and_core_ui(app, run): ...
@@ -398,10 +398,10 @@ def test_permission_allow_and_deny(app, run): ...
     # send("perm") → wait_request; click_text("Deny") → "Denied `git push origin main`."; no open card remains
 ```
 
-- [ ] **Step 2: Run to verify** `uv run pytest -m e2e tests/e2e/test_scenarios.py -q` → each new test fails or errors before implementation of any missing fixture.
-- [ ] **Step 3: Implement** the fixture and any selector helpers in `tests/e2e/conftest.py` (selectors come from `bridge/gui/js/*.js`; read them, do not guess).
-- [ ] **Step 4: Run.** → PASS; note the wall time.
-- [ ] **Step 5: Commit** `"Add e2e scenarios for boot, streaming, fast turn and permissions (ON-025)"`.
+- [x] **Step 2: Run to verify** `uv run pytest -m e2e tests/e2e/test_scenarios.py -q` → each new test fails or errors before implementation of any missing fixture.
+- [x] **Step 3: Implement** the fixture and any selector helpers in `tests/e2e/conftest.py` (selectors come from `bridge/gui/js/*.js`; read them, do not guess).
+- [x] **Step 4: Run.** → PASS; note the wall time (measured 2026-12-21: 4 passed, 11.2 s and 9.8 s wall in two runs, launch and close included).
+- [x] **Step 5: Commit** `"Add e2e scenarios for boot, streaming, fast turn and permissions (ON-025)"`.
 
 ### Task 10: Scenarios 5–8 and the sensitivity record
 
