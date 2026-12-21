@@ -27,6 +27,8 @@ from bridge.adapter import Adapter
 from bridge.adapters.agy import AgyAdapter
 from bridge.adapters.claude import ClaudeAdapter
 from bridge.adapters.fake import FakeAdapter
+from bridge.adapters.opencode import OpencodeAdapter
+from bridge.adapters.opencode_config import resolve_opencode_argv
 from bridge.flash import find_window, flash_window, is_foreground
 from bridge.jobobject import assign_kill_on_close_job
 from bridge.ledger import Ledger
@@ -370,6 +372,7 @@ def resolve_adapters(
     *,
     fake: bool,
     which: Callable[[str], str | None] = shutil.which,
+    data_dir: Path | None = None,
 ) -> tuple[dict[str, Adapter], dict[str, str]]:
     """Build registered adapters and map any missing harnesses to their reason."""
     if fake:
@@ -389,6 +392,13 @@ def resolve_adapters(
         adapters["agy"] = AgyAdapter(argv=[agy_path, "acp"])
     else:
         unavailable["agy"] = "Antigravity CLI ('agy') was not found on PATH."
+
+    # opencode is optional: absent means absent everywhere (never listed as unavailable).
+    opencode_path = which("opencode")
+    if opencode_path:
+        adapters["opencode"] = OpencodeAdapter(
+            resolve_opencode_argv(opencode_path), data_dir=data_dir
+        )
 
     return adapters, unavailable
 
@@ -570,7 +580,7 @@ def main(argv: list[str] | None = None) -> int:
         if stderr_redirect is not None:
             print(f"bridge: started (data_dir={data_path})", file=sys.stderr, flush=True)
 
-        adapters, unavailable = resolve_adapters(fake=args.fake)
+        adapters, unavailable = resolve_adapters(fake=args.fake, data_dir=data_path)
         for harness_name, reason in unavailable.items():
             print(
                 f"bridge: harness '{harness_name}' unavailable: {reason}",

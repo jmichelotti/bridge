@@ -294,37 +294,40 @@ class Manager:
         for s in self._sessions.values():
             adapter = self._adapters.get(s.harness)
             caps = adapter.capabilities() if adapter is not None else None
+            is_opencode = False
             if self._ledger is not None:
-                totals = self._ledger.session_totals(s.session_id)
+                is_opencode = s.harness == "opencode" and adapter is not None
+                totals = self._ledger.session_totals(s.session_id, with_quota=is_opencode)
                 session_dollars = totals["dollars"]
                 session_unknown = totals["unknown_turns"]
             else:
                 session_dollars = None
                 session_unknown = 0
-            result.append(
-                {
-                    "session_id": s.session_id,
-                    "folder": str(s.folder),
-                    "harness": s.harness,
-                    "title": s.title,
-                    "state": s.state,
-                    "incarnation": s.incarnation,
-                    "needs_you": s.state == "waiting",
-                    "unseen_done": s.unseen_done,
-                    "model": s.options.get("model", ""),
-                    "effort": s.options.get("effort", ""),
-                    "git_branch": self._git_cache.peek(s.folder),
-                    "session_dollars": session_dollars,
-                    "session_unknown_turns": session_unknown,
-                    "parent_session_id": s.parent_session_id,
-                    "blueprint": copy.deepcopy(s.blueprint) if isinstance(s.blueprint, dict) else None,
-                    "approval": s.approval,
-                    "app_rules": caps.app_rules if caps is not None else False,
-                    "deny_note": caps.deny_note if caps is not None else False,
-                    "created_at": s.created_at,
-                    "last_active_at": s.last_active_at,
-                }
-            )
+            item = {
+                "session_id": s.session_id,
+                "folder": str(s.folder),
+                "harness": s.harness,
+                "title": s.title,
+                "state": s.state,
+                "incarnation": s.incarnation,
+                "needs_you": s.state == "waiting",
+                "unseen_done": s.unseen_done,
+                "model": s.options.get("model", ""),
+                "effort": s.options.get("effort", ""),
+                "git_branch": self._git_cache.peek(s.folder),
+                "session_dollars": session_dollars,
+                "session_unknown_turns": session_unknown,
+                "parent_session_id": s.parent_session_id,
+                "blueprint": copy.deepcopy(s.blueprint) if isinstance(s.blueprint, dict) else None,
+                "approval": s.approval,
+                "app_rules": caps.app_rules if caps is not None else False,
+                "deny_note": caps.deny_note if caps is not None else False,
+                "created_at": s.created_at,
+                "last_active_at": s.last_active_at,
+            }
+            if is_opencode:
+                item["session_quota_dollars"] = totals["quota_dollars"]
+            result.append(item)
         result.sort(
             key=lambda item: (
                 -(
@@ -363,6 +366,12 @@ class Manager:
                 opts = event.data.get("options", [])
                 if isinstance(opts, list):
                     captured[:] = list(opts)
+
+        hook = getattr(adapter, "probe_options", None)
+        if callable(hook):
+            captured[:] = list(await hook(probe_dir))
+            self._record_options(harness, captured)
+            return list(captured)
 
         adapter_session = await adapter.open(probe_dir, {}, None, _capture)
         try:

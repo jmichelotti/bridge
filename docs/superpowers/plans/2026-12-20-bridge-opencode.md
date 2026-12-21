@@ -348,7 +348,7 @@ Permissions:
   - `usage` passes `with_quota=quota` to `totals`.
   - `usage_summary` passes `with_quota=quota` to its `today` and `month` `range_totals` calls, and adds `month_by_harness["opencode"] = ledger.range_totals(month_ts, harness="opencode", with_quota=True)` only when `quota`.
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - `test_resolve_adapters_opencode_present`: `paths` with all three → `"opencode"` registered and `unavailable == {}`.
   - `test_resolve_adapters_opencode_absent_never_unavailable`: claude + agy only → keys `{"claude", "agy"}`; `"opencode"` is not in `unavailable`.
   - `test_resolve_adapters_opencode_shim_argv`.
@@ -362,8 +362,8 @@ Permissions:
     - `"opencode"` occurs nowhere in `json.dumps` of any reply.
   - `test_usage_summary_with_opencode_has_quota`: an opencode subscription row → `month_by_harness.opencode.quota_dollars`, while `month.dollars` excludes it.
   - `test_retained_opencode_session_without_adapter` (Review Focus 3): a stored session with harness `opencode`, adapter absent → listed by `summaries()` (no `session_quota_dollars`); resuming it raises the existing "not available" `Refused`; `usage_summary` still succeeds.
-- [ ] **Step 2:** run → FAIL. **Step 3:** implement. **Step 4:** `uv run pytest tests/test_app.py tests/test_manager.py tests/test_server.py -q` → pass, existing tests untouched.
-- [ ] **Step 5: Commit** `Register opencode only when on PATH; opt-in quota fields (ON-024)`.
+- [x] **Step 2:** run → FAIL. **Step 3:** implement. **Step 4:** `uv run pytest tests/test_app.py tests/test_manager.py tests/test_server.py -q` → pass, existing tests untouched.
+- [x] **Step 5: Commit** `Register opencode only when on PATH; opt-in quota fields (ON-024)`.
 
 **Milestone 2 boundary:** `uv run pytest -q`; one small live smoke run (`uv run bridge` → New session → opencode → "say hi"), with its result recorded (no stop).
 

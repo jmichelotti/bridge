@@ -393,7 +393,8 @@ def build_app(
             if op == "usage":
                 since = float(msg.get("since", 0.0))
                 group_by = str(msg["group_by"])
-                return {"rows": ledger.totals(since, group_by)}, None
+                quota = "opencode" in manager.adapters
+                return {"rows": ledger.totals(since, group_by, with_quota=quota)}, None
 
             if op == "usage_summary":
                 now = datetime.now()
@@ -450,14 +451,20 @@ def build_app(
                     "external_turns": int(ext_claude["turns"]),
                 }
                 agy_month = ledger.range_totals(month_ts, harness="agy")
+                quota = "opencode" in manager.adapters
+                month_by_harness: dict[str, Any] = {
+                    "claude": claude_month,
+                    "agy": agy_month,
+                }
+                if quota:
+                    month_by_harness["opencode"] = ledger.range_totals(
+                        month_ts, harness="opencode", with_quota=True
+                    )
 
                 return {
-                    "today": ledger.range_totals(today_ts),
-                    "month": ledger.range_totals(month_ts),
-                    "month_by_harness": {
-                        "claude": claude_month,
-                        "agy": agy_month,
-                    },
+                    "today": ledger.range_totals(today_ts, with_quota=quota),
+                    "month": ledger.range_totals(month_ts, with_quota=quota),
+                    "month_by_harness": month_by_harness,
                     "monthly_spend_cap": settings.get("monthly_spend_cap"),
                 }, None
 

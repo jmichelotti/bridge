@@ -325,3 +325,28 @@ def test_recover_after_restart_derives_true_last_active_ignoring_stop_lost_and_t
         ]
 
     asyncio.run(run())
+
+
+def test_probe_uses_probe_options_hook(tmp_path):
+    async def run():
+        opened = False
+        seen_dirs = []
+
+        class HookAdapter(FakeAdapter):
+            async def open(self, folder, options, resume_id, emit):
+                nonlocal opened
+                opened = True
+                return await super().open(folder, options, resume_id, emit)
+
+            async def probe_options(self, folder):
+                seen_dirs.append(folder)
+                return [{"name": "model", "choices": [{"value": "m1", "label": "M1"}]}]
+
+        mgr = _make_manager(tmp_path, HookAdapter(name="hooked"))
+        opts = await mgr.probe("hooked")
+        assert opts == [{"name": "model", "choices": [{"value": "m1", "label": "M1"}]}]
+        assert mgr.cached_options("hooked") == opts
+        assert opened is False
+        assert seen_dirs == [tmp_path / "app" / "probe"]
+
+    asyncio.run(run())

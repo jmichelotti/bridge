@@ -1023,3 +1023,204 @@ def test_backlog_launch_link_session_end_to_end_with_fake_adapter(tmp_path):
         await manager.stop_all()
 
     asyncio.run(run())
+
+
+SUMMARY_KEYS_TODAY = {
+    "session_id", "folder", "harness", "title", "state", "incarnation", "needs_you",
+    "unseen_done", "model", "effort", "git_branch", "session_dollars",
+    "session_unknown_turns", "parent_session_id", "blueprint", "approval", "app_rules",
+    "deny_note", "created_at", "last_active_at",
+}
+USAGE_ROW_KEYS_TODAY = {
+    "key", "input", "output", "cache_read", "cache_write", "thinking",
+    "dollars", "unknown_turns", "turns",
+}
+
+
+def _opencode_gui(tmp_path: Path) -> Path:
+    gui_dir = tmp_path / "gui"
+    gui_dir.mkdir(parents=True, exist_ok=True)
+    (gui_dir / "index.html").write_text("<html></html>", encoding="utf-8")
+    return gui_dir
+
+
+def test_replies_identical_without_opencode(tmp_path):
+    import json
+    import time
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        data_dir = tmp_path / "app"
+        gui_dir = _opencode_gui(tmp_path)
+        hooks = Hooks()
+        ledger = Ledger(data_dir / "ledger.sqlite", PRICES)
+        now = time.time()
+        ledger.record(
+            "s-claude", str(repo), "claude", "high",
+            {"model": "claude-opus-5-5", "input": 10, "output": 5, "dollars": 1.25,
+             "dollars_source": "reported"},
+            now,
+        )
+        ledger.record(
+            "s-agy", str(repo), "agy", "low",
+            {"model": "gemini-4-neon", "input": 1_000_000, "output": 0, "dollars": None,
+             "dollars_source": "unknown"},
+            now,
+        )
+        adapters = {"claude": FakeAdapter(name="claude"), "agy": FakeAdapter(name="agy")}
+        manager = make_manager(data_dir, adapters, ledger, hooks)
+        sess = await manager.create(repo, "claude", {})
+        ledger.record(
+            sess.session_id, str(repo), "claude", "high",
+            {"model": "claude-opus-5-5", "input": 1, "output": 1, "dollars": 0.5,
+             "dollars_source": "reported"},
+            now,
+        )
+        app = build_app(
+            manager, ledger, hooks, "secret-token", gui_dir, data_dir,
+            claude_dir=tmp_path / "claude_home",
+        )
+        replies = []
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                r_h, _ = await _ws_call(ws, "harnesses", "1")
+                r_l, _ = await _ws_call(ws, "list", "2")
+                r_u, _ = await _ws_call(ws, "usage", "3", since=0.0, group_by="harness")
+                r_s, _ = await _ws_call(ws, "usage_summary", "4")
+                replies = [r_h, r_l, r_u, r_s]
+                for r in replies:
+                    assert r["ok"] is True
+                assert set(r_h["result"]["harnesses"]) == {"claude", "agy"}
+                assert r_h["result"]["unavailable"] == {}
+                assert r_l["result"]["sessions"]
+                for item in r_l["result"]["sessions"]:
+                    assert set(item) == SUMMARY_KEYS_TODAY
+                rows = {row["key"]: row for row in r_u["result"]["rows"]}
+                assert set(rows) == {"claude", "agy"}
+                for row in rows.values():
+                    assert set(row) == USAGE_ROW_KEYS_TODAY
+                assert rows["claude"]["dollars"] == pytest.approx(1.75)
+                assert rows["agy"]["dollars"] == pytest.approx(3.0)
+                summary = r_s["result"]
+                for part in ("today", "month"):
+                    assert set(summary[part]) == {"dollars", "unknown_turns", "turns"}
+                    assert summary[part]["dollars"] == pytest.approx(4.75)
+                assert set(summary["month_by_harness"]) == {"claude", "agy"}
+        for r in replies:
+            assert "opencode" not in json.dumps(r)
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_usage_summary_with_opencode_has_quota(tmp_path):
+    import time
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        data_dir = tmp_path / "app"
+        gui_dir = _opencode_gui(tmp_path)
+        hooks = Hooks()
+        ledger = Ledger(data_dir / "ledger.sqlite", PRICES)
+        now = time.time()
+        ledger.record(
+            "s-claude", str(repo), "claude", "high",
+            {"model": "claude-opus-5-5", "input": 10, "output": 5, "dollars": 1.25,
+             "dollars_source": "reported"},
+            now,
+        )
+        ledger.record(
+            "s-oc", str(repo), "opencode", "low",
+            {"model": "opencode-go/deepseek-v4.1-flash", "dollars": 0.07,
+             "dollars_source": "subscription"},
+            now,
+        )
+        adapters = {"claude": FakeAdapter(name="claude"), "opencode": FakeAdapter(name="opencode")}
+        manager = make_manager(data_dir, adapters, ledger, hooks)
+        app = build_app(
+            manager, ledger, hooks, "secret-token", gui_dir, data_dir,
+            claude_dir=tmp_path / "claude_home",
+        )
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                r_s, _ = await _ws_call(ws, "usage_summary", "1")
+                res = r_s["result"]
+                oc = res["month_by_harness"]["opencode"]
+                assert oc["quota_dollars"] == pytest.approx(0.07)
+                assert oc["dollars"] is None
+                assert res["month"]["dollars"] == pytest.approx(1.25)
+                assert res["month"]["quota_dollars"] == pytest.approx(0.07)
+                r_u, _ = await _ws_call(ws, "usage", "2", since=0.0, group_by="harness")
+                oc_row = {r["key"]: r for r in r_u["result"]["rows"]}["opencode"]
+                assert oc_row["quota_dollars"] == pytest.approx(0.07)
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_retained_opencode_session_without_adapter(tmp_path):
+    import time
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        data_dir = tmp_path / "app"
+        gui_dir = _opencode_gui(tmp_path)
+        hooks = Hooks()
+        ledger = Ledger(data_dir / "ledger.sqlite", PRICES)
+        first = make_manager(data_dir, {"opencode": FakeAdapter(name="opencode")}, ledger, hooks)
+        sess = await first.create(repo, "opencode", {})
+        sid = sess.session_id
+        ledger.record(
+            sid, str(repo), "opencode", "low",
+            {"model": "opencode-go/x", "dollars": 0.07, "dollars_source": "subscription"},
+            time.time(),
+        )
+        await first.stop_all()
+
+        manager = make_manager(data_dir, {"claude": FakeAdapter(name="claude")}, ledger, hooks)
+        await manager.recover_after_restart()
+        listed = manager.summaries()
+        assert [s["session_id"] for s in listed] == [sid]
+        assert listed[0]["harness"] == "opencode"
+        assert "session_quota_dollars" not in listed[0]
+        with pytest.raises(Exception) as exc:
+            await manager.resume(sid)
+        assert "not available" in str(exc.value)
+
+        app = build_app(manager, ledger, hooks, "secret-token", gui_dir, data_dir,
+                        claude_dir=tmp_path / "claude_home")
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                r_s, _ = await _ws_call(ws, "usage_summary", "1")
+                assert r_s["ok"] is True
+                assert "opencode" not in r_s["result"]["month_by_harness"]
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_opencode_session_summary_has_quota(tmp_path):
+    import time
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        data_dir = tmp_path / "app"
+        hooks = Hooks()
+        ledger = Ledger(data_dir / "ledger.sqlite", PRICES)
+        manager = make_manager(data_dir, {"opencode": FakeAdapter(name="opencode")}, ledger, hooks)
+        sess = await manager.create(repo, "opencode", {})
+        ledger.record(
+            sess.session_id, str(repo), "opencode", "low",
+            {"model": "opencode-go/x", "dollars": 0.07, "dollars_source": "subscription"},
+            time.time(),
+        )
+        item = manager.summaries()[0]
+        assert item["session_quota_dollars"] == pytest.approx(0.07)
+        assert item["session_dollars"] is None
+        await manager.stop_all()
+
+    asyncio.run(run())

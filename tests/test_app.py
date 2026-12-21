@@ -306,3 +306,49 @@ def test_main_sets_app_id_before_gui_initialization(monkeypatch, tmp_path):
     assert "app_id" in order
     assert "webview_env" in order
     assert order.index("app_id") < order.index("webview_env")
+
+
+def test_resolve_adapters_opencode_present():
+    from bridge.adapters.opencode import OpencodeAdapter
+
+    paths = {
+        "claude": r"C:\bin\claude.exe",
+        "agy": r"C:\bin\agy.exe",
+        "opencode": r"C:\bin\opencode.exe",
+    }
+    adapters, unavailable = resolve_adapters(fake=False, which=paths.get)
+    assert set(adapters.keys()) == {"claude", "agy", "opencode"}
+    assert isinstance(adapters["opencode"], OpencodeAdapter)
+    assert unavailable == {}
+
+
+def test_resolve_adapters_opencode_absent_never_unavailable():
+    paths = {"claude": r"C:\bin\claude.exe", "agy": r"C:\bin\agy.exe"}
+    adapters, unavailable = resolve_adapters(fake=False, which=paths.get)
+    assert set(adapters.keys()) == {"claude", "agy"}
+    assert "opencode" not in unavailable
+    adapters, unavailable = resolve_adapters(fake=False, which=lambda _name: None)
+    assert "opencode" not in adapters and "opencode" not in unavailable
+
+
+def test_resolve_adapters_opencode_shim_argv(tmp_path):
+    shim_dir = tmp_path / "npm"
+    real = shim_dir / "node_modules" / "opencode-ai" / "bin"
+    real.mkdir(parents=True)
+    exe = real / "opencode.exe"
+    exe.write_bytes(b"")
+    shim = shim_dir / "opencode.cmd"
+    shim.write_text("@echo off\n", encoding="utf-8")
+    paths = {"opencode": str(shim)}
+    adapters, _unavailable = resolve_adapters(
+        fake=False, which=paths.get, data_dir=tmp_path / "data"
+    )
+    argv = adapters["opencode"]._argv
+    assert argv == [str(exe), "acp"]
+
+
+def test_resolve_adapters_fake_ignores_opencode():
+    adapters, unavailable = resolve_adapters(
+        fake=True, which=lambda _n: r"C:\bin\opencode.exe"
+    )
+    assert list(adapters) == ["fake"] and unavailable == {}
