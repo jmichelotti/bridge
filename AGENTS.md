@@ -103,6 +103,7 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   results as run, anything skipped or changed. The operator has the milestone reviewed before
   the next one starts.
 - Report honestly: if a test fails or a step was skipped, say so with the output.
+- Test UI changes in the real window with `bridge.testkit` (sandboxed, off-screen, `--fake` unless the operator says yes to a real harness): assert on page text, wire records and geometry, use screenshots only to look, and run `uv run pytest -m e2e` before committing a UI change and at each milestone. Quick look: `uv run python -m bridge.testkit look --send "hi"`.
 
 ## Commits
 

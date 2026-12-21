@@ -68,8 +68,10 @@ async def _look(args: argparse.Namespace, out: Path) -> dict:
                 # A real draft picks the first available harness; ask for Claude.
                 await _choose_harness(app, "claude")
             target = folders[0] if folders else app.paths.work
-            session, turn_id = await app.send(args.send, folder=target)
             wait = _REAL_TURN_TIMEOUT if args.real else _FAKE_TURN_TIMEOUT
+            # A real harness can take well over send's default 10 s to create
+            # its session before Bridge records the user message.
+            session, turn_id = await app.send(args.send, folder=target, timeout=wait)
             ended = await app.wait_turn_done(turn_id, timeout=wait)
             turn = {"session": session, "turn_id": turn_id, "ended": ended}
         out.mkdir(parents=True, exist_ok=True)

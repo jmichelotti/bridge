@@ -453,7 +453,7 @@ def test_restart_shows_history(app, run): ...
 - Create: `tests/e2e/test_acceptance_desktop.py` (marker `e2e_acceptance`)
 - Modify: `AGENTS.md`, `docs/notes/operator-notes.md` (ON-025 agent notes and status only; never the verbatim text), this plan
 
-- [ ] **Step 1: Write the desktop acceptance test**
+- [x] **Step 1: Write the desktop acceptance test**
 
 ```python
 def test_offscreen_sandbox_never_takes_foreground(run): ...
@@ -464,16 +464,115 @@ def test_offscreen_sandbox_never_takes_foreground(run): ...
     # (or the recorded limitation) and its AppUserModelID is "Bridge.Test"
 ```
 
-- [ ] **Step 2: Run** `uv run pytest -m e2e_acceptance tests/e2e/test_acceptance_desktop.py -q` → PASS (fix within the plan if not).
+- [x] **Step 2: Run** `uv run pytest -m e2e_acceptance tests/e2e/test_acceptance_desktop.py -q` → PASS (fix within the plan if not).
 
-- [ ] **Step 3: AGENTS.md** — add under "How to work", exactly:
+- [x] **Step 3: AGENTS.md** — add under "How to work", exactly:
 
   `- Test UI changes in the real window with `bridge.testkit` (sandboxed, off-screen, `--fake` unless the operator says yes to a real harness): assert on page text, wire records and geometry, use screenshots only to look, and run `uv run pytest -m e2e` before committing a UI change and at each milestone. Quick look: `uv run python -m bridge.testkit look --send "hi"`.`
 
-- [ ] **Step 4: End-to-end proof (fake)** — run `uv run python -m bridge.testkit look --send long`, open the screenshot it wrote, and confirm it shows the streamed reply; run `uv run pytest -m "e2e or e2e_acceptance" -q` and record the counts and wall time here.
+- [x] **Step 4: End-to-end proof (fake)** — run `uv run python -m bridge.testkit look --send long`, open the screenshot it wrote, and confirm it shows the streamed reply; run `uv run pytest -m "e2e or e2e_acceptance" -q` and record the counts and wall time here.
 
-- [ ] **Step 5: Gate — one real harness turn.** Only with the operator's yes: `uv run python -m bridge.testkit look --real --folder <scratch repo outside this repo> --send "Reply with the single word hi."` — 1 Claude turn at the session default model, about 1–3K tokens. Confirm the turn's `ended` is `normal`, the screenshot shows the reply, and no process is left. Skip this step without a yes and say so in the report.
+- [x] **Step 5: Gate — one real harness turn.** Only with the operator's yes: `uv run python -m bridge.testkit look --real --folder <scratch repo outside this repo> --send "Reply with the single word hi."` — 1 Claude turn at the session default model, about 1–3K tokens. Confirm the turn's `ended` is `normal`, the screenshot shows the reply, and no process is left. Skip this step without a yes and say so in the report.
 
-- [ ] **Step 6: Acceptance record** — write here: Task 1 Step 5 taskbar result, Task 6 Step 6 environment check, this task's results, and the Windows 11 instruction for the operator's work machine: `uv run pytest -m "e2e or e2e_acceptance" -q` (expected: all pass; report any failure).
+- [x] **Step 6: Acceptance record** — write here: Task 1 Step 5 taskbar result, Task 6 Step 6 environment check, this task's results, and the Windows 11 instruction for the operator's work machine: `uv run pytest -m "e2e or e2e_acceptance" -q` (expected: all pass; report any failure).
 
-- [ ] **Step 7: Notes, suite, commit.** ON-025 agent notes: commits, results, `done` only once Steps 1–4 passed (Windows 11 pending is noted, not blocking). `uv run pytest -q` (known deselects). Commit `"Document and verify sandbox UI testing (ON-025)"`. Report to the operator; push only after their sign-off.
+- [x] **Step 7: Notes, suite, commit.** ON-025 agent notes: commits, results, `done` only once Steps 1–4 passed (Windows 11 pending is noted, not blocking). `uv run pytest -q` (known deselects). Commit `"Document and verify sandbox UI testing (ON-025)"`. Report to the operator; push only after their sign-off.
+
+#### Task 11 acceptance record (2026-12-21)
+
+Windows 10 Pro 19045, Python 3.12 (uv), pywebview 6.2.1 (WinForms + WebView2), pythonnet 3.2.1,
+WebView2 runtime 159.0.4402.72, `--fake` unless stated.
+
+**Task 1 Step 5, taskbar (the `--offscreen` flag, checked before the desktop change).** The
+foreground window was the same before and after launch (sampled, not continuously); the
+screenshot showed the normal UI; extended style `0x08010180` (`WS_EX_TOOLWINDOW` set,
+`WS_EX_APPWINDOW` clear, window unowned), so no taskbar button by style (not seen directly);
+window rect at `-21845,-21845`, 1360x860 (pywebview's DPI scaling of the requested `-32000`;
+ruling R2: "off-screen" means x and y <= -20000 and off every monitor); `WM_CLOSE` gave exit 0
+and left nothing. `WS_EX_TOOLWINDOW` is kept: no limitation to record.
+
+**Task 6 Step 6, environment.** After the window was shown, the Bridge interpreter's own
+environment held `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--disable-renderer-accessibility` (the
+debugging switch gone) while the port still answered `/json/version` (Edg/159.0.4402.72). A
+scratch root containing `a b é` worked, and Bridge wrote its stderr log under `CREATE_NO_WINDOW`.
+
+**The foreground finding and the operator's ruling.** The first version of the desktop test
+found that the off-screen window **took the foreground** whenever Windows' foreground lock let
+a background process do so (the operator idle beyond the lock time-out, default 200 s): 4 of 4
+runs, held through the permission request and the typing until close. While the operator was
+typing the lock protected them (2 of 2). The steal happens inside pywebview's
+`BrowserForm.__init__`, before `Show()`. A scratch spike showed that giving the foreground back
+on activation still left a 16.8 ms steal, and that a desktop of the sandbox's own stops it
+completely. The operator ruled on 2026-12-21: "Own desktop (Recommended)". Built in `0f2a5c4`:
+an off-screen sandbox starts Bridge on a hidden desktop of its own (`CreateDesktopW` +
+`STARTUPINFO.lpDesktop`), `post_close` finds its windows with `EnumDesktopWindows`, and the
+desktop is closed once the job is empty, on every exit path (`restart()` reuses it). Found while
+building it: `CreateDesktopW` fails with error 8 ("not enough memory") unless its access mask
+holds `DESKTOP_CREATEWINDOW`; `DESKTOP_READOBJECTS | DESKTOP_CREATEWINDOW` is enough. The spec
+is amended to match.
+
+**Desktop acceptance (`tests/e2e/test_acceptance_desktop.py`, Steps 1-2).** Three standalone
+runs, all passed:
+
+| Run | Form | Samples | Foreground windows seen | Looks at the operator's desktop |
+|---|---|---|---|---|
+| 1 | operator active (`SetForegroundWindow` refused; the operator's console stayed in front) | 147 | the console only | 277 |
+| 2 | strict (the stand-in came to the front by itself: operator idle) | 150 | the stand-in only | 267 |
+| 3 | strict (same) | 144 | the stand-in only | 259 |
+
+In every run: no sample was a window of an off-screen sandbox process; no window of an
+off-screen sandbox process, visible or hidden, was ever on the operator's desktop; the off-screen
+form was on its own `bridge-sandbox-*` desktop (with two IME windows of the same process,
+`UAC Input Indicator` and `UAC_InputIndicatorOverlayWnd`), extended style `0x8010180`, rect
+`(-21845, -21845, -20485, -20985)`, on no monitor; its property-store AppUserModelID read none
+(not `Bridge.Desktop`), while the stand-in's read `Bridge.Desktop`, which shows the reader works
+(ruling R9; the process-level `Bridge.Test` is covered by
+`tests/test_app.py::test_main_offscreen_uses_test_app_id_and_no_flash_hook`); the second
+sandbox's desktop was gone after its close and the third's after its driver was hard-killed
+mid-launch, with every process of both gone. Sensitivity (breaks not committed): spawning the
+off-screen tree on the operator's own desktop failed the test with the operator active (30+
+windows of off-screen sandbox processes found on the operator's desktop); not creating the
+desktop at all failed it at once.
+
+**End-to-end proof (Step 4).** `look --send long`: exit 0 in 9.2 s, turn `ended == "normal"`,
+`errors.json` `[]`; the screenshot (opened) shows the `long` prompt and the streamed reply
+"chunk 1 ... chunk 40" with Done · New, rendered on the hidden desktop.
+- `uv run pytest -m e2e -q`: **8 passed in 16.00 s** (16.8 s wall; budget 45 s).
+- `uv run pytest -m "e2e or e2e_acceptance" -q`: **27 passed in 90.14 s** (90.9 s wall).
+- `uv run pytest -q` (the two known Windows 10 hangs deselected): **515 passed, 29 deselected
+  in 28.06 s** (the 29 are the 2 hangs and the 27 e2e tests).
+- Before the desktop change, for comparison: `-m e2e` 8 passed in 15.60 s; `-m e2e_acceptance`
+  19 passed in 78.66 s.
+
+**Real harness turns (Step 5, the operator's yes; a scratch git repo outside this repo).**
+- First attempt: failed in the driver, not in Claude. `look` sent with `send`'s default 10 s
+  timeout, and a real Claude session takes longer than that to be created; no session was
+  created and no prompt reached Claude. Fixed test-first: `look` gives the send the turn's
+  timeout (120 s real, 30 s fake).
+- Turn 1 (off-screen coordinates, before the desktop change): `ended == "normal"`, reply "hi",
+  29.6 s wall, session $0.15, context 43.2k of 400k, title "Single word greeting", no process
+  left.
+- Turn 2 (the final configuration, Bridge on its own desktop): `ended == "normal"`, reply "hi",
+  27.1 s wall, session $0.12, context 43.2k of 400k, title "Single word greeting", page errors
+  `[]`, the scratch repo unchanged, no process and no sandbox desktop left.
+- Tokens: about **43K of context per real turn, not the 1–3K estimated above**, because a real
+  session loads the user's Claude configuration and instructions. Size future gates by that.
+- Not sandboxed, as the spec says: a real session uses the user's real Claude account and
+  configuration, its transcript lands in the user's Claude projects folder, and the statusline's
+  month-to-date Claude figure is the real one.
+
+**Incidents during the build.**
+- Task 7: a red test run with the stub not yet written opened a real native folder dialog on
+  the operator's desktop (closed with the sandbox). The page stubs now replace every native
+  dialog; an off-screen sandbox's dialogs would now open on its hidden desktop, where nobody can
+  answer them.
+- Task 9: an implementer deleted every `bridge-sandbox-*` folder in the temp folder with a glob,
+  meant for its own kept roots. Scratch roots are deleted only by exact path.
+- Task 11: the foreground finding above, and the real turn's first attempt above.
+
+**Known limits.** On a hidden desktop Chromium animates at 30–33 frames/s, not 60 (spike;
+streaming and screenshots were unaffected). Each sandbox takes some of the session's desktop
+heap: a handful in parallel is fine, many dozens might exhaust it (unverified).
+
+**Windows 11 (not checked here).** On the operator's work machine run
+`uv run pytest -m "e2e or e2e_acceptance" -q`. Expected: all pass; report any failure.
