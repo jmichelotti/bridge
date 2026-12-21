@@ -1,6 +1,7 @@
 # Bridge: agents test UI changes in the real window (ON-025)
 
-Date: 2026-12-21. Status: **approved** by the operator on 2026-12-21. Round table
+Date: 2026-12-21. Status: **approved** by the operator on 2026-12-21; **amended 2026-12-21 after
+Task 11: own desktop, operator's ruling** (ON-025: "Own desktop (Recommended)"). Round table
 `round-table/2026-12-21-sandbox-ui-testing/` (codex-a, gpt-6-astra, effort medium) closed on
 2026-12-21 by operator ruling: the fixes for the sustained objections O1, O2 and the new O9 were
 accepted as written here, without a further round. Operator request, follow-ups and choices: `docs/notes/operator-notes.md`
@@ -22,7 +23,8 @@ on their desktop.
 2. A small opt-in end-to-end test suite that launches the real window with the fake adapter and
    catches bugs the current suite cannot (see "End-to-end tests").
 3. A Bridge launch flag that keeps test windows off-screen and unfocused (operator's choice,
-   2026-12-21).
+   2026-12-21), with the driver starting off-screen sandboxes on a hidden desktop of their own
+   (amended after Task 11, operator's ruling).
 4. One AGENTS.md line telling agents to test UI changes this way.
 
 ## Non-goals
@@ -78,6 +80,7 @@ Python 3.12, Bridge at `bdc05e6`, `--fake`, scratch data folder. Scripts in
 | **Contradiction found in Task 11 (build, 2026-12-21):** `--offscreen` + `focus=False`, foreground sampled every 50 ms | The off-screen window **takes the foreground** whenever Windows' foreground lock allows a background process to (user idle beyond the lock time-out, default 200 s): 4 of 4 runs, held through a permission request and typing until close, so it would receive the operator's keystrokes. While the operator is typing, the lock protects them (2 of 2 runs passed). The steal happens inside pywebview's `BrowserForm.__init__`, before `Show()`; `SW_SHOWNOACTIVATE`, skipping pywebview's `Focus()` and disabling the window did not stop it. The earlier "unchanged" row sampled only before and after. Windows 10 Pro 19045, pywebview 6.2.1, pythonnet 3.2.1, WebView2 159.0.4402.72. |
 | Giving the foreground back on activation (scratch probe) | Still stolen, handed back after 16.8 ms. |
 | Own desktop: `CreateDesktopW` + `STARTUPINFO.lpDesktop` (scratch probe, user idle 855–874 s) | Ready 2.3–2.5 s; screenshot correct (0.15 s); CDP click, `insertText`, Enter, a `perm` Allow and a `long` turn (2.4 s) all work; rAF 30–33/s; the input desktop's foreground never changed; no window on the operator's desktop (no taskbar button). Graceful close needs `EnumDesktopWindows(hdesk)` (`EnumWindows` sees nothing there): exit 0 in 2.4–3.1 s, then `TerminateJobObject`; the desktop is gone after `CloseDesktop`. |
+| Own desktop, built into the driver (Task 11, after the ruling) | `CreateDesktopW` refuses (error 8, "not enough memory") unless its access mask holds `DESKTOP_CREATEWINDOW`; `DESKTOP_READOBJECTS \| DESKTOP_CREATEWINDOW` is enough. The desktop acceptance test passed in its strict form with the operator idle (2 of 2 runs: every 50 ms sample was the stand-in) and with the operator active (1 of 1), and found no window of an off-screen sandbox on the operator's desktop in any run. With the tree spawned on the operator's own desktop instead, the same test found 30+ such windows and failed. |
 
 Reading the screen, six screenshots (three clean states, three CSS breaks injected over CDP:
 composer over the header, invisible text, squashed sidebar), two questions each ("permission
@@ -121,6 +124,13 @@ taskbar button stays and is listed as a known limitation in the plan's acceptanc
 Because `_set_app_id()` runs before argument parsing today, `main()` parses arguments first. Help
 text says the flag is for automated tests. It opens no debugging port, does not imply `--fake`,
 and is ignored with `--browser`.
+
+*Amended after Task 11 (operator's ruling).* The flag alone does not keep focus away: pywebview's
+form takes the foreground while it is built, whenever Windows' foreground lock allows (the
+operator idle past the lock time-out), and keeps it until it closes. What stops that is the
+driver starting off-screen sandboxes on a hidden desktop of their own (section 2, Launch). The
+flag stays, belt and braces: placement, `Bridge.Test` and the tool-window style still hold, and
+they still matter where a window is shown on the operator's desktop.
 
 **Explicit boot result (O9).** `app.js` sets `window.__bridge.boot` to `{ok: true}` once its
 initial server calls (sessions list, harnesses, settings) have all succeeded, and to
@@ -167,10 +177,24 @@ be inside the scratch root unless `allow_outside=True`.
   `ctypes`), so there is no moment at which the child exists outside the job. If that call fails,
   nothing was created and the launch fails. Driver death closes the job handle, which kills the
   tree.
+- **Own desktop when off-screen (amended after Task 11, operator's ruling):** with
+  `offscreen=True` (the default) the driver starts Bridge on its own desktop. Before spawning it
+  creates a hidden desktop with a unique name (`bridge-sandbox-<hex>`) in its own window station
+  (`CreateDesktopW`, default security, handle not inheritable, access `DESKTOP_READOBJECTS |
+  DESKTOP_CREATEWINDOW` only) and creates the child with `STARTUPINFO.lpDesktop` set to
+  `<station>\<name>`; every descendant inherits it. Windows shows only the input desktop and
+  the driver never switches to this one, so nothing of the sandbox can take the operator's
+  foreground, receive their keystrokes or show a taskbar button, whether they are typing or
+  idle. WebView2 renders there, and CDP screenshots and input work (spike row above). Native
+  dialogs would open there too, where nobody can answer them, so the page stubs stay. The
+  desktop is owned like the other resources: created after the scratch root and before the job,
+  reused by `restart()`, and closed once the job is empty, on every exit path. Driver death
+  closes its handle with the process; the job kills the tree, and the desktop then disappears.
+  `offscreen=False` (`look --on-screen`) stays on the operator's desktop.
 - **Cleanup scope (O2):** cleanup is owned from the first resource acquired (the scratch root,
-  then the job) and runs on every exit path: failure while creating the process, a readiness
-  timeout or failed boot, failure inside the block, a failed `restart()`, and cancellation at any
-  point, including during launch.
+  then the desktop, then the job) and runs on every exit path: failure while creating the
+  desktop or the process, a readiness timeout or failed boot, failure inside the block, a failed
+  `restart()`, and cancellation at any point, including during launch.
 - **Transport (O7):** one receiver task per CDP connection routes responses to their pending
   call by id and every event to subscribers and a bounded buffer; on disconnect all pending calls
   fail at once; every call has a timeout. The driver enables `Runtime`, `Log`, `Network` and
@@ -217,9 +241,11 @@ deadline, then cleanup always runs. Paths go into the re-raised exception's mess
 scratch root is kept.
 
 **Close (O2):** in a `finally` that also runs on cancellation: `WM_CLOSE` to every visible
-top-level window of the child tree, wait up to 15 s for exit, then `TerminateJobObject`, then
-confirm no process of the job is alive (`QueryInformationJobObject` process list) and fail loudly
-if one is. The scratch root is deleted unless `keep=True` or the block failed.
+top-level window of the child tree (on the sandbox's own desktop, found with
+`EnumDesktopWindows`, since `EnumWindows` sees only the caller's desktop), wait up to 15 s for
+exit, then `TerminateJobObject`, then confirm no process of the job is alive
+(`QueryInformationJobObject` process list) and fail loudly if one is, then `CloseDesktop`. The
+scratch root is deleted unless `keep=True` or the block failed.
 
 ### 3. One-shot command: `python -m bridge.testkit look` (O3)
 
@@ -284,7 +310,11 @@ before committing a UI change and at each milestone.
   - not in the way: with a second, on-screen sandbox standing in for the everyday window, the
     foreground window is sampled every 50 ms through launch, a permission request, typing, close
     and a hard kill, and never changes; the test window has no taskbar button (or the limitation
-    is recorded) and does not group with the pinned icon;
+    is recorded) and does not group with the pinned icon. *Amended after Task 11:* whether or
+    not Windows lets the stand-in come to the front (the operator may be busy), no sample is an
+    off-screen sandbox's window, the operator's desktop holds no window of an off-screen sandbox
+    at any point, the test window is on its own desktop, and each sandbox's desktop is gone after
+    its close or hard kill; when the stand-in is in front, every sample is the stand-in;
   - the debugging switch is absent from the environment Bridge passes to a child after the window
     is shown.
   - failure injection (O2): each exit path in "Cleanup scope" (process-creation failure, boot

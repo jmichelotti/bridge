@@ -100,11 +100,11 @@ class _Tracker:
         self.fail_spawn = False
         real_spawn = JobProcess.spawn
 
-        def spawn(argv, *, env, cwd):
+        def spawn(argv, *, env, cwd, desktop=None):
             if self.fail_spawn:
                 raise JobError(5, "CreateProcessW failed: injected")
             self.roots.append(Path(argv[argv.index("--data-dir") + 1]).parent)
-            job = real_spawn(argv, env=env, cwd=cwd)
+            job = real_spawn(argv, env=env, cwd=cwd, desktop=desktop)
             self.jobs.append(job)
             self.sample()
             return job

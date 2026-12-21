@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from bridge.testkit.winjob import JobError, JobProcess
+from bridge.testkit.winjob import Desktop, JobError, JobProcess
 
 _K32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _K32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
@@ -224,3 +224,219 @@ def test_wait_exit_returns_exit_code(tmp_path):
         assert not job.alive()
     finally:
         job.close()
+
+
+# --- a hidden desktop of the sandbox's own --------------------------------
+
+_U32 = ctypes.WinDLL("user32", use_last_error=True)
+_U32.OpenDesktopW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+_U32.OpenDesktopW.restype = wintypes.HANDLE
+_U32.CloseDesktop.argtypes = (wintypes.HANDLE,)
+_U32.CloseDesktop.restype = wintypes.BOOL
+_ENUM = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+_U32.EnumWindows.argtypes = (_ENUM, wintypes.LPARAM)
+_U32.EnumWindows.restype = wintypes.BOOL
+_U32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+_U32.GetWindowThreadProcessId.restype = wintypes.DWORD
+_K32.GetHandleInformation.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+_K32.GetHandleInformation.restype = wintypes.BOOL
+_DESKTOP_READOBJECTS = 0x0001
+_HANDLE_FLAG_INHERIT = 0x1
+
+# Writes the name of the desktop its thread runs on to argv[1], then sleeps.
+_DESKTOP_NAME = (
+    "import ctypes, os, sys, time\n"
+    "from ctypes import wintypes\n"
+    "u = ctypes.WinDLL('user32', use_last_error=True)\n"
+    "k = ctypes.WinDLL('kernel32')\n"
+    "u.GetThreadDesktop.argtypes = (wintypes.DWORD,)\n"
+    "u.GetThreadDesktop.restype = wintypes.HANDLE\n"
+    "u.GetUserObjectInformationW.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,\n"
+    "    wintypes.DWORD, ctypes.POINTER(wintypes.DWORD))\n"
+    "buf = ctypes.create_unicode_buffer(256)\n"
+    "need = wintypes.DWORD()\n"
+    "u.GetUserObjectInformationW(u.GetThreadDesktop(k.GetCurrentThreadId()), 2, buf,\n"
+    "    ctypes.sizeof(buf), ctypes.byref(need))\n"
+    "open(sys.argv[1] + '.tmp', 'w', encoding='utf-8').write(buf.value)\n"
+    "os.replace(sys.argv[1] + '.tmp', sys.argv[1])\n"
+    "time.sleep(60)\n"
+)
+
+# A visible top-level window (placed off-screen, shown without activation)
+# that closes on WM_CLOSE and exits 0; writes its hwnd to argv[1] once shown.
+_WINDOW = r'''
+import ctypes, os, sys
+from ctypes import wintypes
+u = ctypes.WinDLL("user32", use_last_error=True)
+k = ctypes.WinDLL("kernel32", use_last_error=True)
+LRESULT = ctypes.c_ssize_t
+WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+class WNDCLASSW(ctypes.Structure):
+    _fields_ = [("style", wintypes.UINT), ("lpfnWndProc", WNDPROC),
+                ("cbClsExtra", ctypes.c_int), ("cbWndExtra", ctypes.c_int),
+                ("hInstance", wintypes.HINSTANCE), ("hIcon", wintypes.HICON),
+                ("hCursor", wintypes.HANDLE), ("hbrBackground", wintypes.HBRUSH),
+                ("lpszMenuName", wintypes.LPCWSTR), ("lpszClassName", wintypes.LPCWSTR)]
+u.DefWindowProcW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+u.DefWindowProcW.restype = LRESULT
+u.RegisterClassW.argtypes = (ctypes.POINTER(WNDCLASSW),)
+u.RegisterClassW.restype = wintypes.ATOM
+u.CreateWindowExW.argtypes = (wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+    ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND, wintypes.HMENU,
+    wintypes.HINSTANCE, wintypes.LPVOID)
+u.CreateWindowExW.restype = wintypes.HWND
+u.ShowWindow.argtypes = (wintypes.HWND, ctypes.c_int)
+u.DestroyWindow.argtypes = (wintypes.HWND,)
+u.PostQuitMessage.argtypes = (ctypes.c_int,)
+u.GetMessageW.argtypes = (ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT)
+u.GetMessageW.restype = ctypes.c_int
+u.TranslateMessage.argtypes = (ctypes.POINTER(wintypes.MSG),)
+u.DispatchMessageW.argtypes = (ctypes.POINTER(wintypes.MSG),)
+u.DispatchMessageW.restype = LRESULT
+k.GetModuleHandleW.argtypes = (wintypes.LPCWSTR,)
+k.GetModuleHandleW.restype = wintypes.HMODULE
+
+def proc(hwnd, msg, wparam, lparam):
+    if msg == 0x0010:  # WM_CLOSE
+        u.DestroyWindow(hwnd)
+        return 0
+    if msg == 0x0002:  # WM_DESTROY
+        u.PostQuitMessage(0)
+        return 0
+    return u.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+wndproc = WNDPROC(proc)
+wc = WNDCLASSW()
+wc.lpfnWndProc = wndproc
+wc.hInstance = k.GetModuleHandleW(None)
+wc.lpszClassName = "BridgeTestkitProbe"
+assert u.RegisterClassW(ctypes.byref(wc)), ctypes.get_last_error()
+hwnd = u.CreateWindowExW(0, "BridgeTestkitProbe", "probe", 0x00CF0000,
+                         -32000, -32000, 200, 100, None, None, wc.hInstance, None)
+assert hwnd, ctypes.get_last_error()
+u.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
+open(sys.argv[1] + ".tmp", "w").write(str(hwnd))
+os.replace(sys.argv[1] + ".tmp", sys.argv[1])
+msg = wintypes.MSG()
+while u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+    u.TranslateMessage(ctypes.byref(msg))
+    u.DispatchMessageW(ctypes.byref(msg))
+sys.exit(0)
+'''
+
+
+def _desktop_exists(name: str) -> bool:
+    h = _U32.OpenDesktopW(name, 0, False, _DESKTOP_READOBJECTS)
+    if not h:
+        return False
+    _U32.CloseDesktop(h)
+    return True
+
+
+def _windows_here(pids: set[int]) -> list[int]:
+    """Top-level windows of ``pids`` on the caller's (the operator's) desktop."""
+    found: list[int] = []
+
+    def visit(hwnd, _lparam):
+        owner = wintypes.DWORD()
+        _U32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value in pids:
+            found.append(int(hwnd))
+        return True
+
+    _U32.EnumWindows(_ENUM(visit), 0)
+    return found
+
+
+def test_desktop_create_is_unique_private_and_close_is_idempotent():
+    first, second = Desktop.create(), Desktop.create()
+    try:
+        assert first.name.startswith("bridge-sandbox-")
+        assert first.name != second.name
+        station, sep, name = first.path.rpartition("\\")
+        assert sep and station and name == first.name
+        assert _desktop_exists(first.name)
+        flags = wintypes.DWORD()
+        assert _K32.GetHandleInformation(first.handle, ctypes.byref(flags))
+        assert not flags.value & _HANDLE_FLAG_INHERIT
+    finally:
+        first.close()
+        second.close()
+    assert first.closed and second.closed
+    assert not _desktop_exists(first.name)
+    assert not _desktop_exists(second.name)
+    first.close()  # idempotent
+
+
+def test_spawn_on_desktop_runs_inside_job_on_that_desktop(tmp_path):
+    root = _root(tmp_path)
+    out = root / "desktop.txt"
+    desktop = Desktop.create()
+    held = _Held()
+    try:
+        job = JobProcess.spawn(
+            [sys.executable, "-c", _DESKTOP_NAME, str(out)],
+            env=dict(os.environ),
+            cwd=root,
+            desktop=desktop.path,
+        )
+        try:
+            assert _wait_until(out.exists, 10)
+            assert out.read_text(encoding="utf-8") == desktop.name
+            pids = set(job.pids())
+            assert job.pid in pids and len(pids) >= 1
+            for p in pids:
+                held.hold(p)
+            assert _windows_here(pids) == []
+        finally:
+            job.close()
+        assert _wait_until(lambda: not any(held.alive(p) for p in held.handles))
+    finally:
+        held.close()
+        desktop.close()
+    assert _wait_until(lambda: not _desktop_exists(desktop.name))
+
+
+def test_post_close_reaches_a_window_on_the_job_desktop(tmp_path):
+    root = _root(tmp_path)
+    out = root / "hwnd.txt"
+    desktop = Desktop.create()
+    held = _Held()
+    try:
+        job = JobProcess.spawn(
+            [sys.executable, "-c", _WINDOW, str(out)],
+            env=dict(os.environ),
+            cwd=root,
+            desktop=desktop.path,
+        )
+        try:
+            assert _wait_until(out.exists, 10)
+            pids = set(job.pids())
+            for p in pids:
+                held.hold(p)
+            # Not on the operator's desktop: EnumWindows cannot see it there.
+            assert _windows_here(pids) == []
+            assert job.post_close() >= 1
+            assert job.wait_exit(10) == 0
+        finally:
+            job.close()
+        assert _wait_until(lambda: not any(held.alive(p) for p in held.handles))
+        job.close()  # idempotent, the desktop handle included
+    finally:
+        held.close()
+        desktop.close()
+    # The job's handle and the sandbox's are both closed: the desktop is gone.
+    assert _wait_until(lambda: not _desktop_exists(desktop.name))
+
+
+def test_spawn_on_missing_desktop_creates_nothing(tmp_path):
+    desktop = Desktop.create()
+    path = desktop.path
+    desktop.close()
+    with pytest.raises(JobError, match="OpenDesktopW"):
+        JobProcess.spawn(
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            env=dict(os.environ),
+            cwd=tmp_path,
+            desktop=path,
+        )

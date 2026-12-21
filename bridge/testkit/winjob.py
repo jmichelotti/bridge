@@ -4,11 +4,18 @@ The job is created first and the main process is created *into* it
 (PROC_THREAD_ATTRIBUTE_JOB_LIST), so no descendant can ever exist outside
 it. Closing the last handle to the job, including by the driver dying
 without cleanup, kills the whole tree. No breakaway flag is set.
+
+A tree can be started on a hidden ``Desktop`` of its own (``spawn(...,
+desktop=d.path)``): its windows then never reach the operator's desktop,
+so they cannot take the foreground or show a taskbar button, whether the
+operator is typing or idle. The desktop object disappears once its last
+handle is closed and no process runs on it.
 """
 
 from __future__ import annotations
 
 import ctypes
+import secrets
 import subprocess
 from collections.abc import Mapping
 from ctypes import wintypes
@@ -20,7 +27,7 @@ from bridge.jobobject import (
     _JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
 )
 
-__all__ = ["JobError", "JobProcess"]
+__all__ = ["Desktop", "JobError", "JobProcess"]
 
 _PROC_THREAD_ATTRIBUTE_JOB_LIST = 0x0002000D
 _EXTENDED_STARTUPINFO_PRESENT = 0x00080000
@@ -33,6 +40,14 @@ _WAIT_OBJECT_0 = 0
 _WAIT_TIMEOUT = 258
 _WM_CLOSE = 0x0010
 _CONSOLE_CLASS = "ConsoleWindowClass"
+_UOI_NAME = 2
+# Enough to enumerate the desktop's windows (EnumDesktopWindows). Processes
+# started on it are the same user, so the desktop's default security (from
+# this process's token) lets them run there whatever this handle may do.
+_DESKTOP_READOBJECTS = 0x0001
+# CreateDesktopW fails with ERROR_NOT_ENOUGH_MEMORY unless the mask also
+# holds DESKTOP_CREATEWINDOW (measured on Windows 10 19045); nothing more.
+_DESKTOP_CREATE_ACCESS = _DESKTOP_READOBJECTS | 0x0002
 
 
 class JobError(OSError):
@@ -162,6 +177,37 @@ def _load():
         (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM),
         wintypes.BOOL,
     )
+    sig(
+        u.CreateDesktopW,
+        (
+            wintypes.LPCWSTR,
+            wintypes.LPCWSTR,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+        ),
+        wintypes.HANDLE,
+    )
+    sig(
+        u.OpenDesktopW,
+        (wintypes.LPCWSTR, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD),
+        wintypes.HANDLE,
+    )
+    sig(u.CloseDesktop, (wintypes.HANDLE,), wintypes.BOOL)
+    sig(u.EnumDesktopWindows, (wintypes.HANDLE, _WNDENUMPROC, wintypes.LPARAM), wintypes.BOOL)
+    sig(u.GetProcessWindowStation, (), wintypes.HANDLE)
+    sig(
+        u.GetUserObjectInformationW,
+        (
+            wintypes.HANDLE,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD),
+        ),
+        wintypes.BOOL,
+    )
     return k, u
 
 
@@ -188,21 +234,105 @@ def _is_console(hwnd) -> bool:
     return buf.value == _CONSOLE_CLASS
 
 
+def _station_name() -> str:
+    """This process's window station (``WinSta0`` in a user's session)."""
+    # The handle from GetProcessWindowStation must not be closed.
+    station = _U.GetProcessWindowStation()
+    if not station:
+        raise _err("GetProcessWindowStation")
+    buf = ctypes.create_unicode_buffer(256)
+    if not _U.GetUserObjectInformationW(
+        station, _UOI_NAME, buf, ctypes.sizeof(buf), None
+    ):
+        raise _err("GetUserObjectInformationW")
+    return buf.value
+
+
+def _open_desktop(path: str) -> int:
+    """A read handle to a desktop of this window station, named as
+    ``<station>\\<desktop>`` (the form ``STARTUPINFO.lpDesktop`` takes)."""
+    station, _, name = path.rpartition("\\")
+    if not name or (station and station.casefold() != _station_name().casefold()):
+        raise JobError(87, f"OpenDesktopW failed: not a desktop of this window station: {path}")
+    handle = _U.OpenDesktopW(name, 0, False, _DESKTOP_READOBJECTS)
+    if not handle:
+        raise _err(f"OpenDesktopW({path})")
+    return handle
+
+
+class Desktop:
+    """A hidden desktop of the sandbox's own in this window station.
+
+    Nothing on it is ever shown to the operator: Windows shows only the
+    input desktop, and this one is never switched to. Its handle is not
+    inheritable. ``close()`` is idempotent; the desktop disappears once
+    every handle to it is closed and no process runs on it.
+    """
+
+    def __init__(self, handle: int, name: str, station: str) -> None:
+        self.handle: int | None = handle
+        self.name = name
+        self.path = f"{station}\\{name}"
+
+    @classmethod
+    def create(cls, prefix: str = "bridge-sandbox") -> Desktop:
+        station = _station_name()
+        name = f"{prefix}-{secrets.token_hex(4)}"
+        # No security attributes: the default DACL, and a handle no child
+        # inherits.
+        handle = _U.CreateDesktopW(name, None, None, 0, _DESKTOP_CREATE_ACCESS, None)
+        if not handle:
+            raise _err(f"CreateDesktopW({name})")
+        return cls(handle, name, station)
+
+    @property
+    def closed(self) -> bool:
+        return self.handle is None
+
+    def close(self) -> None:
+        handle, self.handle = self.handle, None
+        if handle is not None:
+            _U.CloseDesktop(handle)
+
+
 class JobProcess:
     """The main process of a tree that lives inside its own kill-on-close job."""
 
-    def __init__(self, job: int, process: int, pid: int) -> None:
+    def __init__(
+        self,
+        job: int,
+        process: int,
+        pid: int,
+        *,
+        desktop: str | None = None,
+        desktop_handle: int | None = None,
+    ) -> None:
         self._job: int | None = job
         self._process: int | None = process
         self.pid = pid
+        self.desktop = desktop  # ``<station>\\<desktop>`` the tree started on, or None
+        self._desktop: int | None = desktop_handle
 
     @classmethod
     def spawn(
-        cls, argv: list[str], *, env: Mapping[str, str], cwd: Path
+        cls,
+        argv: list[str],
+        *,
+        env: Mapping[str, str],
+        cwd: Path,
+        desktop: str | None = None,
     ) -> JobProcess:
+        """Start ``argv`` inside a new kill-on-close job; on ``desktop``
+        (``Desktop.path``) when given, else on the caller's desktop."""
+        # Opened first, so a desktop that is not there fails before any
+        # process exists; kept to find the tree's windows for post_close().
+        desk_handle = _open_desktop(desktop) if desktop is not None else None
         job = _K.CreateJobObjectW(None, None)
         if not job:
-            raise _err("CreateJobObjectW")
+            err = _err("CreateJobObjectW")
+            if desk_handle is not None:
+                _U.CloseDesktop(desk_handle)
+            raise err
         attr_buf = None
         attr_ready = False
         try:
@@ -239,6 +369,10 @@ class JobProcess:
             si = _STARTUPINFOEXW()
             si.StartupInfo.cb = ctypes.sizeof(si)
             si.lpAttributeList = ctypes.addressof(attr_buf)
+            # Kept alive in this frame until CreateProcessW has returned.
+            desk_buf = ctypes.create_unicode_buffer(desktop) if desktop is not None else None
+            if desk_buf is not None:
+                si.StartupInfo.lpDesktop = ctypes.cast(desk_buf, wintypes.LPWSTR)
             pi = _PROCESS_INFORMATION()
             cmd = ctypes.create_unicode_buffer(subprocess.list2cmdline(argv))
             env_block = _env_block(env)
@@ -261,9 +395,17 @@ class JobProcess:
             ):
                 raise _err("CreateProcessW")
             _K.CloseHandle(pi.hThread)
-            return cls(job, pi.hProcess, pi.dwProcessId)
+            return cls(
+                job,
+                pi.hProcess,
+                pi.dwProcessId,
+                desktop=desktop,
+                desktop_handle=desk_handle,
+            )
         except BaseException:
             _K.CloseHandle(job)  # kill-on-close: nothing outlives a failure
+            if desk_handle is not None:
+                _U.CloseDesktop(desk_handle)
             raise
         finally:
             if attr_ready:
@@ -313,7 +455,8 @@ class JobProcess:
         return self._exit_code() is None
 
     def post_close(self) -> int:
-        """Post WM_CLOSE to visible app windows of job processes (not consoles)."""
+        """Post WM_CLOSE to visible app windows of job processes (not consoles),
+        looking on the tree's own desktop when it was started on one."""
         pids = set(self.pids())
         if not pids:
             return 0
@@ -329,7 +472,11 @@ class JobProcess:
                     posted += 1
             return True
 
-        _U.EnumWindows(visit, 0)
+        if self._desktop is not None:
+            # EnumWindows sees only the caller's desktop.
+            _U.EnumDesktopWindows(self._desktop, visit, 0)
+        else:
+            _U.EnumWindows(visit, 0)
         return posted
 
     def wait_exit(self, timeout: float) -> int | None:
@@ -345,7 +492,7 @@ class JobProcess:
             _K.TerminateJobObject(self._job, 1)
 
     def close(self) -> None:
-        if self._job is None and self._process is None:
+        if self._job is None and self._process is None and self._desktop is None:
             return
         self.terminate()
         if self._process is not None:
@@ -355,3 +502,6 @@ class JobProcess:
         if self._job is not None:
             _K.CloseHandle(self._job)
             self._job = None
+        if self._desktop is not None:
+            _U.CloseDesktop(self._desktop)
+            self._desktop = None

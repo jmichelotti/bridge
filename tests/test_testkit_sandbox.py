@@ -154,3 +154,125 @@ def test_artefact_capture_has_a_deadline(tmp_path, monkeypatch):
     assert found["errors"].is_file() and found["frames"].is_file()
     assert json.loads(found["frames"].read_text(encoding="utf-8")) == []
     assert "screen" not in found
+
+
+# --- off-screen sandboxes run on a hidden desktop of their own ------------
+
+import ctypes  # noqa: E402
+from ctypes import wintypes  # noqa: E402
+
+from bridge.testkit.winjob import Desktop  # noqa: E402
+
+_U32 = ctypes.WinDLL("user32", use_last_error=True)
+_U32.OpenDesktopW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+_U32.OpenDesktopW.restype = wintypes.HANDLE
+_U32.CloseDesktop.argtypes = (wintypes.HANDLE,)
+_U32.CloseDesktop.restype = wintypes.BOOL
+
+
+def _desktop_exists(path: str) -> bool:
+    h = _U32.OpenDesktopW(path.rpartition("\\")[2], 0, False, 0x0001)
+    if not h:
+        return False
+    _U32.CloseDesktop(h)
+    return True
+
+
+class _FakeJob:
+    """A job whose tree has already gone: no window, nothing to stop."""
+
+    pid = 1
+
+    def alive(self):
+        return False
+
+    def pids(self):
+        return []
+
+    def post_close(self):
+        return 0
+
+    def wait_exit(self, timeout):
+        return 0
+
+    def terminate(self):
+        pass
+
+    def close(self):
+        pass
+
+
+def _recording_spawn(monkeypatch, calls, *, fail=False):
+    def spawn(argv, *, env, cwd, desktop=None):
+        calls.append({"argv": argv, "desktop": desktop, "open": desktop and _desktop_exists(desktop)})
+        if fail:
+            raise JobError(5, "CreateProcessW failed: denied")
+        return _FakeJob()
+
+    monkeypatch.setattr(JobProcess, "spawn", staticmethod(spawn))
+
+
+@pytest.mark.parametrize("offscreen", [True, False])
+def test_launch_puts_only_offscreen_on_its_own_desktop(tmp_path, monkeypatch, offscreen):
+    calls: list[dict] = []
+    _recording_spawn(monkeypatch, calls, fail=True)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+
+    async def scenario():
+        async with Sandbox.launch(offscreen=offscreen):
+            pytest.fail("launch should not succeed")
+
+    with pytest.raises(BootError):
+        asyncio.run(scenario())
+    (call,) = calls
+    assert ("--offscreen" in call["argv"]) is offscreen  # the flag stays: belt and braces
+    if offscreen:
+        station, _, name = call["desktop"].rpartition("\\")
+        assert station and name.startswith("bridge-sandbox-")
+        assert call["open"], "the desktop did not exist when the tree was spawned"
+        assert not _desktop_exists(call["desktop"]), "a failed launch left its desktop"
+    else:
+        assert call["desktop"] is None
+
+
+def test_restart_reuses_the_desktop_and_close_closes_it(tmp_path, monkeypatch):
+    calls: list[dict] = []
+    _recording_spawn(monkeypatch, calls)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+
+    async def ready(self):
+        return None
+
+    monkeypatch.setattr(Sandbox, "_ready", ready)
+
+    async def scenario():
+        async with Sandbox.launch() as app:
+            await app.restart()
+            assert _desktop_exists(calls[0]["desktop"])
+
+    asyncio.run(scenario())
+    assert len(calls) == 2
+    assert calls[0]["desktop"] == calls[1]["desktop"]
+    assert not _desktop_exists(calls[0]["desktop"])
+    assert not list(tmp_path.glob("bridge-sandbox-*"))
+
+
+def test_desktop_failure_fails_launch_before_any_process(tmp_path, monkeypatch):
+    calls: list[dict] = []
+    _recording_spawn(monkeypatch, calls)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+
+    def refuse(*_a, **_k):
+        raise JobError(8, "CreateDesktopW failed: refused")
+
+    monkeypatch.setattr(Desktop, "create", staticmethod(refuse))
+
+    async def scenario():
+        async with Sandbox.launch():
+            pytest.fail("launch should not succeed")
+
+    with pytest.raises(BootError) as ei:
+        asyncio.run(scenario())
+    assert "stage 'desktop'" in str(ei.value) and "refused" in str(ei.value)
+    assert calls == []
+    assert len(list(tmp_path.glob("bridge-sandbox-*"))) == 1  # kept, as for any failure

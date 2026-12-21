@@ -2,7 +2,9 @@
 
 ``async with Sandbox.launch() as app:`` makes a scratch root (``data``,
 ``work``, ``claude-empty``), starts ``python -m bridge.app`` inside a
-kill-on-close job with a debugging port only it can see, attaches over the
+kill-on-close job with a debugging port only it can see (off-screen: on a
+hidden desktop of its own, so its window can never take the operator's
+foreground or show on their taskbar), attaches over the
 Chrome DevTools Protocol, reloads the page under observation and waits for
 ``window.__bridge.boot``. Cleanup is owned from the first resource and runs
 on every exit path: a failed launch, a failure in the block, a failed
@@ -42,7 +44,7 @@ import aiohttp
 
 from bridge.testkit import _page
 from bridge.testkit.cdp import CdpConnection, CdpDisconnected, CdpError
-from bridge.testkit.winjob import JobProcess
+from bridge.testkit.winjob import Desktop, JobProcess
 from bridge.testkit.wire import WireLog
 
 __all__ = [
@@ -359,6 +361,7 @@ class Sandbox:
         self._init_script = init_script
         self._startup_timeout = startup_timeout
         self._job: JobProcess | None = None
+        self._desktop: Desktop | None = None
         self._http: aiohttp.ClientSession | None = None
         self._stage = "scratch"
         self._errors: list[dict] = []
@@ -648,9 +651,21 @@ class Sandbox:
         env = build_env(
             os.environ, claude_empty=self.paths.claude_empty if self._fake else None
         )
+        if self._offscreen and self._desktop is None:
+            # Off-screen coordinates alone do not stop pywebview's window
+            # taking the foreground when Windows allows it (operator idle);
+            # a desktop nobody looks at does. A restart reuses it.
+            self._stage = "desktop"
+            self._desktop = Desktop.create()
+            self._stage = "spawn"
         # Synchronous on purpose: a spawn in a thread could finish after a
         # cancel and leave a job nobody owns.
-        self._job = JobProcess.spawn(argv, env=env, cwd=self.paths.root)
+        self._job = JobProcess.spawn(
+            argv,
+            env=env,
+            cwd=self.paths.root,
+            desktop=self._desktop.path if self._desktop is not None else None,
+        )
         if self._http is None:
             self._http = aiohttp.ClientSession()
         deadline = asyncio.timeout(self._startup_timeout)
@@ -1013,6 +1028,11 @@ class Sandbox:
         try:
             await self._stop_process(_GRACE)
         finally:
+            # After the job is empty (or killed on close): the desktop goes
+            # once no process runs on it.
+            desktop, self._desktop = self._desktop, None
+            if desktop is not None:
+                desktop.close()
             http, self._http = self._http, None
             if http is not None:
                 await http.close()
