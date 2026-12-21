@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 from pathlib import Path
 
 from bridge.adapters.fake import FakeAdapter
@@ -409,3 +410,134 @@ def test_opencode_session_options_merge_per_model_efforts_into_cache(tmp_path):
 def test_non_opencode_session_options_replace_cache(tmp_path):
     cached = _options_cache_run(tmp_path, "fake2")
     assert cached == _effort_options("m-b", {"m-b": ["low", "medium", "high", "max"]})
+
+
+class _VersionedAdapter(FakeAdapter):
+    """Reports the model list of whichever CLI version is installed (ON-026)."""
+
+    def __init__(self, models: list[str], version: str) -> None:
+        super().__init__(name="versioned")
+        self.models = models
+        self.version = version
+        self.probes = 0
+        self.fail = False
+        self.emitters: list = []
+
+    def options_signature(self) -> str:
+        return self.version
+
+    def model_options(self, value: str) -> list[dict]:
+        return _effort_options(value, {m: ["low", "high"] for m in self.models})
+
+    async def probe_options(self, folder):
+        self.probes += 1
+        if self.fail:
+            raise RuntimeError("CLI is being replaced")
+        return self.model_options(self.models[0])
+
+    async def open(self, folder, options, resume_id, emit):
+        sess = await super().open(folder, options, resume_id, emit)
+        opts = self.model_options(options.get("model") or self.models[0])
+        await emit(Event("options", {"options": opts}))
+        self.emitters.append(lambda: emit(Event("options", {"options": opts})))
+        return sess
+
+
+@contextlib.asynccontextmanager
+async def _stopping(mgr: Manager):
+    """Stop the manager's sessions even when the test fails, which would hang."""
+    try:
+        yield mgr
+    finally:
+        await mgr.stop_all()
+
+
+def _cached_models(mgr: Manager) -> list[str]:
+    return [c["value"] for c in mgr.cached_options("versioned")[0]["choices"]]
+
+
+def test_stale_options_refresh_once_after_cli_update_and_keep_last_choice(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        adapter = _VersionedAdapter(["old", "old-2"], "v1")
+        async with _stopping(_make_manager(tmp_path, adapter)) as mgr:
+            await mgr.create(repo, "versioned", {"model": "old-2"})
+            await mgr.refresh_stale_options()
+            assert adapter.probes == 0
+
+        # The CLI is updated, then Bridge starts again on the same data.
+        updated = _VersionedAdapter(["new", "old-2"], "v2")
+        mgr2 = _make_manager(tmp_path, updated)
+        pushed: list = []
+        mgr2.on_harness_options = lambda harness, options: pushed.append((harness, options))
+        await mgr2.refresh_stale_options()
+        await mgr2.refresh_stale_options()
+        assert updated.probes == 1
+        assert _cached_models(mgr2) == ["new", "old-2"]
+        assert mgr2.cached_options("versioned")[0]["value"] == "old-2"
+        assert pushed == [("versioned", mgr2.cached_options("versioned"))]
+
+    asyncio.run(run())
+
+
+def test_failed_refresh_keeps_cache_and_waits_for_next_cli_change(tmp_path):
+    async def run():
+        adapter = _VersionedAdapter(["old"], "v1")
+        async with _stopping(_make_manager(tmp_path, adapter)) as mgr:
+            await mgr.probe("versioned")
+            adapter.models, adapter.version, adapter.fail = ["new"], "v2-partial", True
+            await mgr.refresh_stale_options()
+            await mgr.refresh_stale_options()
+            assert adapter.probes == 2
+            assert _cached_models(mgr) == ["old"]
+            adapter.version, adapter.fail = "v2", False
+            await mgr.refresh_stale_options()
+            assert _cached_models(mgr) == ["new"]
+
+    asyncio.run(run())
+
+
+def test_session_on_old_cli_does_not_overwrite_newer_options(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        adapter = _VersionedAdapter(["old"], "v1")
+        async with _stopping(_make_manager(tmp_path, adapter)) as mgr:
+            await mgr.create(repo, "versioned", {})
+            adapter.models, adapter.version = ["new"], "v2"
+            await adapter.emitters[0]()
+            await mgr.refresh_stale_options()
+            assert _cached_models(mgr) == ["new"]
+            await adapter.emitters[0]()
+            assert _cached_models(mgr) == ["new"]
+
+    asyncio.run(run())
+
+
+def test_new_session_after_cli_update_pushes_the_new_list(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        adapter = _VersionedAdapter(["old"], "v1")
+        async with _stopping(_make_manager(tmp_path, adapter)) as mgr:
+            await mgr.probe("versioned")
+            pushed: list = []
+            mgr.on_harness_options = lambda harness, options: pushed.append(harness)
+            await mgr.create(repo, "versioned", {})
+            assert pushed == []
+            adapter.models, adapter.version = ["new"], "v2"
+            await mgr.create(repo, "versioned", {})
+            assert pushed == ["versioned"]
+            assert _cached_models(mgr) == ["new"]
+            await mgr.refresh_stale_options()
+            assert adapter.probes == 1
+
+    asyncio.run(run())
+
+
+def test_harness_never_used_is_not_probed_in_the_background(tmp_path):
+    adapter = _VersionedAdapter(["new"], "v1")
+    mgr = _make_manager(tmp_path, adapter)
+    asyncio.run(mgr.refresh_stale_options())
+    assert adapter.probes == 0

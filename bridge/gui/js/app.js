@@ -10,6 +10,7 @@ import {
   setActivity,
   setSessions,
   setHarnesses,
+  setHarnessOptions,
   setSettings,
   setBlueprints,
   setBacklog,
@@ -924,6 +925,9 @@ export async function boot() {
     },
     () => {
       scheduleBacklogRefresh();
+    },
+    (harness, options) => {
+      setHarnessOptions(harness, options);
     }
   );
 

@@ -782,6 +782,27 @@ class ClaudeAdapter:
     def capabilities(self) -> Capabilities:
         return Capabilities(images=True, deny_note=True, app_rules=False)
 
+    def options_signature(self) -> str | None:
+        """Identify the installed CLI build; its model list only changes with it.
+
+        Reads file size and time instead of running ``claude --version`` so it is
+        cheap enough to poll. An npm install leaves the ``claude.cmd`` shim as it
+        was on update, so the package behind it counts too.
+        """
+        cli_path = self._cli_path or shutil.which("claude")
+        if not cli_path:
+            return None
+        cli = Path(cli_path)
+        package = cli.parent / "node_modules" / "@anthropic-ai" / "claude-code" / "package.json"
+        parts: list[str] = []
+        for path in (cli, package):
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            parts.append(f"{path}|{st.st_size}|{st.st_mtime_ns}")
+        return "\n".join(parts) or None
+
     async def list_sessions(self, folder: Path) -> list[SessionInfo]:
         return []
 

@@ -331,3 +331,16 @@ def test_record_cost_and_scan_reject_corrupt_nonfinite_and_absurd_tokens(tmp_pat
     for r in results:
         assert r["dollars"] == pytest.approx(4.00)
         assert r["unknown_turns"] == 3
+
+
+@pytest.mark.parametrize(
+    ("model", "dollars"),
+    [
+        # 1M in + 100k out + 1M cache read
+        ("claude-opus-5-6", 4.0 + 2.0 + 0.20),
+        ("claude-sonnet-5-6", 2.0 + 1.0 + 0.10),
+    ],
+)
+def test_record_cost_prices_the_5_6_models(model: str, dollars: float) -> None:
+    usage = {"input_tokens": 1_000_000, "output_tokens": 100_000, "cache_read_input_tokens": 1_000_000}
+    assert record_cost(usage, model) == pytest.approx(dollars)

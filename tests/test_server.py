@@ -1295,3 +1295,34 @@ def test_opencode_session_summary_has_quota(tmp_path):
         await manager.stop_all()
 
     asyncio.run(run())
+
+
+def test_cli_update_pushes_new_harness_options_to_an_open_window(tmp_path, monkeypatch):
+    monkeypatch.setattr("bridge.server.OPTIONS_CHECK_SECONDS", 0.02)
+
+    class VersionedFake(FakeAdapter):
+        version = "v1"
+
+        def options_signature(self):
+            return self.version
+
+        async def probe_options(self, folder):
+            return [{"name": "model", "value": self.version, "choices": [{"value": self.version, "label": self.version}]}]
+
+    async def run():
+        app, manager, _ledger, _hooks, _data = _setup(tmp_path)
+        adapter = VersionedFake()
+        manager.adapters["fake"] = adapter
+        await manager.probe("fake")
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                adapter.version = "v2"
+                frames = await _recv_until(
+                    ws, lambda fs: any(f.get("type") == "harness_options" for f in fs)
+                )
+                frame = next(f for f in frames if f["type"] == "harness_options")
+                assert frame["harness"] == "fake"
+                assert frame["options"][0]["choices"] == [{"value": "v2", "label": "v2"}]
+        await manager.stop_all()
+
+    asyncio.run(run())

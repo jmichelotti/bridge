@@ -3,9 +3,11 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import logging
 import shutil
 import uuid
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +26,12 @@ from bridge.gitinfo import GitBranchCache
 from bridge.ledger import Ledger
 from bridge.paths import load_settings
 from bridge.session import Refused, Session, derive_session_timestamps
+
+logger = logging.getLogger(__name__)
+
+# Key in options_cache.json beside the per-harness lists: harness -> the CLI
+# build (Adapter.options_signature) its cached options came from.
+_SIGNATURES_KEY = "_signatures"
 
 
 def _merge_effort_choices_by_model(
@@ -80,9 +88,14 @@ class Manager:
 
         self._rules = rules_mod.load_rules(self._rules_path)
         self._sessions: dict[str, Session] = {}
+        self._session_signatures: dict[str, str | None] = {}
         self._bg_tasks: set[asyncio.Task[None]] = set()
         self._cache_path = self._data_dir / "options_cache.json"
+        self._options_signatures: dict[str, str] = {}
         self._options_cache: dict[str, list[dict[str, Any]]] = self._load_options_cache()
+        self._failed_signatures: dict[str, str] = {}
+        # Called when a harness's choices changed without the window asking.
+        self.on_harness_options: Callable[[str, list[dict[str, Any]]], None] | None = None
 
     def _load_options_cache(self) -> dict[str, list[dict[str, Any]]]:
         try:
@@ -91,6 +104,9 @@ class Manager:
             return {}
         if not isinstance(raw, dict):
             return {}
+        signatures = raw.get(_SIGNATURES_KEY)
+        if isinstance(signatures, dict):
+            self._options_signatures = {str(k): str(v) for k, v in signatures.items()}
         return {
             str(k): v
             for k, v in raw.items()
@@ -99,14 +115,79 @@ class Manager:
 
     def _save_options_cache(self) -> None:
         self._cache_path.parent.mkdir(parents=True, exist_ok=True)
-        self._cache_path.write_text(
-            json.dumps(self._options_cache, indent=2) + "\n", encoding="utf-8"
-        )
+        payload: dict[str, Any] = dict(self._options_cache)
+        if self._options_signatures:
+            payload[_SIGNATURES_KEY] = self._options_signatures
+        self._cache_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
-    def _record_options(self, harness: str, options: list[dict[str, Any]]) -> None:
+    def _options_signature(self, harness: str) -> str | None:
+        hook = getattr(self._adapters.get(harness), "options_signature", None)
+        return hook() if callable(hook) else None
+
+    def _record_session_options(
+        self, session_id: str, harness: str, options: list[dict[str, Any]]
+    ) -> None:
+        signature = self._options_signature(harness)
+        if signature is None:
+            self._record_options(harness, options)
+            return
+        # A session keeps the CLI build it started with; once the CLI on disk has
+        # been replaced, its list is out of date and must not overwrite the cache.
+        if self._session_signatures.get(session_id) != signature:
+            return
+        updated = self._options_signatures.get(harness) != signature
+        self._record_options(harness, options, signature)
+        if updated:
+            self._push_harness_options(harness)
+
+    def _push_harness_options(self, harness: str) -> None:
+        if self.on_harness_options is not None:
+            self.on_harness_options(harness, list(self._options_cache[harness]))
+
+    async def refresh_stale_options(self) -> None:
+        """Probe again each used harness whose CLI was replaced since its list was cached."""
+        for harness in list(self._adapters):
+            cached = self._options_cache.get(harness)
+            signature = self._options_signature(harness)
+            if cached is None or signature is None:
+                continue
+            if signature in (
+                self._options_signatures.get(harness),
+                self._failed_signatures.get(harness),
+            ):
+                continue
+            try:
+                options = await self._probe_options(harness)
+            except Exception as exc:
+                # Usually an update still being written: wait for the next change.
+                self._failed_signatures[harness] = signature
+                logger.warning("Could not refresh %s options: %s", harness, exc)
+                continue
+            if not options:
+                self._failed_signatures[harness] = signature
+                continue
+            # Nobody asked for this probe, so keep the last-used choices as defaults.
+            previous = {o.get("name"): o.get("value") for o in cached}
+            options = [
+                {**o, "value": previous[o.get("name")]}
+                if any(
+                    c.get("value") == previous.get(o.get("name"))
+                    for c in o.get("choices") or []
+                )
+                else o
+                for o in options
+            ]
+            self._record_options(harness, options, signature)
+            self._push_harness_options(harness)
+
+    def _record_options(
+        self, harness: str, options: list[dict[str, Any]], signature: str | None = None
+    ) -> None:
         if harness == "opencode":
             options = _merge_effort_choices_by_model(self._options_cache.get(harness), options)
         self._options_cache[harness] = list(options)
+        if signature is not None:
+            self._options_signatures[harness] = signature
         self._save_options_cache()
 
     def _get_rules(self) -> rules_mod.Rules:
@@ -172,7 +253,7 @@ class Manager:
             on_turn=self._on_turn,
             on_change=self._on_change,
             on_needs_you=self._on_needs_you,
-            on_options=self._record_options,
+            on_options=partial(self._record_session_options, session_id),
             on_turn_done=self._on_session_turn_done,
             on_activity=self._on_activity,
             incarnation=1,
@@ -187,6 +268,7 @@ class Manager:
         )
         self._sessions[session_id] = session
         self._schedule_branch_refresh(Path(folder), force=True)
+        self._session_signatures[session_id] = self._options_signature(harness)
         await session.start(dict(options), resume_id=None)
         return session
 
@@ -286,6 +368,7 @@ class Manager:
         session.incarnation += 1
         session.unseen_done = False
         self._schedule_branch_refresh(session.folder, force=True)
+        self._session_signatures[session_id] = self._options_signature(session.harness)
         await session.start(dict(session.options), resume_id=session.harness_session_id)
         return session
 
@@ -301,6 +384,7 @@ class Manager:
         session.incarnation += 1
         session.log.close_subscribers()
         self._sessions.pop(session_id, None)
+        self._session_signatures.pop(session_id, None)
 
         sessions_root = (self._data_dir / "sessions").resolve()
         sess_dir = (sessions_root / session_id).resolve()
@@ -382,6 +466,12 @@ class Manager:
         return list(cached) if cached is not None else None
 
     async def probe(self, harness: str) -> list[dict[str, Any]]:
+        signature = self._options_signature(harness)
+        options = await self._probe_options(harness)
+        self._record_options(harness, options, signature)
+        return list(options)
+
+    async def _probe_options(self, harness: str) -> list[dict[str, Any]]:
         adapter = self._adapters.get(harness)
         if adapter is None:
             raise Refused(f"Unknown harness: {harness}")
@@ -398,16 +488,11 @@ class Manager:
 
         hook = getattr(adapter, "probe_options", None)
         if callable(hook):
-            captured[:] = list(await hook(probe_dir))
-            self._record_options(harness, captured)
-            return list(captured)
+            return list(await hook(probe_dir))
 
         adapter_session = await adapter.open(probe_dir, {}, None, _capture)
-        try:
-            self._record_options(harness, captured)
-            return list(captured)
-        finally:
-            await adapter_session.close()
+        await adapter_session.close()
+        return list(captured)
 
     async def recover_after_restart(self) -> None:
         sessions_root = self._data_dir / "sessions"
@@ -441,7 +526,7 @@ class Manager:
                     on_turn=self._on_turn,
                     on_change=self._on_change,
                     on_needs_you=self._on_needs_you,
-                    on_options=self._record_options,
+                    on_options=partial(self._record_session_options, sid),
                     on_turn_done=self._on_session_turn_done,
                     on_activity=self._on_activity,
                     incarnation=incarnation,

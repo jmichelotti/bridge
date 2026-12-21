@@ -9,7 +9,7 @@ import secrets
 import time
 import uuid
 import webbrowser
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -34,6 +34,9 @@ from bridge.paths import data_dir as default_data_dir, load_settings, save_setti
 from bridge.session import Refused, Session
 
 logger = logging.getLogger(__name__)
+
+# How often to look for a replaced harness CLI (a file stat, not a CLI call).
+OPTIONS_CHECK_SECONDS = 60.0
 
 _SAFE_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -144,6 +147,23 @@ def make_manager(
         on_activity=on_activity,
     )
     manager_box.append(mgr)
+
+    async def _push_harness_options(harness: str, options: list[dict[str, Any]]) -> None:
+        frame = {"type": "harness_options", "harness": harness, "options": options}
+        for ws in list(hooks.sockets):
+            try:
+                await _send_json_locked(hooks, ws, frame)
+            except Exception:
+                pass
+
+    push_tasks: set[asyncio.Task[None]] = set()
+
+    def on_harness_options(harness: str, options: list[dict[str, Any]]) -> None:
+        task = asyncio.get_running_loop().create_task(_push_harness_options(harness, options))
+        push_tasks.add(task)
+        task.add_done_callback(push_tasks.discard)
+
+    mgr.on_harness_options = on_harness_options
     return mgr
 
 
@@ -852,6 +872,21 @@ def build_app(
             except Exception:
                 pass
 
+    async def _watch_options(_app: web.Application) -> AsyncIterator[None]:
+        async def _loop() -> None:
+            while True:
+                try:
+                    await manager.refresh_stale_options()
+                except Exception:
+                    logger.exception("Refreshing harness options failed")
+                await asyncio.sleep(OPTIONS_CHECK_SECONDS)
+
+        task = asyncio.create_task(_loop())
+        yield
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    app.cleanup_ctx.append(_watch_options)
     app.on_shutdown.append(_close_sockets)
     app.router.add_get("/ws", handle_ws)
     app.router.add_post("/upload", handle_upload)

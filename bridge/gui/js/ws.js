@@ -17,7 +17,7 @@ export async function uploadFile(sessionId, file) {
   return await res.json();
 }
 
-export function connect(onEvent, onSessions, onGap, onActivity, onBacklogChanged) {
+export function connect(onEvent, onSessions, onGap, onActivity, onBacklogChanged, onHarnessOptions) {
   const token = getToken();
   const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
   const wsUrl = `${wsProto}//${location.host}/ws?token=${encodeURIComponent(token)}`;
@@ -164,6 +164,13 @@ export function connect(onEvent, onSessions, onGap, onActivity, onBacklogChanged
       if (msg.type === "backlog_changed") {
         if (typeof onBacklogChanged === "function") {
           onBacklogChanged(msg);
+        }
+        return;
+      }
+
+      if (msg.type === "harness_options" && msg.harness && Array.isArray(msg.options)) {
+        if (typeof onHarnessOptions === "function") {
+          onHarnessOptions(msg.harness, msg.options);
         }
         return;
       }

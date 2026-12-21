@@ -7262,3 +7262,30 @@ def test_app_js_boot_failure_is_recorded_before_anything_that_can_throw():
     block = src[start : src.index("boot();", start)]
     assert block.index("boot = { ok: false") < block.index("showToast(")
     assert block.index("boot = { ok: false") < block.index("renderAll()")
+
+
+def test_ws_hands_pushed_harness_options_to_the_app() -> None:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    ws_js = (Path(__file__).resolve().parent.parent / "bridge" / "gui" / "js" / "ws.js").as_uri()
+    script = f"""
+let sock;
+globalThis.location = {{ protocol: "http:", host: "x", search: "?token=t", href: "http://x/?token=t" }};
+globalThis.window = globalThis;
+globalThis.WebSocket = class {{
+  constructor() {{ this.h = {{}}; sock = this; }}
+  addEventListener(name, fn) {{ this.h[name] = fn; }}
+  send() {{}}
+  close() {{}}
+}};
+const mod = await import({ws_js!r});
+const got = [];
+mod.connect(null, null, null, null, null, (h, o) => got.push([h, o]));
+sock.h.message({{ data: JSON.stringify({{ type: "harness_options", harness: "claude", options: [{{ name: "model" }}] }}) }});
+console.log(JSON.stringify(got));
+process.exit(0);
+"""
+    proc = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout) == [["claude", [{"name": "model"}]]]

@@ -1461,3 +1461,30 @@ def test_nonfinite_or_negative_cost_usd_becomes_unknown(bad_cost: float):
     assert state2.prev_total_cost == 0.50
 
 
+
+
+def test_claude_options_signature_changes_when_the_cli_is_replaced(tmp_path: Path) -> None:
+    from bridge.adapters.claude import ClaudeAdapter
+
+    exe = tmp_path / "claude.exe"
+    adapter = ClaudeAdapter(cli_path=str(exe))
+    assert adapter.options_signature() is None
+    exe.write_bytes(b"one")
+    first = adapter.options_signature()
+    assert first and adapter.options_signature() == first
+    exe.write_bytes(b"three")
+    assert adapter.options_signature() != first
+
+
+def test_claude_options_signature_follows_the_npm_package_behind_a_shim(tmp_path: Path) -> None:
+    from bridge.adapters.claude import ClaudeAdapter
+
+    shim = tmp_path / "claude.cmd"
+    shim.write_text("shim", encoding="utf-8")
+    pkg = tmp_path / "node_modules" / "@anthropic-ai" / "claude-code" / "package.json"
+    pkg.parent.mkdir(parents=True)
+    pkg.write_text('{"version": "2.1.9"}', encoding="utf-8")
+    adapter = ClaudeAdapter(cli_path=str(shim))
+    first = adapter.options_signature()
+    pkg.write_text('{"version": "2.1.10"}', encoding="utf-8")
+    assert adapter.options_signature() != first

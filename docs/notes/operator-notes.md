@@ -54,6 +54,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-023](#on-023--collapse-folders-by-default-when-first-opening-bridge) | 2026-12-17 | `done` | Collapse folders by default when first opening Bridge |
 | [ON-024](#on-024--add-opencode-as-a-harness-without-affecting-the-work-setup) | 2026-12-20 | `done` | Add opencode as a harness on the personal machine without affecting the work setup |
 | [ON-025](#on-025--let-agents-launch-and-drive-the-real-bridge-app-in-a-sandbox-for-testing) | 2026-12-21 | `done` | Let agents launch and drive the real Bridge app in a sandbox for testing |
+| [ON-026](#on-026--new-claude-models-missing-from-the-model-dropdown) | 2026-12-21 | `done` | New Claude models missing from the model dropdown |
 
 ---
 
@@ -483,3 +484,16 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Real Claude turns, in a scratch git repo in the session temp folder: the first attempt failed in the driver (the send's 10 s timeout; no prompt reached Claude) and was fixed test-first; then two turns, one before and one after the desktop change, each `ended normal` with the reply "hi" ($0.15 and $0.12; 43.2k context each, not the 1–3K the plan estimated, because a real session loads the user's Claude configuration). No process was left.
   - Full record: the plan's "Task 11 acceptance record". Still pending, not blocking: the Windows 11 run on the operator's work machine (`uv run pytest -m "e2e or e2e_acceptance" -q`). The push to `origin/main` awaits the operator's sign-off.
   - Heads-up for the Windows 11 run: `-m e2e_acceptance` shows a normal Bridge window (the desktop test's stand-in) on the visible desktop for about 30 s; leave the mouse and keyboard alone until it ends.
+
+### ON-026 — New Claude models missing from the model dropdown
+- **Captured:** 2026-12-21
+- **Status:** `done`
+- **Operator (verbatim):**
+  > I'm currently in the Bridge app and the new Opus 5.6 and Sonnet 5.6 models just got released but I don't see them as options to select, do we need to update anything in the Bridge app or what is happening here? Where do the models in the dropdown get populated from?
+- **Operator (verbatim, 2026-12-21 follow-up):**
+  > yes, add the 5.6 prices and automatic refresh with test and if everything looks good commit and push
+- **Agent notes:**
+  - Claude choices are not hardcoded: they come from the installed `claude` CLI's server info (`options_from_server_info` in `bridge/adapters/claude_map.py`) and are cached in `options_cache.json`. New-session pickers show that cache until a session opens or "Refresh options" probes again, so they can be stale after a CLI update.
+  - Implemented in the commit "Refresh Claude models after a CLI update and price 5.6 (ON-026)". `ClaudeAdapter.options_signature()` identifies the installed CLI build by file size and time; the server compares it with the build the cached list came from at start and every 60 s, probes once (no turn is sent) when it changed, keeps the last-used choices as defaults, and pushes the new list to open windows (`harness_options` frame). A session still running on the replaced CLI no longer overwrites the newer list. A failed probe waits for the next CLI change or a Bridge restart; "Refresh options" still works.
+  - `CLAUDE_PRICES` had no 5.6 rows, so Opus 5.6 used the older generic Opus rates and Sonnet 5.6 cache reads the Sonnet 5 rate; both now have their own rows.
+  - Verified 2026-12-21 (Windows 10): 531 passed with the two known hangs deselected; `-m e2e` 8 passed; in a scratch server with a stand-in CLI, an open page's model picker changed after the simulated update without a click or reload. Not run against a real `claude` update.
