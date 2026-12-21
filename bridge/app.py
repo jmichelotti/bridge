@@ -44,6 +44,7 @@ from bridge.webview_guard import (
 
 WINDOW_TITLE = "Bridge"
 APP_ID = "Bridge.Desktop"
+TEST_APP_ID = "Bridge.Test"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ICON_PATH = Path(__file__).with_name("gui") / "bridge.ico"
 
@@ -93,12 +94,12 @@ def _com_vcall(obj: ctypes.c_void_p, index: int, restype: Any, *argtypes: Any) -
     return ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(vtable[index])
 
 
-def _set_app_id() -> None:
+def _set_app_id(app_id: str = APP_ID) -> None:
     """Group Bridge under its own Windows taskbar icon rather than Python's."""
     if os.name != "nt":
         return
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
     except (AttributeError, OSError):
         pass
 
@@ -144,6 +145,42 @@ def _window_hwnd(
         return int(finder(WINDOW_TITLE))
     except Exception:
         return 0
+
+
+def window_placement(offscreen: bool) -> dict[str, Any]:
+    """Extra `create_window` keyword arguments for the requested placement."""
+    if offscreen:
+        return {"x": -32000, "y": -32000, "focus": False}
+    return {}
+
+
+_GWL_EXSTYLE = -20
+_WS_EX_TOOLWINDOW = 0x00000080
+_WS_EX_APPWINDOW = 0x00040000
+
+
+def _apply_tool_window_style(hwnd: int) -> bool:
+    """Make the window a tool window (no taskbar button). False on any failure."""
+    if os.name != "nt" or not hwnd:
+        return False
+    try:
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        get_long = user32.GetWindowLongPtrW
+        get_long.argtypes = (wintypes.HWND, ctypes.c_int)
+        get_long.restype = ctypes.c_ssize_t
+        set_long = user32.SetWindowLongPtrW
+        set_long.argtypes = (wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
+        set_long.restype = ctypes.c_ssize_t
+        handle = wintypes.HWND(hwnd)
+        style = get_long(handle, _GWL_EXSTYLE)
+        new_style = (style | _WS_EX_TOOLWINDOW) & ~_WS_EX_APPWINDOW
+        ctypes.set_last_error(0)
+        set_long(handle, _GWL_EXSTYLE, new_style)
+        if ctypes.get_last_error() != 0:
+            return False
+        return bool(get_long(handle, _GWL_EXSTYLE) & _WS_EX_TOOLWINDOW)
+    except Exception:
+        return False
 
 
 def _stamp_window_taskbar_props(
@@ -538,6 +575,11 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--browser", action="store_true", help="Open in default browser instead of pywebview"
     )
+    parser.add_argument(
+        "--offscreen",
+        action="store_true",
+        help="Open the window off-screen and unfocused (automated tests only)",
+    )
     parser.add_argument("--data-dir", type=Path, default=None, help="Override app data directory")
     a11y_group = parser.add_mutually_exclusive_group()
     a11y_group.add_argument(
@@ -560,8 +602,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     assign_kill_on_close_job()
-    _set_app_id()
     args = _parse_args(argv)
+    _set_app_id(TEST_APP_ID if args.offscreen else APP_ID)
 
     data_path = args.data_dir or default_data_dir()
     stderr_redirect = setup_stderr_log(data_path)
@@ -594,7 +636,7 @@ def main(argv: list[str] | None = None) -> int:
 
         hooks = Hooks()
         hooks.unavailable_harnesses.update(unavailable)
-        if not args.browser:
+        if not args.browser and not args.offscreen:
             def _on_needs_you(_session: Any) -> None:
                 hwnd = find_window(WINDOW_TITLE)
                 if not is_foreground(hwnd):
@@ -688,6 +730,7 @@ def main(argv: list[str] | None = None) -> int:
             storage_dir = webview_storage_dir(data_path)
             storage_dir.mkdir(parents=True, exist_ok=True)
 
+            offscreen = bool(args.offscreen) and not args.browser
             api = _JsApi(data_path)
             window = webview.create_window(
                 WINDOW_TITLE,
@@ -698,6 +741,7 @@ def main(argv: list[str] | None = None) -> int:
                 min_size=(900, 560),
                 background_color="#020305",
                 text_select=True,
+                **window_placement(offscreen),
             )
             api.attach(window)
             guard = WebViewGuard(window, url, data_path, storage_dir)
@@ -721,9 +765,18 @@ def main(argv: list[str] | None = None) -> int:
                 ):
                     taskbar_stamped = True
 
-            window.events.before_show += _stamp_window_taskbar
+            def _tool_window_style() -> None:
+                hwnd = _window_hwnd(window)
+                if hwnd:
+                    _apply_tool_window_style(hwnd)
+
+            if not offscreen:
+                window.events.before_show += _stamp_window_taskbar
             window.events.before_show += guard.attach
-            window.events.shown += _stamp_window_taskbar
+            if offscreen:
+                window.events.shown += _tool_window_style
+            else:
+                window.events.shown += _stamp_window_taskbar
             window.events.shown += guard.attach
 
             start_kwargs: dict[str, Any] = {

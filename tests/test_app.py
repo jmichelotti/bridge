@@ -285,7 +285,7 @@ def test_main_sets_app_id_before_gui_initialization(monkeypatch, tmp_path):
     order: list[str] = []
 
     monkeypatch.setattr(app_mod, "assign_kill_on_close_job", lambda: order.append("job"))
-    monkeypatch.setattr(app_mod, "_set_app_id", lambda: order.append("app_id"))
+    monkeypatch.setattr(app_mod, "_set_app_id", lambda *_a: order.append("app_id"))
     monkeypatch.setattr(app_mod, "setup_stderr_log", lambda _d: None)
     monkeypatch.setattr(app_mod, "resolve_adapters", lambda **_kw: ({}, {}))
 
@@ -306,6 +306,63 @@ def test_main_sets_app_id_before_gui_initialization(monkeypatch, tmp_path):
     assert "app_id" in order
     assert "webview_env" in order
     assert order.index("app_id") < order.index("webview_env")
+
+
+def test_window_placement_offscreen_and_normal():
+    from bridge.app import window_placement
+
+    assert window_placement(True) == {"x": -32000, "y": -32000, "focus": False}
+    assert window_placement(False) == {}
+
+
+def _run_main_to_webview_env(monkeypatch, argv):
+    import pytest
+
+    import bridge.app as app_mod
+
+    seen: dict = {"app_ids": [], "hooks": []}
+    monkeypatch.setattr(app_mod, "assign_kill_on_close_job", lambda: None)
+    monkeypatch.setattr(
+        app_mod, "_set_app_id", lambda *a: seen["app_ids"].append(a[0] if a else app_mod.APP_ID)
+    )
+    monkeypatch.setattr(app_mod, "setup_stderr_log", lambda _d: None)
+    monkeypatch.setattr(app_mod, "resolve_adapters", lambda **_kw: ({}, {}))
+
+    class _RecordingHooks(app_mod.Hooks):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            seen["hooks"].append(self)
+
+    monkeypatch.setattr(app_mod, "Hooks", _RecordingHooks)
+
+    class _StopEarly(Exception):
+        pass
+
+    def _stop(**_kw):
+        raise _StopEarly()
+
+    monkeypatch.setattr(app_mod, "configure_webview_env", _stop)
+    with pytest.raises(_StopEarly):
+        app_mod.main(argv)
+    return seen
+
+
+def test_main_offscreen_uses_test_app_id_and_no_flash_hook(monkeypatch, tmp_path):
+    seen = _run_main_to_webview_env(monkeypatch, ["--offscreen", "--data-dir", str(tmp_path)])
+    assert seen["app_ids"] == ["Bridge.Test"]
+    assert seen["hooks"][0].needs_you_hook is None
+
+
+def test_main_without_offscreen_keeps_desktop_app_id_and_flash_hook(monkeypatch, tmp_path):
+    seen = _run_main_to_webview_env(monkeypatch, ["--data-dir", str(tmp_path)])
+    assert seen["app_ids"] == ["Bridge.Desktop"]
+    assert seen["hooks"][0].needs_you_hook is not None
+
+
+def test_apply_tool_window_style_never_raises_on_bad_hwnd():
+    from bridge.app import _apply_tool_window_style
+
+    assert _apply_tool_window_style(0) is False
 
 
 def test_resolve_adapters_opencode_present():

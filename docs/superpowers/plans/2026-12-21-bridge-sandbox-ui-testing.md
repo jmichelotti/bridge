@@ -60,7 +60,7 @@ Given in chat on 2026-12-21 (verbatim in ON-025). They apply to this plan only:
 **Interfaces:**
 - Produces: CLI flag `--offscreen`; `TEST_APP_ID = "Bridge.Test"`; `_set_app_id(app_id: str = APP_ID) -> None`; `window_placement(offscreen: bool) -> dict[str, Any]` (extra `create_window` kwargs); `_apply_tool_window_style(hwnd: int) -> bool`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_window_placement_offscreen_and_normal():
@@ -79,25 +79,25 @@ def test_main_offscreen_uses_test_app_id_and_no_flash_hook(monkeypatch, tmp_path
 
 Update `test_main_sets_app_id_before_gui_initialization` so its `_set_app_id` stub accepts an argument (`lambda *_a: order.append("app_id")`); its meaning is unchanged.
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `uv run pytest tests/test_app.py -q -k "offscreen or app_id"`
 Expected: FAIL (`window_placement` not defined; `--offscreen` unrecognised).
 
-- [ ] **Step 3: Implement in `bridge/app.py`**
+- [x] **Step 3: Implement in `bridge/app.py`**
 
 `main()` parses arguments before `_set_app_id(TEST_APP_ID if args.offscreen else APP_ID)` (still before any GUI work). With `--offscreen`: no `needs_you_hook`; `create_window(..., **window_placement(True))`; skip `_stamp_window_taskbar` (no AUMID/relaunch properties on the window); on `shown`, call `_apply_tool_window_style(hwnd)` which sets `WS_EX_TOOLWINDOW` and clears `WS_EX_APPWINDOW` via `GetWindowLongPtrW`/`SetWindowLongPtrW` and returns `False` on any failure (never raises). Help text: "Open the window off-screen and unfocused (automated tests only)". `--offscreen` with `--browser` is ignored.
 
-- [ ] **Step 4: Run the tests**
+- [x] **Step 4: Run the tests**
 
 Run: `uv run pytest tests/test_app.py -q`
 Expected: PASS.
 
-- [ ] **Step 5: Live look (no harness)**
+- [x] **Step 5: Live look (no harness)**
 
 Launch `uv run bridge --fake --offscreen --data-dir <temp folder>` from a scratch script that also sets `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=0`; confirm no window appears on screen, the foreground window is unchanged, no taskbar button shows, and `Page.captureScreenshot` returns the normal UI (reuse `docs/spikes/sandbox-ui/drv.py` patterns). If `WS_EX_TOOLWINDOW` leaves a taskbar button or breaks rendering, remove the call and write the limitation under Task 11's acceptance record.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 `git commit -m "Add --offscreen launch flag for automated tests (ON-025)"` with `bridge/app.py`, `tests/test_app.py` and this plan.
 
