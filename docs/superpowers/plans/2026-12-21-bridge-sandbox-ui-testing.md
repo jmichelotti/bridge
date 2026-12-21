@@ -1,6 +1,6 @@
 # Bridge Sandbox UI Testing Implementation Plan (ON-025)
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Read `AGENTS.md` and the spec below first. Steps use checkbox (`- [ ]`) syntax: tick each one in this file as it is finished and commit this plan file with each task. Stop at the end of each Milestone (1–4) with a short report for operator review before starting the next, unless the operator has waived a stop in chat (record any waiver under "Operator pre-approvals").
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Read `AGENTS.md` and the spec below first. Steps use checkbox (`- [ ]`) syntax: tick each one in this file as it is finished and commit this plan file with each task. Stop at the end of each Milestone (1–4) with a short report for operator review before starting the next, unless the operator has waived a stop in chat (see "Operator pre-approvals": waived for this plan).
 
 **Goal:** Let any coding agent launch the real Bridge window in a sandbox, off-screen, drive it over the Chrome DevTools Protocol, check it by page text, wire records and geometry, and always clean up; plus an opt-in end-to-end suite that catches GUI/server regressions the current suite cannot.
 
@@ -12,7 +12,19 @@
 
 ## Operator pre-approvals
 
-None yet. Record here anything the operator grants in chat (execution method, waived milestone stops, the Task 11 gate).
+Given in chat on 2026-12-21 (verbatim in ON-025). They apply to this plan only:
+- **Execution:** subagent-driven (superpowers:subagent-driven-development): a fresh implementer
+  and a fresh reviewer per task, then a whole-branch review.
+- **Milestone stops:** waived for all milestones, overriding AGENTS.md's per-milestone stop for
+  this plan only. Keep working unless something truly needs the operator: a test that fails and
+  cannot be fixed within the plan, a live check that contradicts the spec, a fixed name or shape
+  that cannot work as written, or anything outside these approvals. Still run the full suite at
+  each milestone boundary and note the result in the next task's commit body.
+- **Live checks:** the Task 11 Step 5 real Claude turn is approved, and so is any other live
+  check this plan needs. Read this within AGENTS.md: fake adapter first; real harness turns only
+  where a step needs them, small, in a scratch folder outside this repo; agy is not installed on
+  this machine and is not used.
+- **Push:** only after the operator signs off on the final report.
 
 ## Global Constraints
 
