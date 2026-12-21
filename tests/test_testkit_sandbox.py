@@ -72,6 +72,34 @@ def test_make_scratch_refuses_outside_folder(tmp_path):
     assert [f["path"] for f in raw["saved_folders"]] == [str(p.work), str(outside)]
 
 
+def test_check_folder_inside_outside_and_allowed(tmp_path):
+    root = tmp_path / "root"
+    (root / "work").mkdir(parents=True)
+    assert sb.check_folder(root / "work", root) == (root / "work", True)
+    assert sb.check_folder(Path("proj"), root) == (root / "proj", True)
+    for outside in (tmp_path / "elsewhere", Path("..") / "escape", Path(__file__).parent):
+        with pytest.raises(SandboxError, match="outside the sandbox root"):
+            sb.check_folder(outside, root)
+    assert sb.check_folder(tmp_path / "elsewhere", root, allow_outside=True) == (
+        tmp_path / "elsewhere", False)
+
+
+def test_send_refuses_folder_outside_root_unless_allowed(tmp_path):
+    paths = make_scratch(base=tmp_path)
+    repo = Path(__file__).resolve().parent.parent  # a real working tree
+
+    async def attempt(app):
+        with pytest.raises(SandboxError) as ei:
+            await app.send("hi", folder=repo)
+        return str(ei.value)
+
+    refused = asyncio.run(attempt(Sandbox(paths)))
+    assert "outside the sandbox root" in refused
+    # Allowed: it gets past the guard and fails only for want of a window.
+    allowed = asyncio.run(attempt(Sandbox(paths, allow_outside=True)))
+    assert "not attached" in allowed
+
+
 def test_assert_not_real_data_refuses_default(monkeypatch, tmp_path):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     monkeypatch.setenv("BRIDGE_DATA_DIR", str(tmp_path / "override"))

@@ -119,11 +119,24 @@ def test_click_refuses_covered_element(run, sandbox):
             })()"""
         )
         try:
+            started = time.monotonic()
             with pytest.raises(SandboxError, match="covered or hidden"):
-                await app.click(".pane.focused .composer-textarea")
+                await app.click(".pane.focused .composer-textarea", timeout=0.5)
+            assert time.monotonic() - started >= 0.5  # retried until the deadline
         finally:
             await app.eval("document.getElementById('test-overlay').remove()")
         await app.click(".pane.focused .composer-textarea")
+
+        # Covered only for a moment (a re-render): the click waits it out.
+        await app.eval(
+            """(() => {
+              const d = document.createElement('div');
+              d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:transparent';
+              document.body.appendChild(d);
+              setTimeout(() => d.remove(), 300);
+            })()"""
+        )
+        await app.click(".pane.focused .composer-textarea", timeout=5.0)
 
     run(scenario())
 
@@ -140,6 +153,17 @@ def test_stop_on_working_session_does_not_hang_on_confirm(run, sandbox):
         calls = await app.desktop_calls()
         assert any(c["name"] == "confirm" for c in calls)
         await app.wait_until(f"{_state(sid)} === 'stopped'")
+
+    run(scenario())
+
+
+def test_send_refuses_folder_outside_scratch_root(run, sandbox):
+    app = sandbox
+
+    async def scenario():
+        outside = app.paths.root.parent  # the temp folder holding the root
+        with pytest.raises(SandboxError, match="outside the sandbox root"):
+            await app.send("hi", folder=outside)
 
     run(scenario())
 

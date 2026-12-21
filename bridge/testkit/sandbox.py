@@ -136,6 +136,23 @@ def _is_within(path: Path, root: Path) -> bool:
     return p == r or p.is_relative_to(r)
 
 
+def check_folder(folder: Path, root: Path, *, allow_outside: bool = False) -> tuple[Path, bool]:
+    """The folder as a path (a relative one is taken inside ``root``) and
+    whether it lies inside ``root``; ``SandboxError`` if it is outside and
+    not ``allow_outside``. Used for pinned folders and for ``send(folder=)``."""
+    target = Path(folder)
+    if not target.is_absolute():
+        target = root / target
+    target = Path(os.path.normpath(target))
+    inside = _is_within(target.resolve(), root.resolve())
+    if not inside and not allow_outside:
+        raise SandboxError(
+            f"folder {folder} is outside the sandbox root {root}; "
+            "pass allow_outside=True to use it anyway"
+        )
+    return target, inside
+
+
 def make_scratch(
     folders: Sequence[Path] = (),
     *,
@@ -158,20 +175,7 @@ def make_scratch(
             work=root / "work",
             claude_empty=root / "claude-empty",
         )
-        real_root = root.resolve()
-        extra: list[tuple[Path, bool]] = []
-        for folder in folders:
-            target = Path(folder)
-            if not target.is_absolute():
-                target = root / target
-            target = Path(os.path.normpath(target))
-            inside = _is_within(target.resolve(), real_root)
-            if not inside and not allow_outside:
-                raise SandboxError(
-                    f"folder {folder} is outside the sandbox root {root}; "
-                    "pass allow_outside=True to pin it anyway"
-                )
-            extra.append((target, inside))
+        extra = [check_folder(f, root, allow_outside=allow_outside) for f in folders]
         for d in (paths.data, paths.work, paths.claude_empty):
             d.mkdir()
         for target, inside in extra:
@@ -340,6 +344,7 @@ class Sandbox:
         offscreen: bool = True,
         keep: bool = False,
         allow_desktop: bool = False,
+        allow_outside: bool = False,
         init_script: str | None = None,
         startup_timeout: float = 30.0,
     ) -> None:
@@ -350,6 +355,7 @@ class Sandbox:
         self._offscreen = offscreen
         self._keep = keep
         self._allow_desktop = allow_desktop
+        self._allow_outside = allow_outside
         self._init_script = init_script
         self._startup_timeout = startup_timeout
         self._job: JobProcess | None = None
@@ -391,6 +397,7 @@ class Sandbox:
             offscreen=offscreen,
             keep=keep,
             allow_desktop=allow_desktop,
+            allow_outside=allow_outside,
             init_script=init_script,
             startup_timeout=startup_timeout,
         )
@@ -462,9 +469,9 @@ class Sandbox:
     async def click(self, selector: str, *, timeout: float = 10.0) -> None:
         """Click the first match like a user: it must be visible and on top.
 
-        Waits up to ``timeout`` for the element to exist; raises
-        ``SandboxError("covered or hidden: ...")`` if it is not the hit
-        target at its centre once scrolled into view.
+        Waits up to ``timeout`` for the element to exist, have a size and be
+        the hit target at its centre once scrolled into view; then raises
+        ``SandboxError("covered or hidden: ...")`` (or "no element matches").
         """
         await self._click(selector, selector, timeout)
 
@@ -566,8 +573,10 @@ class Sandbox:
         time; ``timeout`` applies to the typing and to the wait, each.
         """
         if folder is not None:
+            # Never start a session in a real working tree by accident.
+            target, _ = check_folder(folder, self.paths.root, allow_outside=self._allow_outside)
             async with self._draft_lock:
-                return await self._send_new(text, Path(folder), timeout)
+                return await self._send_new(text, target, timeout)
         async with self._draft_lock:
             pane = await self._eval_raw(_page.FOCUSED_PANE)
         sid = pane.get("session") if isinstance(pane, dict) else None
@@ -804,9 +813,11 @@ class Sandbox:
             state = aimed.get("state") if isinstance(aimed, dict) else None
             if state == "ok":
                 break
-            if state in ("hidden", "covered"):
-                raise SandboxError(f"covered or hidden: {label}")
+            # A re-render or transition can hide or cover the element for a
+            # moment, so every state is retried until the deadline.
             if time.monotonic() >= deadline:
+                if state in ("hidden", "covered"):
+                    raise SandboxError(f"covered or hidden: {label} (waited {timeout:g} s)")
                 raise SandboxError(f"no element matches: {label} (waited {timeout:g} s)")
             await asyncio.sleep(_POLL)
         for kind in ("mousePressed", "mouseReleased"):
