@@ -461,6 +461,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > subagent-driven, no milestone stops just keep working unless something truly needs me, yes to the one Claude turn and anything else that needs to be tested as well. 
   >
   > Do you want to do the implementation here in this session or wrap up here and put a prompt on my clipboard for me to feed to a fresh Opus session?
+- **Operator (verbatim, 2026-12-21 ON-025 session):**
+  > yes, put the prompt on my clipboard and end here, do we need to ucp before ending this session or just end now?
 - **Agent notes:**
   - Context: ON-024's Task 9 live checks ran in `bridge --browser` mode (same server and GUI files, driven with a Playwright browser) because the agent's browser tooling cannot attach to the pywebview window.
   - 2026-12-21 feasibility check (Windows 10 Pro, pywebview on WebView2): launching `uv run bridge --data-dir <scratch folder>` with the environment variable `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` exposes the real window on the Chrome DevTools Protocol at `http://127.0.0.1:<port>/json`. A scratch script using only `aiohttp` (already a runtime dependency) read the harness picker and statusline with `Runtime.evaluate` and took a screenshot with `Page.captureScreenshot`. No Bridge code change was needed.
