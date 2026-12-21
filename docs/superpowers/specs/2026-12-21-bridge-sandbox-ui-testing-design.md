@@ -1,8 +1,9 @@
 # Bridge: agents test UI changes in the real window (ON-025)
 
-Date: 2026-12-21. Status: **draft, revised after review**, under round table
-`round-table/2026-12-21-sandbox-ui-testing/` (codex-a, gpt-6-astra, effort medium) before the
-operator approves it. Operator request, follow-ups and choices: `docs/notes/operator-notes.md`
+Date: 2026-12-21. Status: **reviewed; awaiting the operator's approval**. Round table
+`round-table/2026-12-21-sandbox-ui-testing/` (codex-a, gpt-6-astra, effort medium) closed on
+2026-12-21 by operator ruling: the fixes for the sustained objections O1, O2 and the new O9 were
+accepted as written here, without a further round. Operator request, follow-ups and choices: `docs/notes/operator-notes.md`
 ON-025. Evidence: `docs/spikes/sandbox-ui/`.
 
 ## Intent
@@ -71,7 +72,7 @@ Python 3.12, Bridge at `bdc05e6`, `--fake`, scratch data folder. Scripts in
 | Native folder picker | Not needed: the draft pane has a folder path box; pins can be seeded in the sandbox `settings.json`; `window.pywebview.api.pick_folder` is writable from the page, so it can be replaced by a stub that returns a path. |
 | Sandbox leak | With only `--data-dir`, the statusline showed the operator's real Claude month-to-date (read from `~/.claude`). Setting `BRIDGE_CLAUDE_CONFIG_DIR` to an empty folder showed `$0.00`. |
 | Off-screen (`x=y=-32000`) | Renders normally: `visibilityState` visible, rAF ~30/s, streaming turn 2.5 s, screenshot correct. |
-| `focus=False` (pywebview) | The operator's foreground window stayed in front for the whole run; CDP input into the test window still worked. |
+| `focus=False` (pywebview) | The foreground window was the same when sampled before launch, after launch and after a turn (three samples, not continuous); CDP input into the test window still worked. |
 | Wire frames and boot errors (`probe_ws.py`, after the review) | With `Network.enable`, every server frame is visible as `Network.webSocketFrameReceived`: `event` records carry `kind` and `turn_id` (`user_message`, `request_opened`, ...). `Runtime.enable` + `Page.reload` after attaching re-ran start-up in 0.24 s and an injected error arrived as `Runtime.exceptionThrown`. |
 | Playwright (`playwright-core` 1.66.1 via Node, scratch only) | `connectOverCDP` 55 ms, evaluate 0.93 ms, screenshot 297 ms: same speed as the aiohttp driver. Not adopted (operator, 2026-12-21). |
 
@@ -103,8 +104,8 @@ working.
 ## Design
 
 Revised after the stage-02 review (`round-table/2026-12-21-sandbox-ui-testing/02-review-codex-a.md`,
-objections O1–O8); the synthesis (`03-synthesis-claude-coordinator.md`) maps each change to its
-objection.
+objections O1–O8; mapped in `03-synthesis-claude-coordinator.md`) and the stage-04 challenge
+(`04-review-codex-a.md`: O1 and O2 sustained, O9 new), whose fixes the operator accepted.
 
 ### 1. Bridge changes
 
@@ -117,6 +118,12 @@ taskbar button stays and is listed as a known limitation in the plan's acceptanc
 Because `_set_app_id()` runs before argument parsing today, `main()` parses arguments first. Help
 text says the flag is for automated tests. It opens no debugging port, does not imply `--fake`,
 and is ignored with `--browser`.
+
+**Explicit boot result (O9).** `app.js` sets `window.__bridge.boot` to `{ok: true}` once its
+initial server calls (sessions list, harnesses, settings) have all succeeded, and to
+`{ok: false, error: "<message>"}` in its initialisation `catch`. Until then `boot` is absent. This
+is the driver's readiness signal; `window.__bridge` existing is not, because it is set even after
+a failed start.
 
 **Debugging switch does not reach harness children (O4).** Every adapter builds its child
 environment from `os.environ` (for example `opencode.py:_launch_env`), so a debugging switch in
@@ -150,28 +157,45 @@ be inside the scratch root unless `allow_outside=True`.
   set `BRIDGE_CLAUDE_CONFIG_DIR` to `claude-empty\`. After start-up, verify that
   `DevToolsActivePort` appeared under this sandbox's `data\webview\` (so the profile is the
   sandbox's) and that the listening port belongs to a process in the child tree; otherwise fail.
-- **Containment before execution (O2):** create a Job Object with `KILL_ON_JOB_CLOSE` (handle not
-  inheritable, breakaway not allowed); create the child suspended
-  (`sys.executable -m bridge.app --data-dir <data> [--fake] [--offscreen]`); assign it to the job;
-  only then resume it. If assignment fails, terminate the suspended child and fail. Driver death
-  closes the job handle, which kills the tree.
+- **Containment from creation (O2):** create a Job Object with `KILL_ON_JOB_CLOSE` (handle not
+  inheritable, breakaway not allowed), then create the child
+  (`sys.executable -m bridge.app --data-dir <data> [--fake] [--offscreen]`) **already inside the
+  job** with `CreateProcessW` and a `PROC_THREAD_ATTRIBUTE_JOB_LIST` attribute (Windows 10+,
+  `ctypes`), so there is no moment at which the child exists outside the job. If that call fails,
+  nothing was created and the launch fails. Driver death closes the job handle, which kills the
+  tree.
+- **Cleanup scope (O2):** cleanup is owned from the first resource acquired (the scratch root,
+  then the job) and runs on every exit path: failure while creating the process, a readiness
+  timeout or failed boot, failure inside the block, a failed `restart()`, and cancellation at any
+  point, including during launch.
 - **Transport (O7):** one receiver task per CDP connection routes responses to their pending
   call by id and every event to subscribers and a bounded buffer; on disconnect all pending calls
   fail at once; every call has a timeout. The driver enables `Runtime`, `Log`, `Network` and
   `Page`, then reloads the page (0.24 s measured) so start-up runs under observation:
   `Runtime.exceptionThrown`, `console` errors and `Log` errors from the boot onward are kept, and
   `app.errors()` returns them.
-- **Ready:** `window.__bridge` exists and the server's `sessions` frame has arrived. Start-up
-  timeout 30 s.
+- **Ready (O9):** `document.readyState` is `complete` after the reload and
+  `window.__bridge.boot.ok` is `true`. `boot.ok === false` fails the launch at once with its
+  `error`. Start-up timeout 30 s. No unsolicited server broadcast is required.
 
 **Seeing turns (O1).** The driver reads the WebSocket frames between page and server
 (`Network.webSocketFrameReceived`; frames are `{"type": "event", "session", "record"}` with
-`record.kind` and `record.turn_id`, verified). This is Bridge's wire protocol, not internal GUI
-state. `send(text, folder=None)` types and submits, then waits for the `user_message` record of
-that session whose text matches, and returns `(session_id, turn_id)`; a queued send resolves
-when it is actually dispatched. `wait_turn_done(turn_id)` waits for the `turn_done` record with
-that `turn_id` and returns its `ended` value (`normal`, `interrupted`, `failed`), so a failed
-turn is never mistaken for success. `wait_request(turn_id)` waits for `request_opened`.
+`record.kind`, `record.turn_id` and the session's monotonic `record.seq`, verified). This is
+Bridge's wire protocol, not internal GUI state. The driver keeps, per session, every record it
+has seen indexed by `seq` and by `turn_id`, from the moment it attaches; the page re-sending old
+records after a reconnect or gap only repeats `seq` values already known.
+
+- `send(text, folder=None)`: records the session's highest `seq` seen (the boundary) **before**
+  typing, submits, then waits for a `user_message` record of that session with `seq` above the
+  boundary and matching text, and returns `(session_id, turn_id)`. A queued send resolves when it
+  is actually dispatched. Only one unmatched send per session is allowed at a time; a second
+  `send` to that session waits until the first is matched, so identical prompts cannot be
+  confused.
+- `wait_turn_done(turn_id)` returns the `ended` value (`normal`, `interrupted`, `failed`) of that
+  turn's `turn_done`, including one that arrived before the call; a failed or interrupted turn is
+  never success. `wait_request(turn_id)` does the same for `request_opened`.
+- Records are never evicted for the life of the sandbox. The separate bounded buffer of other
+  CDP events reports overflow as an error rather than dropping evidence silently.
 
 **Actions and reads** (async, each with a timeout, default 10 s): `eval(js)`; `text(selector=None)`;
 `exists(selector)`; `box(selector)`; `click(selector)` and `click_text(text, within=None)` (scroll
@@ -260,6 +284,13 @@ before committing a UI change and at each milestone.
     is recorded) and does not group with the pinned icon;
   - the debugging switch is absent from the environment Bridge passes to a child after the window
     is shown.
+  - failure injection (O2): each exit path in "Cleanup scope" (process-creation failure, boot
+    failure, readiness timeout, failure in the block, failed restart, cancellation during launch)
+    leaves no process of the job alive and keeps the scratch root;
+  - turn tracking (O1): the same prompt sent twice, a replay after a page reload, an immediate
+    turn and a queued turn are each matched to the right `turn_id`;
+  - readiness (O9): an empty sandbox becomes ready, and a refused initial server call yields
+    `boot.ok === false` and a fast, explained launch failure.
 - **Not checked:** Windows 11 behaviour. AGENTS.md targets Windows 11 and this machine is
   Windows 10; the plan gives the operator a one-command acceptance run for the work machine.
   Real-harness cleanup is checked only with harmless stand-in children.
