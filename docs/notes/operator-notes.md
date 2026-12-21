@@ -421,3 +421,11 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     - There is no question or plan tool over ACP.
     - `session/load` replays history and keeps model and mode; `session/resume` does not replay.
   - Draft spec for operator review: `docs/superpowers/specs/2026-12-20-bridge-opencode-design.md` (decisions D1–D5 pending).
+  - 2026-12-20: the operator accepted D1–D4 and asked that opencode run Agent Blueprints. A spike showed opencode appends files listed in an inline `instructions` config, so D5 was reworked (`3224e8c`).
+  - Round table `round-table/2026-12-20-opencode-harness-design/` (codex-a, gpt-6-astra medium; thread files not committed) ran against the design:
+    - It raised O1–O8. The design was revised in `7a35484`, with new captures `wire-13` (wrapped PowerShell/cmd deletes outside the folder run unasked) and `wire-14` (tool removal by permission key).
+    - The challenge round left O1, O2, O3 (risk_residual), O4 and O7 sustained and O9 open. The thread is at `needs-operator`, awaiting operator rulings.
+    - 2026-12-20: the operator accepted the coordinator's recommendations (O3's wrapped-command risk accepted) and asked for one more round. The design was revised in `2dd5cd8` and `b223b36`.
+    - The final challenge resolved everything except a new safety objection, O10: mode changes in a restricted blueprint session. The round cap is reached and the thread is at `needs-operator`.
+    - 2026-12-20: the operator accepted the O10 fix and approved the spec (`05a83dc`). The thread is closed.
+  - Plan: `docs/superpowers/plans/2026-12-20-bridge-opencode.md` (4 milestones, 9 tasks), awaiting operator review.
