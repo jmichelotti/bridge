@@ -2,7 +2,9 @@
 
 Date: 2026-12-20. Status: **draft**. The operator accepted the recommendations for D1–D4 on
 2026-12-20 and asked that opencode run Agent Blueprints (D5, reworked below after a second
-spike). A round table (gpt-6-astra, medium) reviews this design before final approval. It follows the Stage 1 design
+spike). A round table (gpt-6-astra, medium) reviews this design before final approval; on
+2026-12-20 the operator accepted the coordinator's recommendations on its stage-04 objections
+(O1–O4, O7, O9) and directed one more round. It follows the Stage 1 design
 (`2026-12-11-bridge-design.md`), whose adapter boundary "must make a third one cheap", and the
 Stage 2 design. Operator request and constraints: `docs/notes/operator-notes.md` ON-024.
 
@@ -225,16 +227,21 @@ source; all read-only or in the scratch repo):
   (read-only, about 0.9 s) with the session folder as its working directory and Bridge's
   environment. This reads the config opencode will actually use: global, `OPENCODE_CONFIG`,
   project, `.opencode/` folders, any inherited `OPENCODE_CONFIG_CONTENT`, and
-  `OPENCODE_PERMISSION`. Bridge never re-implements opencode's config search. If the command
-  fails or prints something that is not JSON, the session still opens, but with no ask rules
-  added ("Approvals" explains why that is safe). A blueprint session with instructions or tools
-  fails to open instead, with the reason shown.
+  `OPENCODE_PERMISSION`. Bridge never re-implements opencode's config search. The command has
+  a 15-second limit. **If it fails, times out, or prints something that is not a JSON object,
+  the session does not open** and shows that reason (operator ruling, 2026-12-20). Without the
+  resolved config Bridge cannot add the ask rules safely, and opening anyway would let
+  `git push` run unasked.
 - The environment is Bridge's own, plus `OPENCODE_CONFIG_CONTENT`: one JSON object holding
   whatever the rules below allow, namely the D4 ask rules and, for a blueprint session,
   `instructions` and the tool denies. If Bridge's environment already has an
-  `OPENCODE_CONFIG_CONTENT`, Bridge merges into it and never replaces a key it already sets. If
-  that value is not a JSON object, the session fails to open with that reason, rather than
-  dropping it. That needs **one change to `bridge/adapters/acp.py`**: an optional `env` keyword
+  `OPENCODE_CONFIG_CONTENT`, Bridge merges into it:
+  - its `instructions` list is kept, and Bridge's file is appended after it, the same
+    concatenation opencode applies between config files;
+  - any `permission` key it already sets is never replaced. If a blueprint's tool deny would
+    have to replace one, the open is refused, naming the key;
+  - a value that is not a JSON object refuses the open with that reason, rather than being
+    dropped. That needs **one change to `bridge/adapters/acp.py`**: an optional `env` keyword
   on `AcpClient`, defaulting to `None` ("inherit", exactly today's behaviour). agy passes
   nothing. This is the only edit to shared ACP code, and a test pins the default.
 
@@ -291,8 +298,17 @@ out later, once a fourth ACP harness exists.
       (Edit without Write, say); a single `mcp__<server>__<tool>` without the rest of that
       server; a name Bridge cannot map. The error names the item and what to list instead.
       The blueprint editor shows the same rule as a hint when opencode is the chosen harness.
-    - Not covered: tools that opencode plugins add. They cannot be listed from the resolved
-      config, so a blueprint tool list cannot remove them. This is recorded as a risk.
+    - Also refused, because opencode could re-allow what Bridge denies:
+      - the resolved config's `plugin` list is non-empty (plugin tools cannot be listed, so
+        they cannot be denied; this machine has none);
+      - `OPENCODE_PERMISSION` is set in Bridge's environment (it merges after the inline
+        config);
+      - the agent behind the chosen mode (`build`, `plan` or another) has its own
+        `permission` or `tools` entries in the resolved config (agent rules are evaluated after
+        top-level ones).
+    - **Documented limit (accepted by the operator, 2026-12-20):** listing Read also leaves
+      opencode's three MCP resource-reading tools available, because opencode checks them
+      against the `read` key. The blueprint editor's opencode hint says so.
     - When `bash` is denied, no D4 ask object is added.
   - The alternative of a native inline agent (`agent.bridge-<slug>`, selected as the mode) was
     rejected for now, because its prompt **replaces** opencode's base prompt. That changes
@@ -356,8 +372,11 @@ out later, once a fourth ACP harness exists.
     `set_config_option` for each model in turn (32 local calls, no model calls), records each
     model's effort choices as `choices_by_model` on the `effort` option (the field agy's
     effort option uses), and closes it.
-  - Nothing needs restoring: the session is discarded, and choosing a model in one session did
-    not change opencode's default for the next one (`wire-05` then `wire-07`).
+  - The options it returns carry the **values reported by `session/new` before cycling**, so the
+    picker's default model and effort stay opencode's real defaults. Only `choices_by_model`
+    comes from the cycling. The opencode session itself needs no restoring: it is discarded,
+    and choosing a model in one session did not change opencode's default for the next one
+    (`wire-05` then `wire-07`).
   - Cycling never runs in a real session. The draft pane and new-session dialog then show the
     right efforts for whichever model is picked.
 - In a live session, a model change brings the new choices in `config_option_update`.
@@ -398,19 +417,21 @@ Stage 1's `ask` list:
   operator wants to edit it.
 - **Never weaken the operator's rules.** opencode merges the inline config over the
   operator's, key by key, and evaluates rules last-match-wins. So an added `"git push*":
-  "ask"` could override the operator's own `"git *": "deny"`, or replace a one-word
-  `"bash": "ask"`. Bridge therefore adds the list **only** when the resolved config's
-  `permission` allows that without loosening anything:
-  - `permission` absent, or `permission.bash` absent: add the object above.
-  - `permission.bash` is the single word `"allow"`: add the object with `"*": "allow"` as its
-    first entry, which keeps the operator's meaning.
-  - `permission` or `permission.bash` is `"ask"` or `"deny"`, or `permission.bash` is an
-    object (the operator has their own shell rules): add **nothing**, and record that in the
-    session log. Their rules govern.
+  "ask"` could override the operator's own `"git *": "deny"`, a broad `"*": "deny"`, or a
+  one-word `"bash": "ask"`. Bridge therefore adds the list **only** in these cases, where no
+  rule of the operator's can cover shell commands:
+  - `permission` absent: add the object above.
   - `permission` is the single word `"allow"`: add `{"bash": {...}}`. The other keys then fall
     back to opencode's defaults, which are stricter than "allow", never looser.
-  - Resolved config unreadable: add nothing. opencode then behaves exactly as it does in a
-    terminal.
+  - `permission` is an object with **no key containing a wildcard** (`*` or `?`) and no `bash`
+    key: add the object above.
+  - The same, but `bash` is the single word `"allow"`: add the object with `"*": "allow"` as
+    its first entry, which keeps the operator's meaning.
+  - In every other case (`permission` is `"ask"` or `"deny"`, any wildcard key, or `bash` as
+    `"ask"`, `"deny"` or an object), add **nothing** and record that in the session log. The
+    operator's rules govern. Treating any wildcard key as able to cover bash is deliberately
+    conservative: Bridge does not try to reproduce opencode's matcher.
+  - Resolved config unreadable: the session does not open (see "Launching").
 - `OPENCODE_PERMISSION` (an environment variable) merges after the inline config, so it can
   override Bridge's additions, but never the operator's own rules. The operator's environment
   wins, as it should.
@@ -431,7 +452,8 @@ The proposal (decisions D1–D3):
     first turn's exact cost.
   - A `usage_update` during a turn sets `observed`; the last one wins. One arriving between
     turns (never seen in the spike) sets `baseline` to its amount: it is the authoritative
-    total, and any cost in between is left unattributed rather than misattributed.
+    total, and any cost in between is left unattributed rather than misattributed. Nothing
+    about the baseline is persisted, because resume never uses it (below).
   - At the turn's end (the prompt reply), the turn gets a figure **only** when all of these
     hold: it ended `end_turn`; the model at send time starts with `opencode-go/`; no `task`
     tool ran; there is a baseline; `observed` exists and is not below it. The figure is
@@ -441,17 +463,19 @@ The proposal (decisions D1–D3):
     turn, or a turn with no update), `baseline` becomes **none**, because cost may have been
     spent unmeasured. The next turn is then `unknown`, and the turn after it is exact again.
     A total that went down is `unknown`, and `observed` becomes the new baseline.
-  - The `usage` event carries `cost_total`, the baseline after the turn (null when none).
-- **Resume seeding.** `Session.start` calls `adapter_session.seed_cost_total(value)` (an
-  optional `getattr` hook, the same pattern as `set_activity_callback`) only when the log's
-  last `usage` record has a numeric `cost_total` and belongs to the same turn as the log's last
-  `turn_done`, with no later `user_message`. A crash mid-turn therefore never seeds a stale
-  total, and the first turn after such a resume is `unknown`.
+- **Resume (operator ruling, 2026-12-20).** A resumed session starts with **no baseline**.
+  opencode's total carries on across processes, but Bridge cannot see what happened between
+  its last record and now (a between-turn update, a crash mid-turn). So the first turn after a
+  resume is `unknown`; its `observed` total becomes the baseline, and later turns are exact.
+  There is no seeding hook, and `session.py` is not changed for cost.
+- **Late updates.** If opencode ever sent a turn's `usage_update` after that turn's reply and
+  after Bridge had already sent the next queued prompt, it would count toward the next turn.
+  Every capture has the update before the reply, so this is recorded as a risk, not handled.
 - **Other providers.** opencode can be set up with other providers (pay-as-you-go Zen, API
   keys). Only models whose id starts with `opencode-go/` are recorded as `subscription`. Any
   other model's turns are `unknown`, since Bridge cannot tell over ACP what they bill.
 - **Unknown, summarised:** cancelled, failed, no update, a turn after an unmeasured interval,
-  a non-Go model, and (D3) any turn that ran `task`, because the subagent cost is missing and
+  the first turn after a resume, a non-Go model, and (D3) any turn that ran `task`, because the subagent cost is missing and
   the figure would be a lower bound shown as fact. The running total still moves on, so later
   turns stay exact.
 - **Tokens (D2):** stored as unknown (NULL), not as the last-step figures, which undercount.
@@ -541,9 +565,9 @@ Every other rule stays as it is.
 - **Adapter tests** with stub ACP child processes, as `test_agy_adapter.py` does: open (new /
   resume / resume falling back to load), the `OPENCODE_CONFIG_CONTENT` the stub receives (the
   ask rules; the instructions path and file contents; the tool denies; bash deny replacing the
-  ask object; unmapped tool names noted), permission allow, deny
-  and cancel, interrupt, the `seed_cost_total` baseline, the title after the first turn, and
-  the probe's model cycling.
+  ask object; refused tool lists), the `debug config` call (timeout, failure, non-JSON all
+  refuse the open), permission allow, deny and cancel, interrupt, the cost baseline (including
+  no baseline after resume), the title after the first turn, and the probe's model cycling.
 - **Isolation tests:**
   - `resolve_adapters` with and without opencode: no `unavailable` entry, the existing tests
     unchanged, and the argv resolution for the shim.
@@ -555,15 +579,20 @@ Every other rule stays as it is.
 - **Cost baseline tests:** a failed turn with no update invalidates the baseline (the next turn
   is unknown, the one after is exact); the last of several updates wins; an update between
   turns re-baselines; a decreasing total; `/compact` (an update but no `usage`); cancel; a
-  `task` turn; a non-Go model; resume seeding only from a completed turn, and none after a
-  crash mid-turn.
+  `task` turn; a non-Go model; the first turn after a resume is unknown, and the next exact.
 - **Config overlay tests** against fixture `debug config` outputs: absent `permission`;
   `bash: "allow"`; `bash: "ask"`; `bash: "deny"`; an operator bash object (nothing added);
-  `permission: "allow"`; unreadable config; an inherited `OPENCODE_CONFIG_CONTENT` that is
-  merged without replacing keys, and one that is invalid.
+  `permission: "allow"`; `permission: {"*": "deny"}` and other wildcard keys (nothing added);
+  unreadable, timed-out or non-object config (open refused); an inherited
+  `OPENCODE_CONFIG_CONTENT` whose `instructions` are kept with Bridge's file appended, whose
+  permission keys are never replaced (a blueprint deny that would replace one is refused), and
+  one that is invalid (open refused).
+- **Probe tests:** the returned `model` / `effort` values are the pre-cycling ones, and
+  `choices_by_model` covers every model.
 - **Blueprint tool tests:** an exact list such as Read/Grep/Glob gives the expected denies,
   including `read`-key and MCP-server denies; partial edit group, partial MCP server and
-  unmappable names are refused with the named item.
+  unmappable names are refused with the named item; also refused when plugins are configured,
+  when `OPENCODE_PERMISSION` is set, or when the mode's agent has its own permission or tools.
 - **The `AcpClient` `env` default** keeps inheriting the environment.
 - `uv run pytest -q` in full at each milestone.
 
@@ -624,10 +653,12 @@ D1–D4 were accepted as recommended on 2026-12-20.
   keep agy untouched.
 - **Wrapped commands** (`python -c`, `node -e`, scripts) bypass both opencode's
   outside-folder check and the ask list (`wire-13` shows the gap for PowerShell and cmd, now
-  covered by the list). This is a residual risk for the operator to accept, as for agy in
-  Stage 1.
-- **Plugin-provided tools** cannot be removed by a blueprint tool list.
+  covered by the list). **Accepted by the operator on 2026-12-20**, as for agy in Stage 1.
+- **Read includes MCP resource reads** on opencode; accepted by the operator as a documented
+  limit, 2026-12-20.
 - **Cost between turns** (never observed) is left unattributed rather than charged to a turn.
+  **A late update** after a queued send (never observed) would be charged to the next turn.
 - **`opencode debug config`** is a second, read-only opencode invocation per session open
-  (about 0.9 s). If its output format changes, Bridge falls back to adding no ask rules and
-  refusing blueprint launches, and never guesses.
+  (about 0.9 s, 15-second limit). If its output format changes, opencode sessions stop
+  opening, with the reason shown, until Bridge is updated. That fails closed, by the
+  operator's ruling.
