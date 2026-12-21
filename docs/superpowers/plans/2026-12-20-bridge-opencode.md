@@ -193,7 +193,7 @@ Usage dict from `end_turn` (keys as `agy_map.usage_from_prompt_result`, plus `co
   - Ask rules: unless the deny map set `bash`, call `ask_overlay`. If it returns an object and `content["permission"]` has no `bash`, set it; a returned note goes to `notes`. If the inherited content already sets `permission.bash`, add nothing and note that.
   - `restricted = bool(tools)`.
 
-- [ ] **Step 1: Write failing tests**, using fixture dicts written inline (shaped like `opencode debug config` output: `{"agent": {"build": {"model": "...", "permission": {}}, "plan": {...}}, "mcp": {"searx": {...}}, "plugin": []}`):
+- [x] **Step 1: Write failing tests**, using fixture dicts written inline (shaped like `opencode debug config` output: `{"agent": {"build": {"model": "...", "permission": {}}, "plan": {...}}, "mcp": {"searx": {...}}, "plugin": []}`):
   - `test_opencode_exe_resolves_npm_shim` (tmp dir with `opencode.cmd` and `node_modules/opencode-ai/bin/opencode.exe`) and `test_opencode_exe_plain_path_unchanged`.
   - `test_read_resolved_config_ok_with_banner`, `test_read_resolved_config_nonzero_exit`, `test_read_resolved_config_not_object` and `test_read_resolved_config_timeout_kills_child` (stub argv `[sys.executable, "-c", ...]`; the stub prints a secret-looking marker and reads an env marker; the timeout test uses `timeout=0.5`, has the stub write its pid to a temp file, and asserts that pid is no longer running). Each failure test asserts the error text contains neither marker.
   - `test_ask_overlay_cases`, parametrised: `None` → ASK; `"allow"` → `"*": "allow"` first; `{"edit": "deny"}` → ASK; `{"bash": "allow"}` → `"*"` first; `{"*": "deny"}`, `{"bash": "ask"}`, `{"bash": {"git *": "deny"}}`, `"ask"`, `"deny"`, `{"searx_*": "deny"}` → `None` plus a note.
@@ -208,10 +208,10 @@ Usage dict from `end_turn` (keys as `agy_map.usage_from_prompt_result`, plus `co
   - `test_launch_config_inherited_instructions_appended`: inherited `{"instructions": ["a.md"]}` → `["a.md", <ours>]`.
   - `test_launch_config_inherited_permission_key_conflict_refused`.
   - `test_launch_config_inherited_invalid_refused`: `"not json"` and `"[1]"` → `ConfigError`.
-- [ ] **Step 2:** `uv run pytest tests/test_opencode_config.py -q` → FAIL (module missing).
-- [ ] **Step 3:** Implement `bridge/adapters/opencode_config.py`.
-- [ ] **Step 4:** `uv run pytest tests/test_opencode_config.py -q` → pass.
-- [ ] **Step 5: Commit** `Add opencode launch config: resolved config, ask rules, blueprint tools (ON-024)`.
+- [x] **Step 2:** `uv run pytest tests/test_opencode_config.py -q` → FAIL (module missing).
+- [x] **Step 3:** Implement `bridge/adapters/opencode_config.py`.
+- [x] **Step 4:** `uv run pytest tests/test_opencode_config.py -q` → pass.
+- [x] **Step 5: Commit** `Add opencode launch config: resolved config, ask rules, blueprint tools (ON-024)`.
 
 ### Task 4: `opencode_map.py` — fixtures, options, tool calls, permissions, cost
 
