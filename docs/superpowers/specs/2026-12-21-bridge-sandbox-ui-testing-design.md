@@ -1,6 +1,6 @@
 # Bridge: agents test UI changes in the real window (ON-025)
 
-Date: 2026-12-21. Status: **draft**, under round table
+Date: 2026-12-21. Status: **draft, revised after review**, under round table
 `round-table/2026-12-21-sandbox-ui-testing/` (codex-a, gpt-6-astra, effort medium) before the
 operator approves it. Operator request, follow-ups and choices: `docs/notes/operator-notes.md`
 ON-025. Evidence: `docs/spikes/sandbox-ui/`.
@@ -16,8 +16,8 @@ on their desktop.
 ## Goals
 
 1. A tracked helper that launches Bridge in a sandbox and drives it: click, type, press keys,
-   read text, wait, screenshot, close. Usable from a Python script, from tests, and from the
-   shell one command at a time.
+   read text, wait, screenshot, close. Usable from a Python script and from tests, plus a
+   one-shot `look` command for a quick screenshot and text dump.
 2. A small opt-in end-to-end test suite that launches the real window with the fake adapter and
    catches bugs the current suite cannot (see "End-to-end tests").
 3. A Bridge launch flag that keeps test windows off-screen and unfocused (operator's choice,
@@ -39,7 +39,8 @@ on their desktop.
 - A debugging port open on the operator's everyday Bridge, or opened by Bridge itself.
 - A test run that reads or writes `%LOCALAPPDATA%\Bridge` or shows the operator's real spend.
 - A window that pops up, takes keyboard focus or flashes the taskbar while the operator works.
-- A window or harness child process left running after a test, including after a crash.
+- A window or harness child process left running after a test, including after a crash or a
+  hard kill of the test process.
 - E2E scenarios that click through flows slowly without asserting anything a static test
   couldn't.
 
@@ -71,6 +72,7 @@ Python 3.12, Bridge at `bdc05e6`, `--fake`, scratch data folder. Scripts in
 | Sandbox leak | With only `--data-dir`, the statusline showed the operator's real Claude month-to-date (read from `~/.claude`). Setting `BRIDGE_CLAUDE_CONFIG_DIR` to an empty folder showed `$0.00`. |
 | Off-screen (`x=y=-32000`) | Renders normally: `visibilityState` visible, rAF ~30/s, streaming turn 2.5 s, screenshot correct. |
 | `focus=False` (pywebview) | The operator's foreground window stayed in front for the whole run; CDP input into the test window still worked. |
+| Wire frames and boot errors (`probe_ws.py`, after the review) | With `Network.enable`, every server frame is visible as `Network.webSocketFrameReceived`: `event` records carry `kind` and `turn_id` (`user_message`, `request_opened`, ...). `Runtime.enable` + `Page.reload` after attaching re-ran start-up in 0.24 s and an injected error arrived as `Runtime.exceptionThrown`. |
 | Playwright (`playwright-core` 1.66.1 via Node, scratch only) | `connectOverCDP` 55 ms, evaluate 0.93 ms, screenshot 297 ms: same speed as the aiohttp driver. Not adopted (operator, 2026-12-21). |
 
 Reading the screen, six screenshots (three clean states, three CSS breaks injected over CDP:
@@ -100,120 +102,173 @@ working.
 
 ## Design
 
-### 1. `--offscreen` launch flag (Bridge)
+Revised after the stage-02 review (`round-table/2026-12-21-sandbox-ui-testing/02-review-codex-a.md`,
+objections O1–O8); the synthesis (`03-synthesis-claude-coordinator.md`) maps each change to its
+objection.
 
-`bridge --offscreen` creates the window at `x=-32000, y=-32000` with `focus=False`, and does
-not install the needs-you taskbar flash hook. Help text says it is for automated tests.
-Nothing else changes: it does not open a debugging port, does not imply `--fake`, and is
-ignored with `--browser`.
+### 1. Bridge changes
+
+**`--offscreen` launch flag (O5).** `bridge --offscreen` creates the window at
+`x=-32000, y=-32000` with `focus=False`; does not install the needs-you taskbar flash hook; uses
+its own AppUserModelID `Bridge.Test` and skips the relaunch-command stamping, so a test window
+never groups with the operator's pinned Bridge icon; and hides its taskbar button by giving the
+window the `WS_EX_TOOLWINDOW` style once it exists (if that proves unsafe or ineffective, the
+taskbar button stays and is listed as a known limitation in the plan's acceptance record).
+Because `_set_app_id()` runs before argument parsing today, `main()` parses arguments first. Help
+text says the flag is for automated tests. It opens no debugging port, does not imply `--fake`,
+and is ignored with `--browser`.
+
+**Debugging switch does not reach harness children (O4).** Every adapter builds its child
+environment from `os.environ` (for example `opencode.py:_launch_env`), so a debugging switch in
+`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` would reach Claude, opencode and agy children and anything
+they start. Once the window has been shown (WebView2 has read its switches by then), Bridge
+removes every `--remote-debugging-port`/`--remote-debugging-pipe` switch from that variable in its
+own `os.environ`, dropping the variable if nothing is left. This runs on every launch, test or not.
 
 ### 2. The driver: `bridge/testkit/`
 
-A package inside `bridge` (so tests and scripts import it without path tricks), using only
-the standard library, `aiohttp` and `ctypes`.
+A package inside `bridge` (tests and scripts import it without path tricks), using only the
+standard library, `aiohttp` and `ctypes`. No dependency changes.
+
+**Scope of "sandboxed" (O4).** The sandbox isolates Bridge's own state (data folder, WebView2
+profile, ledger, backlog, logs, Claude spend scan) and, with `--fake`, uses no real harness. It
+does not isolate desktop effects: by default the driver replaces the page's native-dialog and
+external-program bridges (`pywebview.api.pick_folder`, `pick_files`, `pick_markdown_files`,
+`save_markdown_file`, `open_external`, `open_file`, `open_crash_log`) with stubs that record the
+call and return a scripted value (`allow_desktop=True` opts out). Server-side file opening (the
+`open_file` WebSocket op) is not stubbed; tests do not click file links. Folders passed in must
+be inside the scratch root unless `allow_outside=True`.
 
 **Launch** (`async with Sandbox.launch(fake=True, offscreen=True, folders=(), keep=False) as app`):
 
 - Creates a scratch root under the system temp folder (`bridge-sandbox-*`) with `data\`,
-  `work\` and `claude-empty\`. Writes `data\settings.json` with `saved_folders` for
-  `work\` plus any `folders` given. Refuses to run if the data folder resolves to
-  `bridge.paths.data_dir()` with no override (the operator's real data).
-- Child environment: the parent's, plus `--remote-debugging-port=0` appended to
-  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, `BRIDGE_DATA_DIR` removed, and
-  `BRIDGE_CLAUDE_CONFIG_DIR` set to `claude-empty\` when `fake=True`.
-- Command: `sys.executable -m bridge.app --data-dir <data> [--fake] [--offscreen]`, started
-  inside a Job Object owned by the driver with `KILL_ON_JOB_CLOSE`, so the whole tree dies if
-  the driver process dies.
-- Waits for `DevToolsActivePort`, picks the `page` target whose URL is Bridge's
-  `http://127.0.0.1:<port>/?token=…`, connects, and waits until `window.__bridge` exists and
-  the harness list has loaded. Start-up timeout 30 s.
-- Subscribes to `Runtime.exceptionThrown` and `console` errors from the start; `app.errors()`
-  returns them.
+  `work\` and `claude-empty\`, and writes `data\settings.json` with `saved_folders`. Refuses a
+  data folder that resolves to `bridge.paths.data_dir()` as computed with no override.
+- **Environment policy (O4):** start from the parent environment; remove every `WEBVIEW2_*`
+  variable and `BRIDGE_DATA_DIR`; set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` to exactly
+  `--remote-debugging-port=0` (Bridge may append its accessibility switch); with `fake=True`,
+  set `BRIDGE_CLAUDE_CONFIG_DIR` to `claude-empty\`. After start-up, verify that
+  `DevToolsActivePort` appeared under this sandbox's `data\webview\` (so the profile is the
+  sandbox's) and that the listening port belongs to a process in the child tree; otherwise fail.
+- **Containment before execution (O2):** create a Job Object with `KILL_ON_JOB_CLOSE` (handle not
+  inheritable, breakaway not allowed); create the child suspended
+  (`sys.executable -m bridge.app --data-dir <data> [--fake] [--offscreen]`); assign it to the job;
+  only then resume it. If assignment fails, terminate the suspended child and fail. Driver death
+  closes the job handle, which kills the tree.
+- **Transport (O7):** one receiver task per CDP connection routes responses to their pending
+  call by id and every event to subscribers and a bounded buffer; on disconnect all pending calls
+  fail at once; every call has a timeout. The driver enables `Runtime`, `Log`, `Network` and
+  `Page`, then reloads the page (0.24 s measured) so start-up runs under observation:
+  `Runtime.exceptionThrown`, `console` errors and `Log` errors from the boot onward are kept, and
+  `app.errors()` returns them.
+- **Ready:** `window.__bridge` exists and the server's `sessions` frame has arrived. Start-up
+  timeout 30 s.
 
-**Actions and reads** (all async, all with a timeout, default 10 s):
+**Seeing turns (O1).** The driver reads the WebSocket frames between page and server
+(`Network.webSocketFrameReceived`; frames are `{"type": "event", "session", "record"}` with
+`record.kind` and `record.turn_id`, verified). This is Bridge's wire protocol, not internal GUI
+state. `send(text, folder=None)` types and submits, then waits for the `user_message` record of
+that session whose text matches, and returns `(session_id, turn_id)`; a queued send resolves
+when it is actually dispatched. `wait_turn_done(turn_id)` waits for the `turn_done` record with
+that `turn_id` and returns its `ended` value (`normal`, `interrupted`, `failed`), so a failed
+turn is never mistaken for success. `wait_request(turn_id)` waits for `request_opened`.
 
-`eval(js)`; `text(selector=None)`; `exists(selector)`; `box(selector)` (bounding rect);
-`click(selector)` and `click_text(text, within=None)` (scroll into view, check the element is
-visible and is the hit target at its centre, then real mouse press and release);
-`fill(selector, text)` (click, select all, insert text); `type(text)`; `press(key, modifiers=())`;
-`wait_until(js)`; `wait_text(text)`; `sessions()`; `wait_state(session_id, state)`;
-`send(text, folder=None)` (types into the focused pane's composer, or starts a draft in
-`folder`, and returns the session id); `wait_turn_done(session_id)`; `stub_picker(paths)`;
-`screenshot(path)`; `close()`.
+**Actions and reads** (async, each with a timeout, default 10 s): `eval(js)`; `text(selector=None)`;
+`exists(selector)`; `box(selector)`; `click(selector)` and `click_text(text, within=None)` (scroll
+into view, require positive size and that the element is the hit target at its centre, then real
+mouse press and release); `fill(selector, text)`; `type(text)`; `press(key, modifiers=())`;
+`wait_until(js)`; `wait_text(text)`; `records(session_id)`; `desktop_calls()`; `screenshot(path)`;
+`restart()`; `close()`.
 
-`wait_turn_done` must not miss a turn that finishes before the first poll: it records a
-per-session turn marker before sending (for example the count of completed turns in
-`window.__bridge.store.logs`, or `last_active_at`) and waits for it to advance with the
-session no longer `working`.
+**Restart (O8):** `app.restart()` closes Bridge as below, keeps the scratch root, deletes the
+stale `DevToolsActivePort`, launches again on the same `data\` and `work\` in a new job,
+reconnects, and re-runs readiness. Final cleanup is unchanged.
 
-**Failure artefacts:** any timeout or exception inside the `async with` block saves a
-screenshot, the page text, the collected JS errors and the path of Bridge's stderr log into
-the scratch root, keeps the scratch root, and puts those paths in the exception message.
+**Failure artefacts (O2):** an exception inside the `async with` block triggers best-effort
+capture (screenshot, page text, errors, frames tail, Bridge stderr log path) under a 5 s total
+deadline, then cleanup always runs. Paths go into the re-raised exception's message and the
+scratch root is kept.
 
-**Close:** `WM_CLOSE` to every visible top-level window of the Bridge process tree, wait up to
-15 s for exit, then terminate the job. Then confirm no process of the tree is alive. The
-scratch root is deleted unless `keep=True` or the block failed.
+**Close (O2):** in a `finally` that also runs on cancellation: `WM_CLOSE` to every visible
+top-level window of the child tree, wait up to 15 s for exit, then `TerminateJobObject`, then
+confirm no process of the job is alive (`QueryInformationJobObject` process list) and fail loudly
+if one is. The scratch root is deleted unless `keep=True` or the block failed.
 
-### 3. One-off checks from the shell: `python -m bridge.testkit`
+### 3. One-shot command: `python -m bridge.testkit look` (O3)
 
-For agents that want to poke step by step:
+The step-by-step supervisor CLI of the first draft is **dropped** from this version: it needed
+its own IPC, identity checks and an idle lease, and a forgotten sandbox could outlive the
+agent's shell. Instead:
 
-- `launch [--real] [--folder P]... [--on-screen]` starts a small supervisor process that owns
-  the job and the window, writes a handle file (`<scratch>\handle.json`: port, pids, paths), and
-  prints the handle path as JSON. The supervisor closes the window on `close`, or by itself
-  after 15 minutes without a command, so a forgotten sandbox does not linger.
-- `click`, `click-text`, `fill`, `type`, `press`, `text`, `eval`, `wait-text`, `wait-idle`,
-  `shot`, `errors`, each with `--handle <path>`: connect, act, print JSON, disconnect.
-- `close --handle <path>`, `list`, `close --all` (only sandboxes started by this tool, found by
-  their handle files).
-- `--real` (no `--fake`) prints a reminder that a harness turn needs the operator's yes.
-
-For anything longer than a few steps, agents write a scratch script with the library (one
-command, guaranteed close).
+- Multi-step checks are short scripts using the library; the whole lifecycle lives in one
+  process, so cleanup is the library's. Re-running a script costs one launch (~3 s).
+- `python -m bridge.testkit look [--real] [--folder P] [--send TEXT] [--out DIR]` launches, waits
+  until ready, optionally sends one message and waits for its turn, writes `screen.png`,
+  `text.txt` and `errors.json` to `--out`, closes, and prints their paths as JSON. `--real` drops
+  `--fake` and prints that a harness turn needs the operator's yes.
 
 ### 4. End-to-end tests: `tests/e2e/`
 
 - Marker `e2e`, registered in `pyproject.toml`, with `addopts = "-m 'not e2e'"` so
-  `uv run pytest -q` is unchanged; run with `uv run pytest -m e2e`. Skipped with a reason off
-  Windows or without the WebView2 runtime.
-- One module-scoped sandbox (fake, off-screen); each test starts its own session.
-- Candidate scenarios; each is kept only if the plan's deliberate break makes it fail while the
-  existing suite still passes:
-  1. Boot: no JS errors; sidebar, harness picker and statusline present.
-  2. Streaming turn: `long` streams to `chunk 40`, the session returns to idle, the statusline
-     session cost appears.
-  3. Permission card: `perm` shows the card; Allow and Deny each resolve it and the turn ends.
-  4. Question card: `question` shows choices; answering ends the turn.
-  5. Interrupt and Stop: interrupting `long` ends the turn as interrupted; Stop ends the session.
-  6. Layout geometry at 1, 2 and 3 panes: every pane wider than a minimum, the composer inside
-     the viewport, sidebar and main area not overlapping.
-  7. Restart: close and relaunch on the same data folder; the session is listed and its history
-     shows.
-- Time budget for the whole set: 45 s on this machine; any single scenario over 10 s needs a
+  `uv run pytest -q` is unchanged; run with `uv run pytest -m e2e`. Off Windows or without the
+  WebView2 runtime they are reported as skipped with a reason, never as passed.
+- One module-scoped sandbox (fake, off-screen). Each test starts its own session in a fresh pane
+  and closes that pane afterwards; after each test the fixture asserts `app.errors()` gained
+  nothing and resets the layout (O6).
+- Scenarios and what each asserts (O6):
+  1. **Boot:** no errors from the reload onward; sidebar, harness picker and statusline present
+     with positive size.
+  2. **Streaming:** `long` produces at least two `text` records before `turn_done`, the DOM shows
+     partial text (a chunk below 40 without `chunk 40`) before the end, then `chunk 40`,
+     `ended == "normal"`, and the statusline session cost appears.
+  3. **Fast turn:** a plain message's turn ends `normal` and the reply renders (catches races the
+     slow path hides).
+  4. **Permission:** `perm` opens a card; Allow yields "Ran `git push origin main` successfully.";
+     a second `perm` with Deny yields "Denied `git push origin main`."; both cards close.
+  5. **Question:** `question` shows choices; the chosen answer appears in the transcript.
+  6. **Interrupt, Stop and failure:** interrupting `long` ends `interrupted`; Stop ends the
+     session; `crash` shows the error and the session's failed state.
+  7. **Layout geometry at 1, 2 and 3 panes:** every pane and composer has positive size, lies
+     inside the viewport, and the composer textarea is the hit target at its centre; sidebar and
+     main area rectangles do not intersect.
+  8. **Restart:** `app.restart()`; the session is listed and its history shows.
+- Sensitivity filter: the plan names, for each scenario, a deliberate break aimed at it and shows
+  the scenario failing under that break. A scenario is dropped only if no targeted break makes
+  it fail; overlapping coverage between scenarios is kept.
+- Time budget: the whole set within 45 s on this machine; any single scenario over 10 s needs a
   reason in the plan.
 
 ### 5. AGENTS.md
 
 One line under "How to work": test UI changes in the real window with `bridge.testkit`
-(sandboxed, off-screen, `--fake` unless the operator says yes to a real harness), assert on
-page text and geometry, use screenshots only to look, and run `uv run pytest -m e2e` before
-committing a UI change and at each milestone.
+(sandboxed, off-screen, `--fake` unless the operator says yes to a real harness), assert on page
+text, wire records and geometry, use screenshots only to look, and run `uv run pytest -m e2e`
+before committing a UI change and at each milestone.
 
-### 6. Safety
+### 6. Safety and acceptance
 
-- Only the driver sets the debugging-port variable, and only for its own child. Bridge never
-  opens the port, and `--offscreen` does not either.
-- The port binds `127.0.0.1` and lives only as long as the test window. Residual risk: during
-  that window any local process of the same user can drive it, which against sandboxed fake
-  data is accepted (local same-user processes can already do more).
-- The driver refuses the operator's real data folder and isolates the Claude data folder in
-  fake mode.
+- Only the driver sets the debugging switch, only for its own child, and Bridge strips it from
+  its environment once shown, so harness children do not inherit it. The port binds `127.0.0.1`
+  (verified) and lives only as long as the test window. Residual risk: during that window a local
+  process of the same user can drive the sandboxed window; accepted against fake, sandboxed data.
+- Acceptance checks recorded in the plan, run on this machine (Windows 10 Pro 19045):
+  - containment: a harmless child-and-grandchild tree and the real WebView2 tree are both gone
+    after the driver is killed hard mid-session, and after an exception inside the block;
+  - not in the way: with a second, on-screen sandbox standing in for the everyday window, the
+    foreground window is sampled every 50 ms through launch, a permission request, typing, close
+    and a hard kill, and never changes; the test window has no taskbar button (or the limitation
+    is recorded) and does not group with the pinned icon;
+  - the debugging switch is absent from the environment Bridge passes to a child after the window
+    is shown.
+- **Not checked:** Windows 11 behaviour. AGENTS.md targets Windows 11 and this machine is
+  Windows 10; the plan gives the operator a one-command acceptance run for the work machine.
+  Real-harness cleanup is checked only with harmless stand-in children.
 
 ## Left to the builder
 
 - Module layout inside `bridge/testkit/`, internal names, JSON shapes printed by the CLI.
-- The exact turn marker used by `wait_turn_done`, provided it cannot miss a fast turn.
 - Whether hiding the off-screen window's taskbar button is a one-line, safe change; if not,
   leave the button.
-- Unit tests for the driver against a fake CDP endpoint (aiohttp test server) for launch
-  parsing, waits, failure artefacts and refusal of the real data folder.
+- Unit tests for the driver against a fake CDP endpoint (aiohttp test server): response/event
+  routing and disconnect, waits, turn tracking from frames, failure artefacts with their
+  deadline, environment policy, and refusal of the real data folder.

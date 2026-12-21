@@ -12,6 +12,7 @@ Reference only: they are not the helper, have no tests, and are not kept working
 | `frontier.py` | One `claude -p` turn per screenshot (image inline, tools off) for Haiku and Opus |
 | `local.py` | One local vision model through the operator's local-model launcher's dsh `acp` profile, a fresh ACP session per screenshot |
 | `offscreen_launch.py`, `probe_off.py`, `probe_focus.py` | Window at `x=y=-32000` (monkeypatched, no Bridge change): rendering, streaming, screenshot, focus |
+| `probe_ws.py` | Server WebSocket frames seen over CDP (`Network`), boot errors caught by reloading after attach |
 | `probe_sec.py` | Debugging-port bind address; replacing `pywebview.api.pick_folder` from the page |
 
 Screenshots, raw result files and launcher logs are not committed: they carry the machine's user
