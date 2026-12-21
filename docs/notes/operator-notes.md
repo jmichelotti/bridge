@@ -467,6 +467,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > file a task in the top level Vikunja Dev project to investigate the qwen4 low effort issue you are talking about and then we can end here and I'll paste that prompt to a fresh session
 - **Operator (verbatim, 2026-12-21 ON-025 implementation session; answer chosen to "How should I fix it before finishing Task 11 and the final review?" about the off-screen window taking focus when idle):**
   > Own desktop (Recommended)
+- **Operator (verbatim, 2026-12-21 ON-025 implementation session):**
+  > signed off, push it to origin/main and then are we good to end this session here? Do we need to cleanup anything or ucp or do anything else? What is the state of the Bridge app now on my personal? Do we have clear next steps or is it up to me?
 - **Agent notes:**
   - Context: ON-024's Task 9 live checks ran in `bridge --browser` mode (same server and GUI files, driven with a Playwright browser) because the agent's browser tooling cannot attach to the pywebview window.
   - 2026-12-21 feasibility check (Windows 10 Pro, pywebview on WebView2): launching `uv run bridge --data-dir <scratch folder>` with the environment variable `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` exposes the real window on the Chrome DevTools Protocol at `http://127.0.0.1:<port>/json`. A scratch script using only `aiohttp` (already a runtime dependency) read the harness picker and statusline with `Runtime.evaluate` and took a screenshot with `Page.captureScreenshot`. No Bridge code change was needed.
