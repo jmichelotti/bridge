@@ -219,7 +219,7 @@ Usage dict from `end_turn` (keys as `agy_map.usage_from_prompt_result`, plus `co
 
 **Interfaces:** Consumes `Event` (`bridge/events.py`) and `blocks_to_acp_prompt` (not here; Task 5). Produces the `opencode_map.py` definitions in Shared Definitions. Event payloads match agy's for the same kinds (see `agy_map.map_update`): `text`/`thinking` keyed by `messageId`, `tool_started {id, name, title, input, shape, ...}`, `tool_updated {id, status, output, diff}`, `context {used, size}`, `commands {commands}`, `user_message` on replay.
 
-- [ ] **Step 1: Extract fixtures.** Write a one-off scratchpad script (not committed) that reads `docs/spikes/opencode-acp/wire-NN-*.jsonl` and writes, for each `"dir": "in"` line, its `raw` JSON as one line. Outputs go to `tests/fixtures/opencode/`:
+- [x] **Step 1: Extract fixtures.** Write a one-off scratchpad script (not committed) that reads `docs/spikes/opencode-acp/wire-NN-*.jsonl` and writes, for each `"dir": "in"` line, its `raw` JSON as one line. Outputs go to `tests/fixtures/opencode/`:
   - `handshake.jsonl` (wire-01)
   - `tools.jsonl` (wire-02)
   - `permission.jsonl` (wire-03)
@@ -229,7 +229,7 @@ Usage dict from `end_turn` (keys as `agy_map.usage_from_prompt_result`, plus `co
   - `bash_perm_hold.jsonl` (wire-09)
 
   Check that `grep -ri "thunderhead" tests/fixtures/opencode` finds nothing.
-- [ ] **Step 2: Write failing tests** (loading fixtures with a `_load_jsonl` helper like `test_agy_map.py`):
+- [x] **Step 2: Write failing tests** (loading fixtures with a `_load_jsonl` helper like `test_agy_map.py`):
   - `test_options_from_handshake`: the `session/new` result gives `model` (32 choices, value `opencode-go/deepseek-v4.1-flash`), `effort` (choices `low, high, max, default`) and `mode` (`build`, `plan`), each `midsession: True`.
   - `test_tool_started_held_until_first_update` (tools.jsonl): no `tool_started` for a pending `tool_call`. At its first update, exactly one `tool_started` with `name == "read"` (the held title), the non-empty `rawInput` as `input`, and `shape == "read"`. The `completed` update yields `tool_updated` with output, and the edit call carries a `diff`.
   - `test_bash_cwd_only_input_is_still_held` (bash_perm_hold.jsonl): the initial `{cwd}` input does not start the tool; the start carries `command`.
@@ -252,10 +252,10 @@ Usage dict from `end_turn` (keys as `agy_map.usage_from_prompt_result`, plus `co
     - `test_cost_task_turn_unknown`.
     - `test_cost_non_go_model_unknown_then_exact`.
     - `test_cost_resume_tracker_starts_without_baseline` (`CostTracker(baseline=None)`: first turn unknown, second exact).
-- [ ] **Step 3:** `uv run pytest tests/test_opencode_map.py -q` → FAIL.
-- [ ] **Step 4:** Implement `bridge/adapters/opencode_map.py`. Shapes from `kind`: `read` → read, `edit` → edit, `execute` → command, anything else → other. A `tool_call` for an id already started becomes a `tool_updated`. An unknown `sessionUpdate` becomes an `error` event holding the raw update.
-- [ ] **Step 5:** `uv run pytest tests/test_opencode_map.py -q` → pass.
-- [ ] **Step 6: Commit** `Map opencode ACP updates, permissions and Go cost to Bridge events (ON-024)`.
+- [x] **Step 3:** `uv run pytest tests/test_opencode_map.py -q` → FAIL.
+- [x] **Step 4:** Implement `bridge/adapters/opencode_map.py`. Shapes from `kind`: `read` → read, `edit` → edit, `execute` → command, anything else → other. A `tool_call` for an id already started becomes a `tool_updated`. An unknown `sessionUpdate` becomes an `error` event holding the raw update.
+- [x] **Step 5:** `uv run pytest tests/test_opencode_map.py -q` → pass.
+- [x] **Step 6: Commit** `Map opencode ACP updates, permissions and Go cost to Bridge events (ON-024)`.
 
 **Milestone 1 boundary:** `uv run pytest -q`; record the result (no stop, see pre-approvals).
 
