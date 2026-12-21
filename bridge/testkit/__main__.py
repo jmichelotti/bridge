@@ -37,6 +37,23 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+async def _choose_harness(app, harness: str) -> None:
+    """Pick ``harness`` in the focused draft and prove the draft took it."""
+    pane = await app.eval(_page.FOCUSED_PANE)
+    if not isinstance(pane, dict) or "index" not in pane:
+        raise SandboxError("no focused pane to choose a harness in")
+    index = int(pane["index"])
+    if await app.eval(_page.choose_harness(index, harness)) is not True:
+        raise SandboxError(f"the draft has no harness choice for {harness!r}")
+    try:
+        await app.wait_until(
+            f"window.__bridge.store.panes[{index}].draft.harness === {_page.js_str(harness)}",
+            timeout=5.0,
+        )
+    except SandboxError as exc:
+        raise SandboxError(f"the draft did not switch to harness {harness!r}: {exc}") from None
+
+
 async def _look(args: argparse.Namespace, out: Path) -> dict:
     folders = [Path(f) for f in args.folder]
     async with Sandbox.launch(
@@ -49,8 +66,7 @@ async def _look(args: argparse.Namespace, out: Path) -> dict:
         if args.send is not None:
             if args.real:
                 # A real draft picks the first available harness; ask for Claude.
-                pane = await app.eval(_page.FOCUSED_PANE)
-                await app.eval(_page.choose_harness(int(pane["index"]), "claude"))
+                await _choose_harness(app, "claude")
             target = folders[0] if folders else app.paths.work
             session, turn_id = await app.send(args.send, folder=target)
             wait = _REAL_TURN_TIMEOUT if args.real else _FAKE_TURN_TIMEOUT

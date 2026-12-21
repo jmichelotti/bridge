@@ -60,3 +60,39 @@ def test_sandbox_error_exits_1(monkeypatch, capsys):
     monkeypatch.setattr(cli, "_look", boom)
     assert cli.main(["look"]) == 1
     assert "nope" in capsys.readouterr().err
+
+
+class _App:
+    def __init__(self, chosen, waits_ok=True):
+        self.chosen, self.waits_ok, self.js = chosen, waits_ok, []
+
+    async def eval(self, js, **_):
+        self.js.append(js)
+        return {"index": 0} if len(self.js) == 1 else self.chosen
+
+    async def wait_until(self, js, **_):
+        if not self.waits_ok:
+            raise SandboxError("timed out")
+        return True
+
+
+def test_choose_harness_ok():
+    import asyncio
+
+    app = _App(True)
+    asyncio.run(cli._choose_harness(app, "claude"))
+    assert "claude" in app.js[1]
+
+
+def test_choose_harness_missing_select_fails():
+    import asyncio
+
+    with pytest.raises(SandboxError, match="no harness choice"):
+        asyncio.run(cli._choose_harness(_App(False), "claude"))
+
+
+def test_choose_harness_never_taken_fails():
+    import asyncio
+
+    with pytest.raises(SandboxError, match="did not switch"):
+        asyncio.run(cli._choose_harness(_App(True, waits_ok=False), "claude"))

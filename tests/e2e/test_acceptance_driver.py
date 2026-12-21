@@ -224,6 +224,11 @@ def _sandbox_pids() -> set[int]:
     return {int(x) for x in out.split()}
 
 
+def test_pid_detector_sees_a_live_sandbox(sandbox):
+    # Guards test_look_command against a vacuous "nothing left" result.
+    assert _sandbox_pids() != set()
+
+
 def test_look_command(tmp_path):
     before = _sandbox_pids()
     out_dir = tmp_path / "look-out"
