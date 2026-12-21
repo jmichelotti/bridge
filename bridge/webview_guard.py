@@ -252,7 +252,7 @@ def strip_debugging_switches(env: MutableMapping[str, str]) -> bool:
     kept = [
         p
         for p in parts
-        if not (p.startswith("--remote-debugging-port") or p == "--remote-debugging-pipe")
+        if p.split("=", 1)[0] not in ("--remote-debugging-port", "--remote-debugging-pipe")
     ]
     if len(kept) == len(parts):
         return False

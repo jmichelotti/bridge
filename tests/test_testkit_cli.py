@@ -149,6 +149,7 @@ def test_look_gives_the_send_the_turn_timeout(monkeypatch, tmp_path, real):
     args = cli.build_parser().parse_args(argv)
     result = asyncio.run(cli._look(args, tmp_path / "out"))
     assert result["turn"]["ended"] == "normal"
+    assert getattr(app, "expect_harness", None) == ("claude" if real else None)
     wait = cli._REAL_TURN_TIMEOUT if real else cli._FAKE_TURN_TIMEOUT
     assert app.sends == [
         {"text": "hi", "folder": tmp_path, "timeout": wait, "turn_timeout": wait}

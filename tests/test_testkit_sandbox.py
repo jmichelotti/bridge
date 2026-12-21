@@ -276,3 +276,34 @@ def test_desktop_failure_fails_launch_before_any_process(tmp_path, monkeypatch):
     assert "stage 'desktop'" in str(ei.value) and "refused" in str(ei.value)
     assert calls == []
     assert len(list(tmp_path.glob("bridge-sandbox-*"))) == 1  # kept, as for any failure
+
+
+def test_send_trims_like_the_composer_and_refuses_empty(tmp_path):
+    paths = make_scratch(base=tmp_path)
+    app = Sandbox(paths)
+    seen = []
+
+    async def fake_send_new(text, folder, timeout):
+        seen.append(text)
+        return "s", "t"
+
+    app._send_new = fake_send_new
+
+    async def go():
+        assert await app.send("hi \n", folder=paths.work) == ("s", "t")
+        for blank in ("", "  \n\t"):
+            with pytest.raises(SandboxError, match="empty once trimmed"):
+                await app.send(blank, folder=paths.work)
+
+    asyncio.run(go())
+    assert seen == ["hi"]
+
+
+def test_check_expected_harness():
+    from bridge.testkit.sandbox import check_expected_harness
+
+    check_expected_harness(None, {"harness": "codex"})
+    check_expected_harness("claude", {"harness": "claude"})
+    for pane in ({"harness": "codex"}, {}, None):
+        with pytest.raises(SandboxError, match="not 'claude'"):
+            check_expected_harness("claude", pane)

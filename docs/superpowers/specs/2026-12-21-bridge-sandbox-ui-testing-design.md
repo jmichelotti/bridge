@@ -179,7 +179,7 @@ be inside the scratch root unless `allow_outside=True`.
   tree.
 - **Own desktop when off-screen (amended after Task 11, operator's ruling):** with
   `offscreen=True` (the default) the driver starts Bridge on its own desktop. Before spawning it
-  creates a hidden desktop with a unique name (`bridge-sandbox-<hex>`) in its own window station
+  creates a hidden desktop with a unique name (`bridge-sandbox-<hex>`) in the driver's window station
   (`CreateDesktopW`, default security, handle not inheritable, access `DESKTOP_READOBJECTS |
   DESKTOP_CREATEWINDOW` only) and creates the child with `STARTUPINFO.lpDesktop` set to
   `<station>\<name>`; every descendant inherits it. Windows shows only the input desktop and

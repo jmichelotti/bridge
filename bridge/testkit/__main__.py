@@ -67,6 +67,8 @@ async def _look(args: argparse.Namespace, out: Path) -> dict:
             if args.real:
                 # A real draft picks the first available harness; ask for Claude.
                 await _choose_harness(app, "claude")
+                # send re-checks the draft right before it submits.
+                app.expect_harness = "claude"
             target = folders[0] if folders else app.paths.work
             wait = _REAL_TURN_TIMEOUT if args.real else _FAKE_TURN_TIMEOUT
             # A real harness can take well over send's default 10 s to create

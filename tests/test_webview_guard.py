@@ -577,6 +577,8 @@ if (expandedRows.length !== 400) {{
     ("--remote-debugging-port=0", None),
     ("--remote-debugging-port=9222 --disable-renderer-accessibility", "--disable-renderer-accessibility"),
     ("--remote-debugging-pipe --foo", "--foo"),
+    ("--remote-debugging-pipe=cbor --foo", "--foo"),
+    ("--remote-debugging-portal --foo", "--remote-debugging-portal --foo"),
     ("--foo", "--foo"),
 ])
 def test_strip_debugging_switches(value, expected):

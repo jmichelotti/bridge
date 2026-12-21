@@ -1078,9 +1078,10 @@ export async function boot() {
     renderAll();
     window.__bridge.boot = { ok: true };
   } catch (err) {
+    // First, so a throw below cannot leave a test driver waiting out its timeout.
+    window.__bridge.boot = { ok: false, error: String(err && err.message || err) };
     showToast(`Failed to connect: ${err.message}`, "error");
     renderAll();
-    window.__bridge.boot = { ok: false, error: String(err && err.message || err) };
   }
 }
 

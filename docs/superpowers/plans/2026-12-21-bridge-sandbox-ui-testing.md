@@ -576,3 +576,5 @@ heap: a handful in parallel is fine, many dozens might exhaust it (unverified).
 
 **Windows 11 (not checked here).** On the operator's work machine run
 `uv run pytest -m "e2e or e2e_acceptance" -q`. Expected: all pass; report any failure.
+Heads-up: the desktop acceptance test shows a normal Bridge window (its stand-in for the
+operator's) on the visible desktop for about 30 s; leave the mouse and keyboard alone until it ends.

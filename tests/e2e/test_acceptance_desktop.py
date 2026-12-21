@@ -25,6 +25,9 @@ hard-killed mid-launch in a separate driver process. Checked throughout:
     ("operator active"). Which form ran, and why, is printed (``-s``).
 
 Nothing here changes a system parameter or injects input.
+
+Heads-up for whoever runs it (``-m e2e_acceptance``): the stand-in is a normal
+on-screen Bridge window, so one appears on the visible desktop for about 30 s.
 """
 
 from __future__ import annotations

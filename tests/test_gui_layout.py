@@ -7253,3 +7253,12 @@ def test_app_js_sets_boot_result_in_both_branches():
     assert re.search(r"boot\s*=\s*\{\s*ok:\s*true", src)
     assert re.search(r"boot\s*=\s*\{\s*ok:\s*false,\s*error:", src)
     assert src.index("window.__bridge = {") < src.index("boot = { ok: true")
+
+
+def test_app_js_boot_failure_is_recorded_before_anything_that_can_throw():
+    src = (GUI_DIR / "js" / "app.js").read_text(encoding="utf-8")
+
+    start = src.rindex("} catch (err) {", 0, src.index("boot = { ok: false"))
+    block = src[start : src.index("boot();", start)]
+    assert block.index("boot = { ok: false") < block.index("showToast(")
+    assert block.index("boot = { ok: false") < block.index("renderAll()")

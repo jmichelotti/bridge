@@ -335,6 +335,17 @@ def _where(entry: dict, url: Any, line: Any) -> dict:
 # --- the sandbox --------------------------------------------------------
 
 
+def check_expected_harness(expected: str | None, pane: object) -> None:
+    """Refuse to submit a turn from a draft that is not on the expected harness."""
+    if not expected:
+        return
+    actual = pane.get("harness") if isinstance(pane, dict) else None
+    if actual != expected:
+        raise SandboxError(
+            f"the draft is on harness {actual!r}, not {expected!r}; nothing was sent"
+        )
+
+
 class Sandbox:
     """One sandboxed Bridge window. Make it with ``Sandbox.launch``."""
 
@@ -354,6 +365,8 @@ class Sandbox:
         self.wire = WireLog()
         self.cdp: CdpConnection | None = None
         self._fake = fake
+        # Set by a caller that needs a real turn to run on one harness only.
+        self.expect_harness: str | None = None
         self._offscreen = offscreen
         self._keep = keep
         self._allow_desktop = allow_desktop
@@ -574,7 +587,12 @@ class Sandbox:
         records the ``user_message`` (a message queued behind a working turn
         returns when it is dispatched). One unmatched send per session at a
         time; ``timeout`` applies to the typing and to the wait, each.
+        ``text`` is sent as the composer sends it, trimmed; text that is empty
+        once trimmed is refused.
         """
+        text = text.strip()
+        if not text:
+            raise SandboxError("nothing to send: the text is empty once trimmed")
         if folder is not None:
             # Never start a session in a real working tree by accident.
             target, _ = check_folder(folder, self.paths.root, allow_outside=self._allow_outside)
@@ -902,6 +920,18 @@ class Sandbox:
             await self.wait_until(
                 f"window.__bridge.store.panes[{index}].draft.harness === 'fake'", timeout=timeout
             )
+
+        if self.expect_harness and not self._fake:
+            if pane.get("harness") != self.expect_harness:
+                await self._eval_raw(_page.choose_harness(index, self.expect_harness))
+                await self.wait_until(
+                    f"window.__bridge.store.panes[{index}].draft.harness === "
+                    f"{_page.js_str(self.expect_harness)}",
+                    timeout=timeout,
+                )
+            # Proof, right before submit, that this draft is on that harness.
+            pane = await self._eval_raw(_page.FOCUSED_PANE)
+            check_expected_harness(self.expect_harness, pane)
 
         await self._submit(f"{base} .composer-textarea", text, timeout)
         return await self.wire.wait_user_message(text, since, timeout=timeout)
