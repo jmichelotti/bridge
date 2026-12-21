@@ -32,3 +32,6 @@ For `docs/superpowers/specs/2026-12-20-bridge-opencode-design.md` (ON-024). open
   few generic entries (the live list had 27, mostly the operator's own skills).
   `wire-05` contains a prompt reading `C:/Program Files/Git/compact`: that was Git Bash rewriting
   `/compact`; the real `/compact` run is `wire-06`.
+  `wire-11a`/`-11b`/`-12` (blueprint delivery) were run with `OPENCODE_CONFIG_CONTENT` set:
+  `wire-11b` with an inline `agent.bridge-bp-test`, and `wire-12` with `instructions` pointing at
+  a scratch file holding a `BLUEPRINT-MARKER` line, plus `permission.edit: deny`.

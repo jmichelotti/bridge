@@ -1,6 +1,8 @@
 # Bridge: opencode as a third harness (ON-024)
 
-Date: 2026-12-20. Status: **draft for the operator's review**. It follows the Stage 1 design
+Date: 2026-12-20. Status: **draft**. The operator accepted the recommendations for D1–D4 on
+2026-12-20 and asked that opencode run Agent Blueprints (D5, reworked below after a second
+spike). A round table (gpt-6-astra, medium) reviews this design before final approval. It follows the Stage 1 design
 (`2026-12-11-bridge-design.md`), whose adapter boundary "must make a third one cheap", and the
 Stage 2 design. Operator request and constraints: `docs/notes/operator-notes.md` ON-024.
 
@@ -142,6 +144,26 @@ just the `plan` agent, read-only, and there is no approval step.
 
 **Images** (`wire-05`): an ACP image block was read correctly ("Red").
 
+**Blueprints** (`wire-11a`, `-11b`, `-12`, plus `opencode debug agent` / `debug config`,
+which are read-only):
+- An agent defined inline in `OPENCODE_CONFIG_CONTENT` (`agent.<name>` with `mode: primary`,
+  `prompt`, `tools`) **appears in ACP's `mode` choices** (`build`, `bridge-bp-test`, `plan`),
+  and selecting it applies its prompt.
+- But an agent `prompt` **replaces** opencode's base prompt. Asked the same three questions,
+  the control (`build`) said it is opencode and has the `file_path:line_number` convention.
+  The inline agent quoted its marker and said "no" to both.
+- **`instructions`** (a list of files opencode appends to the system prompt) **appends**. With
+  a file containing a marker line, the agent quoted the marker **and** kept the base prompt
+  (`file_path:line_number` yes, named opencode yes).
+- Inline `instructions` are **concatenated** with a project `opencode.json`'s list, and inline
+  `permission.bash` objects are **merged key by key** with the project's (checked with
+  `opencode debug config` in a scratch folder).
+- Top-level `permission: {"edit": "deny"}` **removes** the edit tool: asked to edit, the model
+  said no edit tool was available, and made no tool call. An agent's `tools: {"edit": false}`
+  resolves to the same deny.
+- opencode's resolved defaults deny `question`, `plan_enter` and `plan_exit`, and ask before
+  reading `*.env` / `*.env.*`. That explains why no question or plan tool appeared over ACP.
+
 ## Design
 
 ### Isolation: what a claude + agy machine sees
@@ -169,10 +191,13 @@ just the `plan` agent, read-only, and there is no approval step.
   `proc.kill()` reaches opencode itself, not a `cmd.exe` in front of it. The job object still
   catches everything when Bridge exits.
 - The working directory is the session folder (as for agy). `--cwd` is not passed.
-- The environment is Bridge's own, plus `OPENCODE_CONFIG_CONTENT` if decision D4 is approved.
-  That needs **one change to `bridge/adapters/acp.py`**: an optional `env` keyword on
-  `AcpClient`, defaulting to `None` ("inherit", exactly today's behaviour). agy passes nothing.
-  This is the only edit to shared ACP code, and a test pins the default.
+- The environment is Bridge's own, plus `OPENCODE_CONFIG_CONTENT`: one JSON object holding
+  the D4 ask rules, and, for a blueprint session, `instructions` and the tool denies. Any
+  `OPENCODE_CONFIG_CONTENT` already in Bridge's environment is not merged; the adapter
+  replaces it, and records that it did. That needs **one change to `bridge/adapters/acp.py`**:
+  an optional `env` keyword on `AcpClient`, defaulting to `None` ("inherit", exactly today's
+  behaviour). agy passes nothing. This is the only edit to shared ACP code, and a test pins the
+  default.
 
 ### The adapter
 
@@ -197,10 +222,29 @@ out later, once a fourth ACP harness exists.
   `session/load` with `replayed: true` on everything that arrives before the reply, which the
   Session drops as it does for agy. Then re-apply `model`, `effort` and `mode` as above. They
   survived in the spike anyway, but re-applying makes Bridge's recorded choice the truth.
-- **Options the adapter refuses:** `append_system_prompt` and `tools` (from blueprints).
-  opencode has no ACP route for either. Open fails with a plain `AdapterError`, "opencode
-  sessions cannot take blueprint instructions or a tool list in this version", rather than
-  silently dropping them. A blueprint with neither field starts normally.
+- **Blueprint instructions and tools** (`append_system_prompt`, `tools`), delivered at
+  launch with the same append behaviour as Claude and agy:
+  - Instructions are written to a file in **Bridge's own data folder**, at
+    `%LOCALAPPDATA%\Bridge\opencode\instructions\<sha256 of the text>.md` (written
+    atomically; the same text always gives the same file). The file's absolute path goes into
+    `OPENCODE_CONFIG_CONTENT.instructions`. opencode appends it to its own prompt, and to any
+    `instructions` the operator's or the repo's config already lists. Nothing is written into
+    the session folder or opencode's folders. The adapter takes the data folder as a
+    constructor argument, and tests use a temp folder.
+  - On resume the file is written again and passed again: opencode does not keep inline config
+    between processes, so instructions are never duplicated (unlike agy's `_meta`).
+  - Tools: a blueprint's list uses Claude tool names. Bridge maps them to opencode permission
+    keys (Read→`read`; Edit, Write, MultiEdit, NotebookEdit→`edit`; Bash→`bash`;
+    Glob→`glob`; Grep→`grep`; WebFetch→`webfetch`; WebSearch→`websearch`; Task, Agent→`task`;
+    TodoWrite→`todowrite`; Skill→`skill`). Every key in that table that the list does not
+    reach is set to `deny`, which removes the tool. A name with no mapping (an MCP tool, say)
+    is ignored and listed in a note in the session log. When `bash` is denied, the D4 ask
+    object is left out, because `"deny"` covers it.
+  - The alternative of a native inline agent (`agent.bridge-<slug>`, selected as the mode) was
+    rejected for now, because its prompt **replaces** opencode's base prompt. That changes
+    what a blueprint means, compared with Claude and agy.
+  - A blueprint's model, effort and mode are passed as usual. A model name opencode does not
+    know (such as `opus`) is rejected at open and shown as an error (Stage 1 rule).
 - **Tool calls:** opencode's first `tool_call` has an empty input, and the GUI draws a tool row
   from `tool_started` only. So the mapper holds `tool_started` back until the input is known:
   - It remembers the first `title` as the tool's **name**.
@@ -368,9 +412,11 @@ to (only the second sentence changes; it gains opencode's files, and a sentence 
 >   Never edit `~/.gemini/antigravity-cli/settings.json`, any Claude settings file, opencode's
 >   own config or auth files (`~/.config/opencode/`, `~/.local/share/opencode/`, any
 >   `opencode.json`), or any user repo's `.claude/agents/` directory. Bridge may hand opencode
->   extra `ask` rules at launch through `OPENCODE_CONFIG_CONTENT`; it never writes them to a file.
+>   extra `ask` rules, blueprint instructions and tool limits at launch through
+>   `OPENCODE_CONFIG_CONTENT`. It writes nothing into opencode's folders or the session folder;
+>   blueprint instructions go only in a file under Bridge's own data folder.
 
-(The last sentence is included only if D4 is approved.) After the agy gate bullet, add:
+After the agy gate bullet, add:
 
 > - opencode (personal machine, OpenCode Go flat subscription): small one-turn live checks
 >   against `opencode acp` in a scratch folder outside this repo need no yes; anything long or
@@ -390,7 +436,9 @@ Every other rule stays as it is.
   shapes, the permission tool, the cost delta and unknown cases, ignoring `used: 0`, commands
   plus `compact`.
 - **Adapter tests** with stub ACP child processes, as `test_agy_adapter.py` does: open (new /
-  resume / resume falling back to load), refusing blueprint options, permission allow, deny
+  resume / resume falling back to load), the `OPENCODE_CONFIG_CONTENT` the stub receives (the
+  ask rules; the instructions path and file contents; the tool denies; bash deny replacing the
+  ask object; unmapped tool names noted), permission allow, deny
   and cancel, interrupt, the `seed_cost_total` baseline, the title after the first turn, and
   the probe's model cycling.
 - **Isolation tests:**
@@ -439,9 +487,13 @@ this document's spike section and ON-024's agent notes.
   `permission.bash` is a plain string), which needs the optional `env` on `AcpClient`.
   - Alternative: rely only on opencode's own config. Then `git push` runs unasked unless the
     operator adds rules to their own `opencode.jsonc`.
-- **D5, blueprints.** Recommended: opencode refuses blueprint instructions and tool lists with
-  a clear error.
-  - Alternative: hide opencode from blueprint launches entirely.
+- **D5, blueprints (reworked at the operator's request, 2026-12-20).** opencode runs
+  blueprints: instructions are appended through an `instructions` file in Bridge's data
+  folder, and tool lists become permission denies (see "The adapter").
+  - The rejected alternative was a native inline opencode agent, whose prompt replaces
+    opencode's base prompt.
+
+D1–D4 were accepted as recommended on 2026-12-20.
 
 ## Risks
 
