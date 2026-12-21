@@ -25,13 +25,14 @@ __all__ = ["JobError", "JobProcess"]
 _PROC_THREAD_ATTRIBUTE_JOB_LIST = 0x0002000D
 _EXTENDED_STARTUPINFO_PRESENT = 0x00080000
 _CREATE_UNICODE_ENVIRONMENT = 0x00000400
-_DETACHED_PROCESS = 0x00000008
+_CREATE_NO_WINDOW = 0x08000000
 _JOB_OBJECT_BASIC_PROCESS_ID_LIST = 3
 _ERROR_MORE_DATA = 234
 _STILL_ACTIVE = 259
 _WAIT_OBJECT_0 = 0
 _WAIT_TIMEOUT = 258
 _WM_CLOSE = 0x0010
+_CONSOLE_CLASS = "ConsoleWindowClass"
 
 
 class JobError(OSError):
@@ -155,6 +156,7 @@ def _load():
         wintypes.DWORD,
     )
     sig(u.IsWindowVisible, (wintypes.HWND,), wintypes.BOOL)
+    sig(u.GetClassNameW, (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int), ctypes.c_int)
     sig(
         u.PostMessageW,
         (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM),
@@ -178,6 +180,12 @@ def _env_block(env: Mapping[str, str]) -> ctypes.Array:
     if not items:
         text = "\0\0"
     return ctypes.create_unicode_buffer(text, len(text))
+
+
+def _is_console(hwnd) -> bool:
+    buf = ctypes.create_unicode_buffer(256)
+    _U.GetClassNameW(hwnd, buf, 256)
+    return buf.value == _CONSOLE_CLASS
 
 
 class JobProcess:
@@ -237,7 +245,7 @@ class JobProcess:
             flags = (
                 _EXTENDED_STARTUPINFO_PRESENT
                 | _CREATE_UNICODE_ENVIRONMENT
-                | _DETACHED_PROCESS
+                | _CREATE_NO_WINDOW
             )
             if not _K.CreateProcessW(
                 None,
@@ -305,7 +313,7 @@ class JobProcess:
         return self._exit_code() is None
 
     def post_close(self) -> int:
-        """Post WM_CLOSE to visible top-level windows of job processes."""
+        """Post WM_CLOSE to visible app windows of job processes (not consoles)."""
         pids = set(self.pids())
         if not pids:
             return 0
@@ -316,7 +324,7 @@ class JobProcess:
             nonlocal posted
             owner = wintypes.DWORD()
             _U.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-            if owner.value in pids and _U.IsWindowVisible(hwnd):
+            if owner.value in pids and _U.IsWindowVisible(hwnd) and not _is_console(hwnd):
                 if _U.PostMessageW(hwnd, _WM_CLOSE, 0, 0):
                     posted += 1
             return True
