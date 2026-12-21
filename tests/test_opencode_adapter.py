@@ -774,14 +774,94 @@ def test_child_exit_mid_turn_emits_error_and_failed(tmp_path: Path) -> None:
             done = await rec.wait_for(_turn_done("t1"))
             assert done.data == {"ended": "failed"}
             kinds = rec.kinds("t1")
-            assert kinds == ["tool_started", "error", "turn_done"]
-            assert "exited" in rec.turn("t1")[1].data["message"]
+            assert kinds == ["tool_started", "usage", "error", "turn_done"]
+            usage = rec.turn("t1")[1].data
+            assert usage["model"] == GO_MODEL
+            assert usage["dollars"] is None
+            assert usage["dollars_source"] == "unknown"
+            assert usage["input"] is None and usage["output"] is None
+            assert "exited" in rec.turn("t1")[2].data["message"]
             with pytest.raises(AdapterError):
                 await sess.send([{"type": "text", "text": "again"}], "t2")
             with pytest.raises(AdapterError):
                 await sess.interrupt()
             with pytest.raises(AdapterError):
                 await sess.set_option("effort", "high")
+        finally:
+            await sess.close()
+
+    asyncio.run(run())
+
+
+def test_child_exit_between_turns_emits_no_usage(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+    stub = _oc_stub(log, """
+    for msg in messages():
+        if common(msg):
+            continue
+        if msg.get("method") == "session/prompt":
+            cost(0.1)
+            reply(msg, {"stopReason": "end_turn"})
+            sys.exit(4)
+    """)
+
+    async def run() -> None:
+        rec = _Recorder()
+        adapter = OpencodeAdapter(stub, config_reader=_reader)
+        sess = await adapter.open(tmp_path, {}, None, rec.emit)
+        try:
+            await sess.send([{"type": "text", "text": "hi"}], "t1")
+            await rec.wait_for(_turn_done("t1"))
+            await rec.wait_for(lambda e: e.kind == "error" and "exited" in e.data["message"])
+            await rec.wait_for(lambda e: e.kind == "turn_done" and e.turn_id is None)
+        finally:
+            await sess.close()
+        usages = [e for e in rec.events if e.kind == "usage"]
+        assert len(usages) == 1 and usages[0].turn_id == "t1"
+        assert usages[0].data["dollars"] == pytest.approx(0.1)
+
+    asyncio.run(run())
+
+
+def test_prompt_error_reply_records_unknown_usage(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+    stub = _oc_stub(log, """
+    n = 0
+    for msg in messages():
+        if common(msg):
+            continue
+        if msg.get("method") == "session/prompt":
+            n += 1
+            if n == 1:
+                cost(0.2)
+                error(msg, -32603, "provider exploded")
+            else:
+                cost(0.35)
+                reply(msg, {"stopReason": "end_turn"})
+    """)
+
+    async def run() -> None:
+        rec = _Recorder()
+        adapter = OpencodeAdapter(stub, config_reader=_reader)
+        sess = await adapter.open(tmp_path, {}, None, rec.emit)
+        try:
+            await sess.send([{"type": "text", "text": "one"}], "t1")
+            done = await rec.wait_for(_turn_done("t1"))
+            assert done.data == {"ended": "failed"}
+            assert rec.kinds("t1") == ["context", "usage", "error", "turn_done"]
+            u1 = rec.turn("t1")[1].data
+            assert u1["model"] == GO_MODEL
+            assert u1["dollars"] is None
+            assert u1["dollars_source"] == "unknown"
+            assert u1["input"] is None
+            assert "provider exploded" in rec.turn("t1")[2].data["message"]
+
+            await sess.send([{"type": "text", "text": "two"}], "t2")
+            await rec.wait_for(_turn_done("t2"))
+            u2 = next(e for e in rec.turn("t2") if e.kind == "usage").data
+            # The failed turn's observed total still became the baseline.
+            assert u2["dollars"] == pytest.approx(0.15)
+            assert u2["dollars_source"] == "subscription"
         finally:
             await sess.close()
 

@@ -226,6 +226,9 @@ class OpencodeAdapterSession:
         self._current_turn_id = None
         for ev in flush_held(self._state, turn_id=turn_id):
             await self._emit_locked(ev)
+        if turn_id is not None:
+            # A failed turn is recorded as unknown cost, never dropped from the ledger.
+            await self._emit_locked(Event("usage", self._tracker.end_turn(None), turn_id=turn_id))
         await self._emit_locked(
             Event(
                 "error",
@@ -301,7 +304,8 @@ class OpencodeAdapterSession:
             self._cancel_pending_permissions()
             if self._current_turn_id == turn_id:
                 self._current_turn_id = None
-                self._tracker.end_turn(None)
+                usage = self._tracker.end_turn(None)
+                await self._emit_locked(Event("usage", usage, turn_id=turn_id))
                 await self._emit_locked(Event("error", {"message": str(exc)}, turn_id=turn_id))
                 await self._emit_locked(Event("turn_done", {"ended": "failed"}, turn_id=turn_id))
             return
