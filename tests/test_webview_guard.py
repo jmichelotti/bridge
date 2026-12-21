@@ -25,6 +25,7 @@ from bridge.webview_guard import (
     persist_accessibility_fallback,
     record_crash,
     render_error_html,
+    strip_debugging_switches,
     webview_guard_state_path,
     webview_storage_dir,
 )
@@ -570,3 +571,22 @@ if (expandedRows.length !== 400) {{
         timeout=15,
     )
     assert proc.returncode == 0, f"node diff.js check failed:\n{proc.stdout}\n{proc.stderr}"
+
+
+@pytest.mark.parametrize("value, expected", [
+    ("--remote-debugging-port=0", None),
+    ("--remote-debugging-port=9222 --disable-renderer-accessibility", "--disable-renderer-accessibility"),
+    ("--remote-debugging-pipe --foo", "--foo"),
+    ("--foo", "--foo"),
+])
+def test_strip_debugging_switches(value, expected):
+    env = {"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": value}
+    strip_debugging_switches(env)
+    assert env.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") == expected
+
+
+def test_strip_debugging_switches_returns_whether_removed():
+    env = {"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--remote-debugging-port=0"}
+    assert strip_debugging_switches(env) is True
+    assert strip_debugging_switches(env) is False
+    assert strip_debugging_switches({"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--foo"}) is False

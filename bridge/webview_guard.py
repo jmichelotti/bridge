@@ -8,7 +8,7 @@ import threading
 import time
 import webbrowser
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, MutableMapping
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -235,6 +235,32 @@ def configure_webview_env(
             os.environ.pop(env_key, None)
 
     return is_renderer_accessibility_disabled()
+
+
+def strip_debugging_switches(env: MutableMapping[str, str]) -> bool:
+    """Remove Chromium remote-debugging switches from WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS.
+
+    Run after the window has shown so a debugging port passed by a test driver
+    does not leak into processes Bridge's own agents start. Deletes the variable
+    when nothing is left. Returns True if any token was removed.
+    """
+    key = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
+    existing = env.get(key)
+    if not existing:
+        return False
+    parts = existing.split()
+    kept = [
+        p
+        for p in parts
+        if not (p.startswith("--remote-debugging-port") or p == "--remote-debugging-pipe")
+    ]
+    if len(kept) == len(parts):
+        return False
+    if kept:
+        env[key] = " ".join(kept)
+    else:
+        del env[key]
+    return True
 
 
 def record_crash(data_dir: Path, record: CrashRecord) -> Path:

@@ -39,6 +39,7 @@ from bridge.webview_guard import (
     WebViewGuard,
     configure_webview_env,
     crash_log_path,
+    strip_debugging_switches,
     webview_storage_dir,
 )
 
@@ -778,6 +779,14 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 window.events.shown += _stamp_window_taskbar
             window.events.shown += guard.attach
+
+            def _strip_debugging_env() -> None:
+                try:
+                    strip_debugging_switches(os.environ)
+                except Exception:
+                    pass
+
+            window.events.shown += _strip_debugging_env
 
             start_kwargs: dict[str, Any] = {
                 "private_mode": False,

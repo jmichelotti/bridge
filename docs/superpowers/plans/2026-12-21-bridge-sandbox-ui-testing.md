@@ -110,7 +110,7 @@ Launch `uv run bridge --fake --offscreen --data-dir <temp folder>` from a scratc
 **Interfaces:**
 - Produces: `window.__bridge.boot` — absent until initial load settles, then `{ok: true}` or `{ok: false, error: string}`. `strip_debugging_switches(env: MutableMapping[str, str]) -> bool` in `bridge/webview_guard.py` (returns whether anything was removed).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 @pytest.mark.parametrize("value, expected", [
@@ -132,21 +132,21 @@ def test_app_js_sets_boot_result_in_both_branches():
     assert re.search(r"boot\s*=\s*\{\s*ok:\s*false,\s*error:", src)
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `uv run pytest tests/test_webview_guard.py tests/test_gui_layout.py -q -k "strip_debugging or boot_result"`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `app.js`: assign `window.__bridge` (same members as today) before the initial-load `try`, then set `window.__bridge.boot = { ok: true }` after `renderAll()` in the `try` and `{ ok: false, error: String(err && err.message || err) }` in the `catch`. `webview_guard.py`: `strip_debugging_switches` removes every token starting with `--remote-debugging-port` or equal to `--remote-debugging-pipe`, deletes the variable when empty. `app.py`: call `strip_debugging_switches(os.environ)` from the window's `shown` handler (every launch).
 
-- [ ] **Step 4: Run the tests**
+- [x] **Step 4: Run the tests**
 
 Run: `uv run pytest tests/test_webview_guard.py tests/test_gui_layout.py tests/test_app.py -q`
 Expected: PASS.
 
-- [ ] **Step 5: Milestone 1 suite and commit**
+- [x] **Step 5: Milestone 1 suite and commit**
 
 Run: `uv run pytest -q` (with the two known deselects). Expected: all pass. Commit `"Expose boot result and strip debugging switch after show (ON-025)"`. Stop for the Milestone 1 report.
 

@@ -7244,3 +7244,12 @@ if (!go.cells.includes("$0.0040 Go")) throw new Error("Go cell missing: " + go.c
         "opencode removes tools by group. List all of Edit, Write, MultiEdit and NotebookEdit or none, "
         "and whole MCP servers as mcp__<server>. Read also allows MCP resource reads."
     ) in bp
+
+
+def test_app_js_sets_boot_result_in_both_branches():
+    src = (GUI_DIR / "js" / "app.js").read_text(encoding="utf-8")
+    # window.__bridge is created before the initial-load try, and boot is assigned
+    # {ok: true} at the end of the try and {ok: false, error: ...} in its catch
+    assert re.search(r"boot\s*=\s*\{\s*ok:\s*true", src)
+    assert re.search(r"boot\s*=\s*\{\s*ok:\s*false,\s*error:", src)
+    assert src.index("window.__bridge = {") < src.index("boot = { ok: true")

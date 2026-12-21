@@ -1051,6 +1051,10 @@ export async function boot() {
 
   subscribe(scheduleRender);
 
+  // Expose minimal debug/extension hook for Tasks 12 & 13 and the test driver;
+  // `boot` is added once the initial load settles.
+  window.__bridge = { actions, store, panesCtrl, backlogCtrl, blueprintsCtrl, handoffCtrl, setUsageController(c) { usageCtrl = c; } };
+
   // Initial state load
   try {
     const [harnessesInfo, listInfo, settingsInfo] = await Promise.all([
@@ -1072,13 +1076,12 @@ export async function boot() {
     actions.loadBlueprints(initialBpFolder).catch(() => {});
     actions.loadBacklog().catch(() => {});
     renderAll();
+    window.__bridge.boot = { ok: true };
   } catch (err) {
     showToast(`Failed to connect: ${err.message}`, "error");
     renderAll();
+    window.__bridge.boot = { ok: false, error: String(err && err.message || err) };
   }
-
-  // Expose minimal debug/extension hook for Tasks 12 & 13
-  window.__bridge = { actions, store, panesCtrl, backlogCtrl, blueprintsCtrl, handoffCtrl, setUsageController(c) { usageCtrl = c; } };
 }
 
 boot();
