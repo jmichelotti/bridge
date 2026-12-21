@@ -13,3 +13,22 @@ Throwaway scripts and captures from the spikes described in
   `/plan`. The later, correct `/plan` run is at the end of the file.
 - `claude-sdk/probe.py`, `probe2.py`: drive Claude Code through claude-agent-sdk 0.2.193. They
   print a summary only; no raw capture was kept (plan Task 9, step 1 records fixtures).
+
+## opencode ACP spike (2026-12-20)
+
+For `docs/superpowers/specs/2026-12-20-bridge-opencode-design.md` (ON-024). opencode 1.19.5,
+`opencode acp`, OpenCode Go subscription, mostly `opencode-go/deepseek-v4.1-flash` at effort
+`low`, in a scratch git repo outside this repo. The spike used about $0.02 of Go usage in total.
+
+- `opencode-acp/oc_probe.py`: drives `opencode acp` over stdio and logs every JSON-RPC line.
+  Arguments after the repo path and output file are steps: a prompt, `@deny:`, `@always:`,
+  `@cancel:N:`, `@hold:N:` (leave permission requests open, cancel, then answer them
+  `cancelled`), `@img:` (attaches `red.png`), `@call:<method>=<json>`, `@wait:N`; `--load SID`
+  loads a session in place of `session/new`. Set `OC_EXE` to the real `opencode.exe` to skip the
+  npm `.cmd` shim, and `MSYS_NO_PATHCONV=1` in Git Bash so `/compact` is not rewritten.
+- `opencode-acp/wire-*.jsonl`: the captures, one file per run, in run order (`dir: out` sent,
+  `dir: in` received). Sanitised for the public repo: the scratch path is shown as
+  `C:\Users\user\scratch\oc-spike`, and each `available_commands_update` list is trimmed to a
+  few generic entries (the live list had 27, mostly the operator's own skills).
+  `wire-05` contains a prompt reading `C:/Program Files/Git/compact`: that was Git Bash rewriting
+  `/compact`; the real `/compact` run is `wire-06`.

@@ -52,7 +52,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-021](#on-021--unrecognised-claude-system-message-subtypes-session_metadata-and-code_change_published) | 2026-12-16 | `done` | Handle Claude system message subtypes `session_metadata` and `code_change_published` |
 | [ON-022](#on-022--leave-active-sessions-exposed-when-a-folder-is-collapsed) | 2026-12-17 | `done` | Leave active sessions exposed when a sidebar folder is collapsed |
 | [ON-023](#on-023--collapse-folders-by-default-when-first-opening-bridge) | 2026-12-17 | `done` | Collapse folders by default when first opening Bridge |
-| [ON-024](#on-024--add-opencode-as-a-harness-without-affecting-the-work-setup) | 2026-12-20 | `open` | Add opencode as a harness on the personal machine without affecting the work setup |
+| [ON-024](#on-024--add-opencode-as-a-harness-without-affecting-the-work-setup) | 2026-12-20 | `in-progress` | Add opencode as a harness on the personal machine without affecting the work setup |
 
 ---
 
@@ -405,7 +405,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 
 ### ON-024 — Add opencode as a harness without affecting the work setup
 - **Captured:** 2026-12-20
-- **Status:** `open`
+- **Status:** `in-progress`
 - **Operator (verbatim):**
   > I'm good to start with adding opencode next but do you think we should stay in this session for that or do you want to wrap up here and ucp or cleanup or do whatever is needed and then put a prompt on my clipboard for me to feed to a fresh session to do the opencode implementation? and then end here? I also want to make sure that if we add opencode for my personal Bridge that it doesn't interfere with the Bridge repo for my Work laptop/account that only has claude and agy. I can answer any further questions needed on the subscriptions between my personal and work if needed
 - **Agent notes:**
@@ -415,3 +415,9 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     - Live calls: OpenCode Go is a flat subscription, so **small one-turn live checks in a scratch folder may run without asking**; anything long still needs the operator's yes.
     - Pushing: **push to `origin/main` once all tests pass and the operator has signed off** (so the work machine gets it on its next pull).
   - Done in a fresh session with a new spec and plan, per AGENTS.md. Start from `bridge/adapters/acp.py` (a generic ACP client); `agy_map.py` has agy-only parts (`_meta.antigravity`, `BypassSandbox`, `ask_question`, the plan file) that should not be assumed for opencode.
+  - 2026-12-20 spike done (opencode 1.19.5, about $0.02 of Go usage, scratch repo outside this repo): probe and sanitised captures in `docs/spikes/opencode-acp/`. Key facts:
+    - opencode's defaults allow every shell command, `git push` included, with no request; only reads and paths outside the session folder ask. `OPENCODE_CONFIG_CONTENT` can add ask rules at launch without touching any file.
+    - ACP `usage` covers only the last model step; `usage_update.cost` is an exact running session total that leaves out subagents.
+    - There is no question or plan tool over ACP.
+    - `session/load` replays history and keeps model and mode; `session/resume` does not replay.
+  - Draft spec for operator review: `docs/superpowers/specs/2026-12-20-bridge-opencode-design.md` (decisions D1–D5 pending).
