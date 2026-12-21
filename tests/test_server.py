@@ -8,6 +8,7 @@ from aiohttp import test_utils
 from bridge.adapters.fake import FakeAdapter
 from bridge.ledger import Ledger
 from bridge.server import Hooks, build_app, make_manager
+from bridge.session import Refused
 
 PRICES = Path(__file__).resolve().parent.parent / "bridge" / "prices.json"
 
@@ -1047,6 +1048,7 @@ def _opencode_gui(tmp_path: Path) -> Path:
 def test_replies_identical_without_opencode(tmp_path):
     import json
     import time
+    from datetime import datetime
 
     async def run():
         repo = tmp_path / "repo"
@@ -1107,6 +1109,76 @@ def test_replies_identical_without_opencode(tmp_path):
                     assert set(summary[part]) == {"dollars", "unknown_turns", "turns"}
                     assert summary[part]["dollars"] == pytest.approx(4.75)
                 assert set(summary["month_by_harness"]) == {"claude", "agy"}
+
+                # Whole replies equal today's code path (default with_quota=False ledger calls).
+                fake_caps = {"images": True, "deny_note": True, "app_rules": True}
+                assert r_h["result"] == {
+                    "harnesses": {
+                        "claude": {"capabilities": fake_caps, "options": manager.cached_options("claude")},
+                        "agy": {"capabilities": fake_caps, "options": manager.cached_options("agy")},
+                    },
+                    "unavailable": {},
+                    "hidden_commands": {"claude": [], "agy": []},
+                    "default_harness": "claude",
+                }
+                assert r_l["result"] == {
+                    "sessions": [
+                        {
+                            "session_id": sess.session_id,
+                            "folder": str(repo),
+                            "harness": "claude",
+                            "title": sess.title,
+                            "state": sess.state,
+                            "incarnation": sess.incarnation,
+                            "needs_you": False,
+                            "unseen_done": sess.unseen_done,
+                            "model": sess.options.get("model", ""),
+                            "effort": sess.options.get("effort", ""),
+                            "git_branch": manager._git_cache.peek(repo),
+                            "session_dollars": 0.5,
+                            "session_unknown_turns": 0,
+                            "parent_session_id": None,
+                            "blueprint": None,
+                            "approval": sess.approval,
+                            "app_rules": True,
+                            "deny_note": True,
+                            "created_at": sess.created_at,
+                            "last_active_at": sess.last_active_at,
+                        }
+                    ]
+                }
+                assert r_u["result"] == {"rows": ledger.totals(0.0, "harness")}
+                assert r_u["result"]["rows"] == [
+                    {"key": "agy", "input": 1_000_000, "output": 0, "cache_read": 0,
+                     "cache_write": 0, "thinking": 0, "dollars": rows["agy"]["dollars"],
+                     "unknown_turns": 0, "turns": 1},
+                    {"key": "claude", "input": 11, "output": 6, "cache_read": 0,
+                     "cache_write": 0, "thinking": 0, "dollars": 1.75,
+                     "unknown_turns": 0, "turns": 2},
+                ]
+                today_ts = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+                month_ts = datetime.now().replace(
+                    day=1, hour=0, minute=0, second=0, microsecond=0
+                ).timestamp()
+                assert summary == {
+                    "today": ledger.range_totals(today_ts),
+                    "month": ledger.range_totals(month_ts),
+                    "month_by_harness": {
+                        "claude": {
+                            "dollars": 1.75,
+                            "unknown_turns": 0,
+                            "turns": 2,
+                            "bridge_dollars": 1.75,
+                            "bridge_turns": 2,
+                            "external_dollars": None,
+                            "external_unknown_turns": 0,
+                            "external_turns": 0,
+                        },
+                        "agy": ledger.range_totals(month_ts, harness="agy"),
+                    },
+                    "monthly_spend_cap": None,
+                }
+                assert summary["today"] == {"dollars": 4.75, "unknown_turns": 0, "turns": 3}
         for r in replies:
             assert "opencode" not in json.dumps(r)
         await manager.stop_all()
@@ -1186,9 +1258,8 @@ def test_retained_opencode_session_without_adapter(tmp_path):
         assert [s["session_id"] for s in listed] == [sid]
         assert listed[0]["harness"] == "opencode"
         assert "session_quota_dollars" not in listed[0]
-        with pytest.raises(Exception) as exc:
+        with pytest.raises(Refused, match=r"Harness 'opencode' is not available"):
             await manager.resume(sid)
-        assert "not available" in str(exc.value)
 
         app = build_app(manager, ledger, hooks, "secret-token", gui_dir, data_dir,
                         claude_dir=tmp_path / "claude_home")
