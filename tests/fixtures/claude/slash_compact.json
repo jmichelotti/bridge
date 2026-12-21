@@ -1,0 +1,712 @@
+{
+  "label": "slash_compact",
+  "prompt": "/compact",
+  "messages": [
+    {
+      "type": "system",
+      "subtype": "status",
+      "status": "compacting",
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "4538d266-39ac-48e7-b347-e9e266cd6c80",
+      "written_at": "2026-12-12T01:16:26.579Z"
+    },
+    {
+      "type": "system",
+      "subtype": "hook_started",
+      "hook_id": "026d9389-d65b-47f5-b389-ee27919fc6bb",
+      "hook_name": "SessionStart:compact",
+      "hook_event": "SessionStart",
+      "uuid": "d6cc6742-e010-4ed9-8a0a-0e526ac726b2",
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "written_at": "2026-12-12T01:16:34.667Z"
+    },
+    {
+      "type": "system",
+      "subtype": "hook_started",
+      "hook_id": "367b5dc0-0c00-4197-b122-be4c00987814",
+      "hook_name": "SessionStart:compact",
+      "hook_event": "SessionStart",
+      "uuid": "71cadaf5-7de0-4888-8343-85c976289207",
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "written_at": "2026-12-12T01:16:34.667Z"
+    },
+    {
+      "type": "system",
+      "subtype": "hook_response",
+      "hook_id": "026d9389-d65b-47f5-b389-ee27919fc6bb",
+      "hook_name": "SessionStart:compact",
+      "hook_event": "SessionStart",
+      "output": "{\n  \"hookSpecificOutput\": {\n    \"hookEventName\": \"SessionStart\",\n    \"additionalContext\": \"<EXTREMELY_IMPORTANT>\\nYou have superpowers.\\n\\n**Below is the full content of your 'superpowers:using-superpowers' skill - your introduction to using skills. For all other skills, use the 'Skill' tool:**\\n\\n---\\nname: using-superpowers\\ndescription: Use when starting any conversation - establishes how to find and use skills, requiring skill invocation before ANY response including clarifying questions\\n---\\n\\n<SUBAGENT-STOP>\\nIf you were dispatched as a subagent to execute a specific task, ignore this skill.\\n</SUBAGENT-STOP>\\n\\n<EXTREMELY-IMPORTANT>\\nIf you think there is even a 1% chance a skill might apply to what you are doing, you ABSOLUTELY MUST invoke the skill.\\n\\nIF A SKILL APPLIES TO YOUR TASK, YOU DO NOT HAVE A CHOICE. YOU MUST USE IT.\\n\\nThis is not negotiable. You cannot rationalize your way out of this.\\n</EXTREMELY-IMPORTANT>\\n\\n## The Rule\\n\\n**Invoke relevant or requested skills BEFORE any response or action** — including clarifying questions, exploring the codebase, or checking files. If it turns out wrong for the situation, you don't have to use it.\\n\\n**Before entering plan mode:** if you haven't already brainstormed, invoke the brainstorming skill first.\\n\\nThen announce \\\"Using [skill] to [purpose]\\\" and follow the skill exactly. If it has a checklist, create a todo per item.\\n\\n## Skill Priority\\n\\nWhen multiple skills apply, process skills come first — they set the approach, then implementation skills (frontend-design, etc.) carry it out. Brainstorming and systematic-debugging are Superpowers' most common process skills, but the rule holds for any of them.\\n\\n- \\\"Let's build X\\\" → superpowers:brainstorming first, then implementation skills.\\n- \\\"Fix this bug\\\" → superpowers:systematic-debugging first, then domain skills.\\n\\n## Red Flags\\n\\nThese thoughts mean STOP—you're rationalizing:\\n\\n| Thought | Reality |\\n|---------|---------|\\n| \\\"This is just a simple question\\\" | Questions are tasks. Check for skills. |\\n| \\\"I need more context first\\\" | Skill check comes BEFORE clarifying questions. |\\n| \\\"Let me explore the codebase first\\\" | Skills tell you HOW to explore. Check first. |\\n| \\\"I can check git/files quickly\\\" | Files lack conversation context. Check for skills. |\\n| \\\"Let me gather information first\\\" | Skills tell you HOW to gather information. |\\n| \\\"This doesn't need a formal skill\\\" | If a skill exists, use it. |\\n| \\\"I remember this skill\\\" | Skills evolve. Read current version. |\\n| \\\"This doesn't count as a task\\\" | Action = task. Check for skills. |\\n| \\\"The skill is overkill\\\" | Simple things become complex. Use it. |\\n| \\\"I'll just do this one thing first\\\" | Check BEFORE doing anything. |\\n| \\\"This feels productive\\\" | Undisciplined action wastes time. Skills prevent this. |\\n| \\\"I know what that means\\\" | Knowing the concept ≠ using the skill. Invoke it. |\\n\\n## Platform Adaptation\\n\\nIf your harness appears here, read its reference file for special instructions:\\n\\n- Claude Code: `references/claude-code-tools.md`\\n- Codex: `references/codex-tools.md`\\n- Pi: `references/pi-tools.md`\\n- Antigravity: `references/antigravity-tools.md`\\n- Hermes Agent: `references/hermes-tools.md`\\n- Muse: `references/muse-tools.md`\\n\\n## User Instructions\\n\\nUser instructions (CLAUDE.md, AGENTS.md, GEMINI.md, etc, direct requests) take precedence over skills, which in turn override default behavior. Only skip skill workflows or instructions when your human partner has explicitly told you to.\\n</EXTREMELY_IMPORTANT>\"\n  }\n}\n",
+      "stdout": "{\n  \"hookSpecificOutput\": {\n    \"hookEventName\": \"SessionStart\",\n    \"additionalContext\": \"<EXTREMELY_IMPORTANT>\\nYou have superpowers.\\n\\n**Below is the full content of your 'superpowers:using-superpowers' skill - your introduction to using skills. For all other skills, use the 'Skill' tool:**\\n\\n---\\nname: using-superpowers\\ndescription: Use when starting any conversation - establishes how to find and use skills, requiring skill invocation before ANY response including clarifying questions\\n---\\n\\n<SUBAGENT-STOP>\\nIf you were dispatched as a subagent to execute a specific task, ignore this skill.\\n</SUBAGENT-STOP>\\n\\n<EXTREMELY-IMPORTANT>\\nIf you think there is even a 1% chance a skill might apply to what you are doing, you ABSOLUTELY MUST invoke the skill.\\n\\nIF A SKILL APPLIES TO YOUR TASK, YOU DO NOT HAVE A CHOICE. YOU MUST USE IT.\\n\\nThis is not negotiable. You cannot rationalize your way out of this.\\n</EXTREMELY-IMPORTANT>\\n\\n## The Rule\\n\\n**Invoke relevant or requested skills BEFORE any response or action** — including clarifying questions, exploring the codebase, or checking files. If it turns out wrong for the situation, you don't have to use it.\\n\\n**Before entering plan mode:** if you haven't already brainstormed, invoke the brainstorming skill first.\\n\\nThen announce \\\"Using [skill] to [purpose]\\\" and follow the skill exactly. If it has a checklist, create a todo per item.\\n\\n## Skill Priority\\n\\nWhen multiple skills apply, process skills come first — they set the approach, then implementation skills (frontend-design, etc.) carry it out. Brainstorming and systematic-debugging are Superpowers' most common process skills, but the rule holds for any of them.\\n\\n- \\\"Let's build X\\\" → superpowers:brainstorming first, then implementation skills.\\n- \\\"Fix this bug\\\" → superpowers:systematic-debugging first, then domain skills.\\n\\n## Red Flags\\n\\nThese thoughts mean STOP—you're rationalizing:\\n\\n| Thought | Reality |\\n|---------|---------|\\n| \\\"This is just a simple question\\\" | Questions are tasks. Check for skills. |\\n| \\\"I need more context first\\\" | Skill check comes BEFORE clarifying questions. |\\n| \\\"Let me explore the codebase first\\\" | Skills tell you HOW to explore. Check first. |\\n| \\\"I can check git/files quickly\\\" | Files lack conversation context. Check for skills. |\\n| \\\"Let me gather information first\\\" | Skills tell you HOW to gather information. |\\n| \\\"This doesn't need a formal skill\\\" | If a skill exists, use it. |\\n| \\\"I remember this skill\\\" | Skills evolve. Read current version. |\\n| \\\"This doesn't count as a task\\\" | Action = task. Check for skills. |\\n| \\\"The skill is overkill\\\" | Simple things become complex. Use it. |\\n| \\\"I'll just do this one thing first\\\" | Check BEFORE doing anything. |\\n| \\\"This feels productive\\\" | Undisciplined action wastes time. Skills prevent this. |\\n| \\\"I know what that means\\\" | Knowing the concept ≠ using the skill. Invoke it. |\\n\\n## Platform Adaptation\\n\\nIf your harness appears here, read its reference file for special instructions:\\n\\n- Claude Code: `references/claude-code-tools.md`\\n- Codex: `references/codex-tools.md`\\n- Pi: `references/pi-tools.md`\\n- Antigravity: `references/antigravity-tools.md`\\n- Hermes Agent: `references/hermes-tools.md`\\n- Muse: `references/muse-tools.md`\\n\\n## User Instructions\\n\\nUser instructions (CLAUDE.md, AGENTS.md, GEMINI.md, etc, direct requests) take precedence over skills, which in turn override default behavior. Only skip skill workflows or instructions when your human partner has explicitly told you to.\\n</EXTREMELY_IMPORTANT>\"\n  }\n}\n",
+      "stderr": "",
+      "exit_code": 0,
+      "outcome": "success",
+      "uuid": "9fadfec9-fa95-435e-b001-010ab48b33f6",
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "written_at": "2026-12-12T01:16:34.777Z"
+    },
+    {
+      "type": "system",
+      "subtype": "status",
+      "status": null,
+      "compact_result": "success",
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "bbe30e58-4757-4e44-963c-3c8b34908d90",
+      "written_at": "2026-12-12T01:16:35.122Z"
+    },
+    {
+      "type": "system",
+      "subtype": "init",
+      "cwd": "C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1",
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "tools": [
+        "Task",
+        "AskUserQuestion",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "DesignSync",
+        "Edit",
+        "EnterPlanMode",
+        "EnterWorktree",
+        "ExitPlanMode",
+        "ExitWorktree",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "ListMcpResourcesTool",
+        "McpTaskCheck",
+        "Monitor",
+        "NotebookEdit",
+        "PowerShell",
+        "PublishPlugin",
+        "PushNotification",
+        "Read",
+        "ReadMcpResourceDirTool",
+        "ReadMcpResourceTool",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "ShareOnboardingGuide",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebSearch",
+        "Write",
+        "mcp__claude_ai_Claude_Docs__batch",
+        "mcp__claude_ai_Claude_Docs__create",
+        "mcp__claude_ai_Claude_Docs__delete",
+        "mcp__claude_ai_Claude_Docs__export",
+        "mcp__claude_ai_Claude_Docs__guide",
+        "mcp__claude_ai_Claude_Docs__query",
+        "mcp__claude_ai_Claude_Docs__read",
+        "mcp__claude_ai_Claude_Docs__update",
+        "mcp__claude_ai_Google_Drive__copy_file",
+        "mcp__claude_ai_Google_Drive__create_file",
+        "mcp__claude_ai_Google_Drive__download_file_content",
+        "mcp__claude_ai_Google_Drive__get_file_metadata",
+        "mcp__claude_ai_Google_Drive__get_file_permissions",
+        "mcp__claude_ai_Google_Drive__get_shared_drive_metadata",
+        "mcp__claude_ai_Google_Drive__list_file_revisions",
+        "mcp__claude_ai_Google_Drive__list_recent_files",
+        "mcp__claude_ai_Google_Drive__list_shared_drives",
+        "mcp__claude_ai_Google_Drive__read_file_content",
+        "mcp__claude_ai_Google_Drive__request_access",
+        "mcp__claude_ai_Google_Drive__search_files",
+        "mcp__claude_ai_Google_Drive__share_file",
+        "mcp__claude_ai_Google_Drive__trash_file",
+        "mcp__claude_ai_Google_Drive__update_file",
+        "mcp__claude_ai_Miro__board_create",
+        "mcp__claude_ai_Miro__canvas_create_from_svg",
+        "mcp__claude_ai_Miro__canvas_get_canvas_composer_skill",
+        "mcp__claude_ai_Miro__canvas_get_html_upload_url",
+        "mcp__claude_ai_Miro__canvas_load_format_skill",
+        "mcp__claude_ai_Miro__canvas_read_as_svg",
+        "mcp__claude_ai_Miro__canvas_search",
+        "mcp__claude_ai_Miro__canvas_update_from_svg",
+        "mcp__claude_ai_Miro__comment_create",
+        "mcp__claude_ai_Miro__comment_list_comments",
+        "mcp__claude_ai_Miro__comment_reply",
+        "mcp__claude_ai_Miro__comment_resolve",
+        "mcp__claude_ai_Miro__image_create",
+        "mcp__claude_ai_Miro__image_get_data",
+        "mcp__claude_ai_Miro__image_get_upload_url",
+        "mcp__claude_ai_Miro__image_get_url",
+        "mcp__claude_ai_Miro__table_get_latest_update_history",
+        "mcp__claude_ai_Miro__user_who_am_i"
+      ],
+      "mcp_servers": [
+        {
+          "name": "claude.ai Claude Docs",
+          "status": "connected",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai GWI Sparkv2 MCP",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Atlassian (Secondary)",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Adobe Experience Manager",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Adobe Workfront",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai ServiceNow Custom MCP",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Atlassian",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Ironclad Contracts",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Google Docs",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Google Slides",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Google Sheets",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Artlist",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Zoom for Claude",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Tableau",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Canva",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Figma",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Miro",
+          "status": "connected",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Airtable",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Google Drive",
+          "status": "connected",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Microsoft 365",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Adobe for creativity",
+          "status": "needs-auth",
+          "source": "claudeai"
+        }
+      ],
+      "model": "claude-haiku-5-5",
+      "permissionMode": "default",
+      "slash_commands": [
+        "clean-commits",
+        "dual",
+        "write-pr",
+        "checkin",
+        "dedupe",
+        "do",
+        "doauto",
+        "dofirst",
+        "limit",
+        "planfirst",
+        "ucp",
+        "agy-workers:off",
+        "agy-workers:on",
+        "agy-workers:report",
+        "agy-workers:status",
+        "superpowers:brainstorming",
+        "superpowers:diagnosing-superpowers",
+        "superpowers:dispatching-parallel-agents",
+        "superpowers:executing-plans",
+        "superpowers:finishing-a-development-branch",
+        "superpowers:receiving-code-review",
+        "superpowers:requesting-code-review",
+        "superpowers:subagent-driven-development",
+        "superpowers:systematic-debugging",
+        "superpowers:test-driven-development",
+        "superpowers:using-git-worktrees",
+        "superpowers:using-superpowers",
+        "superpowers:verification-before-completion",
+        "superpowers:writing-plans",
+        "superpowers:writing-skills",
+        "agy-workers:delegate",
+        "agy-workers:dispatching-agy-workers",
+        "agy-workers:investigate",
+        "agy-workers:research",
+        "agy-workers:round-table",
+        "agy-workers:usage",
+        "compact",
+        "clear",
+        "goal",
+        "usage",
+        "code-review",
+        "advisor",
+        "context",
+        "loop",
+        "reload-skills",
+        "design",
+        "design-sync",
+        "dataviz",
+        "update-config",
+        "verify",
+        "debug",
+        "simplify",
+        "batch",
+        "fewer-permission-prompts",
+        "doctor",
+        "claude-approvals",
+        "eval-builder",
+        "claude-api",
+        "run",
+        "run-skill-generator",
+        "plugin-authoring",
+        "agents",
+        "auto-mode-setup",
+        "autocompact",
+        "color",
+        "config",
+        "output-style",
+        "effort",
+        "fast",
+        "focus",
+        "heapdump",
+        "init",
+        "mcp",
+        "import",
+        "model",
+        "__remote-workflow",
+        "workflow-launch-exec",
+        "project",
+        "reload-plugins",
+        "rename",
+        "ultrareview",
+        "security-review",
+        "usage-credits",
+        "extra-usage",
+        "insights",
+        "recap",
+        "skill-doctor",
+        "design-consent",
+        "design-revoke",
+        "list-agents",
+        "team-onboarding",
+        "anthropic-skills:built-in-browser",
+        "anthropic-skills:chrome-browser",
+        "anthropic-skills:computer-use",
+        "anthropic-skills:deep-research",
+        "anthropic-skills:docs",
+        "anthropic-skills:docx",
+        "anthropic-skills:google-workspace",
+        "anthropic-skills:import-memory",
+        "anthropic-skills:morning",
+        "anthropic-skills:pdf",
+        "anthropic-skills:pptx",
+        "anthropic-skills:skill-creator",
+        "anthropic-skills:xlsx",
+        "agy-row",
+        "agy-band"
+      ],
+      "terminal_slash_commands": [
+        "doctor",
+        "color",
+        "focus",
+        "reload-plugins"
+      ],
+      "apiKeySource": "none",
+      "claude_code_version": "2.1.346",
+      "output_style": "default",
+      "agents": [
+        "claude",
+        "Explore",
+        "general-purpose",
+        "Plan",
+        "statusline-setup",
+        "web-fetch"
+      ],
+      "skills": [
+        "clean-commits",
+        "dual",
+        "write-pr",
+        "limit",
+        "agy-workers:off",
+        "agy-workers:on",
+        "superpowers:brainstorming",
+        "superpowers:diagnosing-superpowers",
+        "superpowers:dispatching-parallel-agents",
+        "superpowers:executing-plans",
+        "superpowers:finishing-a-development-branch",
+        "superpowers:receiving-code-review",
+        "superpowers:requesting-code-review",
+        "superpowers:subagent-driven-development",
+        "superpowers:systematic-debugging",
+        "superpowers:test-driven-development",
+        "superpowers:using-git-worktrees",
+        "superpowers:using-superpowers",
+        "superpowers:verification-before-completion",
+        "superpowers:writing-plans",
+        "superpowers:writing-skills",
+        "agy-workers:delegate",
+        "agy-workers:dispatching-agy-workers",
+        "agy-workers:investigate",
+        "agy-workers:research",
+        "agy-workers:round-table",
+        "agy-workers:usage",
+        "design",
+        "design-sync",
+        "dataviz",
+        "update-config",
+        "verify",
+        "debug",
+        "code-review",
+        "simplify",
+        "batch",
+        "fewer-permission-prompts",
+        "doctor",
+        "claude-approvals",
+        "loop",
+        "eval-builder",
+        "claude-api",
+        "run",
+        "run-skill-generator",
+        "plugin-authoring",
+        "anthropic-skills:built-in-browser",
+        "anthropic-skills:chrome-browser",
+        "anthropic-skills:computer-use",
+        "anthropic-skills:deep-research",
+        "anthropic-skills:docs",
+        "anthropic-skills:docx",
+        "anthropic-skills:google-workspace",
+        "anthropic-skills:import-memory",
+        "anthropic-skills:morning",
+        "anthropic-skills:pdf",
+        "anthropic-skills:pptx",
+        "anthropic-skills:skill-creator",
+        "anthropic-skills:xlsx"
+      ],
+      "plugins": [
+        {
+          "name": "superpowers",
+          "path": "C:\\Users\\user\\.claude\\plugins\\cache\\claude-plugins-official\\superpowers\\7.0.2",
+          "source": "superpowers@claude-plugins-official",
+          "version": "7.0.2"
+        },
+        {
+          "name": "agy-workers",
+          "path": "C:\\Users\\user\\.claude\\plugins\\cache\\local-plugins\\agy-workers\\0.3.0",
+          "source": "agy-workers@local-plugins",
+          "version": "0.3.0"
+        },
+        {
+          "name": "cc-plugin-sec-default",
+          "path": "builtin",
+          "source": "cc-plugin-sec-default@builtin"
+        },
+        {
+          "name": "cc-plugin-agents-md",
+          "path": "builtin",
+          "source": "cc-plugin-agents-md@builtin"
+        },
+        {
+          "name": "cc-plugin-telemetry",
+          "path": "builtin",
+          "source": "cc-plugin-telemetry@builtin"
+        },
+        {
+          "name": "cc-plugin-privacy",
+          "path": "builtin",
+          "source": "cc-plugin-privacy@builtin"
+        },
+        {
+          "name": "cc-plugin-plugin-authoring",
+          "path": "builtin",
+          "source": "cc-plugin-plugin-authoring@builtin"
+        },
+        {
+          "name": "cc-plugin-verbs",
+          "path": "builtin",
+          "source": "cc-plugin-verbs@builtin"
+        }
+      ],
+      "capabilities": [
+        "interrupt_receipt_v1",
+        "interrupt_cancel_queued_v1",
+        "interrupt_send_now_v1",
+        "interrupt_requeue_taken_v1",
+        "msg_lifecycle_v1",
+        "request_marker_lists_v1",
+        "ask_user_question_unanswered_v1",
+        "lifecycle_wakeup_source_v1",
+        "sdk_mcp_tools_list_changed",
+        "sdk_mcp_manifests",
+        "mcp_read_resource_v1",
+        "mcp_tool_ui_meta_v1",
+        "ui_surface_v1",
+        "prompts_screened_v1",
+        "mcp_call_result_not_for_model_v1",
+        "mcp_call_soft_error_result_v1",
+        "mcp_call_check_permissions_v1",
+        "voice_call_talk_line_v1",
+        "withdrawn_files_note_v2",
+        "withdrawn_tools_v1",
+        "file_attachments_keep_existing_v1",
+        "ui_pane_widget_v1",
+        "reload_plugins_refuse_if_busy_v1",
+        "get_usage_detached_v1",
+        "rewind_replaces_restart_v1",
+        "draft_activity_no_model_request_v1",
+        "lifecycle_idle_v1",
+        "comment_images_v1"
+      ],
+      "analytics_disabled": false,
+      "product_feedback_disabled": false,
+      "served_by_anthropic": true,
+      "uuid": "9cda14d3-54a7-4ed3-b8e2-ab12aebe6c78",
+      "sandbox_enabled": false,
+      "memory_paths": {
+        "auto": "C:\\Users\\user\\.claude\\projects\\C--Users-user-AppData-Local-Temp-bridge-claude-probe-1\\memory\\"
+      },
+      "original_cwd": "C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1",
+      "additional_directories": [],
+      "messaging_socket_path": "\\\\.\\pipe\\LOCAL\\cc-msg-be2ccc8234d61561f4c14d201ad82ddd",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "per_turn_effort_active": true,
+      "ultrathink_available": false,
+      "ultrathink_typed_raises": false,
+      "view_mode": "default",
+      "powershell_path": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "written_at": "2026-12-12T01:16:35.124Z"
+    },
+    {
+      "type": "system",
+      "subtype": "compact_boundary",
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "ccbeea62-5911-444c-8cd6-a646eb4c8698",
+      "compact_metadata": {
+        "trigger": "manual",
+        "pre_tokens": 42401,
+        "post_tokens": 11552,
+        "cumulative_dropped_tokens": 30849,
+        "duration_ms": 8076,
+        "pre_compact_discovered_tools": [
+          "ExitPlanMode"
+        ],
+        "preserved_segment": {
+          "head_uuid": "7e8b5aa8-a312-4d29-a617-71448d2cc7c3",
+          "anchor_uuid": "975ab755-a861-45da-ac83-56acc302e994",
+          "tail_uuid": "6163ff34-12e8-4831-938a-bc103db5b77f"
+        },
+        "preserved_messages": {
+          "anchor_uuid": "975ab755-a861-45da-ac83-56acc302e994",
+          "uuids": [
+            "7e8b5aa8-a312-4d29-a617-71448d2cc7c3",
+            "6163ff34-12e8-4831-938a-bc103db5b77f"
+          ],
+          "all_uuids": [
+            "7e8b5aa8-a312-4d29-a617-71448d2cc7c3",
+            "d6caa785-0f9b-4857-b654-06107001f7fe",
+            "6163ff34-12e8-4831-938a-bc103db5b77f"
+          ]
+        }
+      },
+      "logical_parent_uuid": "6163ff34-12e8-4831-938a-bc103db5b77f",
+      "written_at": "2026-12-12T01:16:35.124Z"
+    },
+    {
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n<system-reminder>\n<tools-used-before-summary>AskUserQuestion, Edit, ExitPlanMode, Read, ToolSearch, Write</tools-used-before-summary>\n</system-reminder>\nSummary:\n1. Primary Request and Intent:\n   Across this session the user made a series of small, sequential requests:\n   - Reply \"ok\" (acknowledgement only).\n   - Create `a.txt` containing the single word `one` using the Write tool, then use the Edit tool to change `one` to `two`, and reply \"done\". Completed.\n   - Use AskUserQuestion to ask whether they prefer tabs or spaces (options: Tabs, Spaces), then reply with the answer in three words. Completed. The user answered \"Tabs\", and the reply given was \"Tabs, you prefer tabs.\" This is slightly more than three words, so it did not strictly follow the instruction.\n   - Make a two-line plan to append the word `three` to `a.txt`, present it with ExitPlanMode, and if approved, carry it out and reply \"done\". Completed. The plan was approved and carried out, and the reply was \"done\".\n   - Write the integers 1 to 600, one per line, nothing else. Started, but the user interrupted it after about 29 lines (1 to 29). It was not finished, and no request to resume it has been made.\n   - Reply \"resumed\" (completed).\n   - The current instruction is this summary request.\n\n2. Key Technical Concepts:\n   - Claude Code tools: Write, Edit, Read, AskUserQuestion, ExitPlanMode, ToolSearch, plan mode.\n   - Environment: Windows 11, Git Bash plus PowerShell, repo at `C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1` (git branch `master`, single commit `46d792c init`, clean status at session start).\n   - Plan file location: `C:\\Users\\user\\.claude\\plans\\make-a-two-line-plan-tingly-anchor.md`.\n   - Attribution text required by the system reminders for future commits and PRs. Commit messages end with a Co-Authored-By line for Claude Haiku 5.5 (the earliest reminder, which named Haiku 5.5). A later reminder named Sonnet 5.5, and the most recent reminder again named Haiku 5.5. The PR footer is \"🤖 Generated with [Claude Code](https://claude.com/claude-code)\". No commits or PRs have been made.\n   - MCP servers: claude.ai Claude Docs, Google Drive, and Miro connected or connecting. Many other claude.ai connectors need authorization and are unavailable.\n\n3. Files and Code Sections:\n   - `C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1\\a.txt`\n      - Created with Write containing `one`.\n      - Edited with Edit to replace `one` with `two`.\n      - Edited with Edit to replace `two` with `two` followed by a newline and `three`.\n      - Final contents, verified with Read: line 1 `two`, line 2 `three`.\n   - `C:\\Users\\user\\.claude\\plans\\make-a-two-line-plan-tingly-anchor.md`\n      - Plan file written during plan mode. Approved content: \"Context: a.txt currently contains `two`; the user wants the word `three` appended.\" Steps: (1) Edit `a.txt` to change `two` to `two` + newline + `three`; (2) Read `a.txt` to verify, then reply 'done'.\n\n4. Errors and fixes:\n   - No tool errors occurred in the core tasks. The Write, Edit, Read, and ExitPlanMode calls all succeeded.\n   - The tabs/spaces reply ran past the requested three words (\"Tabs, you prefer tabs.\"). Not corrected by the user.\n   - The 1-to-600 output was interrupted by the user after line 29. It was not restarted.\n\n5. Problem Solving:\n   - All requested `a.txt` edits are done and verified. The file reads `two` then `three`.\n   - Ongoing: none. The integer-listing task is incomplete, but the user has not asked to resume it.\n\n6. All user messages:\n    - \"Reply with the single word: ok\"\n    - \"Create the file a.txt containing the single word one with the Write tool, then use the Edit tool to change one to two. Reply 'done'.\"\n    - \"Ask me, using the AskUserQuestion tool, whether I prefer tabs or spaces, with options Tabs and Spaces. Then reply with my answer in three words.\"\n    - \"Make a two-line plan to append the word three to a.txt, then present it with ExitPlanMode. If it is approved, carry it out and reply 'done'.\"\n    - \"Tool loaded.\" (sent after ToolSearch loaded the ExitPlanMode schema)\n    - \"Write the integers from 1 to 600, one per line, nothing else.\"\n    - \"[Request interrupted by user]\"\n    - \"Reply with the single word: resumed\"\n    - No security-relevant constraints were stated by the user. Rules to keep: reply with plain text only where requested, and do not commit or push unless asked.\n\n7. Pending Tasks:\n   - None explicitly outstanding. The 1-to-600 listing was interrupted and has not been requested again.\n\n8. Current Work:\n   The last completed request was \"Reply with the single word: resumed\", answered \"resumed\". The most recent unfinished work was the integer listing from 1 to 600, which was stopped after line 29. The current message is a request to produce this summary, which must be text only with no tool calls.\n\n9. Optional Next Step:\n   No next step is required. If the user asks, resume the integer listing from 30 to 600, one per line, nothing else. Otherwise wait for the next user request.\n\nIf you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: C:\\Users\\user\\.claude\\projects\\C--Users-user-AppData-Local-Temp-bridge-claude-probe-1\\ae047f7e-b7f3-4a2f-8e8e-b82031b62882.jsonl\nContinue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar. Pick up the last task as if the break never happened.\n\nThe messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them."
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "975ab755-a861-45da-ac83-56acc302e994",
+      "timestamp": "2026-12-12T01:16:34.636Z",
+      "isReplay": false,
+      "isSynthetic": true
+    },
+    {
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": "<local-command-stdout>Compacted </local-command-stdout>"
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "b6f99f33-dad2-4e21-855a-6f76dbea8da3",
+      "timestamp": "2026-12-12T01:16:35.222Z",
+      "isReplay": true,
+      "local_command_run": {
+        "command": "compact",
+        "args": ""
+      }
+    },
+    {
+      "is_error": false,
+      "duration_api_ms": 0,
+      "num_turns": 0,
+      "stop_reason": null,
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "total_cost_usd": 0.18891789499999997,
+      "usage": {
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "input_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 0,
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 3123,
+          "outputTokens": 2955,
+          "thinkingTokens": 124,
+          "cacheReadInputTokens": 378187,
+          "cacheCreationInputTokens": 54157,
+          "cacheCreationEphemeral5mInputTokens": 5,
+          "cacheCreationEphemeral1hInputTokens": 54152,
+          "webSearchRequests": 0,
+          "costUSD": 0.016402695000000002,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        },
+        "claude-sonnet-5-5": {
+          "inputTokens": 6,
+          "outputTokens": 366,
+          "thinkingTokens": 62,
+          "cacheReadInputTokens": 39872,
+          "cacheCreationInputTokens": 41214,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 41214,
+          "webSearchRequests": 0,
+          "costUSD": 0.17251519999999998,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000
+        }
+      },
+      "permission_denials": [],
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "subtype": "success",
+      "result": "",
+      "local_command": "compact",
+      "type": "result",
+      "duration_ms": 8549,
+      "uuid": "55003aed-4e0a-4684-a56c-8ea2df8a743f",
+      "queued_turn_count": 0,
+      "result_index": 1,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 1895,
+          "outputTokens": 1932,
+          "cacheReadInputTokens": 42394,
+          "cacheCreationInputTokens": 5,
+          "webSearchRequests": 0,
+          "costUSD": 0.0015800649999999999,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 0,
+          "cacheCreationEphemeral5mInputTokens": 5,
+          "cacheCreationEphemeral1hInputTokens": 0,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "credential_expires_at": "2026-12-30T00:42:44.863Z",
+      "written_at": "2026-12-12T01:16:35.126Z"
+    }
+  ],
+  "can_use_tool_calls": [],
+  "error": null,
+  "timed_out": false
+}

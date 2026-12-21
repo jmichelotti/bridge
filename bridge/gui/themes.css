@@ -1,0 +1,759 @@
+/* ==========================================================================
+   Bridge — Theme definitions
+   Every colour, surface, status indicator, diff tint and attention animation
+   token is driven by CSS custom properties on :root[data-theme="..."].
+   No external resources.
+   ========================================================================== */
+
+/* ---- 1. Bridge (default): deep-space black & gunmetal command deck ---- */
+:root,
+:root[data-theme="bridge"] {
+  --bg:                  #020305;
+  --bg-glow-a:           rgba(255, 255, 255, 0.025);
+  --bg-glow-b:           rgba(180, 190, 204, 0.020);
+  --bg-grid:             transparent;
+  --bg-stars:            rgba(255, 255, 255, 0.72);
+  --bg-stars-dim:        rgba(205, 214, 226, 0.36);
+
+  --sidebar-bg:          rgba(12, 13, 16, 0.95);
+  --panel:               rgba(13, 15, 19, 0.78);
+  --panel-solid:         #13161B;
+  --surface:             #1A1E24;
+  --surface-elevated:    #222730;
+  --input-bg:            #090B0E;
+  --code-bg:             #090B0F;
+
+  --hairline:            rgba(214, 220, 230, 0.13);
+  --hairline-strong:     rgba(214, 220, 230, 0.27);
+  --pane-focus-border:   rgba(228, 233, 240, 0.58);
+
+  --text:                #ECEFF4;
+  --text-soft:           #C5CCD6;
+  --muted:               #88919E;
+  --faint:               #58606D;
+
+  --accent:              #DCE3EC;
+  --accent-hover:        #FFFFFF;
+  --accent-contrast:     #080A0D;
+  --accent-soft:         rgba(220, 227, 236, 0.13);
+  --accent-glow:         rgba(220, 227, 236, 0.30);
+
+  --row-hover:           rgba(255, 255, 255, 0.065);
+  --row-active:          rgba(220, 227, 236, 0.11);
+
+  /* Attention & session states */
+  --needs:               #FF8A1F;
+  --needs-bright:        #FFB04D;
+  --needs-soft:          rgba(255, 138, 31, 0.18);
+  --needs-glow:          rgba(255, 138, 31, 0.55);
+  --needs-contrast:      #140800;
+
+  --working:             #CFD7E2;
+  --working-soft:        rgba(207, 215, 226, 0.13);
+
+  --done:                #4ADE80;
+  --done-soft:           rgba(74, 222, 128, 0.13);
+  --done-glow:           rgba(74, 222, 128, 0.32);
+
+  --stopped:             #7C8592;
+  --stopped-soft:        rgba(124, 133, 146, 0.15);
+
+  --danger:              #EF4444;
+  --danger-soft:         rgba(239, 68, 68, 0.16);
+  --danger-contrast:     #FFFFFF;
+
+  --warn:                #FFB020;
+  --warn-soft:           rgba(255, 176, 32, 0.15);
+
+  --ok:                  #4ADE80;
+  --ok-soft:             rgba(74, 222, 128, 0.14);
+
+  /* Harness & card accents */
+  --harness-claude:      #E5905C;
+  --harness-claude-soft: rgba(229, 144, 92, 0.15);
+  --harness-agy:         #C9D2DF;
+  --harness-agy-soft:    rgba(201, 210, 223, 0.14);
+
+  --card-perm:           #FF8A1F;
+  --card-perm-soft:      rgba(255, 138, 31, 0.11);
+  --card-question:       #CFD7E2;
+  --card-question-soft:  rgba(207, 215, 226, 0.10);
+  --card-plan:           #B9A6E8;
+  --card-plan-soft:      rgba(185, 166, 232, 0.11);
+
+  --user-bubble-bg:      rgba(255, 255, 255, 0.055);
+  --user-bubble-border:  rgba(220, 227, 236, 0.24);
+
+  /* Diff colours */
+  --diff-add-bg:         rgba(74, 222, 128, 0.13);
+  --diff-add-text:       #86EFAC;
+  --diff-add-gutter:     rgba(74, 222, 128, 0.23);
+  --diff-del-bg:         rgba(239, 68, 68, 0.16);
+  --diff-del-text:       #FCA5A5;
+  --diff-del-gutter:     rgba(239, 68, 68, 0.26);
+  --diff-hunk-bg:        rgba(207, 215, 226, 0.09);
+  --diff-hunk-text:      #D5DDE8;
+
+  /* Context meter */
+  --meter-track:         rgba(255, 255, 255, 0.11);
+  --meter-ok:            #D2DAE4;
+  --meter-warn:          #FF8A1F;
+  --meter-crit:          #EF4444;
+
+  /* Semantic markdown tokens */
+  --md-heading:          #7DD3FC;
+  --md-strong:           #FFFFFF;
+  --md-em:               #CBD5E1;
+  --md-code-text:        #FCD34D;
+  --md-code-bg:          rgba(251, 191, 36, 0.10);
+  --md-code-border:      rgba(251, 191, 36, 0.28);
+  --md-link:             #7DD3FC;
+  --md-link-hover:       #BAE6FD;
+  --md-file-bg:          rgba(125, 211, 252, 0.10);
+  --md-file-border:      rgba(125, 211, 252, 0.34);
+  --md-quote-border:     #38BDF8;
+  --md-quote-bg:         rgba(125, 211, 252, 0.06);
+  --md-list-marker:      #7DD3FC;
+
+  /* Backlog item kind accents */
+  --backlog-task:        #7DD3FC;
+  --backlog-task-soft:   rgba(125, 211, 252, 0.14);
+  --backlog-dump:        #C4B5FD;
+  --backlog-dump-soft:   rgba(196, 181, 253, 0.14);
+  --backlog-note:        #FCD34D;
+  --backlog-note-soft:   rgba(252, 211, 77, 0.14);
+
+  /* Geometry & typography */
+  --radius-s:            3px;
+  --radius-m:            5px;
+  --radius-l:            6px;
+  --border-w:            1px;
+  --pane-alert-w:        2px;
+  --blur:                3px;
+  --shadow:              0 12px 32px rgba(0, 0, 0, 0.65);
+  --shadow-pop:          0 16px 40px rgba(0, 0, 0, 0.78);
+  --font-size:           13.5px;
+  --font:                "Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono:                "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+}
+
+/* ---- 2. Dark: warm charcoal studio (Claude Code dark) ---- */
+:root[data-theme="dark"] {
+  --bg:                  #0B0D12;
+  --bg-glow-a:           rgba(240, 138, 60, 0.08);
+  --bg-glow-b:           rgba(61, 255, 139, 0.04);
+  --bg-grid:             transparent;
+  --bg-stars:            transparent;
+  --bg-stars-dim:        transparent;
+
+  --sidebar-bg:          #0F1219;
+  --panel:               rgba(18, 22, 30, 0.86);
+  --panel-solid:         #131720;
+  --surface:             #191E2A;
+  --surface-elevated:    #202636;
+  --input-bg:            #0E1118;
+  --code-bg:             #0C0F15;
+
+  --hairline:            rgba(255, 255, 255, 0.09);
+  --hairline-strong:     rgba(255, 255, 255, 0.18);
+  --pane-focus-border:   rgba(240, 138, 60, 0.55);
+
+  --text:                #E8EAEE;
+  --text-soft:           #C2C8D4;
+  --muted:               #8A93A3;
+  --faint:               #5E6778;
+
+  --accent:              #F08A3C;
+  --accent-hover:        #FFA058;
+  --accent-contrast:     #0B0D12;
+  --accent-soft:         rgba(240, 138, 60, 0.15);
+  --accent-glow:         rgba(240, 138, 60, 0.34);
+
+  --row-hover:           rgba(34, 41, 56, 0.72);
+  --row-active:          rgba(240, 138, 60, 0.14);
+
+  --needs:               #FFB347;
+  --needs-bright:        #FFC978;
+  --needs-soft:          rgba(255, 179, 71, 0.16);
+  --needs-glow:          rgba(255, 179, 71, 0.48);
+  --needs-contrast:      #140D02;
+
+  --working:             #6FA2FF;
+  --working-soft:        rgba(111, 162, 255, 0.15);
+
+  --done:                #4ADE80;
+  --done-soft:           rgba(74, 222, 128, 0.13);
+  --done-glow:           rgba(74, 222, 128, 0.28);
+
+  --stopped:             #8A93A3;
+  --stopped-soft:        rgba(138, 147, 163, 0.14);
+
+  --danger:              #FF6B5E;
+  --danger-soft:         rgba(255, 107, 94, 0.15);
+  --danger-contrast:     #190505;
+
+  --warn:                #FFB347;
+  --warn-soft:           rgba(255, 179, 71, 0.15);
+
+  --ok:                  #4ADE80;
+  --ok-soft:             rgba(74, 222, 128, 0.14);
+
+  --harness-claude:      #F08A3C;
+  --harness-claude-soft: rgba(240, 138, 60, 0.15);
+  --harness-agy:         #79B8FF;
+  --harness-agy-soft:    rgba(121, 184, 255, 0.15);
+
+  --card-perm:           #FFB347;
+  --card-perm-soft:      rgba(255, 179, 71, 0.10);
+  --card-question:       #6FA2FF;
+  --card-question-soft:  rgba(111, 162, 255, 0.10);
+  --card-plan:           #B48CFF;
+  --card-plan-soft:      rgba(180, 140, 255, 0.11);
+
+  --user-bubble-bg:      rgba(240, 138, 60, 0.10);
+  --user-bubble-border:  rgba(240, 138, 60, 0.26);
+
+  --diff-add-bg:         rgba(74, 222, 128, 0.13);
+  --diff-add-text:       #86EFAC;
+  --diff-add-gutter:     rgba(74, 222, 128, 0.22);
+  --diff-del-bg:         rgba(255, 107, 94, 0.15);
+  --diff-del-text:       #FCA5A5;
+  --diff-del-gutter:     rgba(255, 107, 94, 0.24);
+  --diff-hunk-bg:        rgba(111, 162, 255, 0.10);
+  --diff-hunk-text:      #93C5FD;
+
+  --meter-track:         rgba(255, 255, 255, 0.10);
+  --meter-ok:            #6FA2FF;
+  --meter-warn:          #FFB347;
+  --meter-crit:          #FF6B5E;
+
+  --md-heading:          #FFA657;
+  --md-strong:           #FFFFFF;
+  --md-em:               #D0D7E5;
+  --md-code-text:        #93C5FD;
+  --md-code-bg:          rgba(111, 162, 255, 0.12);
+  --md-code-border:      rgba(111, 162, 255, 0.28);
+  --md-link:             #79B8FF;
+  --md-link-hover:       #A5D0FF;
+  --md-file-bg:          rgba(121, 184, 255, 0.11);
+  --md-file-border:      rgba(121, 184, 255, 0.34);
+  --md-quote-border:     #F08A3C;
+  --md-quote-bg:         rgba(240, 138, 60, 0.07);
+  --md-list-marker:      #F08A3C;
+
+  --backlog-task:        #6FA2FF;
+  --backlog-task-soft:   rgba(111, 162, 255, 0.15);
+  --backlog-dump:        #B48CFF;
+  --backlog-dump-soft:   rgba(180, 140, 255, 0.15);
+  --backlog-note:        #FFB347;
+  --backlog-note-soft:   rgba(255, 179, 71, 0.15);
+
+  --radius-s:            6px;
+  --radius-m:            10px;
+  --radius-l:            12px;
+  --border-w:            1px;
+  --pane-alert-w:        2px;
+  --blur:                18px;
+  --shadow:              0 8px 24px rgba(0, 0, 0, 0.36);
+  --shadow-pop:          0 14px 32px rgba(0, 0, 0, 0.56);
+  --font:                "Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono:                "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+}
+
+/* ---- 3. Light: clean daytime workspace ---- */
+:root[data-theme="light"] {
+  --bg:                  #EEF1F5;
+  --bg-glow-a:           rgba(194, 89, 26, 0.05);
+  --bg-glow-b:           rgba(29, 91, 214, 0.04);
+  --bg-grid:             transparent;
+  --bg-stars:            transparent;
+  --bg-stars-dim:        transparent;
+
+  --sidebar-bg:          #F7F8FA;
+  --panel:               rgba(255, 255, 255, 0.92);
+  --panel-solid:         #FFFFFF;
+  --surface:             #F4F6F9;
+  --surface-elevated:    #FFFFFF;
+  --input-bg:            #FFFFFF;
+  --code-bg:             #F1F4F8;
+
+  --hairline:            rgba(20, 23, 28, 0.11);
+  --hairline-strong:     rgba(20, 23, 28, 0.22);
+  --pane-focus-border:   rgba(194, 89, 26, 0.62);
+
+  --text:                #14171C;
+  --text-soft:           #333A47;
+  --muted:               #5A6270;
+  --faint:               #838D9D;
+
+  --accent:              #C2591A;
+  --accent-hover:        #A64912;
+  --accent-contrast:     #FFFFFF;
+  --accent-soft:         rgba(194, 89, 26, 0.11);
+  --accent-glow:         rgba(194, 89, 26, 0.28);
+
+  --row-hover:           #E7ECF2;
+  --row-active:          rgba(194, 89, 26, 0.11);
+
+  --needs:               #C85A00;
+  --needs-bright:        #E06800;
+  --needs-soft:          rgba(217, 107, 0, 0.14);
+  --needs-glow:          rgba(217, 107, 0, 0.42);
+  --needs-contrast:      #FFFFFF;
+
+  --working:             #1D5BD6;
+  --working-soft:        rgba(29, 91, 214, 0.11);
+
+  --done:                #117A3E;
+  --done-soft:           rgba(17, 122, 62, 0.12);
+  --done-glow:           rgba(17, 122, 62, 0.28);
+
+  --stopped:             #5A6270;
+  --stopped-soft:        rgba(90, 98, 112, 0.12);
+
+  --danger:              #C22D25;
+  --danger-soft:         rgba(194, 45, 37, 0.10);
+  --danger-contrast:     #FFFFFF;
+
+  --warn:                #9A5500;
+  --warn-soft:           rgba(154, 85, 0, 0.11);
+
+  --ok:                  #117A3E;
+  --ok-soft:             rgba(17, 122, 62, 0.11);
+
+  --harness-claude:      #B84F14;
+  --harness-claude-soft: rgba(184, 79, 20, 0.11);
+  --harness-agy:         #1856C4;
+  --harness-agy-soft:    rgba(24, 86, 196, 0.11);
+
+  --card-perm:           #C85A00;
+  --card-perm-soft:      rgba(200, 90, 0, 0.08);
+  --card-question:       #1D5BD6;
+  --card-question-soft:  rgba(29, 91, 214, 0.07);
+  --card-plan:           #6B3FA0;
+  --card-plan-soft:      rgba(107, 63, 160, 0.08);
+
+  --user-bubble-bg:      rgba(194, 89, 26, 0.08);
+  --user-bubble-border:  rgba(194, 89, 26, 0.24);
+
+  --diff-add-bg:         rgba(17, 122, 62, 0.10);
+  --diff-add-text:       #0D5E30;
+  --diff-add-gutter:     rgba(17, 122, 62, 0.18);
+  --diff-del-bg:         rgba(194, 45, 37, 0.10);
+  --diff-del-text:       #991F18;
+  --diff-del-gutter:     rgba(194, 45, 37, 0.18);
+  --diff-hunk-bg:        rgba(29, 91, 214, 0.08);
+  --diff-hunk-text:      #1748A8;
+
+  --meter-track:         rgba(20, 23, 28, 0.10);
+  --meter-ok:            #1D5BD6;
+  --meter-warn:          #C85A00;
+  --meter-crit:          #C22D25;
+
+  --md-heading:          #0F4C81;
+  --md-strong:           #0B0D12;
+  --md-em:               #475569;
+  --md-code-text:        #9A3412;
+  --md-code-bg:          rgba(194, 89, 26, 0.09);
+  --md-code-border:      rgba(194, 89, 26, 0.26);
+  --md-link:             #1D5BD6;
+  --md-link-hover:       #1443A3;
+  --md-file-bg:          rgba(29, 91, 214, 0.08);
+  --md-file-border:      rgba(29, 91, 214, 0.28);
+  --md-quote-border:     #C2591A;
+  --md-quote-bg:         rgba(194, 89, 26, 0.06);
+  --md-list-marker:      #C2591A;
+
+  --backlog-task:        #1D5BD6;
+  --backlog-task-soft:   rgba(29, 91, 214, 0.11);
+  --backlog-dump:        #6B3FA0;
+  --backlog-dump-soft:   rgba(107, 63, 160, 0.11);
+  --backlog-note:        #9A5500;
+  --backlog-note-soft:   rgba(154, 85, 0, 0.11);
+
+  --radius-s:            6px;
+  --radius-m:            10px;
+  --radius-l:            12px;
+  --border-w:            1px;
+  --pane-alert-w:        2px;
+  --blur:                16px;
+  --shadow:              0 4px 16px rgba(20, 23, 28, 0.07);
+  --shadow-pop:          0 10px 28px rgba(20, 23, 28, 0.14);
+  --font:                "Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono:                "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+}
+
+/* ---- 4. Paper: warm editorial notebook ---- */
+:root[data-theme="paper"] {
+  --bg:                  #EFE8DA;
+  --bg-glow-a:           rgba(31, 111, 120, 0.06);
+  --bg-glow-b:           rgba(143, 82, 0, 0.05);
+  --bg-grid:             transparent;
+  --bg-stars:            transparent;
+  --bg-stars-dim:        transparent;
+
+  --sidebar-bg:          #F6F1E7;
+  --panel:               rgba(255, 253, 248, 0.92);
+  --panel-solid:         #FFFDF8;
+  --surface:             #F5EFE3;
+  --surface-elevated:    #FFFDF8;
+  --input-bg:            #FFFDF8;
+  --code-bg:             #F2EBDD;
+
+  --hairline:            rgba(42, 37, 32, 0.14);
+  --hairline-strong:     rgba(42, 37, 32, 0.26);
+  --pane-focus-border:   rgba(31, 111, 120, 0.62);
+
+  --text:                #2A2520;
+  --text-soft:           #463E36;
+  --muted:               #6B6257;
+  --faint:               #91877B;
+
+  --accent:              #1F6F78;
+  --accent-hover:        #165961;
+  --accent-contrast:     #FFFFFF;
+  --accent-soft:         rgba(31, 111, 120, 0.12);
+  --accent-glow:         rgba(31, 111, 120, 0.28);
+
+  --row-hover:           #E8DFCE;
+  --row-active:          rgba(31, 111, 120, 0.12);
+
+  --needs:               #B85600;
+  --needs-bright:        #D16400;
+  --needs-soft:          rgba(184, 86, 0, 0.14);
+  --needs-glow:          rgba(184, 86, 0, 0.42);
+  --needs-contrast:      #FFFFFF;
+
+  --working:             #1F6F78;
+  --working-soft:        rgba(31, 111, 120, 0.12);
+
+  --done:                #1C7A45;
+  --done-soft:           rgba(28, 122, 69, 0.13);
+  --done-glow:           rgba(28, 122, 69, 0.28);
+
+  --stopped:             #6B6257;
+  --stopped-soft:        rgba(107, 98, 87, 0.12);
+
+  --danger:              #B3261E;
+  --danger-soft:         rgba(179, 38, 30, 0.10);
+  --danger-contrast:     #FFFFFF;
+
+  --warn:                #8F5200;
+  --warn-soft:           rgba(143, 82, 0, 0.12);
+
+  --ok:                  #1C7A45;
+  --ok-soft:             rgba(28, 122, 69, 0.11);
+
+  --harness-claude:      #A34A1C;
+  --harness-claude-soft: rgba(163, 74, 28, 0.11);
+  --harness-agy:         #1F5F78;
+  --harness-agy-soft:    rgba(31, 95, 120, 0.12);
+
+  --card-perm:           #B85600;
+  --card-perm-soft:      rgba(184, 86, 0, 0.09);
+  --card-question:       #1F6F78;
+  --card-question-soft:  rgba(31, 111, 120, 0.08);
+  --card-plan:           #6B3FA0;
+  --card-plan-soft:      rgba(107, 63, 160, 0.09);
+
+  --user-bubble-bg:      rgba(31, 111, 120, 0.09);
+  --user-bubble-border:  rgba(31, 111, 120, 0.24);
+
+  --diff-add-bg:         rgba(28, 122, 69, 0.11);
+  --diff-add-text:       #145C33;
+  --diff-add-gutter:     rgba(28, 122, 69, 0.19);
+  --diff-del-bg:         rgba(179, 38, 30, 0.10);
+  --diff-del-text:       #8C1D18;
+  --diff-del-gutter:     rgba(179, 38, 30, 0.18);
+  --diff-hunk-bg:        rgba(31, 111, 120, 0.10);
+  --diff-hunk-text:      #17545B;
+
+  --meter-track:         rgba(42, 37, 32, 0.12);
+  --meter-ok:            #1F6F78;
+  --meter-warn:          #B85600;
+  --meter-crit:          #B3261E;
+
+  --md-heading:          #165961;
+  --md-strong:           #1A1612;
+  --md-em:               #5A5147;
+  --md-code-text:        #8F4500;
+  --md-code-bg:          rgba(143, 82, 0, 0.09);
+  --md-code-border:      rgba(143, 82, 0, 0.26);
+  --md-link:             #1F6F78;
+  --md-link-hover:       #124A50;
+  --md-file-bg:          rgba(31, 111, 120, 0.09);
+  --md-file-border:      rgba(31, 111, 120, 0.30);
+  --md-quote-border:     #8F5200;
+  --md-quote-bg:         rgba(143, 82, 0, 0.06);
+  --md-list-marker:      #1F6F78;
+
+  --backlog-task:        #1F6F78;
+  --backlog-task-soft:   rgba(31, 111, 120, 0.12);
+  --backlog-dump:        #6B3FA0;
+  --backlog-dump-soft:   rgba(107, 63, 160, 0.11);
+  --backlog-note:        #8F5200;
+  --backlog-note-soft:   rgba(143, 82, 0, 0.12);
+
+  --radius-s:            5px;
+  --radius-m:            8px;
+  --radius-l:            10px;
+  --border-w:            1px;
+  --pane-alert-w:        2px;
+  --blur:                14px;
+  --shadow:              0 4px 16px rgba(42, 37, 32, 0.08);
+  --shadow-pop:          0 10px 26px rgba(42, 37, 32, 0.15);
+  --font:                "Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono:                "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+}
+
+/* ---- 5. Hacker: phosphor green monochrome terminal ---- */
+:root[data-theme="hacker"] {
+  --bg:                  #000000;
+  --bg-glow-a:           transparent;
+  --bg-glow-b:           transparent;
+  --bg-grid:             rgba(61, 255, 139, 0.035);
+  --bg-stars:            transparent;
+  --bg-stars-dim:        transparent;
+
+  --sidebar-bg:          #020804;
+  --panel:               #030A05;
+  --panel-solid:         #030A05;
+  --surface:             #06130A;
+  --surface-elevated:    #091B0F;
+  --input-bg:            #000000;
+  --code-bg:             #020703;
+
+  --hairline:            #1F6E3E;
+  --hairline-strong:     #3DFF8B;
+  --pane-focus-border:   #3DFF8B;
+
+  --text:                #3DFF8B;
+  --text-soft:           #88FFB8;
+  --muted:               #26A65B;
+  --faint:               #196A3B;
+
+  --accent:              #3DFF8B;
+  --accent-hover:        #88FFB8;
+  --accent-contrast:     #000000;
+  --accent-soft:         rgba(61, 255, 139, 0.14);
+  --accent-glow:         rgba(61, 255, 139, 0.42);
+
+  --row-hover:           rgba(61, 255, 139, 0.11);
+  --row-active:          rgba(61, 255, 139, 0.18);
+
+  --needs:               #FFB347;
+  --needs-bright:        #FFD180;
+  --needs-soft:          rgba(255, 179, 71, 0.18);
+  --needs-glow:          rgba(255, 179, 71, 0.56);
+  --needs-contrast:      #000000;
+
+  --working:             #5EC4FF;
+  --working-soft:        rgba(94, 196, 255, 0.15);
+
+  --done:                #9CFFC4;
+  --done-soft:           rgba(156, 255, 196, 0.14);
+  --done-glow:           rgba(156, 255, 196, 0.36);
+
+  --stopped:             #248C50;
+  --stopped-soft:        rgba(36, 140, 80, 0.14);
+
+  --danger:              #FF5555;
+  --danger-soft:         rgba(255, 85, 85, 0.16);
+  --danger-contrast:     #000000;
+
+  --warn:                #FFB347;
+  --warn-soft:           rgba(255, 179, 71, 0.16);
+
+  --ok:                  #3DFF8B;
+  --ok-soft:             rgba(61, 255, 139, 0.15);
+
+  --harness-claude:      #FFB347;
+  --harness-claude-soft: rgba(255, 179, 71, 0.15);
+  --harness-agy:         #5EC4FF;
+  --harness-agy-soft:    rgba(94, 196, 255, 0.15);
+
+  --card-perm:           #FFB347;
+  --card-perm-soft:      rgba(255, 179, 71, 0.12);
+  --card-question:       #5EC4FF;
+  --card-question-soft:  rgba(94, 196, 255, 0.10);
+  --card-plan:           #C49BFF;
+  --card-plan-soft:      rgba(196, 155, 255, 0.12);
+
+  --user-bubble-bg:      rgba(61, 255, 139, 0.09);
+  --user-bubble-border:  #248249;
+
+  --diff-add-bg:         rgba(61, 255, 139, 0.14);
+  --diff-add-text:       #9CFFC4;
+  --diff-add-gutter:     rgba(61, 255, 139, 0.25);
+  --diff-del-bg:         rgba(255, 85, 85, 0.16);
+  --diff-del-text:       #FF9494;
+  --diff-del-gutter:     rgba(255, 85, 85, 0.28);
+  --diff-hunk-bg:        rgba(94, 196, 255, 0.12);
+  --diff-hunk-text:      #8AD8FF;
+
+  --meter-track:         rgba(61, 255, 139, 0.16);
+  --meter-ok:            #3DFF8B;
+  --meter-warn:          #FFB347;
+  --meter-crit:          #FF5555;
+
+  --md-heading:          #B4FFD1;
+  --md-strong:           #E2FFED;
+  --md-em:               #7CE8A8;
+  --md-code-text:        #FFD180;
+  --md-code-bg:          rgba(255, 179, 71, 0.12);
+  --md-code-border:      rgba(255, 179, 71, 0.40);
+  --md-link:             #5EC4FF;
+  --md-link-hover:       #99DCFF;
+  --md-file-bg:          rgba(94, 196, 255, 0.12);
+  --md-file-border:      rgba(94, 196, 255, 0.45);
+  --md-quote-border:     #3DFF8B;
+  --md-quote-bg:         rgba(61, 255, 139, 0.06);
+  --md-list-marker:      #3DFF8B;
+
+  --backlog-task:        #3DFF8B;
+  --backlog-task-soft:   rgba(61, 255, 139, 0.15);
+  --backlog-dump:        #C49BFF;
+  --backlog-dump-soft:   rgba(196, 155, 255, 0.15);
+  --backlog-note:        #FFB347;
+  --backlog-note-soft:   rgba(255, 179, 71, 0.15);
+
+  --radius-s:            0px;
+  --radius-m:            0px;
+  --radius-l:            0px;
+  --border-w:            1px;
+  --pane-alert-w:        2px;
+  --blur:                0px;
+  --shadow:              none;
+  --shadow-pop:          0 0 0 1px #3DFF8B;
+  --font:                "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --mono:                "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+}
+
+/* ---- 6. Colorblind: Okabe-Ito inspired high-contrast, zero red/green reliance ---- */
+:root[data-theme="colorblind"] {
+  --bg:                  #070A10;
+  --bg-glow-a:           transparent;
+  --bg-glow-b:           transparent;
+  --bg-grid:             transparent;
+  --bg-stars:            transparent;
+  --bg-stars-dim:        transparent;
+
+  --sidebar-bg:          #0D111A;
+  --panel:               #0F141F;
+  --panel-solid:         #0F141F;
+  --surface:             #161D2C;
+  --surface-elevated:    #1E273A;
+  --input-bg:            #090C13;
+  --code-bg:             #080B12;
+
+  --hairline:            #53627C;
+  --hairline-strong:     #9EB0CC;
+  --pane-focus-border:   #56B4E9;
+
+  --text:                #FFFFFF;
+  --text-soft:           #E4ECF7;
+  --muted:               #B6C4DA;
+  --faint:               #8595AE;
+
+  /* Sky blue primary */
+  --accent:              #56B4E9;
+  --accent-hover:        #84CCF3;
+  --accent-contrast:     #050910;
+  --accent-soft:         rgba(86, 180, 233, 0.20);
+  --accent-glow:         rgba(86, 180, 233, 0.45);
+
+  --row-hover:           rgba(255, 255, 255, 0.10);
+  --row-active:          rgba(86, 180, 233, 0.22);
+
+  /* High-luminance gold-yellow for Needs You (unmistakable vs blue/purple) */
+  --needs:               #FFE04A;
+  --needs-bright:        #FFF08A;
+  --needs-soft:          rgba(255, 224, 74, 0.22);
+  --needs-glow:          rgba(255, 224, 74, 0.62);
+  --needs-contrast:      #000000;
+
+  /* Sky blue for Working */
+  --working:             #56B4E9;
+  --working-soft:        rgba(86, 180, 233, 0.20);
+
+  /* Bluish-teal / lavender contrast for Done (distinct from gold & vermilion) */
+  --done:                #A8DBFF;
+  --done-soft:           rgba(168, 219, 255, 0.18);
+  --done-glow:           rgba(168, 219, 255, 0.42);
+
+  --stopped:             #B6C4DA;
+  --stopped-soft:        rgba(182, 196, 218, 0.16);
+
+  /* Vermilion-orange for danger / deny / removals */
+  --danger:              #FF7A3D;
+  --danger-soft:         rgba(255, 122, 61, 0.22);
+  --danger-contrast:     #000000;
+
+  --warn:                #FFE04A;
+  --warn-soft:           rgba(255, 224, 74, 0.20);
+
+  --ok:                  #56B4E9;
+  --ok-soft:             rgba(86, 180, 233, 0.20);
+
+  --harness-claude:      #E69F00;
+  --harness-claude-soft: rgba(230, 159, 0, 0.20);
+  --harness-agy:         #CC79A7;
+  --harness-agy-soft:    rgba(204, 121, 167, 0.22);
+
+  --card-perm:           #FFE04A;
+  --card-perm-soft:      rgba(255, 224, 74, 0.16);
+  --card-question:       #56B4E9;
+  --card-question-soft:  rgba(86, 180, 233, 0.16);
+  --card-plan:           #CC79A7;
+  --card-plan-soft:      rgba(204, 121, 167, 0.18);
+
+  --user-bubble-bg:      rgba(86, 180, 233, 0.15);
+  --user-bubble-border:  #56B4E9;
+
+  /* Blue (+) vs Vermilion (-) diffs */
+  --diff-add-bg:         rgba(86, 180, 233, 0.20);
+  --diff-add-text:       #BCE4FA;
+  --diff-add-gutter:     rgba(86, 180, 233, 0.34);
+  --diff-del-bg:         rgba(255, 122, 61, 0.22);
+  --diff-del-text:       #FFC4A6;
+  --diff-del-gutter:     rgba(255, 122, 61, 0.36);
+  --diff-hunk-bg:        rgba(204, 121, 167, 0.18);
+  --diff-hunk-text:      #F2B8D9;
+
+  --meter-track:         rgba(255, 255, 255, 0.18);
+  --meter-ok:            #56B4E9;
+  --meter-warn:          #FFE04A;
+  --meter-crit:          #FF7A3D;
+
+  --md-heading:          #84CCF3;
+  --md-strong:           #FFFFFF;
+  --md-em:               #F2B8D9;
+  --md-code-text:        #FFE04A;
+  --md-code-bg:          rgba(255, 224, 74, 0.14);
+  --md-code-border:      rgba(255, 224, 74, 0.48);
+  --md-link:             #56B4E9;
+  --md-link-hover:       #A8DBFF;
+  --md-file-bg:          rgba(86, 180, 233, 0.16);
+  --md-file-border:      #56B4E9;
+  --md-quote-border:     #CC79A7;
+  --md-quote-bg:         rgba(204, 121, 167, 0.12);
+  --md-list-marker:      #FFE04A;
+
+  --backlog-task:        #56B4E9;
+  --backlog-task-soft:   rgba(86, 180, 233, 0.20);
+  --backlog-dump:        #CC79A7;
+  --backlog-dump-soft:   rgba(204, 121, 167, 0.22);
+  --backlog-note:        #FFE04A;
+  --backlog-note-soft:   rgba(255, 224, 74, 0.20);
+
+  --radius-s:            3px;
+  --radius-m:            5px;
+  --radius-l:            6px;
+  --border-w:            2px;
+  --pane-alert-w:        3px;
+  --blur:                0px;
+  --shadow:              none;
+  --shadow-pop:          0 0 0 2px #56B4E9;
+  --font:                "Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono:                "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+}

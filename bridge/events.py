@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Any
+
+_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
+
+
+@dataclass(frozen=True)
+class Event:
+    kind: str
+    data: dict[str, Any]
+    turn_id: str | None = None
+    parent_id: str | None = None
+    replayed: bool = False
+
+
+KINDS: frozenset[str] = frozenset(
+    {
+        "user_message",
+        "text",
+        "thinking",
+        "tool_started",
+        "tool_updated",
+        "request_opened",
+        "request_closed",
+        "queued",
+        "unqueued",
+        "turn_done",
+        "usage",
+        "context",
+        "commands",
+        "options",
+        "title",
+        "history_cleared",
+        "state",
+        "error",
+    }
+)
+
+
+def clean(text: str) -> str:
+    """Replace lone UTF-16 surrogates with U+FFFD so text is always valid UTF-8."""
+    return _SURROGATE_RE.sub("\ufffd", text)
+
+
+def _clean_value(value: Any) -> Any:
+    if isinstance(value, str):
+        return clean(value)
+    if isinstance(value, dict):
+        return {
+            (clean(k) if isinstance(k, str) else k): _clean_value(v)
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [_clean_value(item) for item in value]
+    if isinstance(value, tuple):
+        return [_clean_value(item) for item in value]
+    return value
+
+
+def to_record(event: Event, seq: int, ts: float) -> dict[str, Any]:
+    if event.kind not in KINDS:
+        raise ValueError(f"Unknown event kind: {event.kind!r}")
+    return {
+        "seq": seq,
+        "ts": ts,
+        "kind": event.kind,
+        "data": _clean_value(event.data),
+        "turn_id": clean(event.turn_id) if isinstance(event.turn_id, str) else event.turn_id,
+        "parent_id": clean(event.parent_id) if isinstance(event.parent_id, str) else event.parent_id,
+    }

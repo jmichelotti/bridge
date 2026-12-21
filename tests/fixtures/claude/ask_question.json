@@ -1,0 +1,1553 @@
+{
+  "label": "ask_question",
+  "prompt": "Ask me, using the AskUserQuestion tool, whether I prefer tabs or spaces, with options Tabs and Spaces. Then reply with my answer in three words.",
+  "messages": [
+    {
+      "type": "system",
+      "subtype": "init",
+      "cwd": "C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1",
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "tools": [
+        "Task",
+        "AskUserQuestion",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "DesignSync",
+        "Edit",
+        "EnterPlanMode",
+        "EnterWorktree",
+        "ExitPlanMode",
+        "ExitWorktree",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "ListMcpResourcesTool",
+        "McpTaskCheck",
+        "Monitor",
+        "NotebookEdit",
+        "PowerShell",
+        "PublishPlugin",
+        "PushNotification",
+        "Read",
+        "ReadMcpResourceDirTool",
+        "ReadMcpResourceTool",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "ShareOnboardingGuide",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebSearch",
+        "Write",
+        "mcp__claude_ai_Claude_Docs__batch",
+        "mcp__claude_ai_Claude_Docs__create",
+        "mcp__claude_ai_Claude_Docs__delete",
+        "mcp__claude_ai_Claude_Docs__export",
+        "mcp__claude_ai_Claude_Docs__guide",
+        "mcp__claude_ai_Claude_Docs__query",
+        "mcp__claude_ai_Claude_Docs__read",
+        "mcp__claude_ai_Claude_Docs__update",
+        "mcp__claude_ai_Google_Drive__copy_file",
+        "mcp__claude_ai_Google_Drive__create_file",
+        "mcp__claude_ai_Google_Drive__download_file_content",
+        "mcp__claude_ai_Google_Drive__get_file_metadata",
+        "mcp__claude_ai_Google_Drive__get_file_permissions",
+        "mcp__claude_ai_Google_Drive__get_shared_drive_metadata",
+        "mcp__claude_ai_Google_Drive__list_file_revisions",
+        "mcp__claude_ai_Google_Drive__list_recent_files",
+        "mcp__claude_ai_Google_Drive__list_shared_drives",
+        "mcp__claude_ai_Google_Drive__read_file_content",
+        "mcp__claude_ai_Google_Drive__request_access",
+        "mcp__claude_ai_Google_Drive__search_files",
+        "mcp__claude_ai_Google_Drive__share_file",
+        "mcp__claude_ai_Google_Drive__trash_file",
+        "mcp__claude_ai_Google_Drive__update_file",
+        "mcp__claude_ai_Miro__board_create",
+        "mcp__claude_ai_Miro__canvas_create_from_svg",
+        "mcp__claude_ai_Miro__canvas_get_canvas_composer_skill",
+        "mcp__claude_ai_Miro__canvas_get_html_upload_url",
+        "mcp__claude_ai_Miro__canvas_load_format_skill",
+        "mcp__claude_ai_Miro__canvas_read_as_svg",
+        "mcp__claude_ai_Miro__canvas_search",
+        "mcp__claude_ai_Miro__canvas_update_from_svg",
+        "mcp__claude_ai_Miro__comment_create",
+        "mcp__claude_ai_Miro__comment_list_comments",
+        "mcp__claude_ai_Miro__comment_reply",
+        "mcp__claude_ai_Miro__comment_resolve",
+        "mcp__claude_ai_Miro__image_create",
+        "mcp__claude_ai_Miro__image_get_data",
+        "mcp__claude_ai_Miro__image_get_upload_url",
+        "mcp__claude_ai_Miro__image_get_url",
+        "mcp__claude_ai_Miro__table_get_latest_update_history",
+        "mcp__claude_ai_Miro__user_who_am_i"
+      ],
+      "mcp_servers": [
+        {
+          "name": "claude.ai Claude Docs",
+          "status": "connected",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai GWI Sparkv2 MCP",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Atlassian (Secondary)",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Adobe Experience Manager",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Adobe Workfront",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai ServiceNow Custom MCP",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Atlassian",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Ironclad Contracts",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Google Docs",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Google Slides",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Google Sheets",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Artlist",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Zoom for Claude",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Tableau",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Canva",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Figma",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Miro",
+          "status": "connected",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Airtable",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Google Drive",
+          "status": "connected",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Microsoft 365",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Adobe for creativity",
+          "status": "needs-auth",
+          "source": "claudeai"
+        }
+      ],
+      "model": "claude-haiku-5-5",
+      "permissionMode": "default",
+      "slash_commands": [
+        "clean-commits",
+        "dual",
+        "write-pr",
+        "checkin",
+        "dedupe",
+        "do",
+        "doauto",
+        "dofirst",
+        "limit",
+        "planfirst",
+        "ucp",
+        "agy-workers:off",
+        "agy-workers:on",
+        "agy-workers:report",
+        "agy-workers:status",
+        "superpowers:brainstorming",
+        "superpowers:diagnosing-superpowers",
+        "superpowers:dispatching-parallel-agents",
+        "superpowers:executing-plans",
+        "superpowers:finishing-a-development-branch",
+        "superpowers:receiving-code-review",
+        "superpowers:requesting-code-review",
+        "superpowers:subagent-driven-development",
+        "superpowers:systematic-debugging",
+        "superpowers:test-driven-development",
+        "superpowers:using-git-worktrees",
+        "superpowers:using-superpowers",
+        "superpowers:verification-before-completion",
+        "superpowers:writing-plans",
+        "superpowers:writing-skills",
+        "agy-workers:delegate",
+        "agy-workers:dispatching-agy-workers",
+        "agy-workers:investigate",
+        "agy-workers:research",
+        "agy-workers:round-table",
+        "agy-workers:usage",
+        "compact",
+        "clear",
+        "goal",
+        "usage",
+        "code-review",
+        "advisor",
+        "context",
+        "loop",
+        "reload-skills",
+        "design",
+        "design-sync",
+        "dataviz",
+        "update-config",
+        "verify",
+        "debug",
+        "simplify",
+        "batch",
+        "fewer-permission-prompts",
+        "doctor",
+        "claude-approvals",
+        "eval-builder",
+        "claude-api",
+        "run",
+        "run-skill-generator",
+        "plugin-authoring",
+        "agents",
+        "auto-mode-setup",
+        "autocompact",
+        "color",
+        "config",
+        "output-style",
+        "effort",
+        "fast",
+        "focus",
+        "heapdump",
+        "init",
+        "mcp",
+        "import",
+        "model",
+        "__remote-workflow",
+        "workflow-launch-exec",
+        "project",
+        "reload-plugins",
+        "rename",
+        "ultrareview",
+        "security-review",
+        "usage-credits",
+        "extra-usage",
+        "insights",
+        "recap",
+        "skill-doctor",
+        "design-consent",
+        "design-revoke",
+        "list-agents",
+        "team-onboarding",
+        "anthropic-skills:built-in-browser",
+        "anthropic-skills:chrome-browser",
+        "anthropic-skills:computer-use",
+        "anthropic-skills:deep-research",
+        "anthropic-skills:docs",
+        "anthropic-skills:docx",
+        "anthropic-skills:google-workspace",
+        "anthropic-skills:import-memory",
+        "anthropic-skills:morning",
+        "anthropic-skills:pdf",
+        "anthropic-skills:pptx",
+        "anthropic-skills:skill-creator",
+        "anthropic-skills:xlsx",
+        "agy-row",
+        "agy-band"
+      ],
+      "terminal_slash_commands": [
+        "doctor",
+        "color",
+        "focus",
+        "reload-plugins"
+      ],
+      "apiKeySource": "none",
+      "claude_code_version": "2.1.346",
+      "output_style": "default",
+      "agents": [
+        "claude",
+        "Explore",
+        "general-purpose",
+        "Plan",
+        "statusline-setup",
+        "web-fetch"
+      ],
+      "skills": [
+        "clean-commits",
+        "dual",
+        "write-pr",
+        "limit",
+        "agy-workers:off",
+        "agy-workers:on",
+        "superpowers:brainstorming",
+        "superpowers:diagnosing-superpowers",
+        "superpowers:dispatching-parallel-agents",
+        "superpowers:executing-plans",
+        "superpowers:finishing-a-development-branch",
+        "superpowers:receiving-code-review",
+        "superpowers:requesting-code-review",
+        "superpowers:subagent-driven-development",
+        "superpowers:systematic-debugging",
+        "superpowers:test-driven-development",
+        "superpowers:using-git-worktrees",
+        "superpowers:using-superpowers",
+        "superpowers:verification-before-completion",
+        "superpowers:writing-plans",
+        "superpowers:writing-skills",
+        "agy-workers:delegate",
+        "agy-workers:dispatching-agy-workers",
+        "agy-workers:investigate",
+        "agy-workers:research",
+        "agy-workers:round-table",
+        "agy-workers:usage",
+        "design",
+        "design-sync",
+        "dataviz",
+        "update-config",
+        "verify",
+        "debug",
+        "code-review",
+        "simplify",
+        "batch",
+        "fewer-permission-prompts",
+        "doctor",
+        "claude-approvals",
+        "loop",
+        "eval-builder",
+        "claude-api",
+        "run",
+        "run-skill-generator",
+        "plugin-authoring",
+        "anthropic-skills:built-in-browser",
+        "anthropic-skills:chrome-browser",
+        "anthropic-skills:computer-use",
+        "anthropic-skills:deep-research",
+        "anthropic-skills:docs",
+        "anthropic-skills:docx",
+        "anthropic-skills:google-workspace",
+        "anthropic-skills:import-memory",
+        "anthropic-skills:morning",
+        "anthropic-skills:pdf",
+        "anthropic-skills:pptx",
+        "anthropic-skills:skill-creator",
+        "anthropic-skills:xlsx"
+      ],
+      "plugins": [
+        {
+          "name": "superpowers",
+          "path": "C:\\Users\\user\\.claude\\plugins\\cache\\claude-plugins-official\\superpowers\\7.0.2",
+          "source": "superpowers@claude-plugins-official",
+          "version": "7.0.2"
+        },
+        {
+          "name": "agy-workers",
+          "path": "C:\\Users\\user\\.claude\\plugins\\cache\\local-plugins\\agy-workers\\0.3.0",
+          "source": "agy-workers@local-plugins",
+          "version": "0.3.0"
+        },
+        {
+          "name": "cc-plugin-sec-default",
+          "path": "builtin",
+          "source": "cc-plugin-sec-default@builtin"
+        },
+        {
+          "name": "cc-plugin-agents-md",
+          "path": "builtin",
+          "source": "cc-plugin-agents-md@builtin"
+        },
+        {
+          "name": "cc-plugin-telemetry",
+          "path": "builtin",
+          "source": "cc-plugin-telemetry@builtin"
+        },
+        {
+          "name": "cc-plugin-privacy",
+          "path": "builtin",
+          "source": "cc-plugin-privacy@builtin"
+        },
+        {
+          "name": "cc-plugin-plugin-authoring",
+          "path": "builtin",
+          "source": "cc-plugin-plugin-authoring@builtin"
+        },
+        {
+          "name": "cc-plugin-verbs",
+          "path": "builtin",
+          "source": "cc-plugin-verbs@builtin"
+        }
+      ],
+      "capabilities": [
+        "interrupt_receipt_v1",
+        "interrupt_cancel_queued_v1",
+        "interrupt_send_now_v1",
+        "interrupt_requeue_taken_v1",
+        "msg_lifecycle_v1",
+        "request_marker_lists_v1",
+        "ask_user_question_unanswered_v1",
+        "lifecycle_wakeup_source_v1",
+        "sdk_mcp_tools_list_changed",
+        "sdk_mcp_manifests",
+        "mcp_read_resource_v1",
+        "mcp_tool_ui_meta_v1",
+        "ui_surface_v1",
+        "prompts_screened_v1",
+        "mcp_call_result_not_for_model_v1",
+        "mcp_call_soft_error_result_v1",
+        "mcp_call_check_permissions_v1",
+        "voice_call_talk_line_v1",
+        "withdrawn_files_note_v2",
+        "withdrawn_tools_v1",
+        "file_attachments_keep_existing_v1",
+        "ui_pane_widget_v1",
+        "reload_plugins_refuse_if_busy_v1",
+        "get_usage_detached_v1",
+        "rewind_replaces_restart_v1",
+        "draft_activity_no_model_request_v1",
+        "lifecycle_idle_v1",
+        "comment_images_v1"
+      ],
+      "analytics_disabled": false,
+      "product_feedback_disabled": false,
+      "served_by_anthropic": true,
+      "uuid": "ea303869-64d6-4881-855f-3e55df21bf07",
+      "sandbox_enabled": false,
+      "memory_paths": {
+        "auto": "C:\\Users\\user\\.claude\\projects\\C--Users-user-AppData-Local-Temp-bridge-claude-probe-1\\memory\\"
+      },
+      "original_cwd": "C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1",
+      "additional_directories": [],
+      "messaging_socket_path": "\\\\.\\pipe\\LOCAL\\cc-msg-cb74b8f3dd135401f816c8a725f5c3f4",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "per_turn_effort_active": true,
+      "ultrathink_available": false,
+      "ultrathink_typed_raises": false,
+      "view_mode": "default",
+      "powershell_path": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "written_at": "2026-12-12T01:16:12.575Z"
+    },
+    {
+      "type": "system",
+      "subtype": "status",
+      "status": "requesting",
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "496c1fb1-fbc7-4867-b496-ad9c35f8c668",
+      "written_at": "2026-12-12T01:16:12.576Z"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "message_start",
+        "message": {
+          "model": "claude-haiku-5-5",
+          "id": "msg_011Chvww8sKsRYL33gV9Sv7f",
+          "type": "message",
+          "role": "assistant",
+          "content": [],
+          "container": null,
+          "stop_reason": null,
+          "stop_sequence": null,
+          "stop_details": null,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 418,
+            "cache_read_input_tokens": 37894,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 418
+            },
+            "output_tokens": 2,
+            "service_tier": "standard",
+            "inference_geo": "global",
+            "speed": "standard"
+          },
+          "input_transformations": [],
+          "diagnostics": null,
+          "context_management": null
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "d244e71d-350e-45a8-a48c-1902aa1aa2cd",
+      "ttft_ms": 402,
+      "thinking_display": "updates",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_start",
+        "index": 0,
+        "content_block": {
+          "type": "thinking",
+          "thinking": "",
+          "signature": ""
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "abe17bd1-c384-4747-9fa0-92da4c079672",
+      "thinking_display": "updates",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "system",
+      "subtype": "thinking_tokens",
+      "estimated_tokens": 50,
+      "estimated_tokens_delta": 50,
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "4aea5493-564a-4c9c-8870-68adef083382"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "thinking_delta",
+          "thinking": "",
+          "estimated_tokens": 50
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "4d478c97-99bd-41b4-a88b-56a60cce725e",
+      "thinking_display": "updates",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "thinking_delta",
+          "thinking": "",
+          "estimated_tokens": null
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "9117bd26-3f3a-4390-b27b-e2a3e626e006",
+      "thinking_display": "updates",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "system",
+      "subtype": "thinking_tokens",
+      "estimated_tokens": 252,
+      "estimated_tokens_delta": 202,
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "ed4000e2-7284-40ae-9957-e459b3d82121"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "signature_delta",
+          "signature": "CAQS5wcKEAgUGAI4AUIIdGhpbmtpbmcSDCrSNe2rtncFEmasHBoMG9ShpLqzPv/WViaGIjApJRfj9lENFBND7kQx32Jj0C7w9k0VKmKjVnPBUYNUbxf4vw7+80hdXapds9pXRfcqhAfdYOCS/2vxWaRSTlWsYAfvvgo2o1KPeoE2gUx8ZBjE/e49+2GGh4ZwktS+AnzTmCm7Z41u2S/kuI8FWZQ43twFcJZ1bRh7juJMR/0z/VOvNLbzU/fXjzl0gDdlLQKccRlGelg4teJ2X0tE+lUOP1ORAi/2resSRLfYryAfXDd039TB1TWgrcFyf1VScg4P74DdqeLet8dyJSzOW4JJ9v6sO0rvzqEpQlnb8Flqy/38jLBHl1iVX0xMjLDYS+u1Tkx1VStJJtvK+t6VqLe2yEu6S6bD1avuixLcQfoa1VUav2BMKVywtzXpRCPZ9P0kAe4OahwhgtIdKTvNTeGRTsdO2cfEQSNogJDu99cPySNOQYBH3rXwNGQeU1T0UjPLVn9hFX1oi/3mJ1+86UdlXUYUt+6uJ+YmMLQvyFQ5EpXmXJJBHAcXnPQ4LpBhbOs/1FsumtWpK+oKuggnQ55uWjiXL1Vful3/eiITnS4DtUJbnwzF5MQ27R18n235W1mFt3angnKBr2HMpUB01GumMZBBf3CnRrOdGF07I1MVcJCCORZ6GNFo0kvZkaY7O2gWh4A2ysguHPPb8xecvJrKhkGjq/XP+meXStYUUSvjZxWrSXet4uliqml9ty67vKuGy5rhP5LzCTeKIcNXqrfr6PDklclG3XDqFuuXE3QK7khXIMR3xipux2jft9wKGa3O/AjjJIXf6ebiNOxJFgVzRQlpX52Ly4lGJIiXq7PrknqKxXlhg+2Kzr1Q8nqwS+WxadvaSQbzQGJHJyOC1HKRALGHmd3P90cNeeei4WY8yJwP2aYHplByZyFEo2uqgsOoeUHqBfIEekn9cCO9DXxOdJk65Zt4ndg1R9GIWFP19G12LPJhsJ4Imh7Siuio9xznfP/EIdX4cKH5KMxe7tlzrvdBNpCY2OsVPEU0Eqjf4Za3kbranF3fGeBfcJDMEhHswWFad+9cpDAZzErAGKmy7DqUqcjq4d35XT+QZ+kfK8sKIwdAlcZzfp0+OQldvWbB/N/J/E7ty2lmLkX5ZtFcVUMwdDsqCjc3DRXWM6MA5TpC51EmBqN7k+OG/NxIfEpL3M5N1SvwajA6CO1yyf7b8u1ep97X6jhrRnrt+IIZRCh7DdKykBCMzWdekIF3npJh26oXnDxxaBRpieBAgenKkW4MR3HEr+rKCQpndSWoQq2Yd786HroYAQ=="
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "50b7efd6-cf5c-49a4-9c93-0f93026feea9",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_011Chvww8sKsRYL33gV9Sv7f",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": "",
+            "signature": "CAQS5wcKEAgUGAI4AUIIdGhpbmtpbmcSDCrSNe2rtncFEmasHBoMG9ShpLqzPv/WViaGIjApJRfj9lENFBND7kQx32Jj0C7w9k0VKmKjVnPBUYNUbxf4vw7+80hdXapds9pXRfcqhAfdYOCS/2vxWaRSTlWsYAfvvgo2o1KPeoE2gUx8ZBjE/e49+2GGh4ZwktS+AnzTmCm7Z41u2S/kuI8FWZQ43twFcJZ1bRh7juJMR/0z/VOvNLbzU/fXjzl0gDdlLQKccRlGelg4teJ2X0tE+lUOP1ORAi/2resSRLfYryAfXDd039TB1TWgrcFyf1VScg4P74DdqeLet8dyJSzOW4JJ9v6sO0rvzqEpQlnb8Flqy/38jLBHl1iVX0xMjLDYS+u1Tkx1VStJJtvK+t6VqLe2yEu6S6bD1avuixLcQfoa1VUav2BMKVywtzXpRCPZ9P0kAe4OahwhgtIdKTvNTeGRTsdO2cfEQSNogJDu99cPySNOQYBH3rXwNGQeU1T0UjPLVn9hFX1oi/3mJ1+86UdlXUYUt+6uJ+YmMLQvyFQ5EpXmXJJBHAcXnPQ4LpBhbOs/1FsumtWpK+oKuggnQ55uWjiXL1Vful3/eiITnS4DtUJbnwzF5MQ27R18n235W1mFt3angnKBr2HMpUB01GumMZBBf3CnRrOdGF07I1MVcJCCORZ6GNFo0kvZkaY7O2gWh4A2ysguHPPb8xecvJrKhkGjq/XP+meXStYUUSvjZxWrSXet4uliqml9ty67vKuGy5rhP5LzCTeKIcNXqrfr6PDklclG3XDqFuuXE3QK7khXIMR3xipux2jft9wKGa3O/AjjJIXf6ebiNOxJFgVzRQlpX52Ly4lGJIiXq7PrknqKxXlhg+2Kzr1Q8nqwS+WxadvaSQbzQGJHJyOC1HKRALGHmd3P90cNeeei4WY8yJwP2aYHplByZyFEo2uqgsOoeUHqBfIEekn9cCO9DXxOdJk65Zt4ndg1R9GIWFP19G12LPJhsJ4Imh7Siuio9xznfP/EIdX4cKH5KMxe7tlzrvdBNpCY2OsVPEU0Eqjf4Za3kbranF3fGeBfcJDMEhHswWFad+9cpDAZzErAGKmy7DqUqcjq4d35XT+QZ+kfK8sKIwdAlcZzfp0+OQldvWbB/N/J/E7ty2lmLkX5ZtFcVUMwdDsqCjc3DRXWM6MA5TpC51EmBqN7k+OG/NxIfEpL3M5N1SvwajA6CO1yyf7b8u1ep97X6jhrRnrt+IIZRCh7DdKykBCMzWdekIF3npJh26oXnDxxaBRpieBAgenKkW4MR3HEr+rKCQpndSWoQq2Yd786HroYAQ=="
+          }
+        ],
+        "container": null,
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 418,
+          "cache_read_input_tokens": 37894,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 418
+          },
+          "output_tokens": 2,
+          "service_tier": "standard",
+          "inference_geo": "global",
+          "speed": "standard"
+        },
+        "input_transformations": [],
+        "diagnostics": null,
+        "context_management": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "376b538a-6220-4630-869a-42c731eb879b",
+      "timestamp": "2026-12-12T01:16:13.681Z",
+      "request_id": "req_011Chvww8YybLTA3UyVKJMER",
+      "thinking_duration_ms": 696,
+      "thinking_display": "updates"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_stop",
+        "index": 0
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "4069bee7-4cfd-4eec-9027-9debd6e14668",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_start",
+        "index": 1,
+        "content_block": {
+          "type": "tool_use",
+          "id": "toolu_01R1yMC5xkWmpKSpCrRbcWNz",
+          "name": "AskUserQuestion",
+          "input": {},
+          "caller": {
+            "type": "direct"
+          }
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "2938032c-2d97-43ce-ad1c-e93e45801cc3",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": ""
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "7eab7fcd-85dc-4fd4-9c88-53fa761e068b",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "{\"questions\": [{"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "68c0a646-f1bc-4ba6-b4ef-464a5b01ebe3",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "\"question"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "9763a20d-63ec-4537-88f1-ac3dddd9e2d6",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "\":\"Do you prefer"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "56a5baf7-14c1-40c2-8ddf-641dadd493e4",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": " tabs or spaces?"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "f226d5c6-9c95-4a3f-9d80-dfa43f6d6a79",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "\",\"header\":\"Indentation"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "1c24f5da-dc5e-4982-9d2d-b3a9980b94d7",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "\",\"multiSelect\":false"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "e50b1cba-2a12-4eeb-acb2-d8ae18e05cef",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": ",\"options\":[{\"label"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "b133f7f1-eae9-45a7-aa06-df9f4499be6c",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "\":\"Tabs\",\"description"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "3e99f4a9-43ef-46fe-a75f-bf0d3528c1f1",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "\":\"Ind"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "9b1f07f2-780a-4809-b760-85b4e4f21ba6",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "ent with tab characters\"},"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "c44e0160-8725-4a9c-93c6-c3dcdb309313",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "{\"label\":\"Spa"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "52152660-6f70-474e-9d19-84ddb1f162aa",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "ces\",\"description\":\"Indent"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "373ffc12-85dc-4cbe-adb9-e091ba851ee4",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": " with space"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "c566afc8-f63e-4c78-9591-23f0c6282540",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": " characters\"}]}]"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "9ad51c64-fa89-4295-b60c-63cfbc220c00",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "}"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "303a74bf-a46d-4fc3-b4db-35dcff7f5d2c",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_011Chvww8sKsRYL33gV9Sv7f",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_01R1yMC5xkWmpKSpCrRbcWNz",
+            "name": "AskUserQuestion",
+            "input": {
+              "questions": [
+                {
+                  "question": "Do you prefer tabs or spaces?",
+                  "header": "Indentation",
+                  "multiSelect": false,
+                  "options": [
+                    {
+                      "label": "Tabs",
+                      "description": "Indent with tab characters"
+                    },
+                    {
+                      "label": "Spaces",
+                      "description": "Indent with space characters"
+                    }
+                  ]
+                }
+              ]
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "container": null,
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 418,
+          "cache_read_input_tokens": 37894,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 418
+          },
+          "output_tokens": 2,
+          "service_tier": "standard",
+          "inference_geo": "global",
+          "speed": "standard"
+        },
+        "input_transformations": [],
+        "diagnostics": null,
+        "context_management": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "672ddb64-778f-49a6-92c4-ea189bba4766",
+      "timestamp": "2026-12-12T01:16:14.078Z",
+      "request_id": "req_011Chvww8YybLTA3UyVKJMER",
+      "wire_tool_inputs": {
+        "toolu_01R1yMC5xkWmpKSpCrRbcWNz": {
+          "questions": [
+            {
+              "question": "Do you prefer tabs or spaces?",
+              "header": "Indentation",
+              "multiSelect": false,
+              "options": [
+                {
+                  "label": "Tabs",
+                  "description": "Indent with tab characters"
+                },
+                {
+                  "label": "Spaces",
+                  "description": "Indent with space characters"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_stop",
+        "index": 1
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "9a6d5a81-9fb0-43f5-9801-52b827e5ec47",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "message_delta",
+        "delta": {
+          "stop_reason": "tool_use",
+          "stop_sequence": null,
+          "stop_details": null,
+          "container": null
+        },
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 418,
+          "cache_read_input_tokens": 37894,
+          "output_tokens": 266,
+          "output_tokens_details": {
+            "thinking_tokens": 124
+          },
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 266,
+              "cache_read_input_tokens": 37894,
+              "cache_creation_input_tokens": 418,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 418
+              },
+              "type": "message"
+            }
+          ]
+        },
+        "context_management": {
+          "applied_edits": []
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "5422bfd6-0fb3-4454-b321-1959f77cb368",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "message_stop"
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "0d607bb4-594c-449a-8763-cd03040a5145",
+      "api_message_id": "msg_011Chvww8sKsRYL33gV9Sv7f"
+    },
+    {
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "type": "tool_result",
+            "content": "Your questions have been answered: \"Do you prefer tabs or spaces?\"=\"Tabs\". You can now continue with these answers in mind.",
+            "tool_use_id": "toolu_01R1yMC5xkWmpKSpCrRbcWNz"
+          }
+        ]
+      },
+      "parent_tool_use_id": null,
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "3d857057-3e54-44ae-9388-2b591f2810a8",
+      "timestamp": "2026-12-12T01:16:14.181Z",
+      "tool_use_result": {
+        "questions": [
+          {
+            "question": "Do you prefer tabs or spaces?",
+            "header": "Indentation",
+            "options": [
+              {
+                "label": "Tabs",
+                "description": "Indent with tab characters"
+              },
+              {
+                "label": "Spaces",
+                "description": "Indent with space characters"
+              }
+            ],
+            "multiSelect": false
+          }
+        ],
+        "answers": {
+          "Do you prefer tabs or spaces?": "Tabs"
+        }
+      },
+      "tool_result_meta": [
+        {
+          "id": "toolu_01R1yMC5xkWmpKSpCrRbcWNz",
+          "permission_decision": {
+            "decision": "accept",
+            "source": "user_temporary"
+          }
+        }
+      ]
+    },
+    {
+      "type": "system",
+      "subtype": "status",
+      "status": "requesting",
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "cdeb79c6-5a6e-4256-9511-045ff3265b5a",
+      "written_at": "2026-12-12T01:16:14.186Z"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "message_start",
+        "message": {
+          "model": "claude-haiku-5-5",
+          "id": "msg_011ChvwwGLnuCKKNqfXqZxUS",
+          "type": "message",
+          "role": "assistant",
+          "content": [],
+          "container": null,
+          "stop_reason": null,
+          "stop_sequence": null,
+          "stop_details": null,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 344,
+            "cache_read_input_tokens": 38312,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 344
+            },
+            "output_tokens": 2,
+            "service_tier": "standard",
+            "inference_geo": "global",
+            "speed": "standard"
+          },
+          "input_transformations": [],
+          "diagnostics": null,
+          "context_management": null
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "3720615f-1f74-4d39-be7e-3ba1ed660419",
+      "ttft_ms": 530,
+      "thinking_display": "updates",
+      "api_message_id": "msg_011ChvwwGLnuCKKNqfXqZxUS"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_start",
+        "index": 0,
+        "content_block": {
+          "type": "text",
+          "text": ""
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "367a1d5b-a599-4258-ace4-553c1c7f5dae",
+      "api_message_id": "msg_011ChvwwGLnuCKKNqfXqZxUS"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "text_delta",
+          "text": "T"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "63ce5fa5-be80-4ea8-bf7b-149de291fdd2",
+      "api_message_id": "msg_011ChvwwGLnuCKKNqfXqZxUS"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "text_delta",
+          "text": "abs,"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "d35fc618-b20b-44ca-98bd-0b4214346530",
+      "api_message_id": "msg_011ChvwwGLnuCKKNqfXqZxUS"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "text_delta",
+          "text": " you"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "be7336f9-69c4-4e2f-9864-bf0e39ceab28",
+      "api_message_id": "msg_011ChvwwGLnuCKKNqfXqZxUS"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "text_delta",
+          "text": " pr"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "f456dbce-aa70-4774-a4c3-5ddfb878bab8",
+      "api_message_id": "msg_011ChvwwGLnuCKKNqfXqZxUS"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "text_delta",
+          "text": "efer t"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "117ec6e8-edce-4f99-8eb9-90934d58583f",
+      "api_message_id": "msg_011ChvwwGLnuCKKNqfXqZxUS"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "text_delta",
+          "text": "abs."
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "23b34609-02e3-4ead-a73b-6458b629843b",
+      "api_message_id": "msg_011ChvwwGLnuCKKNqfXqZxUS"
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_011ChvwwGLnuCKKNqfXqZxUS",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Tabs, you prefer tabs."
+          }
+        ],
+        "container": null,
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 344,
+          "cache_read_input_tokens": 38312,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 344
+          },
+          "output_tokens": 2,
+          "service_tier": "standard",
+          "inference_geo": "global",
+          "speed": "standard"
+        },
+        "input_transformations": [],
+        "diagnostics": null,
+        "context_management": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "41effe2f-b075-45f8-ac4e-7dc64a3ebd1a",
+      "timestamp": "2026-12-12T01:16:14.849Z",
+      "request_id": "req_011ChvwwG1hNiJmAGjq18wut"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_stop",
+        "index": 0
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "dd38e83b-18bc-4555-9fd4-e9c462d62881",
+      "api_message_id": "msg_011ChvwwGLnuCKKNqfXqZxUS"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "message_delta",
+        "delta": {
+          "stop_reason": "end_turn",
+          "stop_sequence": null,
+          "stop_details": null,
+          "container": null
+        },
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 344,
+          "cache_read_input_tokens": 38312,
+          "output_tokens": 15,
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 15,
+              "cache_read_input_tokens": 38312,
+              "cache_creation_input_tokens": 344,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 344
+              },
+              "type": "message"
+            }
+          ]
+        },
+        "context_management": {
+          "applied_edits": []
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "74876869-86be-43b3-aece-66dcbbba5764",
+      "api_message_id": "msg_011ChvwwGLnuCKKNqfXqZxUS"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "message_stop"
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "6c3f12b6-25b6-43fa-a7f3-072ab73b0f4c",
+      "api_message_id": "msg_011ChvwwGLnuCKKNqfXqZxUS"
+    },
+    {
+      "duration_api_ms": 5510,
+      "stop_reason": "end_turn",
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "total_cost_usd": 0.012191800000000003,
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 762,
+        "cache_read_input_tokens": 76206,
+        "output_tokens": 281,
+        "output_tokens_details": {
+          "thinking_tokens": 124
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 762,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 15,
+            "cache_read_input_tokens": 38312,
+            "cache_creation_input_tokens": 344,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 344
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 1220,
+          "outputTokens": 546,
+          "cacheReadInputTokens": 171400,
+          "cacheCreationInputTokens": 50414,
+          "webSearchRequests": 0,
+          "costUSD": 0.012191800000000003,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 124,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 50414,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 2,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "Tabs, you prefer tabs.",
+      "ttft_ms": 1218,
+      "type": "result",
+      "duration_ms": 2493,
+      "uuid": "16e629e8-df02-426f-8d8d-c9f2f8bdd4ce",
+      "begun_message_ids": [
+        "msg_011Chvww8sKsRYL33gV9Sv7f",
+        "msg_011ChvwwGLnuCKKNqfXqZxUS"
+      ],
+      "ttft_stream_ms": 521,
+      "time_to_request_ms": 120,
+      "first_content_frame_ms": 521,
+      "queued_turn_count": 0,
+      "result_index": 2,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 281,
+          "cacheReadInputTokens": 76206,
+          "cacheCreationInputTokens": 762,
+          "webSearchRequests": 0,
+          "costUSD": 0.00105536,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 124,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 762,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "credential_expires_at": "2026-12-30T00:42:44.863Z",
+      "written_at": "2026-12-12T01:16:14.958Z"
+    }
+  ],
+  "can_use_tool_calls": [
+    {
+      "tool_name": "AskUserQuestion",
+      "input": {
+        "questions": [
+          {
+            "question": "Do you prefer tabs or spaces?",
+            "header": "Indentation",
+            "options": [
+              {
+                "label": "Tabs",
+                "description": "Indent with tab characters"
+              },
+              {
+                "label": "Spaces",
+                "description": "Indent with space characters"
+              }
+            ],
+            "multiSelect": false
+          }
+        ]
+      },
+      "context": {
+        "tool_use_id": "toolu_01R1yMC5xkWmpKSpCrRbcWNz",
+        "agent_id": null,
+        "blocked_path": null,
+        "decision_reason": null,
+        "title": null,
+        "display_name": "AskUserQuestion",
+        "description": null,
+        "suggestions": []
+      },
+      "returned": {
+        "behavior": "allow",
+        "updated_input": {
+          "questions": [
+            {
+              "question": "Do you prefer tabs or spaces?",
+              "header": "Indentation",
+              "options": [
+                {
+                  "label": "Tabs",
+                  "description": "Indent with tab characters"
+                },
+                {
+                  "label": "Spaces",
+                  "description": "Indent with space characters"
+                }
+              ],
+              "multiSelect": false
+            }
+          ],
+          "answers": {
+            "Do you prefer tabs or spaces?": "Tabs"
+          }
+        }
+      }
+    }
+  ],
+  "error": null,
+  "timed_out": false
+}

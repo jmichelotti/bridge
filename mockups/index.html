@@ -1,0 +1,2778 @@
+<!--
+Approved look (operator, 2026-12-11):
+- Layout: left sidebar (Bridge emblem, + New button, sessions grouped Needs you / Working / Done / Stopped, Usage view button, theme <select>) + resizable split panes on the right; Usage as a second view with Today / 7 Days / 30 Days and unknown-cost turns kept separate from dollar totals.
+- Default "bridge" theme: pitch-black deep space (#020305) with multi-scale pinpoint white/silver starfield, neutral dark charcoal/gunmetal consoles (#13161B / #1A1E24 / #222730), sharp 3-6px architectural corners, silver-white active accents (#DCE3EC), glowing amber-orange "Needs you" pulse (#FF8A1F), green "Done" highlight (#4ADE80), red danger/interrupt (#EF4444). All original work.
+- Six variable-driven themes in themes.css: bridge, dark, light, paper, hacker, colorblind.
+- Later enhancement noted by operator: settings menu for font family and font size customization (--font, --mono, --font-size already tokenized).
+-->
+<!DOCTYPE html>
+<html lang="en" data-theme="bridge">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bridge — Look Mockup</title>
+  <link rel="stylesheet" href="themes.css">
+  <style>
+    /* ======================================================================
+       Bridge — Layout & Component Styles (all colours from themes.css)
+       ====================================================================== */
+
+    [hidden] { display: none !important; }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      overflow: hidden;
+    }
+
+    body {
+      font-family: var(--font);
+      font-size: var(--font-size, 13.5px);
+      line-height: 1.48;
+      color: var(--text);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(900px 480px at 78% -10%, var(--bg-glow-a), transparent 62%),
+        radial-gradient(760px 480px at 12% 110%, var(--bg-glow-b), transparent 62%),
+        radial-gradient(1.3px 1.3px at 17% 23%, var(--bg-stars), transparent 100%),
+        radial-gradient(1px 1px at 41% 67%, var(--bg-stars-dim), transparent 100%),
+        radial-gradient(1.5px 1.5px at 68% 19%, var(--bg-stars), transparent 100%),
+        radial-gradient(1px 1px at 84% 58%, var(--bg-stars-dim), transparent 100%),
+        radial-gradient(1.2px 1.2px at 29% 83%, var(--bg-stars), transparent 100%),
+        radial-gradient(1px 1px at 56% 42%, var(--bg-stars-dim), transparent 100%),
+        radial-gradient(1.4px 1.4px at 92% 11%, var(--bg-stars), transparent 100%),
+        radial-gradient(1px 1px at 11% 52%, var(--bg-stars-dim), transparent 100%),
+        linear-gradient(to right, var(--bg-grid) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--bg-grid) 1px, transparent 1px);
+      background-size:
+        auto, auto,
+        211px 211px, 263px 263px, 317px 317px, 373px 373px, 439px 439px, 503px 503px, 577px 577px, 641px 641px,
+        48px 48px, 48px 48px;
+      background-attachment: fixed;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    ::selection {
+      background: var(--accent);
+      color: var(--accent-contrast);
+    }
+
+    button:focus-visible,
+    select:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible,
+    [tabindex]:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* ---- Scrollbars ---- */
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--hairline-strong); border-radius: 99px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+    /* ---- App shell ---- */
+    #app {
+      display: flex;
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+    }
+
+    /* ======================================================================
+       Left Sidebar
+       ====================================================================== */
+    #sidebar {
+      flex: 0 0 256px;
+      width: 256px;
+      min-width: 220px;
+      display: flex;
+      flex-direction: column;
+      background: var(--sidebar-bg);
+      backdrop-filter: blur(var(--blur));
+      -webkit-backdrop-filter: blur(var(--blur));
+      border-right: var(--border-w) solid var(--hairline);
+      z-index: 10;
+    }
+
+    .brand-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 13px 14px 12px;
+      border-bottom: var(--border-w) solid var(--hairline);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      flex-shrink: 0;
+      color: var(--accent);
+      filter: drop-shadow(0 0 8px var(--accent-glow));
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.1;
+    }
+
+    .wordmark {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.24em;
+      color: var(--text);
+      user-select: none;
+    }
+
+    .brand-sub {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .btn-new-session {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: var(--radius-s);
+      border: var(--border-w) solid var(--accent);
+      background: var(--accent-soft);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      cursor: pointer;
+      transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+    }
+
+    .btn-new-session:hover {
+      background: var(--accent);
+      color: var(--accent-contrast);
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+
+    /* ---- Session list ---- */
+    #session-list {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 10px 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .session-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .group-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 6px 2px;
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+      user-select: none;
+    }
+
+    .group-header.group-needs {
+      color: var(--needs);
+    }
+
+    .group-count {
+      font-variant-numeric: tabular-nums;
+      padding: 1px 6px;
+      border-radius: 99px;
+      background: var(--surface);
+      border: var(--border-w) solid var(--hairline);
+      font-size: 10px;
+      color: inherit;
+    }
+
+    .group-header.group-needs .group-count {
+      background: var(--needs-soft);
+      border-color: var(--needs);
+    }
+
+    /* ---- Session row ---- */
+    .session-row {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 9px 10px 9px 12px;
+      border-radius: var(--radius-m);
+      border: var(--border-w) solid var(--hairline);
+      background: var(--panel);
+      cursor: pointer;
+      text-align: left;
+      width: 100%;
+      color: var(--text);
+      transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+      overflow: hidden;
+    }
+
+    .session-row::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background: transparent;
+    }
+
+    .session-row:hover {
+      background: var(--row-hover);
+      border-color: var(--hairline-strong);
+    }
+
+    .session-row.in-pane {
+      background: var(--row-active);
+      border-color: var(--pane-focus-border);
+    }
+
+    .session-row-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .session-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .session-folder {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pane-tag {
+      flex-shrink: 0;
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: var(--radius-s);
+      background: var(--surface-elevated);
+      border: var(--border-w) solid var(--hairline-strong);
+      color: var(--muted);
+    }
+
+    .session-row-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--muted);
+      padding-left: 16px;
+    }
+
+    .session-meta-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .harness-pill {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 1px 6px;
+      border-radius: var(--radius-s);
+      border: var(--border-w) solid currentColor;
+      flex-shrink: 0;
+    }
+
+    .harness-pill.claude {
+      color: var(--harness-claude);
+      background: var(--harness-claude-soft);
+    }
+
+    .harness-pill.agy {
+      color: var(--harness-agy);
+      background: var(--harness-agy-soft);
+    }
+
+    .state-badge {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 1px 6px;
+      border-radius: var(--radius-s);
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+
+    /* State dots & icons */
+    .state-icon {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* ---- NEEDS YOU animation (obvious in ALL 6 themes) ---- */
+    .session-row[data-state="waiting"] {
+      border-width: var(--pane-alert-w);
+      border-color: var(--needs);
+      background: var(--needs-soft);
+      animation: row-needs-pulse 1.85s ease-in-out infinite;
+    }
+
+    .session-row[data-state="waiting"]::before {
+      width: 4px;
+      background: var(--needs);
+    }
+
+    .session-row[data-state="waiting"] .state-icon {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--needs);
+      color: var(--needs-contrast);
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 900;
+      line-height: 1;
+      animation: beacon-ring 1.85s ease-out infinite;
+    }
+
+    .session-row[data-state="waiting"] .state-badge {
+      background: var(--needs);
+      color: var(--needs-contrast);
+    }
+
+    @keyframes row-needs-pulse {
+      0%, 100% {
+        box-shadow: 0 0 0 0 var(--needs-glow), inset 0 0 0 0 transparent;
+        border-color: var(--needs);
+      }
+      50% {
+        box-shadow: 0 0 14px 1px var(--needs-glow), inset 0 0 14px var(--needs-soft);
+        border-color: var(--needs-bright);
+      }
+    }
+
+    @keyframes beacon-ring {
+      0%   { box-shadow: 0 0 0 0 var(--needs-glow); transform: scale(1); }
+      55%  { box-shadow: 0 0 0 6px transparent; transform: scale(1.1); }
+      100% { box-shadow: 0 0 0 0 transparent; transform: scale(1); }
+    }
+
+    /* ---- WORKING state ---- */
+    .session-row[data-state="working"]::before {
+      background: var(--working);
+    }
+
+    .session-row[data-state="working"] .state-icon {
+      border: 2px solid var(--working-soft);
+      border-top-color: var(--working);
+      background: transparent;
+      width: 11px;
+      height: 11px;
+      animation: spin 0.9s linear infinite;
+    }
+
+    .session-row[data-state="working"] .state-badge {
+      color: var(--working);
+      background: var(--working-soft);
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* ---- DONE (unseen) quieter one-time highlight ---- */
+    .session-row[data-state="idle"]::before {
+      background: var(--done);
+      opacity: 0.45;
+    }
+
+    .session-row[data-state="idle"] .state-icon {
+      background: var(--done);
+      opacity: 0.55;
+    }
+
+    .session-row[data-state="idle"] .state-badge {
+      color: var(--muted);
+      background: var(--surface);
+    }
+
+    .session-row[data-state="idle"][data-unseen="true"] {
+      border-color: var(--done);
+      background: var(--done-soft);
+      box-shadow: inset 0 0 0 1px var(--done-glow);
+      animation: done-arrive 1.3s ease-out 1;
+    }
+
+    .session-row[data-state="idle"][data-unseen="true"]::before {
+      width: 4px;
+      opacity: 1;
+    }
+
+    .session-row[data-state="idle"][data-unseen="true"] .state-icon {
+      opacity: 1;
+      box-shadow: 0 0 8px var(--done-glow);
+    }
+
+    .session-row[data-state="idle"][data-unseen="true"] .state-badge {
+      color: var(--done);
+      background: var(--done-soft);
+      border: var(--border-w) solid var(--done);
+    }
+
+    @keyframes done-arrive {
+      0%   { box-shadow: 0 0 0 4px var(--done-glow), inset 0 0 18px var(--done-glow); }
+      100% { box-shadow: inset 0 0 0 1px var(--done-glow); }
+    }
+
+    /* ---- STOPPED & FAILED ---- */
+    .session-row[data-state="stopped"] {
+      opacity: 0.84;
+    }
+
+    .session-row[data-state="stopped"] .state-icon {
+      background: transparent;
+      border: 2px solid var(--stopped);
+    }
+
+    .session-row[data-state="failed"] {
+      border-color: var(--danger);
+      background: var(--danger-soft);
+    }
+
+    .session-row[data-state="failed"]::before {
+      background: var(--danger);
+    }
+
+    .session-row[data-state="failed"] .state-icon {
+      background: var(--danger);
+    }
+
+    .session-row[data-state="failed"] .state-badge {
+      color: var(--danger);
+      background: var(--danger-soft);
+    }
+
+    .btn-resume-inline {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: var(--radius-s);
+      border: var(--border-w) solid var(--hairline-strong);
+      background: var(--panel-solid);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .btn-resume-inline:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    /* ---- Sidebar footer ---- */
+    .sidebar-footer {
+      flex: 0 0 auto;
+      padding: 10px 12px 12px;
+      border-top: var(--border-w) solid var(--hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      background: var(--panel);
+    }
+
+    .nav-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: var(--radius-s);
+      border: var(--border-w) solid var(--hairline);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+
+    .nav-btn:hover {
+      background: var(--row-hover);
+      border-color: var(--hairline-strong);
+    }
+
+    .nav-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .nav-btn-meta {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+    }
+
+    .nav-btn.active .nav-btn-meta {
+      color: var(--accent);
+    }
+
+    .sidebar-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .control-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    #theme-select {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .kbd-hints {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--faint);
+      padding-top: 2px;
+    }
+
+    kbd {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      padding: 1px 4px;
+      border-radius: 3px;
+      border: var(--border-w) solid var(--hairline);
+      background: var(--surface);
+      color: var(--muted);
+    }
+
+    .replay-link {
+      background: none;
+      border: none;
+      padding: 0;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--accent);
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
+    /* ======================================================================
+       Shared form controls
+       ====================================================================== */
+    select {
+      appearance: none;
+      -webkit-appearance: none;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 500;
+      height: 26px;
+      padding: 0 22px 0 8px;
+      border-radius: var(--radius-s);
+      border: var(--border-w) solid var(--hairline);
+      background-color: var(--input-bg);
+      background-image:
+        linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+        linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+      background-position:
+        calc(100% - 11px) 50%,
+        calc(100% - 7px) 50%;
+      background-size: 4px 4px, 4px 4px;
+      background-repeat: no-repeat;
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color 140ms ease, background-color 140ms ease;
+    }
+
+    select:not(:disabled):hover {
+      border-color: var(--hairline-strong);
+    }
+
+    select:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    select option {
+      background: var(--panel-solid);
+      color: var(--text);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      font-family: var(--font);
+      font-size: 12px;
+      font-weight: 600;
+      height: 28px;
+      padding: 0 12px;
+      border-radius: var(--radius-s);
+      border: var(--border-w) solid var(--hairline-strong);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--row-hover);
+      border-color: var(--muted);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: var(--accent-contrast);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .btn-allow {
+      border-color: var(--ok);
+      background: var(--ok-soft);
+      color: var(--text);
+    }
+
+    .btn-allow:hover:not(:disabled) {
+      background: var(--ok);
+      color: var(--accent-contrast);
+    }
+
+    .btn-needs {
+      border-color: var(--needs);
+      background: var(--needs);
+      color: var(--needs-contrast);
+    }
+
+    .btn-needs:hover:not(:disabled) {
+      background: var(--needs-bright);
+    }
+
+    .btn-danger {
+      border-color: var(--danger);
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: var(--danger);
+      color: var(--danger-contrast);
+    }
+
+    .btn-ghost {
+      border-color: transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 0 8px;
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--row-hover);
+      color: var(--text);
+      border-color: transparent;
+    }
+
+    /* ======================================================================
+       Right Main Area — Workspace Panes
+       ====================================================================== */
+    #main-area {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding: 10px;
+      gap: 0;
+    }
+
+    #workspace-view {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      gap: 0;
+      overflow: hidden;
+    }
+
+    .pane {
+      flex: 1 1 50%;
+      min-width: 340px;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--panel);
+      backdrop-filter: blur(var(--blur));
+      -webkit-backdrop-filter: blur(var(--blur));
+      border: var(--border-w) solid var(--hairline);
+      border-radius: var(--radius-l);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      position: relative;
+      transition: border-color 160ms ease, box-shadow 160ms ease;
+    }
+
+    .pane.focused {
+      border-color: var(--pane-focus-border);
+    }
+
+    /* Top instrument accent line on every pane */
+    .pane::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: var(--hairline);
+      z-index: 5;
+    }
+
+    .pane.focused::before {
+      background: var(--accent);
+    }
+
+    .pane[data-state="working"]::before {
+      background: linear-gradient(90deg, transparent, var(--working), transparent);
+      background-size: 200% 100%;
+      animation: working-sweep 2.2s linear infinite;
+    }
+
+    @keyframes working-sweep {
+      0%   { background-position: 100% 0; }
+      100% { background-position: -100% 0; }
+    }
+
+    /* NEEDS YOU pulsing pane border */
+    .pane[data-state="waiting"] {
+      border-width: var(--pane-alert-w);
+      border-color: var(--needs);
+      animation: pane-needs-pulse 1.85s ease-in-out infinite;
+    }
+
+    .pane[data-state="waiting"]::before {
+      height: 3px;
+      background: var(--needs);
+    }
+
+    @keyframes pane-needs-pulse {
+      0%, 100% {
+        border-color: var(--needs);
+        box-shadow: var(--shadow), 0 0 0 0 var(--needs-glow);
+      }
+      50% {
+        border-color: var(--needs-bright);
+        box-shadow: var(--shadow), 0 0 0 3px var(--needs-soft), 0 0 22px var(--needs-glow);
+      }
+    }
+
+    /* Draggable divider between panes */
+    .pane-splitter {
+      flex: 0 0 10px;
+      width: 10px;
+      cursor: col-resize;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+    }
+
+    .pane-splitter::after {
+      content: "";
+      width: 3px;
+      height: 38px;
+      border-radius: 99px;
+      background: var(--hairline-strong);
+      transition: background 140ms ease, height 140ms ease;
+    }
+
+    .pane-splitter:hover::after,
+    .pane-splitter.dragging::after {
+      background: var(--accent);
+      height: 64px;
+    }
+
+    /* ---- Pane Header ---- */
+    .pane-header {
+      flex: 0 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding: 10px 12px 9px;
+      background: var(--panel-solid);
+      border-bottom: var(--border-w) solid var(--hairline);
+    }
+
+    .pane-header-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .pane-identity {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .pane-folder {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pane-path {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--faint);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pane-alert-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      padding: 2px 8px;
+      border-radius: 99px;
+      background: var(--needs);
+      color: var(--needs-contrast);
+      flex-shrink: 0;
+    }
+
+    .pane-working-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 2px 8px;
+      border-radius: 99px;
+      background: var(--working-soft);
+      color: var(--working);
+      border: var(--border-w) solid var(--working);
+      flex-shrink: 0;
+    }
+
+    .pane-controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px 8px;
+    }
+
+    .hdr-field {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .hdr-field label {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .hdr-field select {
+      height: 24px;
+      font-size: 11px;
+      padding: 0 20px 0 7px;
+    }
+
+    /* Context-window meter */
+    .context-meter {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 3px 8px;
+      border-radius: var(--radius-s);
+      background: var(--surface);
+      border: var(--border-w) solid var(--hairline);
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-soft);
+      white-space: nowrap;
+    }
+
+    .meter-track {
+      width: 58px;
+      height: 6px;
+      border-radius: 99px;
+      background: var(--meter-track);
+      overflow: hidden;
+    }
+
+    .meter-fill {
+      height: 100%;
+      border-radius: 99px;
+      background: var(--meter-ok);
+      transition: width 240ms ease;
+    }
+
+    .meter-fill.warn { background: var(--meter-warn); }
+    .meter-fill.crit { background: var(--meter-crit); }
+
+    /* ======================================================================
+       Chat Stream (Claude Code ergonomic rhythm)
+       ====================================================================== */
+    .chat-scroll {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 14px 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+    }
+
+    /* History cleared / compacted divider */
+    .history-divider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin: 2px 0;
+    }
+
+    .history-divider::before,
+    .history-divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--hairline);
+    }
+
+    /* User message */
+    .msg-user {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding: 9px 12px;
+      border-radius: var(--radius-m);
+      background: var(--user-bubble-bg);
+      border: var(--border-w) solid var(--user-bubble-border);
+      border-left: 3px solid var(--accent);
+    }
+
+    .msg-user-line {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    .prompt-chevron {
+      font-family: var(--mono);
+      font-weight: 800;
+      color: var(--accent);
+      user-select: none;
+    }
+
+    .msg-attachments {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding-left: 18px;
+    }
+
+    .attach-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px;
+      border-radius: var(--radius-s);
+      background: var(--surface);
+      border: var(--border-w) solid var(--hairline);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-soft);
+    }
+
+    .attach-thumb {
+      width: 18px;
+      height: 14px;
+      border-radius: 2px;
+      background: linear-gradient(135deg, var(--accent-soft), var(--card-plan-soft));
+      border: var(--border-w) solid var(--accent);
+      display: inline-block;
+    }
+
+    /* Collapsible thinking */
+    details.thinking-block {
+      border-left: 2px solid var(--hairline-strong);
+      padding-left: 11px;
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+
+    details.thinking-block summary {
+      cursor: pointer;
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      user-select: none;
+      list-style: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    details.thinking-block summary::before {
+      content: "▸";
+      font-size: 10px;
+      transition: transform 140ms ease;
+    }
+
+    details.thinking-block[open] summary::before {
+      transform: rotate(90deg);
+    }
+
+    details.thinking-block summary:hover {
+      color: var(--text);
+    }
+
+    .thinking-body {
+      margin-top: 6px;
+      font-style: italic;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    /* Assistant prose */
+    .msg-assistant {
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding-left: 2px;
+    }
+
+    .msg-assistant p {
+      color: var(--text);
+    }
+
+    .msg-assistant code {
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--code-bg);
+      border: var(--border-w) solid var(--hairline);
+      color: var(--text-soft);
+    }
+
+    .msg-assistant ul {
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      color: var(--text-soft);
+    }
+
+    /* Tool call rows */
+    .tool-row {
+      border: var(--border-w) solid var(--hairline);
+      border-radius: var(--radius-m);
+      background: var(--surface);
+      overflow: hidden;
+    }
+
+    .tool-row.nested {
+      margin-left: 20px;
+      border-left: 2px solid var(--accent);
+    }
+
+    .tool-row summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      font-family: var(--mono);
+      font-size: 12px;
+      user-select: none;
+    }
+
+    .tool-row summary:hover {
+      background: var(--row-hover);
+    }
+
+    .tool-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .tool-dot.done { background: var(--ok); }
+    .tool-dot.running { background: var(--working); }
+    .tool-dot.failed { background: var(--danger); }
+
+    .tool-name {
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .tool-target {
+      color: var(--text-soft);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .tool-stats {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      flex-shrink: 0;
+    }
+
+    .stat-add { color: var(--diff-add-text); font-weight: 700; }
+    .stat-del { color: var(--diff-del-text); font-weight: 700; }
+
+    .auto-allowed-tag {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 99px;
+      background: var(--ok-soft);
+      color: var(--ok);
+      border: var(--border-w) solid var(--ok);
+      white-space: nowrap;
+    }
+
+    .tool-output {
+      padding: 8px 11px;
+      border-top: var(--border-w) solid var(--hairline);
+      background: var(--code-bg);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-soft);
+      white-space: pre-wrap;
+      overflow-x: auto;
+      line-height: 1.45;
+    }
+
+    /* ---- Diff block ---- */
+    .diff-block {
+      border-top: var(--border-w) solid var(--hairline);
+      background: var(--code-bg);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.48;
+      overflow-x: auto;
+    }
+
+    .diff-hunk {
+      padding: 3px 10px;
+      background: var(--diff-hunk-bg);
+      color: var(--diff-hunk-text);
+      font-size: 11px;
+      border-bottom: var(--border-w) solid var(--hairline);
+    }
+
+    .diff-line {
+      display: grid;
+      grid-template-columns: 38px 38px 18px 1fr;
+      padding-right: 10px;
+      white-space: pre;
+    }
+
+    .diff-ln {
+      text-align: right;
+      padding: 0 6px;
+      color: var(--faint);
+      user-select: none;
+      font-variant-numeric: tabular-nums;
+      border-right: var(--border-w) solid var(--hairline);
+    }
+
+    .diff-sign {
+      text-align: center;
+      user-select: none;
+      font-weight: 700;
+    }
+
+    .diff-line.ctx {
+      color: var(--muted);
+    }
+
+    .diff-line.del {
+      background: var(--diff-del-bg);
+      color: var(--diff-del-text);
+    }
+
+    .diff-line.del .diff-ln {
+      background: var(--diff-del-gutter);
+      color: var(--diff-del-text);
+    }
+
+    .diff-line.add {
+      background: var(--diff-add-bg);
+      color: var(--diff-add-text);
+    }
+
+    .diff-line.add .diff-ln {
+      background: var(--diff-add-gutter);
+      color: var(--diff-add-text);
+    }
+
+    /* ======================================================================
+       Action Cards: Permission, Question, Plan
+       ====================================================================== */
+    .req-card {
+      border-radius: var(--radius-m);
+      border: var(--pane-alert-w) solid var(--hairline-strong);
+      background: var(--surface-elevated);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .req-card.kind-permission {
+      border-color: var(--card-perm);
+      box-shadow: 0 0 0 1px var(--card-perm-soft);
+    }
+
+    .req-card.kind-question {
+      border-color: var(--card-question);
+      box-shadow: 0 0 0 1px var(--card-question-soft);
+    }
+
+    .req-card.kind-plan {
+      border-color: var(--card-plan);
+      box-shadow: 0 0 0 1px var(--card-plan-soft);
+    }
+
+    .req-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      border-bottom: var(--border-w) solid var(--hairline);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .req-card.kind-permission .req-card-head {
+      background: var(--card-perm-soft);
+      color: var(--card-perm);
+    }
+
+    .req-card.kind-question .req-card-head {
+      background: var(--card-question-soft);
+      color: var(--card-question);
+    }
+
+    .req-card.kind-plan .req-card-head {
+      background: var(--card-plan-soft);
+      color: var(--card-plan);
+    }
+
+    .req-head-badges {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .card-chip {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 99px;
+      border: var(--border-w) solid currentColor;
+    }
+
+    .card-chip.sandbox-warn {
+      background: var(--danger-soft);
+      color: var(--danger);
+      border-color: var(--danger);
+    }
+
+    .card-chip.msg-note {
+      background: var(--surface);
+      color: var(--text-soft);
+      border-color: var(--hairline-strong);
+    }
+
+    .req-card-body {
+      padding: 11px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .perm-command {
+      padding: 9px 11px;
+      border-radius: var(--radius-s);
+      background: var(--code-bg);
+      border: var(--border-w) solid var(--hairline);
+      font-family: var(--mono);
+      font-size: 12.5px;
+      color: var(--text);
+      overflow-x: auto;
+    }
+
+    .perm-meta {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .req-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-top: 2px;
+    }
+
+    .card-input {
+      flex: 1 1 180px;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: var(--radius-s);
+      border: var(--border-w) solid var(--hairline);
+      background: var(--input-bg);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 12px;
+    }
+
+    .card-input::placeholder {
+      color: var(--faint);
+    }
+
+    /* Question card options */
+    .question-prompt {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .question-options {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .q-opt {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      padding: 8px 10px;
+      border-radius: var(--radius-s);
+      border: var(--border-w) solid var(--hairline);
+      background: var(--panel-solid);
+      cursor: pointer;
+      text-align: left;
+      color: var(--text);
+      transition: border-color 140ms ease, background 140ms ease;
+    }
+
+    .q-opt:hover {
+      border-color: var(--accent);
+      background: var(--row-hover);
+    }
+
+    .q-opt.selected {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .q-opt-key {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      width: 19px;
+      height: 19px;
+      border-radius: 4px;
+      border: var(--border-w) solid var(--hairline-strong);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: var(--muted);
+      margin-top: 1px;
+    }
+
+    .q-opt.selected .q-opt-key {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-contrast);
+    }
+
+    .q-opt-label {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .q-opt-desc {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 1px;
+    }
+
+    /* Plan card body */
+    .plan-preview {
+      padding: 10px 12px;
+      border-radius: var(--radius-s);
+      background: var(--code-bg);
+      border: var(--border-w) solid var(--hairline);
+      font-size: 12.5px;
+      color: var(--text-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .plan-preview h4 {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text);
+      font-family: var(--mono);
+    }
+
+    .plan-preview ol {
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .card-status-resolved {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ok);
+      padding: 4px 0;
+    }
+
+    /* Queued message bubble */
+    .queued-bubble {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 11px;
+      border-radius: var(--radius-m);
+      border: var(--border-w) dashed var(--accent);
+      background: var(--accent-soft);
+      font-size: 12.5px;
+    }
+
+    .queued-text {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      color: var(--text);
+    }
+
+    .queued-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .queued-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    /* ======================================================================
+       Composer & Slash-Command Menu
+       ====================================================================== */
+    .composer-wrap {
+      flex: 0 0 auto;
+      position: relative;
+      padding: 9px 12px 11px;
+      background: var(--panel-solid);
+      border-top: var(--border-w) solid var(--hairline);
+    }
+
+    /* Slash-command popup anchored above composer */
+    .slash-menu {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: calc(100% + 6px);
+      background: var(--panel-solid);
+      border: var(--border-w) solid var(--pane-focus-border);
+      border-radius: var(--radius-m);
+      box-shadow: var(--shadow-pop);
+      overflow: hidden;
+      z-index: 25;
+      max-height: 230px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .slash-menu-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px;
+      background: var(--surface);
+      border-bottom: var(--border-w) solid var(--hairline);
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .slash-menu-list {
+      overflow-y: auto;
+      padding: 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .slash-item {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      padding: 6px 8px;
+      border-radius: var(--radius-s);
+      border: none;
+      background: transparent;
+      color: var(--text);
+      text-align: left;
+      cursor: pointer;
+      width: 100%;
+    }
+
+    .slash-item:hover,
+    .slash-item.active {
+      background: var(--row-active);
+    }
+
+    .slash-cmd {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      white-space: nowrap;
+      min-width: 148px;
+    }
+
+    .slash-hint {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--faint);
+      font-weight: 400;
+    }
+
+    .slash-desc {
+      font-size: 12px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .composer-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 7px;
+    }
+
+    .composer-tools-left {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .tool-chip-btn {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: var(--radius-s);
+      border: var(--border-w) solid var(--hairline);
+      background: var(--surface);
+      color: var(--text-soft);
+      cursor: pointer;
+    }
+
+    .tool-chip-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .tool-chip-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .composer-hint {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--faint);
+    }
+
+    .composer-hint.warn {
+      color: var(--needs);
+      font-weight: 600;
+    }
+
+    .composer-input-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      padding: 6px 8px 6px 10px;
+      border-radius: var(--radius-m);
+      border: var(--border-w) solid var(--hairline-strong);
+      background: var(--input-bg);
+    }
+
+    .composer-input-row:focus-within {
+      border-color: var(--accent);
+    }
+
+    .composer-prompt {
+      font-family: var(--mono);
+      font-weight: 800;
+      color: var(--accent);
+      padding-bottom: 5px;
+      user-select: none;
+    }
+
+    .composer-textarea {
+      flex: 1 1 auto;
+      min-height: 28px;
+      max-height: 110px;
+      resize: none;
+      border: none;
+      background: transparent;
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 13px;
+      line-height: 1.45;
+      padding: 3px 0;
+      outline: none;
+    }
+
+    .composer-textarea::placeholder {
+      color: var(--faint);
+    }
+
+    /* ======================================================================
+       Usage View (second view)
+       ====================================================================== */
+    #usage-view {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 18px 22px 28px;
+      background: var(--panel);
+      backdrop-filter: blur(var(--blur));
+      -webkit-backdrop-filter: blur(var(--blur));
+      border: var(--border-w) solid var(--hairline);
+      border-radius: var(--radius-l);
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .usage-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding-bottom: 12px;
+      border-bottom: var(--border-w) solid var(--hairline);
+    }
+
+    .usage-title-group h1 {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
+    .usage-subtitle {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .seg {
+      display: inline-flex;
+      border: var(--border-w) solid var(--hairline-strong);
+      border-radius: var(--radius-m);
+      overflow: hidden;
+      background: var(--surface);
+    }
+
+    .seg button {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      padding: 6px 13px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    .seg button:hover:not(.active) {
+      color: var(--text);
+      background: var(--row-hover);
+    }
+
+    .seg button.active {
+      background: var(--accent);
+      color: var(--accent-contrast);
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+    }
+
+    .kpi-card {
+      padding: 13px 15px;
+      border-radius: var(--radius-m);
+      background: var(--surface);
+      border: var(--border-w) solid var(--hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .kpi-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .kpi-value {
+      font-family: var(--mono);
+      font-size: 22px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+
+    .kpi-sub {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .unknown-pill {
+      display: inline-flex;
+      align-items: center;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 99px;
+      background: var(--warn-soft);
+      color: var(--warn);
+      border: var(--border-w) solid var(--warn);
+    }
+
+    .usage-section {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .usage-section h2 {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .usage-table {
+      width: 100%;
+      border-collapse: collapse;
+      border: var(--border-w) solid var(--hairline);
+      border-radius: var(--radius-m);
+      overflow: hidden;
+      background: var(--panel-solid);
+      font-size: 12.5px;
+    }
+
+    .usage-table th,
+    .usage-table td {
+      padding: 9px 12px;
+      border-bottom: var(--border-w) solid var(--hairline);
+      text-align: left;
+    }
+
+    .usage-table th {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      background: var(--surface);
+    }
+
+    .usage-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .usage-table tbody tr:hover {
+      background: var(--row-hover);
+    }
+
+    .num {
+      text-align: right !important;
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .cost-cell {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 7px;
+    }
+
+    /* ======================================================================
+       New Session Modal
+       ====================================================================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: color-mix(in srgb, var(--bg) 76%, transparent);
+      backdrop-filter: blur(var(--blur));
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 460px;
+      background: var(--panel-solid);
+      border: var(--border-w) solid var(--pane-focus-border);
+      border-radius: var(--radius-l);
+      box-shadow: var(--shadow-pop);
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .modal-head h3 {
+      font-family: var(--mono);
+      font-size: 13px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .form-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .form-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .form-row label {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .form-row-inline {
+      display: flex;
+      gap: 7px;
+    }
+
+    .form-row-inline input {
+      flex: 1;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: var(--radius-s);
+      border: var(--border-w) solid var(--hairline-strong);
+      background: var(--input-bg);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
+    .form-cols {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      padding-top: 4px;
+    }
+
+    /* ---- Reduced motion ---- */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <!-- ====================================================================
+         Left Sidebar — Sessions, Attention States, Usage & Theme Switcher
+         ==================================================================== -->
+    <aside id="sidebar" aria-label="Sessions">
+      <div class="brand-bar">
+        <div class="brand">
+          <!-- Original geometric starship command bridge reticle mark -->
+          <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true">
+            <path d="M4 17.5C6.8 11.2 10.2 8 14 8C17.8 8 21.2 11.2 24 17.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+            <path d="M2.5 20.5H25.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity="0.65"></path>
+            <circle cx="14" cy="14" r="2.6" fill="currentColor"></circle>
+            <path d="M14 4V6.5M8 6.8L9.6 8.6M20 6.8L18.4 8.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path>
+          </svg>
+          <div class="brand-text">
+            <span class="wordmark">BRIDGE</span>
+            <span class="brand-sub">Command Deck</span>
+          </div>
+        </div>
+        <button id="btn-new-session" class="btn-new-session" type="button" title="New session">+ New</button>
+      </div>
+
+      <nav id="session-list" aria-label="Session list">
+        <!-- Group: Needs you -->
+        <section class="session-group">
+          <div class="group-header group-needs">
+            <span>Needs you</span>
+            <span class="group-count">1</span>
+          </div>
+          <button class="session-row in-pane" type="button" data-session="sample_repo" data-state="waiting">
+            <div class="session-row-top">
+              <div class="session-title-wrap">
+                <span class="state-icon" aria-hidden="true">!</span>
+                <span class="session-folder">sample_repo</span>
+              </div>
+              <span class="pane-tag">P2</span>
+            </div>
+            <div class="session-row-meta">
+              <span class="session-meta-left">
+                <span class="harness-pill agy">agy</span>
+                <span>gemini-4-neon</span>
+              </span>
+              <span class="state-badge">Needs you</span>
+            </div>
+          </button>
+        </section>
+
+        <!-- Group: Working -->
+        <section class="session-group">
+          <div class="group-header">
+            <span>Working</span>
+            <span class="group-count">1</span>
+          </div>
+          <button class="session-row in-pane" type="button" data-session="demoapp" data-state="working">
+            <div class="session-row-top">
+              <div class="session-title-wrap">
+                <span class="state-icon" aria-hidden="true"></span>
+                <span class="session-folder">demoapp</span>
+              </div>
+              <span class="pane-tag">P1</span>
+            </div>
+            <div class="session-row-meta">
+              <span class="session-meta-left">
+                <span class="harness-pill claude">claude</span>
+                <span>opus-4.6</span>
+              </span>
+              <span class="state-badge">Working</span>
+            </div>
+          </button>
+        </section>
+
+        <!-- Group: Done -->
+        <section class="session-group">
+          <div class="group-header">
+            <span>Done</span>
+            <span class="group-count">2</span>
+          </div>
+          <button id="row-unseen-done" class="session-row" type="button" data-session="beta-app" data-state="idle" data-unseen="true" title="Click to mark seen">
+            <div class="session-row-top">
+              <div class="session-title-wrap">
+                <span class="state-icon" aria-hidden="true"></span>
+                <span class="session-folder">beta-app</span>
+              </div>
+              <span class="state-badge">Done · New</span>
+            </div>
+            <div class="session-row-meta">
+              <span class="session-meta-left">
+                <span class="harness-pill claude">claude</span>
+                <span>sonnet-4.6</span>
+              </span>
+              <span>2m ago</span>
+            </div>
+          </button>
+
+          <button class="session-row" type="button" data-session="bridge" data-state="idle" data-unseen="false">
+            <div class="session-row-top">
+              <div class="session-title-wrap">
+                <span class="state-icon" aria-hidden="true"></span>
+                <span class="session-folder">bridge</span>
+              </div>
+              <span class="state-badge">Done</span>
+            </div>
+            <div class="session-row-meta">
+              <span class="session-meta-left">
+                <span class="harness-pill agy">agy</span>
+                <span>hydrogen-low</span>
+              </span>
+              <span>18m ago</span>
+            </div>
+          </button>
+        </section>
+
+        <!-- Group: Stopped -->
+        <section class="session-group">
+          <div class="group-header">
+            <span>Stopped</span>
+            <span class="group-count">2</span>
+          </div>
+          <div class="session-row" data-session="telemetry-cli" data-state="stopped" tabindex="0">
+            <div class="session-row-top">
+              <div class="session-title-wrap">
+                <span class="state-icon" aria-hidden="true"></span>
+                <span class="session-folder">telemetry-cli</span>
+              </div>
+              <button class="btn-resume-inline" type="button">Resume</button>
+            </div>
+            <div class="session-row-meta">
+              <span class="session-meta-left">
+                <span class="harness-pill claude">claude</span>
+                <span>sonnet-4.6</span>
+              </span>
+              <span>Stopped</span>
+            </div>
+          </div>
+
+          <div class="session-row" data-session="old-spike" data-state="failed" tabindex="0">
+            <div class="session-row-top">
+              <div class="session-title-wrap">
+                <span class="state-icon" aria-hidden="true"></span>
+                <span class="session-folder">old-spike</span>
+              </div>
+              <button class="btn-resume-inline" type="button">Resume</button>
+            </div>
+            <div class="session-row-meta">
+              <span class="session-meta-left">
+                <span class="harness-pill agy">agy</span>
+                <span>gemini-4-neon</span>
+              </span>
+              <span class="state-badge">Failed</span>
+            </div>
+          </div>
+        </section>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button id="btn-nav-usage" class="nav-btn" type="button">
+          <span>Usage</span>
+          <span class="nav-btn-meta">$4.82 · today</span>
+        </button>
+
+        <div class="sidebar-controls">
+          <label class="control-label" for="theme-select">Theme</label>
+          <select id="theme-select" aria-label="Theme">
+            <option value="bridge" selected>Bridge</option>
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+            <option value="paper">Paper</option>
+            <option value="hacker">Hacker</option>
+            <option value="colorblind">Colorblind</option>
+          </select>
+        </div>
+
+        <div class="kbd-hints">
+          <span><kbd>Ctrl</kbd>+<kbd>J</kbd> next alert</span>
+          <button id="btn-replay-done" class="replay-link" type="button">Replay done glow</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ====================================================================
+         Right Main Area — Side-by-Side Panes OR Usage View
+         ==================================================================== -->
+    <main id="main-area">
+      <!-- View 1: Split Panes Workspace -->
+      <div id="workspace-view">
+        <!-- ==================== PANE 1: Claude (Working, Diff, Plan Card, Slash Menu) ==================== -->
+        <section id="pane-1" class="pane focused" data-state="working" aria-label="Pane 1: demoapp">
+          <header class="pane-header">
+            <div class="pane-header-top">
+              <div class="pane-identity">
+                <span class="harness-pill claude">claude</span>
+                <span class="pane-folder">demoapp</span>
+                <span class="pane-path">E:\dev\demoapp</span>
+              </div>
+              <span class="pane-working-pill">Working</span>
+            </div>
+
+            <div class="pane-controls">
+              <div class="hdr-field">
+                <label for="p1-model">Model</label>
+                <select id="p1-model">
+                  <option selected>claude-opus-4-6</option>
+                  <option>claude-sonnet-4-6</option>
+                  <option>claude-haiku-4-5</option>
+                </select>
+              </div>
+              <div class="hdr-field" title="Effort is fixed when a Claude session opens">
+                <label for="p1-effort">Effort</label>
+                <select id="p1-effort" disabled title="Effort is fixed when a Claude session opens">
+                  <option selected>high</option>
+                  <option>medium</option>
+                  <option>low</option>
+                </select>
+              </div>
+              <div class="hdr-field">
+                <label for="p1-mode">Mode</label>
+                <select id="p1-mode">
+                  <option selected>auto</option>
+                  <option>default</option>
+                  <option>acceptEdits</option>
+                  <option>plan</option>
+                </select>
+              </div>
+              <div class="context-meter" title="Context window usage: 124,200 / 200,000 tokens (62%)">
+                <div class="meter-track"><div class="meter-fill" style="width: 62%;"></div></div>
+                <span>62% · 124k/200k</span>
+              </div>
+            </div>
+          </header>
+
+          <div class="chat-scroll">
+            <div class="history-divider">Context compacted</div>
+
+            <div class="msg-user">
+              <div class="msg-user-line">
+                <span class="prompt-chevron">&gt;</span>
+                <span>Fix the DVR seek bug where scrubbing past the live edge stalls playback. Check the attached frame trace too.</span>
+              </div>
+              <div class="msg-attachments">
+                <span class="attach-chip"><span class="attach-thumb"></span>seek-stall.png</span>
+                <span class="attach-chip">dvr_trace.log</span>
+              </div>
+            </div>
+
+            <details class="thinking-block">
+              <summary>Thinking · 1.8s</summary>
+              <div class="thinking-body">
+                In <code>player.py</code>, <code>seek_to()</code> clamps against <code>self.duration</code>, which is stale when the DVR ring buffer advances. Clamping against <code>self.live_edge()</code> and resetting the decoder stall timer should prevent the hang.
+              </div>
+            </details>
+
+            <div class="msg-assistant">
+              <p>Found the stall in <code>player.py</code>: <code>seek_to()</code> clamps to the cached <code>duration</code> instead of the active DVR live edge, leaving the demuxer waiting on a PTS that hasn't arrived yet.</p>
+            </div>
+
+            <!-- Read tool call -->
+            <details class="tool-row">
+              <summary>
+                <span class="tool-dot done"></span>
+                <span class="tool-name">Read</span>
+                <span class="tool-target">demoapp/player.py (lines 130–185)</span>
+                <span class="tool-stats">56 lines</span>
+              </summary>
+              <div class="tool-output">142  def seek_to(self, target_sec: float) -&gt; float:
+143      clamped = max(0.0, min(target_sec, self.duration))
+144      self._demuxer.seek(clamped)
+145      return clamped</div>
+            </details>
+
+            <!-- Nested subagent tool activity -->
+            <details class="tool-row nested">
+              <summary>
+                <span class="tool-dot done"></span>
+                <span class="tool-name">Grep</span>
+                <span class="tool-target">"seek_to(" across tests/</span>
+                <span class="tool-stats">3 matches</span>
+              </summary>
+              <div class="tool-output">tests/test_player.py:44:  assert p.seek_to(12.5) == 12.5
+tests/test_player.py:89:  assert p.seek_to(-3.0) == 0.0
+tests/test_dvr.py:21:     p.seek_to(p.duration + 5.0)</div>
+            </details>
+
+            <!-- Edit tool call with unified diff -->
+            <details class="tool-row" open>
+              <summary>
+                <span class="tool-dot done"></span>
+                <span class="tool-name">Edit</span>
+                <span class="tool-target">demoapp/player.py</span>
+                <span class="tool-stats"><span class="stat-add">+4</span> <span class="stat-del">-2</span></span>
+              </summary>
+              <div class="diff-block">
+                <div class="diff-hunk">@@ -141,6 +141,8 @@ class DvrPlayer:</div>
+                <div class="diff-line ctx"><span class="diff-ln">141</span><span class="diff-ln">141</span><span class="diff-sign"> </span><span>    def seek_to(self, target_sec: float) -&gt; float:</span></div>
+                <div class="diff-line del"><span class="diff-ln">142</span><span class="diff-ln"></span><span class="diff-sign">-</span><span>        clamped = max(0.0, min(target_sec, self.duration))</span></div>
+                <div class="diff-line del"><span class="diff-ln">143</span><span class="diff-ln"></span><span class="diff-sign">-</span><span>        self._demuxer.seek(clamped)</span></div>
+                <div class="diff-line add"><span class="diff-ln"></span><span class="diff-ln">142</span><span class="diff-sign">+</span><span>        upper = self.live_edge() if self.is_live else self.duration</span></div>
+                <div class="diff-line add"><span class="diff-ln"></span><span class="diff-ln">143</span><span class="diff-sign">+</span><span>        clamped = max(self.buffer_start(), min(target_sec, upper))</span></div>
+                <div class="diff-line add"><span class="diff-ln"></span><span class="diff-ln">144</span><span class="diff-sign">+</span><span>        self._demuxer.flush_and_seek(clamped)</span></div>
+                <div class="diff-line add"><span class="diff-ln"></span><span class="diff-ln">145</span><span class="diff-sign">+</span><span>        self._stall_watchdog.reset()</span></div>
+                <div class="diff-line ctx"><span class="diff-ln">144</span><span class="diff-ln">146</span><span class="diff-sign"> </span><span>        return clamped</span></div>
+              </div>
+            </details>
+
+            <!-- Plan approval card -->
+            <article class="req-card kind-plan" data-card="plan">
+              <div class="req-card-head">
+                <span>Plan approval</span>
+                <span class="req-head-badges">
+                  <span class="card-chip msg-note">ExitPlanMode</span>
+                </span>
+              </div>
+              <div class="req-card-body">
+                <div class="plan-preview">
+                  <h4>Follow-up DVR Seek Verification Plan</h4>
+                  <ol>
+                    <li>Add boundary tests for live-edge and pre-buffer seeks in <code>tests/test_dvr.py</code>.</li>
+                    <li>Verify stall watchdog resets on rapid scrub bursts.</li>
+                    <li>Run <code>uv run pytest tests/test_dvr.py -q</code> and report results.</li>
+                  </ol>
+                </div>
+                <div class="req-actions">
+                  <button class="btn btn-allow" type="button" data-resolve="Plan approved">Approve</button>
+                  <input class="card-input" type="text" placeholder="Optional rejection note (Claude)…">
+                  <button class="btn btn-danger" type="button" data-resolve="Plan rejected">Reject</button>
+                </div>
+              </div>
+            </article>
+
+            <!-- Queued message bubble -->
+            <div class="queued-bubble">
+              <div class="queued-text">
+                <span class="queued-label">Queued</span>
+                <span>Also add a regression test for negative scrub offsets.</span>
+              </div>
+              <div class="queued-actions">
+                <button class="btn" type="button">Send now</button>
+                <button class="btn btn-ghost" type="button">Discard</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Composer with open Slash-Command Menu -->
+          <div class="composer-wrap">
+            <div id="slash-menu" class="slash-menu" role="listbox" aria-label="Slash commands">
+              <div class="slash-menu-head">
+                <span>Slash commands · claude</span>
+                <span>Esc to close</span>
+              </div>
+              <div class="slash-menu-list" id="slash-menu-list">
+                <button class="slash-item active" type="button" data-cmd="/compact">
+                  <span class="slash-cmd">/compact <span class="slash-hint">[focus]</span></span>
+                  <span class="slash-desc">Compact conversation history while keeping context</span>
+                </button>
+                <button class="slash-item" type="button" data-cmd="/clear">
+                  <span class="slash-cmd">/clear</span>
+                  <span class="slash-desc">Clear harness history and start a fresh turn divider</span>
+                </button>
+                <button class="slash-item" type="button" data-cmd="/context">
+                  <span class="slash-cmd">/context</span>
+                  <span class="slash-desc">Show token breakdown across prompt, tools and memory</span>
+                </button>
+                <button class="slash-item" type="button" data-cmd="/model">
+                  <span class="slash-cmd">/model <span class="slash-hint">&lt;name&gt;</span></span>
+                  <span class="slash-desc">Switch active model mid-session</span>
+                </button>
+                <button class="slash-item" type="button" data-cmd="/agy-workers:status">
+                  <span class="slash-cmd">/agy-workers:status</span>
+                  <span class="slash-desc">Inspect running background agy workers</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="composer-toolbar">
+              <div class="composer-tools-left">
+                <button id="btn-slash-toggle" class="tool-chip-btn active" type="button">/ commands</button>
+                <button class="tool-chip-btn" type="button">Img</button>
+                <button class="tool-chip-btn" type="button">File</button>
+              </div>
+              <span class="composer-hint">Enter queues while working · Shift+Enter newline</span>
+            </div>
+            <div class="composer-input-row">
+              <span class="composer-prompt">&gt;</span>
+              <textarea id="p1-input" class="composer-textarea" rows="1" placeholder="Message demoapp…">/</textarea>
+              <button class="btn btn-danger" type="button">Interrupt</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Resizable splitter -->
+        <div id="pane-splitter" class="pane-splitter" role="separator" aria-orientation="vertical" aria-label="Resize panes" tabindex="0"></div>
+
+        <!-- ==================== PANE 2: agy (NEEDS YOU, Permission Card, Question Card) ==================== -->
+        <section id="pane-2" class="pane" data-state="waiting" aria-label="Pane 2: sample_repo">
+          <header class="pane-header">
+            <div class="pane-header-top">
+              <div class="pane-identity">
+                <span class="harness-pill agy">agy</span>
+                <span class="pane-folder">sample_repo</span>
+                <span class="pane-path">E:\dev\sample_repo</span>
+              </div>
+              <span class="pane-alert-pill">! Needs you</span>
+            </div>
+
+            <div class="pane-controls">
+              <div class="hdr-field">
+                <label for="p2-model">Model</label>
+                <select id="p2-model">
+                  <option selected>gemini-4-neon</option>
+                  <option>gemini-4-hydrogen</option>
+                </select>
+              </div>
+              <div class="hdr-field">
+                <label for="p2-effort">Effort</label>
+                <select id="p2-effort">
+                  <option selected>high</option>
+                  <option>medium</option>
+                  <option>low</option>
+                </select>
+              </div>
+              <div class="hdr-field">
+                <label for="p2-mode">Mode</label>
+                <select id="p2-mode">
+                  <option selected>default</option>
+                  <option>accept-edits</option>
+                  <option>plan</option>
+                </select>
+              </div>
+              <div class="hdr-field">
+                <label for="p2-approval">Approval</label>
+                <select id="p2-approval">
+                  <option selected>Auto</option>
+                  <option>Ask everything</option>
+                </select>
+              </div>
+              <div class="context-meter" title="Context window usage: 340,000 / 1,000,000 tokens (34%)">
+                <div class="meter-track"><div class="meter-fill" style="width: 34%;"></div></div>
+                <span>34% · 340k/1M</span>
+              </div>
+            </div>
+          </header>
+
+          <div class="chat-scroll">
+            <div class="msg-user">
+              <div class="msg-user-line">
+                <span class="prompt-chevron">&gt;</span>
+                <span>Run the test suite, review the diff on fix/seek, and push if green.</span>
+              </div>
+            </div>
+
+            <!-- Auto-allowed tool call -->
+            <details class="tool-row">
+              <summary>
+                <span class="tool-dot done"></span>
+                <span class="tool-name">Run</span>
+                <span class="tool-target">uv run pytest -q</span>
+                <span class="auto-allowed-tag">auto-allowed: unsandboxed list</span>
+              </summary>
+              <div class="tool-output">.......................................... [100%]
+42 passed in 1.43s</div>
+            </details>
+
+            <div class="msg-assistant">
+              <p>All 42 tests pass and the diff is clean across 2 files. Ready to push <code>fix/seek</code> to <code>origin</code>.</p>
+            </div>
+
+            <!-- Permission card (agy outside sandbox) -->
+            <article class="req-card kind-permission" data-card="permission">
+              <div class="req-card-head">
+                <span>Permission needed</span>
+                <span class="req-head-badges">
+                  <span class="card-chip sandbox-warn">Outside sandbox</span>
+                  <span class="card-chip msg-note">ask: git push</span>
+                </span>
+              </div>
+              <div class="req-card-body">
+                <div class="perm-command">git push origin fix/seek</div>
+                <div class="perm-meta">Rule matched: <code>git push</code> always asks the operator.</div>
+                <div class="req-actions">
+                  <button class="btn btn-needs" type="button" data-resolve="Allowed once">Allow</button>
+                  <button class="btn" type="button" data-resolve="Allowed &amp; added to unsandboxed list">Allow &amp; add to my list</button>
+                  <button class="btn btn-danger" type="button" data-resolve="Denied by operator">Deny</button>
+                </div>
+              </div>
+            </article>
+
+            <!-- Multiple-choice question card (agy answered by message) -->
+            <article class="req-card kind-question" data-card="question">
+              <div class="req-card-head">
+                <span>Question</span>
+                <span class="req-head-badges">
+                  <span class="card-chip msg-note">Answered by message</span>
+                </span>
+              </div>
+              <div class="req-card-body">
+                <div class="question-prompt">Which branch should receive the follow-up telemetry refactor?</div>
+                <div class="question-options">
+                  <button class="q-opt selected" type="button">
+                    <span class="q-opt-key">1</span>
+                    <div>
+                      <div class="q-opt-label">New branch from main (Recommended)</div>
+                      <div class="q-opt-desc">Keeps fix/seek small and easy to bisect.</div>
+                    </div>
+                  </button>
+                  <button class="q-opt" type="button">
+                    <span class="q-opt-key">2</span>
+                    <div>
+                      <div class="q-opt-label">Stack on top of fix/seek</div>
+                      <div class="q-opt-desc">Reuses the new seek metrics right away.</div>
+                    </div>
+                  </button>
+                </div>
+                <div class="req-actions">
+                  <input class="card-input" type="text" placeholder="Or type a custom answer…">
+                  <button class="btn btn-primary" type="button" data-resolve="Answer sent as message">Send answer</button>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <div class="composer-wrap">
+            <div class="composer-toolbar">
+              <div class="composer-tools-left">
+                <button class="tool-chip-btn" type="button">/ commands</button>
+                <button class="tool-chip-btn" type="button">Img</button>
+                <button class="tool-chip-btn" type="button">File</button>
+              </div>
+              <span class="composer-hint warn">Answer the open permission request first</span>
+            </div>
+            <div class="composer-input-row">
+              <span class="composer-prompt">&gt;</span>
+              <textarea class="composer-textarea" rows="1" placeholder="Message sample_repo…"></textarea>
+              <button class="btn btn-primary" type="button">Send</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- View 2: Usage Page -->
+      <section id="usage-view" hidden aria-label="Usage">
+        <div class="usage-header">
+          <div class="usage-title-group">
+            <h1>Usage &amp; Spend</h1>
+            <p class="usage-subtitle">Sessions run in Bridge. Claude dollars are reported; agy dollars are list-price estimates. Unknown-cost turns are never folded into zero.</p>
+          </div>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <div class="seg" role="group" aria-label="Date range">
+              <button type="button" class="active" data-range="today">Today</button>
+              <button type="button" data-range="7d">7 Days</button>
+              <button type="button" data-range="30d">30 Days</button>
+            </div>
+            <button id="btn-back-workspace" class="btn" type="button">Back to Panes</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Known Spend</span>
+            <span class="kpi-value" id="kpi-spend">$4.82</span>
+            <span class="kpi-sub"><span class="unknown-pill" id="kpi-unknown">+3 turns unknown cost</span></span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Turns Recorded</span>
+            <span class="kpi-value" id="kpi-turns">38</span>
+            <span class="kpi-sub" id="kpi-split">22 Claude · 16 agy</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Input / Cached</span>
+            <span class="kpi-value" id="kpi-input">1.94M</span>
+            <span class="kpi-sub" id="kpi-cache">1.48M cache reads</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Output + Thinking</span>
+            <span class="kpi-value" id="kpi-output">164k</span>
+            <span class="kpi-sub" id="kpi-think">58k thinking tokens</span>
+          </div>
+        </div>
+
+        <div class="usage-section">
+          <h2>By Harness</h2>
+          <table class="usage-table">
+            <thead>
+              <tr>
+                <th>Harness</th>
+                <th class="num">Turns</th>
+                <th class="num">Input</th>
+                <th class="num">Cache Read</th>
+                <th class="num">Output</th>
+                <th class="num">Thinking</th>
+                <th class="num">Dollars</th>
+              </tr>
+            </thead>
+            <tbody id="usage-by-harness"></tbody>
+          </table>
+        </div>
+
+        <div class="usage-section">
+          <h2>By Model</h2>
+          <table class="usage-table">
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th class="num">Turns</th>
+                <th class="num">Input</th>
+                <th class="num">Cache Read</th>
+                <th class="num">Output</th>
+                <th class="num">Thinking</th>
+                <th class="num">Dollars</th>
+              </tr>
+            </thead>
+            <tbody id="usage-by-model"></tbody>
+          </table>
+        </div>
+
+        <div class="usage-section">
+          <h2>By Folder</h2>
+          <table class="usage-table">
+            <thead>
+              <tr>
+                <th>Folder</th>
+                <th class="num">Turns</th>
+                <th class="num">Input</th>
+                <th class="num">Cache Read</th>
+                <th class="num">Output</th>
+                <th class="num">Thinking</th>
+                <th class="num">Dollars</th>
+              </tr>
+            </thead>
+            <tbody id="usage-by-folder"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Mock New Session Dialog -->
+  <div id="new-session-modal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="new-session-title">
+      <div class="modal-head">
+        <h3 id="new-session-title">New Session</h3>
+        <button id="btn-modal-close" class="btn btn-ghost" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="form-grid">
+        <div class="form-row">
+          <label for="ns-folder">Folder</label>
+          <div class="form-row-inline">
+            <input id="ns-folder" type="text" value="E:\dev\bridge">
+            <button class="btn" type="button">Browse…</button>
+          </div>
+        </div>
+        <div class="form-cols">
+          <div class="form-row">
+            <label for="ns-harness">Harness</label>
+            <select id="ns-harness">
+              <option value="claude" selected>Claude Code</option>
+              <option value="agy">Antigravity (agy)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="ns-model">Model</label>
+            <select id="ns-model">
+              <option>claude-opus-4-6</option>
+              <option>claude-sonnet-4-6</option>
+              <option>gemini-4-neon</option>
+              <option>gemini-4-hydrogen</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-cols">
+          <div class="form-row">
+            <label for="ns-effort">Effort</label>
+            <select id="ns-effort">
+              <option>high</option>
+              <option>medium</option>
+              <option>low</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="ns-mode">Mode</label>
+            <select id="ns-mode">
+              <option selected>auto</option>
+              <option>default</option>
+              <option>acceptEdits</option>
+              <option>plan</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" type="button">Refresh options</button>
+        <button id="btn-modal-cancel" class="btn" type="button">Cancel</button>
+        <button id="btn-modal-create" class="btn btn-primary" type="button">Start session</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="mock.js"></script>
+</body>
+</html>

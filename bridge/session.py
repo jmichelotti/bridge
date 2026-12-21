@@ -1,0 +1,697 @@
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+import math
+import time
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from bridge.adapter import Adapter, AdapterSession
+from bridge.eventlog import EventLog
+from bridge.events import Event
+from bridge.requests import RequestBook, StaleAnswer, input_hash, request_payload
+from bridge.rules import Rules, decide
+
+
+class Refused(Exception):
+    """Operator-visible refusal message."""
+
+
+def _valid_ts(val: Any) -> float | None:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return None
+    f = float(val)
+    return f if (math.isfinite(f) and f > 0.0) else None
+
+
+def is_activity_record(record: dict[str, Any]) -> bool:
+    """Return True when a log record represents real session activity.
+
+    Excludes shutdown/crash-recovery stop markers, lost-request cleanup, and
+    title updates (manual renames or restart backfills) so housekeeping events
+    never scramble chronological timeline order.
+    """
+    kind = record.get("kind")
+    data = record.get("data") if isinstance(record.get("data"), dict) else {}
+    if kind == "title":
+        return False
+    if kind == "state" and data.get("state") == "stopped":
+        return False
+    if kind == "request_closed" and data.get("outcome") == "lost":
+        return False
+    return True
+
+
+def derive_session_timestamps(
+    records: list[dict[str, Any]],
+    raw_meta: dict[str, Any] | None = None,
+    meta_path: Path | None = None,
+) -> tuple[float | None, float | None]:
+    first_ts: float | None = None
+    last_activity_ts: float | None = None
+    last_any_ts: float | None = None
+
+    for rec in records:
+        ts = _valid_ts(rec.get("ts"))
+        if ts is None:
+            continue
+        if first_ts is None:
+            first_ts = ts
+        last_any_ts = ts
+        if is_activity_record(rec):
+            if last_activity_ts is None or ts > last_activity_ts:
+                last_activity_ts = ts
+
+    raw_created = _valid_ts(raw_meta.get("created_at") if isinstance(raw_meta, dict) else None)
+    raw_last = _valid_ts(raw_meta.get("last_active_at") if isinstance(raw_meta, dict) else None)
+
+    created_at = first_ts if first_ts is not None else raw_created
+    last_active_at = last_activity_ts if last_activity_ts is not None else raw_last
+    if last_active_at is None:
+        last_active_at = last_any_ts if last_any_ts is not None else created_at
+
+    if (created_at is None or last_active_at is None) and meta_path is not None:
+        try:
+            mtime = _valid_ts(meta_path.stat().st_mtime)
+        except OSError:
+            mtime = None
+        if mtime is not None:
+            if created_at is None:
+                created_at = mtime
+            if last_active_at is None:
+                last_active_at = mtime
+
+    return created_at, last_active_at
+
+
+class Session:
+    def __init__(
+        self,
+        *,
+        session_id: str,
+        folder: Path,
+        harness: str,
+        adapter: Adapter | None,
+        log: EventLog,
+        meta_path: Path,
+        app_dir: Path,
+        get_rules: Callable[[], Rules],
+        on_turn: Callable[[Session, dict[str, Any]], None],
+        on_change: Callable[[], None],
+        on_needs_you: Callable[[Session], None],
+        on_options: Callable[[str, list[dict[str, Any]]], None],
+        incarnation: int = 1,
+        state: str = "starting",
+        approval: str = "auto",
+        options: dict[str, str] | None = None,
+        title: str | None = None,
+        title_custom: bool = False,
+        harness_session_id: str | None = None,
+        parent_session_id: str | None = None,
+        started_by_tool_id: str | None = None,
+        blueprint: dict[str, Any] | None = None,
+        created_at: float | None = None,
+        last_active_at: float | None = None,
+        on_turn_done: Callable[[Session], None] | None = None,
+        on_activity: Callable[[Session, dict[str, Any] | None], None] | None = None,
+    ) -> None:
+        self.session_id = session_id
+        self.folder = Path(folder)
+        self.harness = harness
+        self._adapter = adapter
+        self.log = log
+        self._meta_path = Path(meta_path)
+        self._app_dir = Path(app_dir)
+        self._get_rules = get_rules
+        self._on_turn = on_turn
+        self._on_change = on_change
+        self._on_needs_you = on_needs_you
+        self._on_options = on_options
+        self._on_turn_done = on_turn_done
+        self._on_activity = on_activity
+
+        self.incarnation = incarnation
+        self.state = state
+        self.approval = approval
+        self.options: dict[str, str] = dict(options or {})
+        self.title = title if title is not None else (self.folder.name or str(self.folder))
+        self.title_custom = bool(title_custom)
+        self.harness_session_id = harness_session_id
+        self.parent_session_id = parent_session_id
+        self.started_by_tool_id = started_by_tool_id
+        self.blueprint: dict[str, Any] | None = (
+            copy.deepcopy(blueprint) if isinstance(blueprint, dict) else None
+        )
+        self.created_at: float | None = _valid_ts(created_at)
+        self.last_active_at: float | None = _valid_ts(last_active_at)
+        self.unseen_done = False
+
+        self._adapter_session: AdapterSession | None = None
+        self._closing_tasks: set[asyncio.Task[None]] = set()
+        self._requests = RequestBook()
+        self._queued_blocks: list[dict[str, Any]] | None = None
+        self._current_turn_id: str | None = None
+        self._send_queued_after_interrupt_turn_id: str | None = None
+        self._activity: dict[str, Any] | None = None
+        self._last_activity_push: float = 0.0
+
+    @property
+    def activity(self) -> dict[str, Any] | None:
+        return dict(self._activity) if isinstance(self._activity, dict) else None
+
+    def _emit_activity(self, activity: dict[str, Any] | None) -> None:
+        if activity is None:
+            if self._activity is None:
+                return
+            self._activity = None
+            self._last_activity_push = 0.0
+            if self._on_activity is not None:
+                self._on_activity(self, None)
+            return
+
+        if self.state not in {"working", "starting"}:
+            return
+
+        now_mono = time.monotonic()
+        prev = self._activity
+        if (
+            prev is not None
+            and prev.get("kind") == activity.get("kind")
+            and prev.get("tool_use_id") == activity.get("tool_use_id")
+            and prev.get("status") == activity.get("status")
+            and prev.get("description") == activity.get("description")
+            and (now_mono - self._last_activity_push) < 0.4
+        ):
+            return
+
+        payload = dict(activity)
+        self._activity = payload
+        self._last_activity_push = now_mono
+        if self._on_activity is not None:
+            self._on_activity(self, dict(payload))
+
+    def _append(self, event: Event) -> dict[str, Any]:
+        record = self.log.append(event)
+        ts = _valid_ts(record.get("ts"))
+        if ts is not None:
+            if self.created_at is None:
+                self.created_at = ts
+            if is_activity_record(record):
+                if self.last_active_at is None or ts > self.last_active_at:
+                    self.last_active_at = ts
+        return record
+
+    def _save_meta(self) -> None:
+        self._meta_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "session_id": self.session_id,
+            "folder": str(self.folder),
+            "harness": self.harness,
+            "harness_session_id": self.harness_session_id,
+            "options": self.options,
+            "approval": self.approval,
+            "title": self.title,
+            "title_custom": self.title_custom,
+            "incarnation": self.incarnation,
+            "parent_session_id": self.parent_session_id,
+            "started_by_tool_id": self.started_by_tool_id,
+            "blueprint": self.blueprint,
+            "created_at": self.created_at,
+            "last_active_at": self.last_active_at,
+        }
+        self._meta_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+    def rename(self, title: str) -> str:
+        cleaned = str(title).strip() if title is not None else ""
+        if not cleaned:
+            raise Refused("Session title cannot be empty.")
+        self.title = cleaned
+        self.title_custom = True
+        self._save_meta()
+        self._append(Event("title", {"title": cleaned}))
+        self._on_change()
+        return cleaned
+
+    def apply_auto_title(
+        self, title: str, *, turn_id: str | None = None, notify: bool = True
+    ) -> bool:
+        if self.title_custom:
+            return False
+        cleaned = " ".join(str(title or "").split())
+        if not cleaned or cleaned == self.title:
+            return False
+        self.title = cleaned
+        self._save_meta()
+        self._append(Event("title", {"title": cleaned}, turn_id=turn_id))
+        if notify:
+            self._on_change()
+        return True
+
+    def _check_incarnation(self, incarnation: int) -> None:
+        if incarnation != self.incarnation:
+            raise Refused("This session was restarted. Refreshing.")
+
+    def _check_live(self) -> AdapterSession:
+        if self._adapter_session is None or self.state in {"stopped", "failed", "starting"}:
+            raise Refused("This session is not running.")
+        return self._adapter_session
+
+    def _has_blocking_request(self) -> bool:
+        return any(r.answer_by == "request" for r in self._requests.open_requests())
+
+    def _has_message_request(self) -> bool:
+        return any(r.answer_by == "message" for r in self._requests.open_requests())
+
+    def _set_state(self, new_state: str, *, force_log: bool = False) -> None:
+        prev = self.state
+        if new_state == prev and not force_log:
+            return
+        self.state = new_state
+        self._append(
+            Event("state", {"state": new_state, "incarnation": self.incarnation})
+        )
+        if new_state not in {"working", "starting"}:
+            self._emit_activity(None)
+        if new_state == "idle" and prev in {"working", "waiting"}:
+            self.unseen_done = True
+        if new_state == "waiting" and prev != "waiting":
+            self._on_needs_you(self)
+        self._on_change()
+
+    async def start(
+        self, options: dict[str, str], resume_id: str | None
+    ) -> None:
+        if self._adapter is None:
+            raise Refused(f"Harness '{self.harness}' is not available.")
+        self._requests = RequestBook()
+        self._current_turn_id = None
+        self._send_queued_after_interrupt_turn_id = None
+        self.options.update(options)
+        self._set_state("starting", force_log=True)
+        self._save_meta()
+        inc = self.incarnation
+
+        async def _emit_for_incarnation(event: Event) -> None:
+            if self.incarnation != inc:
+                return
+            await self._on_adapter_event(event)
+
+        def _activity_for_incarnation(payload: dict[str, Any] | None) -> None:
+            if self.incarnation != inc:
+                return
+            self._emit_activity(payload)
+
+        try:
+            adapter_session = await self._adapter.open(
+                self.folder, dict(self.options), resume_id, _emit_for_incarnation
+            )
+        except Exception as exc:
+            self._append(Event("error", {"message": str(exc)}))
+            self._set_state("failed")
+            self._save_meta()
+            raise Refused(str(exc)) from exc
+
+        set_activity = getattr(adapter_session, "set_activity_callback", None)
+        if callable(set_activity):
+            set_activity(_activity_for_incarnation)
+
+        self._adapter_session = adapter_session
+        self.harness_session_id = adapter_session.harness_session_id
+        self._save_meta()
+        self._set_state("idle")
+
+    async def _on_adapter_event(self, event: Event) -> None:
+        if event.replayed:
+            return
+
+        if event.kind == "request_opened":
+            await self._handle_request_opened(event)
+            return
+
+        if event.kind == "state":
+            requested = str(event.data.get("state") or "")
+            if (
+                requested == "working"
+                and self.state == "idle"
+                and self._current_turn_id is None
+                and event.turn_id
+            ):
+                self._current_turn_id = event.turn_id
+                self.unseen_done = False
+                self._set_state("working")
+            return
+
+        if event.kind == "title":
+            self.apply_auto_title(
+                str(event.data.get("title") or ""), turn_id=event.turn_id
+            )
+            return
+
+        record = self._append(event)
+
+        if event.kind == "request_closed":
+            req_id = str(event.data.get("request_id", ""))
+            self._requests.close(req_id)
+            if self.state == "waiting" and not self._has_blocking_request():
+                self._set_state("working" if self._current_turn_id is not None else "idle")
+            return
+
+        if event.kind == "options":
+            opts_list = event.data.get("options", [])
+            if isinstance(opts_list, list):
+                for item in opts_list:
+                    if isinstance(item, dict) and "name" in item and "value" in item:
+                        self.options[str(item["name"])] = str(item["value"])
+                self._save_meta()
+                self._on_options(self.harness, opts_list)
+                self._on_change()
+            return
+
+        if event.kind == "usage":
+            self._on_turn(self, record["data"])
+            return
+
+        if event.kind == "turn_done":
+            await self._handle_turn_done(event)
+            return
+
+    async def _handle_request_opened(self, event: Event) -> None:
+        payload = request_payload(event.data)
+        h = input_hash(payload)
+        completed = dict(event.data)
+        completed["input_hash"] = h
+        self._append(
+            Event(
+                "request_opened",
+                completed,
+                turn_id=event.turn_id,
+                parent_id=event.parent_id,
+            )
+        )
+
+        req_id = str(completed["request_id"])
+        kind = str(completed["kind"])
+        answer_by = str(completed.get("answer_by", "request"))
+
+        if (
+            kind == "permission"
+            and self._adapter is not None
+            and self._adapter.capabilities().app_rules
+            and self.approval == "auto"
+        ):
+            rules = self._get_rules()
+            decision = decide(
+                completed.get("tool") or {},
+                bool(completed.get("outside_sandbox", False)),
+                self.folder,
+                [Path(d) for d in rules.write_dirs],
+                rules,
+                self._app_dir,
+            )
+            if decision.allow:
+                self._append(
+                    Event(
+                        "request_closed",
+                        {
+                            "request_id": req_id,
+                            "outcome": "allowed",
+                            "by": "auto",
+                            "rule": decision.rule,
+                        },
+                        turn_id=event.turn_id,
+                        parent_id=event.parent_id,
+                    )
+                )
+                if answer_by == "request" and self._adapter_session is not None:
+                    await self._adapter_session.answer(
+                        req_id, {"allow": True, "note": None}
+                    )
+                return
+
+        self._requests.open(req_id, kind, answer_by, payload)
+        if answer_by == "request":
+            self._set_state("waiting")
+
+    def _sync_harness_session_id(self) -> None:
+        if (
+            self._adapter_session is not None
+            and self._adapter_session.harness_session_id
+            and self._adapter_session.harness_session_id != self.harness_session_id
+        ):
+            self.harness_session_id = self._adapter_session.harness_session_id
+            self._save_meta()
+
+    async def _handle_turn_done(self, event: Event) -> None:
+        self._sync_harness_session_id()
+        if event.turn_id != self._current_turn_id:
+            return
+        self._current_turn_id = None
+        self._emit_activity(None)
+        auto_send_after_interrupt = (
+            self._send_queued_after_interrupt_turn_id is not None
+            and self._send_queued_after_interrupt_turn_id == event.turn_id
+        )
+        self._send_queued_after_interrupt_turn_id = None
+        if self._on_turn_done is not None:
+            self._on_turn_done(self)
+        ended = str(event.data.get("ended", "normal"))
+
+        if ended == "normal":
+            if not self._has_message_request() and self._queued_blocks is not None:
+                queued = self._queued_blocks
+                self._queued_blocks = None
+                self._append(Event("unqueued", {"reason": "sent"}))
+                await self._dispatch_send(queued)
+                return
+            if self._has_message_request():
+                self._set_state("waiting")
+            else:
+                self._set_state("idle")
+            return
+
+        # interrupted or failed: close every remaining request as lost
+        for req in self._requests.close_all():
+            self._append(
+                Event(
+                    "request_closed",
+                    {"request_id": req.request_id, "outcome": "lost", "by": "auto"},
+                    turn_id=event.turn_id,
+                )
+            )
+        if ended == "interrupted":
+            if (
+                auto_send_after_interrupt
+                and self._queued_blocks is not None
+                and not self._has_blocking_request()
+            ):
+                queued = self._queued_blocks
+                self._queued_blocks = None
+                self._append(Event("unqueued", {"reason": "sent"}))
+                await self._dispatch_send(queued)
+                return
+            self._set_state("idle")
+        else:
+            old_adapter = self._adapter_session
+            self._adapter_session = None
+            self._set_state("failed")
+            if old_adapter is not None:
+                task = asyncio.create_task(self._close_adapter_quietly(old_adapter))
+                self._closing_tasks.add(task)
+                task.add_done_callback(self._closing_tasks.discard)
+
+    async def _close_adapter_quietly(self, adapter_session: AdapterSession) -> None:
+        try:
+            await adapter_session.close()
+        except Exception:
+            pass
+
+    async def _dispatch_send(self, blocks: list[dict[str, Any]]) -> None:
+        adapter_session = self._adapter_session
+        if adapter_session is None:
+            self._append(Event("error", {"message": "Session is not running."}))
+            self._set_state("failed")
+            return
+
+        prev_state = self.state
+        self._emit_activity(None)
+        turn_id = f"turn-{uuid.uuid4().hex[:10]}"
+        self._current_turn_id = turn_id
+        self._append(Event("user_message", {"blocks": blocks}, turn_id=turn_id))
+        self._set_state("working")
+        try:
+            await adapter_session.send(blocks, turn_id)
+        except Exception as exc:
+            self._current_turn_id = None
+            self._append(Event("error", {"message": str(exc)}, turn_id=turn_id))
+            self._set_state(prev_state if prev_state != "working" else "idle")
+
+    async def send(self, incarnation: int, blocks: list[dict[str, Any]]) -> None:
+        self._check_incarnation(incarnation)
+        self._check_live()
+
+        if self._has_blocking_request():
+            raise Refused("Answer the request first.")
+
+        if self.state == "working":
+            if self._queued_blocks is not None:
+                self._append(Event("unqueued", {"reason": "discarded"}))
+            self._queued_blocks = blocks
+            self._append(Event("queued", {"blocks": blocks}))
+            self._on_change()
+            return
+
+        # Close any open message-answered requests before sending
+        for req in list(self._requests.open_requests()):
+            if req.answer_by == "message":
+                self._requests.close(req.request_id)
+                self._append(
+                    Event(
+                        "request_closed",
+                        {
+                            "request_id": req.request_id,
+                            "outcome": "answered",
+                            "by": "operator",
+                        },
+                    )
+                )
+
+        await self._dispatch_send(blocks)
+
+    async def answer(
+        self,
+        incarnation: int,
+        request_id: str,
+        input_hash: str,
+        answer: dict[str, Any],
+    ) -> None:
+        self._check_incarnation(incarnation)
+        adapter_session = self._check_live()
+
+        try:
+            req = self._requests.take(request_id, input_hash)
+        except StaleAnswer as exc:
+            raise Refused("That request is no longer open.") from exc
+
+        if req.answer_by == "request":
+            await adapter_session.answer(request_id, answer)
+
+        if req.kind == "permission":
+            outcome = "allowed" if answer.get("allow") else "denied"
+            note = answer.get("note")
+        elif req.kind == "plan":
+            outcome = "approved" if answer.get("approve") else "rejected"
+            note = answer.get("note")
+        else:
+            outcome = "answered"
+            note = None
+
+        closed_data: dict[str, Any] = {
+            "request_id": request_id,
+            "outcome": outcome,
+            "by": "operator",
+        }
+        if note:
+            closed_data["note"] = note
+        self._append(
+            Event("request_closed", closed_data, turn_id=self._current_turn_id)
+        )
+        if (
+            self.state == "waiting"
+            and self._current_turn_id is not None
+            and not self._has_blocking_request()
+        ):
+            self._set_state("working")
+
+    async def interrupt(self, incarnation: int) -> None:
+        self._check_incarnation(incarnation)
+        adapter_session = self._check_live()
+        await adapter_session.interrupt()
+
+    async def set_option(self, incarnation: int, name: str, value: str) -> None:
+        self._check_incarnation(incarnation)
+        adapter_session = self._check_live()
+        await adapter_session.set_option(name, value)
+
+    async def set_approval(self, incarnation: int, approval: str) -> None:
+        self._check_incarnation(incarnation)
+        if approval not in {"auto", "ask"}:
+            raise Refused(f"Invalid approval setting: {approval!r}")
+        self.approval = approval
+        self._save_meta()
+        self._on_change()
+
+    async def send_queued(self, incarnation: int) -> None:
+        self._check_incarnation(incarnation)
+        adapter_session = self._check_live()
+        if self._queued_blocks is None:
+            raise Refused("No message is queued.")
+        if self._has_blocking_request():
+            raise Refused("Answer the request first.")
+        if self.state == "working":
+            target_turn = self._current_turn_id
+            if target_turn is not None:
+                if self._send_queued_after_interrupt_turn_id == target_turn:
+                    return
+                self._send_queued_after_interrupt_turn_id = target_turn
+                try:
+                    await adapter_session.interrupt()
+                except Exception:
+                    if self._send_queued_after_interrupt_turn_id == target_turn:
+                        self._send_queued_after_interrupt_turn_id = None
+                    raise
+                return
+
+        blocks = self._queued_blocks
+        self._queued_blocks = None
+        self._send_queued_after_interrupt_turn_id = None
+        self._append(Event("unqueued", {"reason": "sent"}))
+
+        for req in list(self._requests.open_requests()):
+            if req.answer_by == "message":
+                self._requests.close(req.request_id)
+                self._append(
+                    Event(
+                        "request_closed",
+                        {
+                            "request_id": req.request_id,
+                            "outcome": "answered",
+                            "by": "operator",
+                        },
+                    )
+                )
+
+        await self._dispatch_send(blocks)
+
+    async def discard_queued(self, incarnation: int) -> None:
+        self._check_incarnation(incarnation)
+        self._send_queued_after_interrupt_turn_id = None
+        if self._queued_blocks is None:
+            return
+        self._queued_blocks = None
+        self._append(Event("unqueued", {"reason": "discarded"}))
+
+    async def stop(self) -> None:
+        self._sync_harness_session_id()
+        self._send_queued_after_interrupt_turn_id = None
+        self._emit_activity(None)
+        for req in self._requests.close_all():
+            self._append(
+                Event(
+                    "request_closed",
+                    {"request_id": req.request_id, "outcome": "lost", "by": "auto"},
+                    turn_id=self._current_turn_id,
+                )
+            )
+        adapter_session = self._adapter_session
+        self._adapter_session = None
+        self._current_turn_id = None
+        if adapter_session is not None:
+            await self._close_adapter_quietly(adapter_session)
+        if self._closing_tasks:
+            await asyncio.gather(*list(self._closing_tasks), return_exceptions=True)
+        self._set_state("stopped")
+        self._save_meta()

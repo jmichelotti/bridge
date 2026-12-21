@@ -1,0 +1,318 @@
+// Usage & Spend view: Today / 7 Days / 30 Days with By Harness, By Model, and By Folder tables.
+// Unknown-cost turns are always kept separate from dollar totals, never folded into zero.
+
+import { setView, setUsageSummary, formatDollars, showToast } from "./store.js";
+
+function rangeStartSeconds(rangeKey) {
+  const now = new Date();
+  if (rangeKey === "today") {
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
+  }
+  if (rangeKey === "7d") {
+    return Date.now() / 1000 - 7 * 86400;
+  }
+  return Date.now() / 1000 - 30 * 86400;
+}
+
+function formatCompact(n) {
+  const num = Number(n) || 0;
+  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(2)}M`;
+  if (num >= 1_000) return `${(num / 1_000).toFixed(1)}k`;
+  return String(num);
+}
+
+function formatExact(n) {
+  return (Number(n) || 0).toLocaleString();
+}
+
+export function initUsage(usageEl, ctx) {
+  let currentRange = "today";
+  let refreshSeq = 0;
+
+  // Build static shell once
+  usageEl.textContent = "";
+
+  const header = document.createElement("div");
+  header.className = "usage-header";
+
+  const titleGroup = document.createElement("div");
+  titleGroup.className = "usage-title-group";
+  const h1 = document.createElement("h1");
+  h1.textContent = "Usage & Spend";
+  const subtitle = document.createElement("p");
+  subtitle.className = "usage-subtitle";
+  subtitle.textContent =
+    "Sessions run in Bridge. Claude dollars are reported; agy dollars are list-price estimates. Unknown-cost turns are never folded into zero.";
+  titleGroup.appendChild(h1);
+  titleGroup.appendChild(subtitle);
+
+  const headerActions = document.createElement("div");
+  headerActions.className = "usage-header-actions";
+
+  const seg = document.createElement("div");
+  seg.className = "seg";
+  seg.setAttribute("role", "group");
+  seg.setAttribute("aria-label", "Date range");
+
+  const rangeButtons = [
+    { key: "today", label: "Today" },
+    { key: "7d", label: "7 Days" },
+    { key: "30d", label: "30 Days" },
+  ].map((item) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.dataset.range = item.key;
+    btn.textContent = item.label;
+    if (item.key === currentRange) btn.classList.add("active");
+    btn.addEventListener("click", () => {
+      currentRange = item.key;
+      rangeButtons.forEach((b) => b.classList.toggle("active", b.dataset.range === currentRange));
+      refresh();
+    });
+    seg.appendChild(btn);
+    return btn;
+  });
+
+  const btnRefresh = document.createElement("button");
+  btnRefresh.type = "button";
+  btnRefresh.className = "btn btn-ghost";
+  btnRefresh.textContent = "Refresh";
+  btnRefresh.addEventListener("click", () => refresh());
+
+  const btnBack = document.createElement("button");
+  btnBack.type = "button";
+  btnBack.id = "btn-back-workspace";
+  btnBack.className = "btn";
+  btnBack.textContent = "Back to Panes";
+  btnBack.addEventListener("click", () => {
+    if (ctx && ctx.showWorkspace) ctx.showWorkspace();
+    else setView("workspace");
+  });
+
+  headerActions.appendChild(seg);
+  headerActions.appendChild(btnRefresh);
+  headerActions.appendChild(btnBack);
+  header.appendChild(titleGroup);
+  header.appendChild(headerActions);
+  usageEl.appendChild(header);
+
+  // KPI Grid
+  const kpiGrid = document.createElement("div");
+  kpiGrid.className = "kpi-grid";
+
+  function makeKpi(label) {
+    const card = document.createElement("div");
+    card.className = "kpi-card";
+    const lbl = document.createElement("span");
+    lbl.className = "kpi-label";
+    lbl.textContent = label;
+    const val = document.createElement("span");
+    val.className = "kpi-value";
+    val.textContent = "—";
+    const sub = document.createElement("span");
+    sub.className = "kpi-sub";
+    card.appendChild(lbl);
+    card.appendChild(val);
+    card.appendChild(sub);
+    kpiGrid.appendChild(card);
+    return { val, sub };
+  }
+
+  const kpiSpend = makeKpi("Known Spend");
+  const kpiTurns = makeKpi("Turns Recorded");
+  const kpiInput = makeKpi("Input / Cached");
+  const kpiOutput = makeKpi("Output + Thinking");
+  usageEl.appendChild(kpiGrid);
+
+  function makeTableSection(title, firstColHeader, id) {
+    const section = document.createElement("div");
+    section.className = "usage-section";
+    const h2 = document.createElement("h2");
+    h2.textContent = title;
+    section.appendChild(h2);
+
+    const table = document.createElement("table");
+    table.className = "usage-table";
+
+    const thead = document.createElement("thead");
+    const tr = document.createElement("tr");
+    [firstColHeader, "Turns", "Input", "Cache Read", "Output", "Thinking", "Dollars"].forEach((col, i) => {
+      const th = document.createElement("th");
+      if (i > 0) th.className = "num";
+      th.textContent = col;
+      tr.appendChild(th);
+    });
+    thead.appendChild(tr);
+    table.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+    tbody.id = id;
+    table.appendChild(tbody);
+    const tableWrap = document.createElement("div");
+    tableWrap.className = "usage-table-wrap";
+    tableWrap.appendChild(table);
+    section.appendChild(tableWrap);
+    usageEl.appendChild(section);
+    return tbody;
+  }
+
+  const tbodyHarness = makeTableSection("By Harness", "Harness", "usage-by-harness");
+  const tbodyModel = makeTableSection("By Model", "Model", "usage-by-model");
+  const tbodyFolder = makeTableSection("By Folder", "Folder", "usage-by-folder");
+
+  function fillTable(tbody, rows, asHarnessBadge) {
+    tbody.textContent = "";
+    if (!rows || rows.length === 0) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 7;
+      td.className = "usage-empty-cell";
+      td.textContent = "No turns recorded in this period.";
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+
+    for (const r of rows) {
+      const tr = document.createElement("tr");
+
+      const tdKey = document.createElement("td");
+      if (asHarnessBadge) {
+        const pill = document.createElement("span");
+        pill.className = `harness-pill ${r.key}`;
+        pill.textContent = r.key || "(unknown)";
+        tdKey.appendChild(pill);
+      } else {
+        tdKey.textContent = r.key || "(unknown)";
+        tdKey.className = "usage-key-cell";
+        tdKey.style.fontFamily = "var(--mono)";
+        tdKey.style.fontSize = "12px";
+      }
+      tr.appendChild(tdKey);
+
+      [
+        formatExact(r.turns),
+        formatExact(r.input),
+        formatExact(r.cache_read),
+        formatExact(r.output),
+        formatExact(r.thinking),
+      ].forEach((val) => {
+        const td = document.createElement("td");
+        td.className = "num";
+        td.textContent = val;
+        tr.appendChild(td);
+      });
+
+      const tdCost = document.createElement("td");
+      tdCost.className = "num";
+      const wrap = document.createElement("span");
+      wrap.className = "cost-cell";
+
+      const amt = document.createElement("span");
+      amt.textContent = formatDollars(r.dollars);
+      wrap.appendChild(amt);
+
+      if ((r.unknown_turns || 0) > 0) {
+        const unk = document.createElement("span");
+        unk.className = "unknown-pill";
+        unk.textContent = `+${r.unknown_turns} unknown`;
+        wrap.appendChild(unk);
+      }
+
+      tdCost.appendChild(wrap);
+      tr.appendChild(tdCost);
+      tbody.appendChild(tr);
+    }
+  }
+
+  function renderKpis(harnessRows) {
+    let totalTurns = 0;
+    let totalInput = 0;
+    let totalCache = 0;
+    let totalOutput = 0;
+    let totalThinking = 0;
+    let knownDollars = 0;
+    let hasAnyKnownDollars = false;
+    let totalUnknown = 0;
+
+    for (const r of harnessRows || []) {
+      totalTurns += Number(r.turns) || 0;
+      totalInput += Number(r.input) || 0;
+      totalCache += Number(r.cache_read) || 0;
+      totalOutput += Number(r.output) || 0;
+      totalThinking += Number(r.thinking) || 0;
+      totalUnknown += Number(r.unknown_turns) || 0;
+      if (r.dollars != null) {
+        knownDollars += Number(r.dollars);
+        hasAnyKnownDollars = true;
+      }
+    }
+
+    if (totalTurns === 0) {
+      kpiSpend.val.textContent = "$0.00";
+    } else if (hasAnyKnownDollars) {
+      kpiSpend.val.textContent = formatDollars(knownDollars);
+    } else {
+      kpiSpend.val.textContent = "—";
+    }
+
+    kpiSpend.sub.textContent = "";
+    if (totalUnknown > 0) {
+      const pill = document.createElement("span");
+      pill.className = "unknown-pill";
+      pill.textContent = `+${totalUnknown} ${totalUnknown === 1 ? "turn" : "turns"} unknown cost`;
+      kpiSpend.sub.appendChild(pill);
+    } else {
+      kpiSpend.sub.textContent = totalTurns > 0 ? "All turns priced" : "No spend recorded";
+    }
+
+    kpiTurns.val.textContent = formatExact(totalTurns);
+    kpiTurns.sub.textContent =
+      harnessRows && harnessRows.length > 0
+        ? harnessRows.map((r) => `${r.turns} ${r.key}`).join(" · ")
+        : "0 turns";
+
+    kpiInput.val.textContent = formatCompact(totalInput);
+    kpiInput.sub.textContent = `${formatCompact(totalCache)} cache reads`;
+
+    kpiOutput.val.textContent = formatCompact(totalOutput + totalThinking);
+    kpiOutput.sub.textContent = `${formatCompact(totalThinking)} thinking tokens`;
+  }
+
+  async function refreshSidebarSummary() {
+    try {
+      const res = await ctx.ws.call("usage_summary");
+      setUsageSummary(res);
+    } catch (_) {}
+  }
+
+  async function refresh() {
+    const seq = ++refreshSeq;
+    const range = currentRange;
+    const since = rangeStartSeconds(range);
+    try {
+      const [byHarness, byModel, byFolder] = await Promise.all([
+        ctx.ws.call("usage", { since, group_by: "harness" }),
+        ctx.ws.call("usage", { since, group_by: "model" }),
+        ctx.ws.call("usage", { since, group_by: "folder" }),
+      ]);
+      if (seq !== refreshSeq) return;
+      renderKpis(byHarness.rows || []);
+      fillTable(tbodyHarness, byHarness.rows || [], true);
+      fillTable(tbodyModel, byModel.rows || [], false);
+      fillTable(tbodyFolder, byFolder.rows || [], false);
+      if (range === "today") {
+        refreshSidebarSummary();
+      }
+    } catch (err) {
+      if (seq === refreshSeq) {
+        showToast(`Could not load usage: ${err.message}`, "error");
+      }
+    }
+  }
+
+  return {
+    refresh,
+    refreshSidebarSummary,
+  };
+}

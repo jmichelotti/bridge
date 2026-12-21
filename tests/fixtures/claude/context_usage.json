@@ -1,0 +1,1656 @@
+{
+  "categories": [
+    {
+      "id": "system_prompt",
+      "name": "System prompt",
+      "tokens": 3502,
+      "color": "promptBorder",
+      "kind": "used"
+    },
+    {
+      "id": "system_tools",
+      "name": "System tools",
+      "tokens": 9241,
+      "color": "inactive",
+      "kind": "used"
+    },
+    {
+      "id": "mcp_instructions",
+      "name": "MCP server instructions",
+      "tokens": 1392,
+      "color": "green_FOR_SUBAGENTS_ONLY",
+      "kind": "used"
+    },
+    {
+      "id": "mcp_tools_deferred",
+      "name": "MCP tools (deferred)",
+      "tokens": 24272,
+      "color": "inactive",
+      "isDeferred": true,
+      "kind": "deferred"
+    },
+    {
+      "id": "system_tools_deferred",
+      "name": "System tools (deferred)",
+      "tokens": 17165,
+      "color": "inactive",
+      "isDeferred": true,
+      "kind": "deferred"
+    },
+    {
+      "id": "skills",
+      "name": "Skills",
+      "tokens": 7881,
+      "color": "warning",
+      "kind": "used"
+    },
+    {
+      "id": "messages",
+      "name": "Messages",
+      "tokens": 15880,
+      "color": "purple_FOR_SUBAGENTS_ONLY",
+      "kind": "used"
+    },
+    {
+      "id": "autocompact_buffer",
+      "name": "Autocompact buffer",
+      "tokens": 33000,
+      "color": "inactive",
+      "kind": "buffer"
+    },
+    {
+      "id": "free_space",
+      "name": "Free space",
+      "tokens": 329104,
+      "color": "promptBorder",
+      "kind": "free"
+    }
+  ],
+  "totalTokens": 37896,
+  "maxTokens": 400000,
+  "rawMaxTokens": 400000,
+  "autocompactSource": "experiment",
+  "autoWindow": 400000,
+  "percentage": 9,
+  "gridRows": [
+    [
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "System prompt",
+        "tokens": 3502,
+        "percentage": 1,
+        "squareFullness": 0.8755000000000001
+      },
+      {
+        "color": "inactive",
+        "isFilled": true,
+        "categoryName": "System tools",
+        "tokens": 9241,
+        "percentage": 2,
+        "squareFullness": 1
+      },
+      {
+        "color": "inactive",
+        "isFilled": true,
+        "categoryName": "System tools",
+        "tokens": 9241,
+        "percentage": 2,
+        "squareFullness": 1
+      },
+      {
+        "color": "green_FOR_SUBAGENTS_ONLY",
+        "isFilled": true,
+        "categoryName": "MCP server instructions",
+        "tokens": 1392,
+        "percentage": 0,
+        "squareFullness": 0.348
+      },
+      {
+        "color": "warning",
+        "isFilled": true,
+        "categoryName": "Skills",
+        "tokens": 7881,
+        "percentage": 2,
+        "squareFullness": 1
+      },
+      {
+        "color": "warning",
+        "isFilled": true,
+        "categoryName": "Skills",
+        "tokens": 7881,
+        "percentage": 2,
+        "squareFullness": 0.9702500000000001
+      },
+      {
+        "color": "purple_FOR_SUBAGENTS_ONLY",
+        "isFilled": true,
+        "categoryName": "Messages",
+        "tokens": 15880,
+        "percentage": 4,
+        "squareFullness": 1
+      },
+      {
+        "color": "purple_FOR_SUBAGENTS_ONLY",
+        "isFilled": true,
+        "categoryName": "Messages",
+        "tokens": 15880,
+        "percentage": 4,
+        "squareFullness": 1
+      },
+      {
+        "color": "purple_FOR_SUBAGENTS_ONLY",
+        "isFilled": true,
+        "categoryName": "Messages",
+        "tokens": 15880,
+        "percentage": 4,
+        "squareFullness": 1
+      },
+      {
+        "color": "purple_FOR_SUBAGENTS_ONLY",
+        "isFilled": true,
+        "categoryName": "Messages",
+        "tokens": 15880,
+        "percentage": 4,
+        "squareFullness": 0.9699999999999998
+      }
+    ],
+    [
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      }
+    ],
+    [
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      }
+    ],
+    [
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      }
+    ],
+    [
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      }
+    ],
+    [
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      }
+    ],
+    [
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      }
+    ],
+    [
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      }
+    ],
+    [
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      }
+    ],
+    [
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "promptBorder",
+        "isFilled": true,
+        "categoryName": "Free space",
+        "tokens": 329104,
+        "percentage": 82,
+        "squareFullness": 1
+      },
+      {
+        "color": "inactive",
+        "isFilled": true,
+        "categoryName": "Autocompact buffer",
+        "tokens": 33000,
+        "percentage": 8,
+        "squareFullness": 1
+      },
+      {
+        "color": "inactive",
+        "isFilled": true,
+        "categoryName": "Autocompact buffer",
+        "tokens": 33000,
+        "percentage": 8,
+        "squareFullness": 1
+      },
+      {
+        "color": "inactive",
+        "isFilled": true,
+        "categoryName": "Autocompact buffer",
+        "tokens": 33000,
+        "percentage": 8,
+        "squareFullness": 1
+      },
+      {
+        "color": "inactive",
+        "isFilled": true,
+        "categoryName": "Autocompact buffer",
+        "tokens": 33000,
+        "percentage": 8,
+        "squareFullness": 1
+      },
+      {
+        "color": "inactive",
+        "isFilled": true,
+        "categoryName": "Autocompact buffer",
+        "tokens": 33000,
+        "percentage": 8,
+        "squareFullness": 1
+      },
+      {
+        "color": "inactive",
+        "isFilled": true,
+        "categoryName": "Autocompact buffer",
+        "tokens": 33000,
+        "percentage": 8,
+        "squareFullness": 1
+      },
+      {
+        "color": "inactive",
+        "isFilled": true,
+        "categoryName": "Autocompact buffer",
+        "tokens": 33000,
+        "percentage": 8,
+        "squareFullness": 1
+      },
+      {
+        "color": "inactive",
+        "isFilled": true,
+        "categoryName": "Autocompact buffer",
+        "tokens": 33000,
+        "percentage": 8,
+        "squareFullness": 1
+      }
+    ]
+  ],
+  "model": "claude-haiku-5-5",
+  "memoryFiles": [],
+  "mcpTools": [
+    {
+      "name": "mcp__claude_ai_Claude_Docs__batch",
+      "serverName": "claude_ai_Claude_Docs",
+      "tokens": 150,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Claude_Docs__create",
+      "serverName": "claude_ai_Claude_Docs",
+      "tokens": 233,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Claude_Docs__delete",
+      "serverName": "claude_ai_Claude_Docs",
+      "tokens": 339,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Claude_Docs__export",
+      "serverName": "claude_ai_Claude_Docs",
+      "tokens": 459,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Claude_Docs__guide",
+      "serverName": "claude_ai_Claude_Docs",
+      "tokens": 216,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Claude_Docs__query",
+      "serverName": "claude_ai_Claude_Docs",
+      "tokens": 166,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Claude_Docs__read",
+      "serverName": "claude_ai_Claude_Docs",
+      "tokens": 296,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Claude_Docs__update",
+      "serverName": "claude_ai_Claude_Docs",
+      "tokens": 322,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Google_Drive__copy_file",
+      "serverName": "claude_ai_Google_Drive",
+      "tokens": 555,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Google_Drive__create_file",
+      "serverName": "claude_ai_Google_Drive",
+      "tokens": 1371,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Google_Drive__download_file_content",
+      "serverName": "claude_ai_Google_Drive",
+      "tokens": 469,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Google_Drive__get_file_metadata",
+      "serverName": "claude_ai_Google_Drive",
+      "tokens": 667,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Google_Drive__get_file_permissions",
+      "serverName": "claude_ai_Google_Drive",
+      "tokens": 133,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Google_Drive__get_shared_drive_metadata",
+      "serverName": "claude_ai_Google_Drive",
+      "tokens": 193,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Google_Drive__list_file_revisions",
+      "serverName": "claude_ai_Google_Drive",
+      "tokens": 178,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Google_Drive__list_recent_files",
+      "serverName": "claude_ai_Google_Drive",
+      "tokens": 758,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Google_Drive__list_shared_drives",
+      "serverName": "claude_ai_Google_Drive",
+      "tokens": 364,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Google_Drive__read_file_content",
+      "serverName": "claude_ai_Google_Drive",
+      "tokens": 1000,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Google_Drive__request_access",
+      "serverName": "claude_ai_Google_Drive",
+      "tokens": 259,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Google_Drive__search_files",
+      "serverName": "claude_ai_Google_Drive",
+      "tokens": 2331,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Google_Drive__share_file",
+      "serverName": "claude_ai_Google_Drive",
+      "tokens": 920,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Google_Drive__trash_file",
+      "serverName": "claude_ai_Google_Drive",
+      "tokens": 155,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Google_Drive__update_file",
+      "serverName": "claude_ai_Google_Drive",
+      "tokens": 1445,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Miro__board_create",
+      "serverName": "claude_ai_Miro",
+      "tokens": 621,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Miro__canvas_create_from_svg",
+      "serverName": "claude_ai_Miro",
+      "tokens": 555,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Miro__canvas_get_canvas_composer_skill",
+      "serverName": "claude_ai_Miro",
+      "tokens": 540,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Miro__canvas_get_html_upload_url",
+      "serverName": "claude_ai_Miro",
+      "tokens": 683,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Miro__canvas_load_format_skill",
+      "serverName": "claude_ai_Miro",
+      "tokens": 1091,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Miro__canvas_read_as_svg",
+      "serverName": "claude_ai_Miro",
+      "tokens": 739,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Miro__canvas_search",
+      "serverName": "claude_ai_Miro",
+      "tokens": 758,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Miro__canvas_update_from_svg",
+      "serverName": "claude_ai_Miro",
+      "tokens": 614,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Miro__comment_create",
+      "serverName": "claude_ai_Miro",
+      "tokens": 540,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Miro__comment_list_comments",
+      "serverName": "claude_ai_Miro",
+      "tokens": 787,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Miro__comment_reply",
+      "serverName": "claude_ai_Miro",
+      "tokens": 485,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Miro__comment_resolve",
+      "serverName": "claude_ai_Miro",
+      "tokens": 482,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Miro__image_create",
+      "serverName": "claude_ai_Miro",
+      "tokens": 937,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Miro__image_get_data",
+      "serverName": "claude_ai_Miro",
+      "tokens": 353,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Miro__image_get_upload_url",
+      "serverName": "claude_ai_Miro",
+      "tokens": 1121,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Miro__image_get_url",
+      "serverName": "claude_ai_Miro",
+      "tokens": 294,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Miro__table_get_latest_update_history",
+      "serverName": "claude_ai_Miro",
+      "tokens": 500,
+      "isLoaded": false
+    },
+    {
+      "name": "mcp__claude_ai_Miro__user_who_am_i",
+      "serverName": "claude_ai_Miro",
+      "tokens": 193,
+      "isLoaded": false
+    }
+  ],
+  "toolSearch": {
+    "enabled": true,
+    "mode": "tst",
+    "reason": "tst_enabled"
+  },
+  "mcpInstructions": [
+    {
+      "serverName": "claude.ai Claude Docs",
+      "tokens": 618
+    },
+    {
+      "serverName": "claude.ai Google Drive",
+      "tokens": 654
+    },
+    {
+      "serverName": "claude.ai Miro",
+      "tokens": 120
+    }
+  ],
+  "agents": [],
+  "slashCommands": {
+    "totalCommands": 61,
+    "includedCommands": 61,
+    "tokens": 917
+  },
+  "skills": {
+    "totalSkills": 61,
+    "includedSkills": 61,
+    "tokens": 7881,
+    "skillFrontmatter": [
+      {
+        "name": "clean-commits",
+        "source": "userSettings",
+        "path": "C:\\Users\\user\\.claude\\skills\\clean-commits\\SKILL.md",
+        "tokens": 213
+      },
+      {
+        "name": "write-pr",
+        "source": "userSettings",
+        "path": "C:\\Users\\user\\.claude\\skills\\write-pr\\SKILL.md",
+        "tokens": 145
+      },
+      {
+        "name": "checkin",
+        "source": "userSettings",
+        "path": "C:\\Users\\user\\.claude\\commands\\checkin.md",
+        "tokens": 33
+      },
+      {
+        "name": "dedupe",
+        "source": "userSettings",
+        "path": "C:\\Users\\user\\.claude\\commands\\dedupe.md",
+        "tokens": 37
+      },
+      {
+        "name": "do",
+        "source": "userSettings",
+        "path": "C:\\Users\\user\\.claude\\commands\\do.md",
+        "tokens": 12
+      },
+      {
+        "name": "doauto",
+        "source": "userSettings",
+        "path": "C:\\Users\\user\\.claude\\commands\\doauto.md",
+        "tokens": 35
+      },
+      {
+        "name": "dofirst",
+        "source": "userSettings",
+        "path": "C:\\Users\\user\\.claude\\commands\\dofirst.md",
+        "tokens": 35
+      },
+      {
+        "name": "planfirst",
+        "source": "userSettings",
+        "path": "C:\\Users\\user\\.claude\\commands\\planfirst.md",
+        "tokens": 38
+      },
+      {
+        "name": "ucp",
+        "source": "userSettings",
+        "path": "C:\\Users\\user\\.claude\\commands\\ucp.md",
+        "tokens": 41
+      },
+      {
+        "name": "agy-workers:report",
+        "source": "plugin",
+        "pluginName": "agy-workers",
+        "pluginId": "agy-workers@local-plugins",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\local-plugins\\agy-workers\\0.3.0\\commands\\report.md",
+        "tokens": 42
+      },
+      {
+        "name": "agy-workers:status",
+        "source": "plugin",
+        "pluginName": "agy-workers",
+        "pluginId": "agy-workers@local-plugins",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\local-plugins\\agy-workers\\0.3.0\\commands\\status.md",
+        "tokens": 34
+      },
+      {
+        "name": "superpowers:brainstorming",
+        "source": "plugin",
+        "pluginName": "superpowers",
+        "pluginId": "superpowers@claude-plugins-official",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\claude-plugins-official\\superpowers\\7.0.2\\skills\\brainstorming\\SKILL.md",
+        "tokens": 81
+      },
+      {
+        "name": "superpowers:diagnosing-superpowers",
+        "source": "plugin",
+        "pluginName": "superpowers",
+        "pluginId": "superpowers@claude-plugins-official",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\claude-plugins-official\\superpowers\\7.0.2\\skills\\diagnosing-superpowers\\SKILL.md",
+        "tokens": 138
+      },
+      {
+        "name": "superpowers:dispatching-parallel-agents",
+        "source": "plugin",
+        "pluginName": "superpowers",
+        "pluginId": "superpowers@claude-plugins-official",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\claude-plugins-official\\superpowers\\7.0.2\\skills\\dispatching-parallel-agents\\SKILL.md",
+        "tokens": 50
+      },
+      {
+        "name": "superpowers:executing-plans",
+        "source": "plugin",
+        "pluginName": "superpowers",
+        "pluginId": "superpowers@claude-plugins-official",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\claude-plugins-official\\superpowers\\7.0.2\\skills\\executing-plans\\SKILL.md",
+        "tokens": 67
+      },
+      {
+        "name": "superpowers:finishing-a-development-branch",
+        "source": "plugin",
+        "pluginName": "superpowers",
+        "pluginId": "superpowers@claude-plugins-official",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\claude-plugins-official\\superpowers\\7.0.2\\skills\\finishing-a-development-branch\\SKILL.md",
+        "tokens": 49
+      },
+      {
+        "name": "superpowers:receiving-code-review",
+        "source": "plugin",
+        "pluginName": "superpowers",
+        "pluginId": "superpowers@claude-plugins-official",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\claude-plugins-official\\superpowers\\7.0.2\\skills\\receiving-code-review\\SKILL.md",
+        "tokens": 90
+      },
+      {
+        "name": "superpowers:requesting-code-review",
+        "source": "plugin",
+        "pluginName": "superpowers",
+        "pluginId": "superpowers@claude-plugins-official",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\claude-plugins-official\\superpowers\\7.0.2\\skills\\requesting-code-review\\SKILL.md",
+        "tokens": 48
+      },
+      {
+        "name": "superpowers:subagent-driven-development",
+        "source": "plugin",
+        "pluginName": "superpowers",
+        "pluginId": "superpowers@claude-plugins-official",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\claude-plugins-official\\superpowers\\7.0.2\\skills\\subagent-driven-development\\SKILL.md",
+        "tokens": 43
+      },
+      {
+        "name": "superpowers:systematic-debugging",
+        "source": "plugin",
+        "pluginName": "superpowers",
+        "pluginId": "superpowers@claude-plugins-official",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\claude-plugins-official\\superpowers\\7.0.2\\skills\\systematic-debugging\\SKILL.md",
+        "tokens": 42
+      },
+      {
+        "name": "superpowers:test-driven-development",
+        "source": "plugin",
+        "pluginName": "superpowers",
+        "pluginId": "superpowers@claude-plugins-official",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\claude-plugins-official\\superpowers\\7.0.2\\skills\\test-driven-development\\SKILL.md",
+        "tokens": 39
+      },
+      {
+        "name": "superpowers:using-git-worktrees",
+        "source": "plugin",
+        "pluginName": "superpowers",
+        "pluginId": "superpowers@claude-plugins-official",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\claude-plugins-official\\superpowers\\7.0.2\\skills\\using-git-worktrees\\SKILL.md",
+        "tokens": 77
+      },
+      {
+        "name": "superpowers:using-superpowers",
+        "source": "plugin",
+        "pluginName": "superpowers",
+        "pluginId": "superpowers@claude-plugins-official",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\claude-plugins-official\\superpowers\\7.0.2\\skills\\using-superpowers\\SKILL.md",
+        "tokens": 62
+      },
+      {
+        "name": "superpowers:verification-before-completion",
+        "source": "plugin",
+        "pluginName": "superpowers",
+        "pluginId": "superpowers@claude-plugins-official",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\claude-plugins-official\\superpowers\\7.0.2\\skills\\verification-before-completion\\SKILL.md",
+        "tokens": 90
+      },
+      {
+        "name": "superpowers:writing-plans",
+        "source": "plugin",
+        "pluginName": "superpowers",
+        "pluginId": "superpowers@claude-plugins-official",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\claude-plugins-official\\superpowers\\7.0.2\\skills\\writing-plans\\SKILL.md",
+        "tokens": 38
+      },
+      {
+        "name": "superpowers:writing-skills",
+        "source": "plugin",
+        "pluginName": "superpowers",
+        "pluginId": "superpowers@claude-plugins-official",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\claude-plugins-official\\superpowers\\7.0.2\\skills\\writing-skills\\SKILL.md",
+        "tokens": 42
+      },
+      {
+        "name": "agy-workers:delegate",
+        "source": "plugin",
+        "pluginName": "agy-workers",
+        "pluginId": "agy-workers@local-plugins",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\local-plugins\\agy-workers\\0.3.0\\skills\\delegate\\SKILL.md",
+        "tokens": 100
+      },
+      {
+        "name": "agy-workers:dispatching-agy-workers",
+        "source": "plugin",
+        "pluginName": "agy-workers",
+        "pluginId": "agy-workers@local-plugins",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\local-plugins\\agy-workers\\0.3.0\\skills\\dispatching-agy-workers\\SKILL.md",
+        "tokens": 84
+      },
+      {
+        "name": "agy-workers:investigate",
+        "source": "plugin",
+        "pluginName": "agy-workers",
+        "pluginId": "agy-workers@local-plugins",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\local-plugins\\agy-workers\\0.3.0\\skills\\investigate\\SKILL.md",
+        "tokens": 106
+      },
+      {
+        "name": "agy-workers:research",
+        "source": "plugin",
+        "pluginName": "agy-workers",
+        "pluginId": "agy-workers@local-plugins",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\local-plugins\\agy-workers\\0.3.0\\skills\\research\\SKILL.md",
+        "tokens": 115
+      },
+      {
+        "name": "agy-workers:round-table",
+        "source": "plugin",
+        "pluginName": "agy-workers",
+        "pluginId": "agy-workers@local-plugins",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\local-plugins\\agy-workers\\0.3.0\\skills\\round-table\\SKILL.md",
+        "tokens": 114
+      },
+      {
+        "name": "agy-workers:usage",
+        "source": "plugin",
+        "pluginName": "agy-workers",
+        "pluginId": "agy-workers@local-plugins",
+        "path": "C:\\Users\\user\\.claude\\plugins\\cache\\local-plugins\\agy-workers\\0.3.0\\skills\\usage\\SKILL.md",
+        "tokens": 67
+      },
+      {
+        "name": "dataviz",
+        "source": "built-in",
+        "tokens": 482
+      },
+      {
+        "name": "update-config",
+        "source": "built-in",
+        "tokens": 236
+      },
+      {
+        "name": "keybindings-help",
+        "source": "built-in",
+        "tokens": 83
+      },
+      {
+        "name": "code-review",
+        "source": "built-in",
+        "tokens": 404
+      },
+      {
+        "name": "simplify",
+        "source": "built-in",
+        "tokens": 63
+      },
+      {
+        "name": "fewer-permission-prompts",
+        "source": "built-in",
+        "tokens": 64
+      },
+      {
+        "name": "claude-approvals",
+        "source": "built-in",
+        "tokens": 154
+      },
+      {
+        "name": "loop",
+        "source": "built-in",
+        "tokens": 115
+      },
+      {
+        "name": "eval-builder",
+        "source": "built-in",
+        "tokens": 67
+      },
+      {
+        "name": "claude-api",
+        "source": "built-in",
+        "tokens": 395
+      },
+      {
+        "name": "run",
+        "source": "built-in",
+        "tokens": 123
+      },
+      {
+        "name": "plugin-authoring",
+        "source": "built-in",
+        "tokens": 92
+      },
+      {
+        "name": "init",
+        "source": "built-in",
+        "tokens": 22
+      },
+      {
+        "name": "security-review",
+        "source": "built-in",
+        "tokens": 30
+      },
+      {
+        "name": "built-in-browser",
+        "source": "syncedSkills",
+        "path": "C:\\Users\\user\\.claude\\skills\\synced\\d7682ccd-69e2-4327-90b0-2541986b7ca6_9115d45c-c06d-4e96-95e7-152716c76aa5\\built-in-browser\\SKILL.md",
+        "tokens": 285
+      },
+      {
+        "name": "chrome-browser",
+        "source": "syncedSkills",
+        "path": "C:\\Users\\user\\.claude\\skills\\synced\\d7682ccd-69e2-4327-90b0-2541986b7ca6_9115d45c-c06d-4e96-95e7-152716c76aa5\\chrome-browser\\SKILL.md",
+        "tokens": 262
+      },
+      {
+        "name": "computer-use",
+        "source": "syncedSkills",
+        "path": "C:\\Users\\user\\.claude\\skills\\synced\\d7682ccd-69e2-4327-90b0-2541986b7ca6_9115d45c-c06d-4e96-95e7-152716c76aa5\\computer-use\\SKILL.md",
+        "tokens": 322
+      },
+      {
+        "name": "deep-research",
+        "source": "syncedSkills",
+        "path": "C:\\Users\\user\\.claude\\skills\\synced\\d7682ccd-69e2-4327-90b0-2541986b7ca6_9115d45c-c06d-4e96-95e7-152716c76aa5\\deep-research\\SKILL.md",
+        "tokens": 201
+      },
+      {
+        "name": "docs",
+        "source": "syncedSkills",
+        "path": "C:\\Users\\user\\.claude\\skills\\synced\\d7682ccd-69e2-4327-90b0-2541986b7ca6_9115d45c-c06d-4e96-95e7-152716c76aa5\\docs\\SKILL.md",
+        "tokens": 343
+      },
+      {
+        "name": "docx",
+        "source": "syncedSkills",
+        "path": "C:\\Users\\user\\.claude\\skills\\synced\\d7682ccd-69e2-4327-90b0-2541986b7ca6_9115d45c-c06d-4e96-95e7-152716c76aa5\\docx\\SKILL.md",
+        "tokens": 320
+      },
+      {
+        "name": "google-workspace",
+        "source": "syncedSkills",
+        "path": "C:\\Users\\user\\.claude\\skills\\synced\\d7682ccd-69e2-4327-90b0-2541986b7ca6_9115d45c-c06d-4e96-95e7-152716c76aa5\\google-workspace\\SKILL.md",
+        "tokens": 330
+      },
+      {
+        "name": "import-memory",
+        "source": "syncedSkills",
+        "path": "C:\\Users\\user\\.claude\\skills\\synced\\d7682ccd-69e2-4327-90b0-2541986b7ca6_9115d45c-c06d-4e96-95e7-152716c76aa5\\import-memory\\SKILL.md",
+        "tokens": 58
+      },
+      {
+        "name": "morning",
+        "source": "syncedSkills",
+        "path": "C:\\Users\\user\\.claude\\skills\\synced\\d7682ccd-69e2-4327-90b0-2541986b7ca6_9115d45c-c06d-4e96-95e7-152716c76aa5\\morning\\SKILL.md",
+        "tokens": 122
+      },
+      {
+        "name": "pdf",
+        "source": "syncedSkills",
+        "path": "C:\\Users\\user\\.claude\\skills\\synced\\d7682ccd-69e2-4327-90b0-2541986b7ca6_9115d45c-c06d-4e96-95e7-152716c76aa5\\pdf\\SKILL.md",
+        "tokens": 154
+      },
+      {
+        "name": "pptx",
+        "source": "syncedSkills",
+        "path": "C:\\Users\\user\\.claude\\skills\\synced\\d7682ccd-69e2-4327-90b0-2541986b7ca6_9115d45c-c06d-4e96-95e7-152716c76aa5\\pptx\\SKILL.md",
+        "tokens": 328
+      },
+      {
+        "name": "skill-creator",
+        "source": "syncedSkills",
+        "path": "C:\\Users\\user\\.claude\\skills\\synced\\d7682ccd-69e2-4327-90b0-2541986b7ca6_9115d45c-c06d-4e96-95e7-152716c76aa5\\skill-creator\\SKILL.md",
+        "tokens": 118
+      },
+      {
+        "name": "xlsx",
+        "source": "syncedSkills",
+        "path": "C:\\Users\\user\\.claude\\skills\\synced\\d7682ccd-69e2-4327-90b0-2541986b7ca6_9115d45c-c06d-4e96-95e7-152716c76aa5\\xlsx\\SKILL.md",
+        "tokens": 324
+      }
+    ]
+  },
+  "autoCompactThreshold": 367000,
+  "isAutoCompactEnabled": true,
+  "messageBreakdown": {
+    "toolCallTokens": 120,
+    "toolResultTokens": 132,
+    "attachmentTokens": 37879,
+    "assistantMessageTokens": 14,
+    "userMessageTokens": 41,
+    "redirectedContextTokens": 0,
+    "unattributedTokens": 0,
+    "toolCallsByType": [
+      {
+        "name": "Edit",
+        "callTokens": 65,
+        "resultTokens": 67
+      },
+      {
+        "name": "Write",
+        "callTokens": 55,
+        "resultTokens": 65
+      }
+    ],
+    "attachmentsByType": [
+      {
+        "name": "prompt_snapshot",
+        "tokens": 24192
+      },
+      {
+        "name": "skill_listing",
+        "tokens": 6642
+      },
+      {
+        "name": "deferred_tools_delta",
+        "tokens": 2168
+      },
+      {
+        "name": "hook_success",
+        "tokens": 1351
+      },
+      {
+        "name": "mcp_instructions_delta",
+        "tokens": 1097
+      },
+      {
+        "name": "agent_listing_delta",
+        "tokens": 965
+      },
+      {
+        "name": "hook_additional_context",
+        "tokens": 913
+      },
+      {
+        "name": "session_context",
+        "tokens": 181
+      },
+      {
+        "name": "environment",
+        "tokens": 93
+      },
+      {
+        "name": "total_tokens_reminder",
+        "tokens": 92
+      },
+      {
+        "name": "model",
+        "tokens": 63
+      },
+      {
+        "name": "remote_session_change",
+        "tokens": 62
+      },
+      {
+        "name": "deferred_tools_record",
+        "tokens": 30
+      },
+      {
+        "name": "credential_org",
+        "tokens": 21
+      },
+      {
+        "name": "date",
+        "tokens": 9
+      }
+    ]
+  },
+  "apiUsage": {
+    "input_tokens": 2,
+    "output_tokens": 3,
+    "cache_creation_input_tokens": 232,
+    "cache_read_input_tokens": 37662
+  }
+}

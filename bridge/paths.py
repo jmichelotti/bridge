@@ -1,0 +1,269 @@
+from __future__ import annotations
+
+import json
+import math
+import os
+from pathlib import Path
+from typing import Any
+
+VALID_OPENER_PRESETS = frozenset({"vscode", "notepad", "explorer", "system"})
+
+
+def _default_settings() -> dict[str, Any]:
+    return {
+        "hidden_commands": {"claude": [], "agy": []},
+        "default_harness": "claude",
+        "saved_folders": [],
+        "file_openers": {
+            "default": "vscode",
+            "by_extension": {
+                ".txt": "notepad",
+                ".py": "vscode",
+                ".md": "vscode",
+            },
+        },
+        "show_statusline": True,
+        "monthly_spend_cap": None,
+        "model_aliases": {},
+    }
+
+
+def data_dir() -> Path:
+    override = os.environ.get("BRIDGE_DATA_DIR")
+    if override:
+        return Path(override)
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        return Path(local) / "Bridge"
+    return Path.home() / "AppData" / "Local" / "Bridge"
+
+
+def _normalize_opener(value: Any, *, strict: bool) -> str | list[str] | None:
+    if isinstance(value, str):
+        v = value.strip().lower()
+        if v in VALID_OPENER_PRESETS:
+            return v
+        if strict:
+            raise ValueError(
+                f"Invalid file opener preset {value!r}; expected one of {sorted(VALID_OPENER_PRESETS)}."
+            )
+        return None
+    if isinstance(value, list) and len(value) >= 1 and all(isinstance(x, str) for x in value):
+        if value[0].strip():
+            return list(value)
+    if strict:
+        raise ValueError("Custom file opener must be a non-empty list of strings.")
+    return None
+
+
+def _normalize_ext(ext: Any, *, strict: bool) -> str | None:
+    if not isinstance(ext, str):
+        if strict:
+            raise ValueError("File extension key must be a string.")
+        return None
+    cleaned = ext.strip().lower()
+    if not cleaned:
+        if strict:
+            raise ValueError("File extension cannot be empty.")
+        return None
+    if not cleaned.startswith("."):
+        cleaned = "." + cleaned
+    if cleaned == "." or any(ch in cleaned for ch in ("/", "\\", "\x00", " ")):
+        if strict:
+            raise ValueError(f"Invalid file extension: {ext!r}")
+        return None
+    return cleaned
+
+
+def _normalize_saved_folders(value: Any, *, strict: bool) -> list[dict[str, Any]] | None:
+    if not isinstance(value, list):
+        if strict:
+            raise ValueError("saved_folders must be a list.")
+        return None
+    seen: set[str] = set()
+    result: list[dict[str, Any]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            if strict:
+                raise ValueError("Each saved_folders entry must be an object.")
+            continue
+        raw_path = item.get("path")
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            if strict:
+                raise ValueError("Each saved_folders entry must have a non-empty 'path'.")
+            continue
+        cleaned_path = raw_path.strip()
+        collapsed = item.get("collapsed", False)
+        if not isinstance(collapsed, bool):
+            if strict:
+                raise ValueError("saved_folders 'collapsed' must be a boolean.")
+            collapsed = bool(collapsed)
+        key = os.path.normcase(os.path.normpath(cleaned_path))
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append({"path": cleaned_path, "collapsed": collapsed})
+    return result
+
+
+def _normalize_file_openers(
+    value: Any,
+    base: dict[str, Any],
+    *,
+    strict: bool,
+) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        if strict:
+            raise ValueError("file_openers must be an object.")
+        return {
+            "default": base["default"],
+            "by_extension": dict(base["by_extension"]),
+        }
+
+    default_opener = base["default"]
+    if "default" in value:
+        norm = _normalize_opener(value["default"], strict=strict)
+        if norm is not None:
+            default_opener = norm
+
+    by_ext = dict(base["by_extension"])
+    if "by_extension" in value:
+        raw_ext = value["by_extension"]
+        if not isinstance(raw_ext, dict):
+            if strict:
+                raise ValueError("file_openers.by_extension must be an object.")
+        else:
+            new_ext: dict[str, str | list[str]] = {}
+            for k, v in raw_ext.items():
+                nk = _normalize_ext(k, strict=strict)
+                nv = _normalize_opener(v, strict=strict)
+                if nk is not None and nv is not None:
+                    new_ext[nk] = nv
+            by_ext = new_ext
+
+    return {"default": default_opener, "by_extension": by_ext}
+
+
+def _normalize_cap(value: Any, *, strict: bool) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        if strict:
+            raise ValueError("monthly_spend_cap must be a positive number or null.")
+        return None
+    cap = float(value)
+    if not math.isfinite(cap) or cap <= 0:
+        if strict:
+            raise ValueError("monthly_spend_cap must be a positive finite number.")
+        return None
+    return cap
+
+
+def _normalize_model_aliases(value: Any, *, strict: bool) -> dict[str, str] | None:
+    if not isinstance(value, dict):
+        if strict:
+            raise ValueError("model_aliases must be an object mapping model IDs to display names.")
+        return None
+    cleaned: dict[str, str] = {}
+    for k, v in value.items():
+        if not isinstance(k, str) or not isinstance(v, str):
+            if strict:
+                raise ValueError("model_aliases keys and values must be strings.")
+            continue
+        nk = k.strip()
+        nv = v.strip()
+        if not nk or not nv:
+            if strict:
+                raise ValueError("model_aliases keys and values must be non-empty strings.")
+            continue
+        cleaned[nk] = nv
+    return cleaned
+
+
+def _merge_settings(
+    base: dict[str, Any],
+    patch: dict[str, Any],
+    *,
+    strict: bool,
+) -> dict[str, Any]:
+    merged: dict[str, Any] = dict(base)
+    merged["hidden_commands"] = {
+        k: list(v) for k, v in base.get("hidden_commands", {}).items()
+    }
+    merged["saved_folders"] = [dict(f) for f in base.get("saved_folders", [])]
+    fo = base.get("file_openers", {})
+    merged["file_openers"] = {
+        "default": fo.get("default", "vscode"),
+        "by_extension": dict(fo.get("by_extension", {})),
+    }
+    merged["model_aliases"] = dict(base.get("model_aliases", {}))
+
+    for key, value in patch.items():
+        if key == "hidden_commands":
+            if not isinstance(value, dict):
+                if strict:
+                    raise ValueError("hidden_commands must be an object.")
+                continue
+            hc = dict(merged["hidden_commands"])
+            for harness, cmds in value.items():
+                if not isinstance(cmds, list) or (strict and not all(isinstance(c, str) for c in cmds)):
+                    if strict:
+                        raise ValueError("hidden_commands entries must be lists of strings.")
+                    continue
+                hc[str(harness)] = [str(c) for c in cmds]
+            merged["hidden_commands"] = hc
+        elif key == "default_harness":
+            if not isinstance(value, str) or not value.strip():
+                if strict:
+                    raise ValueError("default_harness must be a non-empty string.")
+                continue
+            merged["default_harness"] = value.strip()
+        elif key == "saved_folders":
+            folders = _normalize_saved_folders(value, strict=strict)
+            if folders is not None:
+                merged["saved_folders"] = folders
+        elif key == "file_openers":
+            merged["file_openers"] = _normalize_file_openers(
+                value, merged["file_openers"], strict=strict
+            )
+        elif key == "show_statusline":
+            if not isinstance(value, bool):
+                if strict:
+                    raise ValueError("show_statusline must be a boolean.")
+                continue
+            merged["show_statusline"] = value
+        elif key == "monthly_spend_cap":
+            merged["monthly_spend_cap"] = _normalize_cap(value, strict=strict)
+        elif key == "model_aliases":
+            aliases = _normalize_model_aliases(value, strict=strict)
+            if aliases is not None:
+                merged["model_aliases"] = aliases
+        else:
+            merged[key] = value
+    return merged
+
+
+def load_settings(data_dir: Path) -> dict[str, Any]:
+    defaults = _default_settings()
+    path = Path(data_dir) / "settings.json"
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return defaults
+    if not isinstance(raw, dict):
+        return defaults
+    return _merge_settings(defaults, raw, strict=False)
+
+
+def save_settings(data_dir: Path, patch: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(patch, dict):
+        raise ValueError("Settings patch must be an object.")
+    root = Path(data_dir)
+    current = load_settings(root)
+    merged = _merge_settings(current, patch, strict=True)
+    root.mkdir(parents=True, exist_ok=True)
+    target = root / "settings.json"
+    tmp = root / "settings.json.tmp"
+    tmp.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, target)
+    return merged

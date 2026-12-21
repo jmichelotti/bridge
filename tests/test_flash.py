@@ -1,0 +1,23 @@
+import tkinter as tk
+import uuid
+
+from bridge.flash import find_window, flash_window, is_foreground
+
+
+def test_flash_noop_for_zero():
+    assert is_foreground(0) is False
+    flash_window(0)  # must not raise
+
+
+def test_find_window_finds_a_real_window():
+    title = f"bridge-test-{uuid.uuid4().hex[:8]}"
+    root = tk.Tk()
+    try:
+        root.title(title)
+        root.geometry("120x80+-32000+-32000")
+        root.update()
+        hwnd = find_window(title)
+        assert hwnd != 0
+    finally:
+        root.destroy()
+    assert find_window(title) == 0

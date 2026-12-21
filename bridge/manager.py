@@ -1,0 +1,460 @@
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+import shutil
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from bridge import rules as rules_mod
+from bridge.adapter import Adapter
+from bridge.blueprints import (
+    BlueprintError,
+    BlueprintStore,
+    render_starter_prompt,
+    session_blueprint_summary,
+)
+from bridge.claude_titles import read_claude_session_title
+from bridge.eventlog import EventLog
+from bridge.events import Event
+from bridge.gitinfo import GitBranchCache
+from bridge.ledger import Ledger
+from bridge.paths import load_settings
+from bridge.session import Refused, Session, derive_session_timestamps
+
+
+class Manager:
+    def __init__(
+        self,
+        data_dir: Path,
+        adapters: dict[str, Adapter],
+        rules_path: Path,
+        on_turn: Callable[[Session, dict[str, Any]], None],
+        on_change: Callable[[], None],
+        on_needs_you: Callable[[Session], None],
+        ledger: Ledger | None = None,
+        git_cache: GitBranchCache | None = None,
+        blueprint_store: BlueprintStore | None = None,
+        on_activity: Callable[[Session, dict[str, Any] | None], None] | None = None,
+    ) -> None:
+        self._data_dir = Path(data_dir)
+        self._adapters = dict(adapters)
+        self._rules_path = Path(rules_path)
+        self._on_turn = on_turn
+        self._on_change = on_change
+        self._on_needs_you = on_needs_you
+        self._on_activity = on_activity
+        self._ledger = ledger
+        self._git_cache = git_cache or GitBranchCache()
+        self.blueprints = blueprint_store or BlueprintStore(self._data_dir / "blueprints")
+
+        self._rules = rules_mod.load_rules(self._rules_path)
+        self._sessions: dict[str, Session] = {}
+        self._bg_tasks: set[asyncio.Task[None]] = set()
+        self._cache_path = self._data_dir / "options_cache.json"
+        self._options_cache: dict[str, list[dict[str, Any]]] = self._load_options_cache()
+
+    def _load_options_cache(self) -> dict[str, list[dict[str, Any]]]:
+        try:
+            raw = json.loads(self._cache_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        return {
+            str(k): v
+            for k, v in raw.items()
+            if isinstance(v, list)
+        }
+
+    def _save_options_cache(self) -> None:
+        self._cache_path.parent.mkdir(parents=True, exist_ok=True)
+        self._cache_path.write_text(
+            json.dumps(self._options_cache, indent=2) + "\n", encoding="utf-8"
+        )
+
+    def _record_options(self, harness: str, options: list[dict[str, Any]]) -> None:
+        self._options_cache[harness] = list(options)
+        self._save_options_cache()
+
+    def _get_rules(self) -> rules_mod.Rules:
+        return self._rules
+
+    @property
+    def adapters(self) -> dict[str, Adapter]:
+        return self._adapters
+
+    def add_unsandboxed(self, command_line: str) -> None:
+        rules_mod.add_unsandboxed(self._rules_path, command_line)
+        self._rules = rules_mod.load_rules(self._rules_path)
+
+    def _schedule_branch_refresh(self, folder: Path, *, force: bool = False) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        if loop.is_closed():
+            return
+
+        async def _refresh() -> None:
+            prev = self._git_cache.peek(folder)
+            branch = await self._git_cache.get(folder, force=force)
+            if branch != prev:
+                self._on_change()
+
+        task = loop.create_task(_refresh())
+        self._bg_tasks.add(task)
+        task.add_done_callback(self._bg_tasks.discard)
+
+    def _on_session_turn_done(self, session: Session) -> None:
+        self._schedule_branch_refresh(session.folder, force=True)
+
+    async def create(
+        self,
+        folder: Path,
+        harness: str,
+        options: dict[str, str],
+        *,
+        title: str | None = None,
+        parent_session_id: str | None = None,
+        started_by_tool_id: str | None = None,
+        blueprint: dict[str, Any] | None = None,
+    ) -> Session:
+        adapter = self._adapters.get(harness)
+        if adapter is None:
+            raise Refused(f"Unknown harness: {harness}")
+
+        session_id = uuid.uuid4().hex[:12]
+        sess_dir = self._data_dir / "sessions" / session_id
+        log = EventLog(sess_dir / "events.jsonl")
+        cleaned_title = title.strip() if isinstance(title, str) and title.strip() else None
+        session = Session(
+            session_id=session_id,
+            folder=Path(folder),
+            harness=harness,
+            adapter=adapter,
+            log=log,
+            meta_path=sess_dir / "session.json",
+            app_dir=self._data_dir,
+            get_rules=self._get_rules,
+            on_turn=self._on_turn,
+            on_change=self._on_change,
+            on_needs_you=self._on_needs_you,
+            on_options=self._record_options,
+            on_turn_done=self._on_session_turn_done,
+            on_activity=self._on_activity,
+            incarnation=1,
+            state="starting",
+            approval="auto",
+            options=dict(options),
+            title=cleaned_title,
+            title_custom=cleaned_title is not None,
+            parent_session_id=parent_session_id,
+            started_by_tool_id=started_by_tool_id,
+            blueprint=blueprint,
+        )
+        self._sessions[session_id] = session
+        self._schedule_branch_refresh(Path(folder), force=True)
+        await session.start(dict(options), resume_id=None)
+        return session
+
+    async def launch_blueprint(
+        self,
+        blueprint_id: str,
+        folder: Path,
+        harness: str | None = None,
+        options: dict[str, str] | None = None,
+        *,
+        inputs: dict[str, str] | None = None,
+        parent_session_id: str | None = None,
+        started_by_tool_id: str | None = None,
+        auto_send: bool = True,
+        title: str | None = None,
+    ) -> tuple[Session, bool]:
+        target_folder = Path(folder)
+        try:
+            bp = self.blueprints.resolve(blueprint_id, folder=target_folder)
+        except BlueprintError as exc:
+            raise Refused(str(exc)) from exc
+
+        starter_text = ""
+        if auto_send and bp.starter_prompt.strip():
+            try:
+                starter_text = render_starter_prompt(bp, inputs or {})
+            except BlueprintError as exc:
+                raise Refused(str(exc)) from exc
+
+        chosen_harness = (harness or "").strip() or bp.harness.strip()
+        if not chosen_harness:
+            settings = load_settings(self._data_dir)
+            pref = str(settings.get("default_harness") or "").strip()
+            if pref and pref in self._adapters:
+                chosen_harness = pref
+            elif self._adapters:
+                chosen_harness = next(iter(self._adapters))
+        if chosen_harness not in self._adapters:
+            raise Refused(f"Unknown harness: {chosen_harness}")
+
+        merged_opts: dict[str, str] = {}
+        if bp.model:
+            merged_opts["model"] = bp.model
+        if bp.effort:
+            merged_opts["effort"] = bp.effort
+        if bp.mode:
+            merged_opts["mode"] = bp.mode
+        elif bp.read_only:
+            merged_opts["mode"] = "plan"
+
+        override_opts = options if isinstance(options, dict) else {}
+        for k, v in override_opts.items():
+            key = str(k)
+            val = "" if v is None else str(v)
+            if val:
+                merged_opts[key] = val
+            elif key in merged_opts:
+                del merged_opts[key]
+
+        if bp.instructions and "append_system_prompt" not in override_opts:
+            merged_opts["append_system_prompt"] = bp.instructions
+        if bp.tools and "tools" not in override_opts:
+            merged_opts["tools"] = ",".join(bp.tools)
+
+        bp_summary = session_blueprint_summary(bp)
+        folder_label = target_folder.name or str(target_folder)
+        session_title = (
+            title.strip()
+            if isinstance(title, str) and title.strip()
+            else f"{bp.display_title} · {folder_label}"
+        )
+
+        session = await self.create(
+            target_folder,
+            chosen_harness,
+            merged_opts,
+            title=session_title,
+            parent_session_id=parent_session_id,
+            started_by_tool_id=started_by_tool_id,
+            blueprint=bp_summary,
+        )
+
+        sent_starter = False
+        if auto_send and starter_text:
+            await session.send(session.incarnation, [{"type": "text", "text": starter_text}])
+            sent_starter = True
+        return session, sent_starter
+
+    async def resume(self, session_id: str) -> Session:
+        session = self.get(session_id)
+        if session.state not in {"stopped", "failed"}:
+            raise Refused("This session is already running.")
+        adapter = self._adapters.get(session.harness)
+        if adapter is None:
+            raise Refused(f"Harness '{session.harness}' is not available.")
+        session._adapter = adapter
+        session.incarnation += 1
+        session.unseen_done = False
+        self._schedule_branch_refresh(session.folder, force=True)
+        await session.start(dict(session.options), resume_id=session.harness_session_id)
+        return session
+
+    def rename(self, session_id: str, title: str) -> str:
+        return self.get(session_id).rename(title)
+
+    async def delete_session(self, session_id: str) -> None:
+        session = self.get(session_id)
+        # Stop live adapter before removing on-disk records
+        if session.state != "stopped" or session._adapter_session is not None:
+            await session.stop()
+        # Bump incarnation so any stray late adapter event is ignored
+        session.incarnation += 1
+        session.log.close_subscribers()
+        self._sessions.pop(session_id, None)
+
+        sessions_root = (self._data_dir / "sessions").resolve()
+        sess_dir = (sessions_root / session_id).resolve()
+        if sess_dir.is_relative_to(sessions_root) and sess_dir != sessions_root and sess_dir.exists():
+            shutil.rmtree(sess_dir)
+
+        attachments_root = (self._data_dir / "attachments").resolve()
+        att_dir = (attachments_root / session_id).resolve()
+        if att_dir.is_relative_to(attachments_root) and att_dir != attachments_root and att_dir.exists():
+            shutil.rmtree(att_dir)
+
+        # Historical turns in ledger.sqlite are intentionally preserved.
+        self._on_change()
+
+    def get(self, session_id: str) -> Session:
+        return self._sessions[session_id]
+
+    def summaries(self) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = []
+        for s in self._sessions.values():
+            adapter = self._adapters.get(s.harness)
+            caps = adapter.capabilities() if adapter is not None else None
+            if self._ledger is not None:
+                totals = self._ledger.session_totals(s.session_id)
+                session_dollars = totals["dollars"]
+                session_unknown = totals["unknown_turns"]
+            else:
+                session_dollars = None
+                session_unknown = 0
+            result.append(
+                {
+                    "session_id": s.session_id,
+                    "folder": str(s.folder),
+                    "harness": s.harness,
+                    "title": s.title,
+                    "state": s.state,
+                    "incarnation": s.incarnation,
+                    "needs_you": s.state == "waiting",
+                    "unseen_done": s.unseen_done,
+                    "model": s.options.get("model", ""),
+                    "effort": s.options.get("effort", ""),
+                    "git_branch": self._git_cache.peek(s.folder),
+                    "session_dollars": session_dollars,
+                    "session_unknown_turns": session_unknown,
+                    "parent_session_id": s.parent_session_id,
+                    "blueprint": copy.deepcopy(s.blueprint) if isinstance(s.blueprint, dict) else None,
+                    "approval": s.approval,
+                    "app_rules": caps.app_rules if caps is not None else False,
+                    "deny_note": caps.deny_note if caps is not None else False,
+                    "created_at": s.created_at,
+                    "last_active_at": s.last_active_at,
+                }
+            )
+        result.sort(
+            key=lambda item: (
+                -(
+                    item["last_active_at"]
+                    if item["last_active_at"] is not None
+                    else (item["created_at"] or 0.0)
+                ),
+                -(item["created_at"] or 0.0),
+                str(item["title"] or "").lower(),
+                str(item["session_id"]),
+            )
+        )
+        return result
+
+    def mark_seen(self, session_id: str) -> None:
+        session = self.get(session_id)
+        if session.unseen_done:
+            session.unseen_done = False
+            self._on_change()
+
+    def cached_options(self, harness: str) -> list[dict[str, Any]] | None:
+        cached = self._options_cache.get(harness)
+        return list(cached) if cached is not None else None
+
+    async def probe(self, harness: str) -> list[dict[str, Any]]:
+        adapter = self._adapters.get(harness)
+        if adapter is None:
+            raise Refused(f"Unknown harness: {harness}")
+
+        probe_dir = self._data_dir / "probe"
+        probe_dir.mkdir(parents=True, exist_ok=True)
+        captured: list[dict[str, Any]] = []
+
+        async def _capture(event: Event) -> None:
+            if event.kind == "options":
+                opts = event.data.get("options", [])
+                if isinstance(opts, list):
+                    captured[:] = list(opts)
+
+        adapter_session = await adapter.open(probe_dir, {}, None, _capture)
+        try:
+            self._record_options(harness, captured)
+            return list(captured)
+        finally:
+            await adapter_session.close()
+
+    async def recover_after_restart(self) -> None:
+        sessions_root = self._data_dir / "sessions"
+        if sessions_root.is_dir():
+            for meta_path in sorted(sessions_root.glob("*/session.json")):
+                try:
+                    raw = json.loads(meta_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if not isinstance(raw, dict) or not raw.get("session_id"):
+                    continue
+                sid = str(raw["session_id"])
+                if sid in self._sessions:
+                    continue
+                log = EventLog(meta_path.with_name("events.jsonl"))
+                records = log.read()
+                created_at, last_active_at = derive_session_timestamps(
+                    records, raw, meta_path
+                )
+                incarnation = int(raw.get("incarnation", 1))
+                harness = str(raw.get("harness", ""))
+                session = Session(
+                    session_id=sid,
+                    folder=Path(str(raw.get("folder", ""))),
+                    harness=harness,
+                    adapter=self._adapters.get(harness),
+                    log=log,
+                    meta_path=meta_path,
+                    app_dir=self._data_dir,
+                    get_rules=self._get_rules,
+                    on_turn=self._on_turn,
+                    on_change=self._on_change,
+                    on_needs_you=self._on_needs_you,
+                    on_options=self._record_options,
+                    on_turn_done=self._on_session_turn_done,
+                    on_activity=self._on_activity,
+                    incarnation=incarnation,
+                    state="stopped",
+                    approval=str(raw.get("approval", "auto")),
+                    options=dict(raw.get("options") or {}),
+                    title=raw.get("title"),
+                    title_custom=bool(raw.get("title_custom", False)),
+                    harness_session_id=raw.get("harness_session_id"),
+                    parent_session_id=raw.get("parent_session_id"),
+                    started_by_tool_id=raw.get("started_by_tool_id"),
+                    blueprint=raw.get("blueprint") if isinstance(raw.get("blueprint"), dict) else None,
+                    created_at=created_at,
+                    last_active_at=last_active_at,
+                )
+                # Record a stopped state if the log ended in a non-stopped state
+                last_state = None
+                for rec in reversed(records):
+                    if rec["kind"] == "state":
+                        last_state = rec["data"].get("state")
+                        break
+                if last_state != "stopped":
+                    log.append(
+                        Event("state", {"state": "stopped", "incarnation": incarnation})
+                    )
+                if (
+                    session.harness == "claude"
+                    and not session.title_custom
+                    and session.harness_session_id
+                ):
+                    found_title = await asyncio.to_thread(
+                        read_claude_session_title,
+                        session.harness_session_id,
+                        session.folder,
+                    )
+                    if found_title:
+                        session.apply_auto_title(found_title, notify=False)
+                self._sessions[sid] = session
+                self._schedule_branch_refresh(session.folder, force=False)
+
+        for session in list(self._sessions.values()):
+            if session.state != "stopped":
+                await session.stop()
+        self._on_change()
+
+    async def stop_all(self) -> None:
+        for task in list(self._bg_tasks):
+            if not task.done():
+                task.cancel()
+        if self._bg_tasks:
+            await asyncio.gather(*list(self._bg_tasks), return_exceptions=True)
+        for session in list(self._sessions.values()):
+            if session.state != "stopped":
+                await session.stop()

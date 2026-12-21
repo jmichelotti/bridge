@@ -1,0 +1,348 @@
+from __future__ import annotations
+
+import json
+import math
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+_VALID_GROUPS = frozenset({"harness", "model", "folder", "day"})
+
+
+def _safe_dollars(raw: Any) -> float | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(val) or val < 0.0:
+        return None
+    return val
+
+
+def _safe_nonneg_float(raw: Any, default: float | None = 0.0) -> float | None:
+    if raw is None:
+        return default
+    if isinstance(raw, bool):
+        return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(val) or val < 0.0:
+        return None
+    return val
+
+
+class Ledger:
+    def __init__(self, path: Path, prices_path: Path) -> None:
+        self._path = Path(path)
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._prices_path = Path(prices_path)
+        self._families, self._flat_prices = self._load_prices(self._prices_path)
+        self._init_db()
+
+    @staticmethod
+    def _load_prices(
+        prices_path: Path,
+    ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, dict[str, Any]]]:
+        try:
+            raw = json.loads(prices_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}, {}
+        if not isinstance(raw, dict):
+            return {}, {}
+        if isinstance(raw.get("families"), dict):
+            families: dict[str, list[dict[str, Any]]] = {}
+            for name, tiers in raw["families"].items():
+                if isinstance(tiers, list):
+                    valid = [t for t in tiers if isinstance(t, dict)]
+                    valid.sort(key=lambda t: str(t.get("from", "")))
+                    families[str(name)] = valid
+            return families, {}
+        flat = {
+            str(k): v
+            for k, v in raw.items()
+            if isinstance(v, dict) and "input" in v and "output" in v
+        }
+        return {}, flat
+
+    def _connect(self) -> sqlite3.Connection:
+        return sqlite3.connect(self._path)
+
+    def _init_db(self) -> None:
+        conn = self._connect()
+        try:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS turns (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts REAL NOT NULL,
+                    session_id TEXT NOT NULL,
+                    folder TEXT NOT NULL,
+                    harness TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    effort TEXT,
+                    input_tokens INTEGER,
+                    output_tokens INTEGER,
+                    cache_read_tokens INTEGER,
+                    cache_write_tokens INTEGER,
+                    thinking_tokens INTEGER,
+                    dollars REAL,
+                    dollars_source TEXT NOT NULL,
+                    harness_session_id TEXT
+                )
+                """
+            )
+            cols = {
+                row[1]
+                for row in conn.execute("PRAGMA table_info(turns)").fetchall()
+            }
+            if "harness_session_id" not in cols:
+                conn.execute("ALTER TABLE turns ADD COLUMN harness_session_id TEXT")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_turns_ts ON turns (ts)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_turns_session ON turns (session_id)")
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _lookup_price(self, model: str, ts: float) -> dict[str, Any] | None:
+        if not model:
+            return None
+        if self._families:
+            matched_family: str | None = None
+            if model in self._families:
+                matched_family = model
+            else:
+                candidates = [
+                    fam for fam in self._families if model.startswith(fam + "-")
+                ]
+                if candidates:
+                    matched_family = max(candidates, key=len)
+            if matched_family is None:
+                return None
+            day = datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
+            tiers = self._families[matched_family]
+            chosen: dict[str, Any] | None = None
+            for tier in tiers:
+                if str(tier.get("from", "")) <= day:
+                    chosen = tier
+            if chosen is None and tiers:
+                chosen = tiers[0]
+            return chosen
+
+        return self._flat_prices.get(model)
+
+    def _resolve_cost(
+        self, model: str, usage: dict[str, Any], ts: float
+    ) -> tuple[float | None, str]:
+        source = str(usage.get("dollars_source") or "unknown")
+        raw_dollars = usage.get("dollars")
+        if source in {"reported", "estimated"} and raw_dollars is not None:
+            safe = _safe_dollars(raw_dollars)
+            if safe is None:
+                return None, "unknown"
+            return safe, source
+
+        inp = _safe_nonneg_float(usage.get("input"), default=None)
+        out = _safe_nonneg_float(usage.get("output"), default=None)
+        if inp is None or out is None:
+            return None, "unknown"
+
+        price = self._lookup_price(model, ts)
+        if price is None:
+            return None, "unknown"
+
+        p_in = float(price["input"])
+        p_out = float(price["output"])
+        p_cache = float(price.get("cache_read", price.get("cached", 0.0)))
+        cache_read = _safe_nonneg_float(usage.get("cache_read"), default=0.0)
+        thinking = _safe_nonneg_float(usage.get("thinking"), default=0.0)
+        if cache_read is None or thinking is None:
+            return None, "unknown"
+
+        dollars = (
+            inp * p_in
+            + cache_read * p_cache
+            + (out + thinking) * p_out
+        ) / 1_000_000.0
+        if not math.isfinite(dollars) or dollars < 0.0:
+            return None, "unknown"
+        return dollars, "estimated"
+
+    def record(
+        self,
+        session_id: str,
+        folder: str,
+        harness: str,
+        effort: str | None,
+        usage: dict[str, Any],
+        ts: float,
+        *,
+        harness_session_id: str | None = None,
+    ) -> None:
+        model = str(usage.get("model") or "")
+        dollars, source = self._resolve_cost(model, usage, ts)
+        conn = self._connect()
+        try:
+            conn.execute(
+                """
+                INSERT INTO turns (
+                    ts, session_id, folder, harness, model, effort,
+                    input_tokens, output_tokens, cache_read_tokens,
+                    cache_write_tokens, thinking_tokens, dollars, dollars_source,
+                    harness_session_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    float(ts),
+                    session_id,
+                    folder,
+                    harness,
+                    model,
+                    effort,
+                    usage.get("input"),
+                    usage.get("output"),
+                    usage.get("cache_read"),
+                    usage.get("cache_write"),
+                    usage.get("thinking"),
+                    dollars,
+                    source,
+                    str(harness_session_id) if harness_session_id else None,
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def totals(self, since_ts: float, group_by: str) -> list[dict[str, Any]]:
+        if group_by not in _VALID_GROUPS:
+            raise ValueError(f"Unsupported group_by: {group_by!r}")
+
+        if group_by == "day":
+            key_expr = "strftime('%Y-%m-%d', ts, 'unixepoch', 'localtime')"
+        else:
+            key_expr = group_by
+
+        query = f"""
+            SELECT
+                {key_expr} AS grp_key,
+                COALESCE(SUM(input_tokens), 0) AS input_sum,
+                COALESCE(SUM(output_tokens), 0) AS output_sum,
+                COALESCE(SUM(cache_read_tokens), 0) AS cache_read_sum,
+                COALESCE(SUM(cache_write_tokens), 0) AS cache_write_sum,
+                COALESCE(SUM(thinking_tokens), 0) AS thinking_sum,
+                SUM(dollars) AS dollars_sum,
+                SUM(CASE WHEN dollars IS NULL THEN 1 ELSE 0 END) AS unknown_turns,
+                COUNT(*) AS turns
+            FROM turns
+            WHERE ts >= ?
+            GROUP BY grp_key
+            ORDER BY grp_key ASC
+        """
+        conn = self._connect()
+        try:
+            rows = conn.execute(query, (float(since_ts),)).fetchall()
+        finally:
+            conn.close()
+
+        return [
+            {
+                "key": row[0],
+                "input": int(row[1]),
+                "output": int(row[2]),
+                "cache_read": int(row[3]),
+                "cache_write": int(row[4]),
+                "thinking": int(row[5]),
+                "dollars": _safe_dollars(row[6]),
+                "unknown_turns": int(row[7]),
+                "turns": int(row[8]),
+            }
+            for row in rows
+        ]
+
+    def session_totals(self, session_id: str) -> dict[str, Any]:
+        query = """
+            SELECT
+                SUM(dollars) AS dollars_sum,
+                COALESCE(SUM(CASE WHEN dollars IS NULL THEN 1 ELSE 0 END), 0) AS unknown_turns,
+                COUNT(*) AS turns
+            FROM turns
+            WHERE session_id = ?
+        """
+        conn = self._connect()
+        try:
+            row = conn.execute(query, (str(session_id),)).fetchone()
+        finally:
+            conn.close()
+        if row is None:
+            return {"dollars": None, "unknown_turns": 0, "turns": 0}
+        return {
+            "dollars": _safe_dollars(row[0]),
+            "unknown_turns": int(row[1] or 0),
+            "turns": int(row[2] or 0),
+        }
+
+    def range_totals(
+        self, since_ts: float, *, harness: str | None = None
+    ) -> dict[str, Any]:
+        if harness is not None:
+            query = """
+                SELECT
+                    SUM(dollars) AS dollars_sum,
+                    COALESCE(SUM(CASE WHEN dollars IS NULL THEN 1 ELSE 0 END), 0) AS unknown_turns,
+                    COUNT(*) AS turns
+                FROM turns
+                WHERE ts >= ? AND harness = ?
+            """
+            params: tuple[Any, ...] = (float(since_ts), str(harness))
+        else:
+            query = """
+                SELECT
+                    SUM(dollars) AS dollars_sum,
+                    COALESCE(SUM(CASE WHEN dollars IS NULL THEN 1 ELSE 0 END), 0) AS unknown_turns,
+                    COUNT(*) AS turns
+                FROM turns
+                WHERE ts >= ?
+            """
+            params = (float(since_ts),)
+        conn = self._connect()
+        try:
+            row = conn.execute(query, params).fetchone()
+        finally:
+            conn.close()
+        if row is None:
+            return {"dollars": None, "unknown_turns": 0, "turns": 0}
+        return {
+            "dollars": _safe_dollars(row[0]),
+            "unknown_turns": int(row[1] or 0),
+            "turns": int(row[2] or 0),
+        }
+
+    def harness_session_ids(self, since_ts: float, harness: str) -> set[str]:
+        query = """
+            SELECT DISTINCT harness_session_id
+            FROM turns
+            WHERE ts >= ? AND harness = ? AND harness_session_id IS NOT NULL AND harness_session_id != ''
+        """
+        conn = self._connect()
+        try:
+            rows = conn.execute(query, (float(since_ts), str(harness))).fetchall()
+        finally:
+            conn.close()
+        return {str(row[0]) for row in rows if row[0]}
+
+    def session_ids_in_range(self, since_ts: float, harness: str) -> set[str]:
+        query = """
+            SELECT DISTINCT session_id
+            FROM turns
+            WHERE ts >= ? AND harness = ?
+        """
+        conn = self._connect()
+        try:
+            rows = conn.execute(query, (float(since_ts), str(harness))).fetchall()
+        finally:
+            conn.close()
+        return {str(row[0]) for row in rows if row[0]}

@@ -1,0 +1,104 @@
+{
+  "source": "https://cloud.google.com/model-garden/pricing",
+  "tier": "standard, global",
+  "retrieved": "2026-12-07",
+  "families": {
+    "gemini-4-neon": [
+      {
+        "from": "2026-01-01",
+        "input": 3.0,
+        "cache_read": 0.15,
+        "output": 15.0
+      }
+    ],
+    "gemini-4-hydrogen": [
+      {
+        "from": "2026-01-01",
+        "input": 1.5,
+        "cache_read": 0.075,
+        "output": 7.5
+      }
+    ],
+    "gemini-4-carbon": [
+      {
+        "from": "2026-01-01",
+        "input": 2.0,
+        "cache_read": 0.1,
+        "output": 10.0
+      },
+      {
+        "from": "2026-12-01",
+        "input": 4.0,
+        "cache_read": 0.2,
+        "output": 20.0
+      }
+    ],
+    "gemini-4-argon": [
+      {
+        "from": "2026-01-01",
+        "input": 2.0,
+        "cache_read": 0.1,
+        "output": 10.0
+      },
+      {
+        "from": "2026-12-01",
+        "input": 4.0,
+        "cache_read": 0.2,
+        "output": 20.0
+      }
+    ],
+    "gemini-3.8-flash": [
+      {
+        "from": "2026-01-01",
+        "input": 0.75,
+        "cache_read": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01",
+        "input": 1.5,
+        "cache_read": 0.15,
+        "output": 7.5
+      }
+    ],
+    "gemini-3.7-flash": [
+      {
+        "from": "2026-01-01",
+        "input": 0.75,
+        "cache_read": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01",
+        "input": 1.5,
+        "cache_read": 0.15,
+        "output": 7.5
+      }
+    ],
+    "gemini-3.6-flash": [
+      {
+        "from": "2026-01-01",
+        "input": 0.75,
+        "cache_read": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01",
+        "input": 1.5,
+        "cache_read": 0.15,
+        "output": 7.5
+      }
+    ],
+    "gemini-3.1-pro": [
+      {
+        "from": "2026-01-01",
+        "input": 2.0,
+        "cache_read": 0.2,
+        "output": 12.0
+      }
+    ]
+  },
+  "unpriced": {
+    "gemini-pro-orchestrator": "the pricing page lists no row for it"
+  }
+}

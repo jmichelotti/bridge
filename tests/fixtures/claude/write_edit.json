@@ -1,0 +1,1590 @@
+{
+  "label": "write_edit",
+  "prompt": "Create the file a.txt containing the single word one with the Write tool, then use the Edit tool to change one to two. Reply 'done'.",
+  "messages": [
+    {
+      "type": "system",
+      "subtype": "init",
+      "cwd": "C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1",
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "tools": [
+        "Task",
+        "AskUserQuestion",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "DesignSync",
+        "Edit",
+        "EnterPlanMode",
+        "EnterWorktree",
+        "ExitPlanMode",
+        "ExitWorktree",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "ListMcpResourcesTool",
+        "McpTaskCheck",
+        "Monitor",
+        "NotebookEdit",
+        "PowerShell",
+        "PublishPlugin",
+        "PushNotification",
+        "Read",
+        "ReadMcpResourceDirTool",
+        "ReadMcpResourceTool",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "ShareOnboardingGuide",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebSearch",
+        "Write",
+        "mcp__claude_ai_Claude_Docs__batch",
+        "mcp__claude_ai_Claude_Docs__create",
+        "mcp__claude_ai_Claude_Docs__delete",
+        "mcp__claude_ai_Claude_Docs__export",
+        "mcp__claude_ai_Claude_Docs__guide",
+        "mcp__claude_ai_Claude_Docs__query",
+        "mcp__claude_ai_Claude_Docs__read",
+        "mcp__claude_ai_Claude_Docs__update",
+        "mcp__claude_ai_Google_Drive__copy_file",
+        "mcp__claude_ai_Google_Drive__create_file",
+        "mcp__claude_ai_Google_Drive__download_file_content",
+        "mcp__claude_ai_Google_Drive__get_file_metadata",
+        "mcp__claude_ai_Google_Drive__get_file_permissions",
+        "mcp__claude_ai_Google_Drive__get_shared_drive_metadata",
+        "mcp__claude_ai_Google_Drive__list_file_revisions",
+        "mcp__claude_ai_Google_Drive__list_recent_files",
+        "mcp__claude_ai_Google_Drive__list_shared_drives",
+        "mcp__claude_ai_Google_Drive__read_file_content",
+        "mcp__claude_ai_Google_Drive__request_access",
+        "mcp__claude_ai_Google_Drive__search_files",
+        "mcp__claude_ai_Google_Drive__share_file",
+        "mcp__claude_ai_Google_Drive__trash_file",
+        "mcp__claude_ai_Google_Drive__update_file"
+      ],
+      "mcp_servers": [
+        {
+          "name": "claude.ai Claude Docs",
+          "status": "connected",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai GWI Sparkv2 MCP",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Atlassian (Secondary)",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Adobe Experience Manager",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Adobe Workfront",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai ServiceNow Custom MCP",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Atlassian",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Ironclad Contracts",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Google Docs",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Google Slides",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Google Sheets",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Artlist",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Zoom for Claude",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Tableau",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Canva",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Figma",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Miro",
+          "status": "pending",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Airtable",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Google Drive",
+          "status": "connected",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Microsoft 365",
+          "status": "needs-auth",
+          "source": "claudeai"
+        },
+        {
+          "name": "claude.ai Adobe for creativity",
+          "status": "needs-auth",
+          "source": "claudeai"
+        }
+      ],
+      "model": "claude-haiku-5-5",
+      "permissionMode": "default",
+      "slash_commands": [
+        "clean-commits",
+        "dual",
+        "write-pr",
+        "checkin",
+        "dedupe",
+        "do",
+        "doauto",
+        "dofirst",
+        "limit",
+        "planfirst",
+        "ucp",
+        "agy-workers:off",
+        "agy-workers:on",
+        "agy-workers:report",
+        "agy-workers:status",
+        "superpowers:brainstorming",
+        "superpowers:diagnosing-superpowers",
+        "superpowers:dispatching-parallel-agents",
+        "superpowers:executing-plans",
+        "superpowers:finishing-a-development-branch",
+        "superpowers:receiving-code-review",
+        "superpowers:requesting-code-review",
+        "superpowers:subagent-driven-development",
+        "superpowers:systematic-debugging",
+        "superpowers:test-driven-development",
+        "superpowers:using-git-worktrees",
+        "superpowers:using-superpowers",
+        "superpowers:verification-before-completion",
+        "superpowers:writing-plans",
+        "superpowers:writing-skills",
+        "agy-workers:delegate",
+        "agy-workers:dispatching-agy-workers",
+        "agy-workers:investigate",
+        "agy-workers:research",
+        "agy-workers:round-table",
+        "agy-workers:usage",
+        "compact",
+        "clear",
+        "goal",
+        "usage",
+        "code-review",
+        "advisor",
+        "context",
+        "loop",
+        "reload-skills",
+        "design",
+        "design-sync",
+        "dataviz",
+        "update-config",
+        "verify",
+        "debug",
+        "simplify",
+        "batch",
+        "fewer-permission-prompts",
+        "doctor",
+        "claude-approvals",
+        "eval-builder",
+        "claude-api",
+        "run",
+        "run-skill-generator",
+        "plugin-authoring",
+        "agents",
+        "auto-mode-setup",
+        "autocompact",
+        "color",
+        "config",
+        "output-style",
+        "effort",
+        "fast",
+        "focus",
+        "heapdump",
+        "init",
+        "mcp",
+        "import",
+        "model",
+        "__remote-workflow",
+        "workflow-launch-exec",
+        "project",
+        "reload-plugins",
+        "rename",
+        "ultrareview",
+        "security-review",
+        "usage-credits",
+        "extra-usage",
+        "insights",
+        "recap",
+        "skill-doctor",
+        "design-consent",
+        "design-revoke",
+        "list-agents",
+        "team-onboarding",
+        "anthropic-skills:built-in-browser",
+        "anthropic-skills:chrome-browser",
+        "anthropic-skills:computer-use",
+        "anthropic-skills:deep-research",
+        "anthropic-skills:docs",
+        "anthropic-skills:docx",
+        "anthropic-skills:google-workspace",
+        "anthropic-skills:import-memory",
+        "anthropic-skills:morning",
+        "anthropic-skills:pdf",
+        "anthropic-skills:pptx",
+        "anthropic-skills:skill-creator",
+        "anthropic-skills:xlsx",
+        "agy-row",
+        "agy-band"
+      ],
+      "terminal_slash_commands": [
+        "doctor",
+        "color",
+        "focus",
+        "reload-plugins"
+      ],
+      "apiKeySource": "none",
+      "claude_code_version": "2.1.346",
+      "output_style": "default",
+      "agents": [
+        "claude",
+        "Explore",
+        "general-purpose",
+        "Plan",
+        "statusline-setup",
+        "web-fetch"
+      ],
+      "skills": [
+        "clean-commits",
+        "dual",
+        "write-pr",
+        "limit",
+        "agy-workers:off",
+        "agy-workers:on",
+        "superpowers:brainstorming",
+        "superpowers:diagnosing-superpowers",
+        "superpowers:dispatching-parallel-agents",
+        "superpowers:executing-plans",
+        "superpowers:finishing-a-development-branch",
+        "superpowers:receiving-code-review",
+        "superpowers:requesting-code-review",
+        "superpowers:subagent-driven-development",
+        "superpowers:systematic-debugging",
+        "superpowers:test-driven-development",
+        "superpowers:using-git-worktrees",
+        "superpowers:using-superpowers",
+        "superpowers:verification-before-completion",
+        "superpowers:writing-plans",
+        "superpowers:writing-skills",
+        "agy-workers:delegate",
+        "agy-workers:dispatching-agy-workers",
+        "agy-workers:investigate",
+        "agy-workers:research",
+        "agy-workers:round-table",
+        "agy-workers:usage",
+        "design",
+        "design-sync",
+        "dataviz",
+        "update-config",
+        "verify",
+        "debug",
+        "code-review",
+        "simplify",
+        "batch",
+        "fewer-permission-prompts",
+        "doctor",
+        "claude-approvals",
+        "loop",
+        "eval-builder",
+        "claude-api",
+        "run",
+        "run-skill-generator",
+        "plugin-authoring",
+        "anthropic-skills:built-in-browser",
+        "anthropic-skills:chrome-browser",
+        "anthropic-skills:computer-use",
+        "anthropic-skills:deep-research",
+        "anthropic-skills:docs",
+        "anthropic-skills:docx",
+        "anthropic-skills:google-workspace",
+        "anthropic-skills:import-memory",
+        "anthropic-skills:morning",
+        "anthropic-skills:pdf",
+        "anthropic-skills:pptx",
+        "anthropic-skills:skill-creator",
+        "anthropic-skills:xlsx"
+      ],
+      "plugins": [
+        {
+          "name": "superpowers",
+          "path": "C:\\Users\\user\\.claude\\plugins\\cache\\claude-plugins-official\\superpowers\\7.0.2",
+          "source": "superpowers@claude-plugins-official",
+          "version": "7.0.2"
+        },
+        {
+          "name": "agy-workers",
+          "path": "C:\\Users\\user\\.claude\\plugins\\cache\\local-plugins\\agy-workers\\0.3.0",
+          "source": "agy-workers@local-plugins",
+          "version": "0.3.0"
+        },
+        {
+          "name": "cc-plugin-sec-default",
+          "path": "builtin",
+          "source": "cc-plugin-sec-default@builtin"
+        },
+        {
+          "name": "cc-plugin-agents-md",
+          "path": "builtin",
+          "source": "cc-plugin-agents-md@builtin"
+        },
+        {
+          "name": "cc-plugin-telemetry",
+          "path": "builtin",
+          "source": "cc-plugin-telemetry@builtin"
+        },
+        {
+          "name": "cc-plugin-privacy",
+          "path": "builtin",
+          "source": "cc-plugin-privacy@builtin"
+        },
+        {
+          "name": "cc-plugin-plugin-authoring",
+          "path": "builtin",
+          "source": "cc-plugin-plugin-authoring@builtin"
+        },
+        {
+          "name": "cc-plugin-verbs",
+          "path": "builtin",
+          "source": "cc-plugin-verbs@builtin"
+        }
+      ],
+      "capabilities": [
+        "interrupt_receipt_v1",
+        "interrupt_cancel_queued_v1",
+        "interrupt_send_now_v1",
+        "interrupt_requeue_taken_v1",
+        "msg_lifecycle_v1",
+        "request_marker_lists_v1",
+        "ask_user_question_unanswered_v1",
+        "lifecycle_wakeup_source_v1",
+        "sdk_mcp_tools_list_changed",
+        "sdk_mcp_manifests",
+        "mcp_read_resource_v1",
+        "mcp_tool_ui_meta_v1",
+        "ui_surface_v1",
+        "prompts_screened_v1",
+        "mcp_call_result_not_for_model_v1",
+        "mcp_call_soft_error_result_v1",
+        "mcp_call_check_permissions_v1",
+        "voice_call_talk_line_v1",
+        "withdrawn_files_note_v2",
+        "withdrawn_tools_v1",
+        "file_attachments_keep_existing_v1",
+        "ui_pane_widget_v1",
+        "reload_plugins_refuse_if_busy_v1",
+        "get_usage_detached_v1",
+        "rewind_replaces_restart_v1",
+        "draft_activity_no_model_request_v1",
+        "lifecycle_idle_v1",
+        "comment_images_v1"
+      ],
+      "analytics_disabled": false,
+      "product_feedback_disabled": false,
+      "served_by_anthropic": true,
+      "uuid": "3d4944bb-680a-4936-a3ae-639d6668553b",
+      "sandbox_enabled": false,
+      "memory_paths": {
+        "auto": "C:\\Users\\user\\.claude\\projects\\C--Users-user-AppData-Local-Temp-bridge-claude-probe-1\\memory\\"
+      },
+      "original_cwd": "C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1",
+      "additional_directories": [],
+      "messaging_socket_path": "\\\\.\\pipe\\LOCAL\\cc-msg-cb74b8f3dd135401f816c8a725f5c3f4",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "per_turn_effort_active": true,
+      "ultrathink_available": false,
+      "ultrathink_typed_raises": false,
+      "view_mode": "default",
+      "powershell_path": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "written_at": "2026-12-12T01:16:09.466Z"
+    },
+    {
+      "type": "system",
+      "subtype": "status",
+      "status": "requesting",
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "7ed77446-49a4-419b-9f87-2cbabc3d75f0",
+      "written_at": "2026-12-12T01:16:09.466Z"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "message_start",
+        "message": {
+          "model": "claude-haiku-5-5",
+          "id": "msg_011Chvwvud6wMA4FfhHx7h1V",
+          "type": "message",
+          "role": "assistant",
+          "content": [],
+          "container": null,
+          "stop_reason": null,
+          "stop_sequence": null,
+          "stop_details": null,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 15228,
+            "cache_read_input_tokens": 21152,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 15228
+            },
+            "output_tokens": 17,
+            "service_tier": "standard",
+            "inference_geo": "global",
+            "speed": "standard"
+          },
+          "input_transformations": [],
+          "diagnostics": {
+            "cache_miss_reason": {
+              "type": "unavailable"
+            }
+          },
+          "context_management": null
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "2c71ea82-c68d-405b-a90a-516d15623015",
+      "ttft_ms": 500,
+      "thinking_display": "updates",
+      "api_message_id": "msg_011Chvwvud6wMA4FfhHx7h1V"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_start",
+        "index": 0,
+        "content_block": {
+          "type": "tool_use",
+          "id": "toolu_01Ps5tJui6J9HJJoYVtkPD8p",
+          "name": "Write",
+          "input": {},
+          "caller": {
+            "type": "direct"
+          }
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "c7ea463e-44cb-4ed5-b0cc-253de9a5fc58",
+      "api_message_id": "msg_011Chvwvud6wMA4FfhHx7h1V"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": ""
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "b62dbc7e-601d-40b4-9104-99a28f2a813a",
+      "api_message_id": "msg_011Chvwvud6wMA4FfhHx7h1V"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "{\"file_path\": \"C"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "a15f1603-03f9-4e59-9c95-c01cee87516f",
+      "api_message_id": "msg_011Chvwvud6wMA4FfhHx7h1V"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": ":\\\\"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "4029b2ef-2b3a-45c8-baaf-6f1ffc80ac8a",
+      "api_message_id": "msg_011Chvwvud6wMA4FfhHx7h1V"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "Users\\\\user"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "993fcf5c-134c-4e72-a98f-249cbfd90f7c",
+      "api_message_id": "msg_011Chvwvud6wMA4FfhHx7h1V"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "\\\\AppData\\\\"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "2b6463ba-f89b-4f97-8e36-66a6801c4861",
+      "api_message_id": "msg_011Chvwvud6wMA4FfhHx7h1V"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "Local\\\\Temp\\\\brid"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "dff73a39-fb25-4e9e-91c2-83a058633e08",
+      "api_message_id": "msg_011Chvwvud6wMA4FfhHx7h1V"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "ge-claude-probe-"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "830a6a95-78f7-46b9-9a2b-48dff3ee3c02",
+      "api_message_id": "msg_011Chvwvud6wMA4FfhHx7h1V"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "1\\\\a.txt"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "af9b3dd0-6bcb-4b7c-9549-67086ec2f2c5",
+      "api_message_id": "msg_011Chvwvud6wMA4FfhHx7h1V"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "\", \"content\": \"one"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "9d696f5e-bffb-4001-b92b-56395984d360",
+      "api_message_id": "msg_011Chvwvud6wMA4FfhHx7h1V"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "\"}"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "231825ac-3a68-4ea9-9c2b-254014d6fbe1",
+      "api_message_id": "msg_011Chvwvud6wMA4FfhHx7h1V"
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_011Chvwvud6wMA4FfhHx7h1V",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_01Ps5tJui6J9HJJoYVtkPD8p",
+            "name": "Write",
+            "input": {
+              "file_path": "C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1\\a.txt",
+              "content": "one"
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "container": null,
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 15228,
+          "cache_read_input_tokens": 21152,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 15228
+          },
+          "output_tokens": 17,
+          "service_tier": "standard",
+          "inference_geo": "global",
+          "speed": "standard"
+        },
+        "input_transformations": [],
+        "diagnostics": {
+          "cache_miss_reason": {
+            "type": "unavailable"
+          }
+        },
+        "context_management": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "f000594e-dde7-4ba1-8b0c-91b61780c80a",
+      "timestamp": "2026-12-12T01:16:10.256Z",
+      "request_id": "req_011ChvwvuJWH8tjw9n3nTEPy",
+      "wire_tool_inputs": {
+        "toolu_01Ps5tJui6J9HJJoYVtkPD8p": {
+          "file_path": "C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1\\a.txt",
+          "content": "one"
+        }
+      }
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_stop",
+        "index": 0
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "7c1c63e6-ffde-4ec6-8420-9523330593c0",
+      "api_message_id": "msg_011Chvwvud6wMA4FfhHx7h1V"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "message_delta",
+        "delta": {
+          "stop_reason": "tool_use",
+          "stop_sequence": null,
+          "stop_details": null,
+          "container": null
+        },
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 15228,
+          "cache_read_input_tokens": 21152,
+          "output_tokens": 109,
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 109,
+              "cache_read_input_tokens": 21152,
+              "cache_creation_input_tokens": 15228,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 15228
+              },
+              "type": "message"
+            }
+          ]
+        },
+        "context_management": {
+          "applied_edits": []
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "144133c1-e424-472e-9028-dfaa33fb8e95",
+      "api_message_id": "msg_011Chvwvud6wMA4FfhHx7h1V"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "message_stop"
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "075ab3a6-918e-45ac-8c08-e1b5d27101f7",
+      "api_message_id": "msg_011Chvwvud6wMA4FfhHx7h1V"
+    },
+    {
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_01Ps5tJui6J9HJJoYVtkPD8p",
+            "type": "tool_result",
+            "content": "File created successfully at: C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1\\a.txt (file state is current in your context — no need to Read it back)"
+          }
+        ]
+      },
+      "parent_tool_use_id": null,
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "00e5b9da-ade8-4984-9dc9-9d4371abac1a",
+      "timestamp": "2026-12-12T01:16:10.471Z",
+      "tool_use_result": {
+        "type": "create",
+        "filePath": "C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1\\a.txt",
+        "content": "one",
+        "structuredPatch": [],
+        "originalFile": null,
+        "userModified": false
+      },
+      "tool_result_meta": [
+        {
+          "id": "toolu_01Ps5tJui6J9HJJoYVtkPD8p",
+          "permission_decision": {
+            "decision": "accept",
+            "source": "user_temporary"
+          }
+        }
+      ]
+    },
+    {
+      "type": "system",
+      "subtype": "status",
+      "status": "requesting",
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "f5c2a9f2-6a8f-48a6-983c-98d6291373b5",
+      "written_at": "2026-12-12T01:16:10.476Z"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "message_start",
+        "message": {
+          "model": "claude-haiku-5-5",
+          "id": "msg_011ChvwvyupckRQ4J5yCqWQV",
+          "type": "message",
+          "role": "assistant",
+          "content": [],
+          "container": null,
+          "stop_reason": null,
+          "stop_sequence": null,
+          "stop_details": null,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 1282,
+            "cache_read_input_tokens": 36380,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 1282
+            },
+            "output_tokens": 16,
+            "service_tier": "standard",
+            "inference_geo": "global",
+            "speed": "standard"
+          },
+          "input_transformations": [],
+          "diagnostics": null,
+          "context_management": null
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "fdc4c680-a0cf-4055-841b-6d09514a3237",
+      "ttft_ms": 428,
+      "thinking_display": "updates",
+      "api_message_id": "msg_011ChvwvyupckRQ4J5yCqWQV"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_start",
+        "index": 0,
+        "content_block": {
+          "type": "tool_use",
+          "id": "toolu_01CQzRWnYqCh3E7KZv1YnheB",
+          "name": "Edit",
+          "input": {},
+          "caller": {
+            "type": "direct"
+          }
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "b7803661-9043-4c7c-a72b-b79d085cbfff",
+      "api_message_id": "msg_011ChvwvyupckRQ4J5yCqWQV"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": ""
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "83d7a893-3aeb-48ad-b95c-d4d9a505b00c",
+      "api_message_id": "msg_011ChvwvyupckRQ4J5yCqWQV"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "{\"file_path\": \"C:\\\\"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "60d1c9c8-bb31-481c-8a88-69dd08a7000d",
+      "api_message_id": "msg_011ChvwvyupckRQ4J5yCqWQV"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "Users\\\\user"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "03d3d509-fa66-4291-add8-b41c365b584a",
+      "api_message_id": "msg_011ChvwvyupckRQ4J5yCqWQV"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "\\\\AppData\\\\"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "df6e19d9-fbc4-4181-86ff-63cf8ca9c4e9",
+      "api_message_id": "msg_011ChvwvyupckRQ4J5yCqWQV"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "Local\\\\Temp\\\\brid"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "a02669fd-690e-4c32-8761-3527d6696ac3",
+      "api_message_id": "msg_011ChvwvyupckRQ4J5yCqWQV"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "ge-claude-probe-"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "308187b2-6eef-42e5-893c-07ff989ed4fd",
+      "api_message_id": "msg_011ChvwvyupckRQ4J5yCqWQV"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "1\\\\a.txt"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "d8099b53-4b81-40af-ad28-0dd92e90f695",
+      "api_message_id": "msg_011ChvwvyupckRQ4J5yCqWQV"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "\", \"old_string\": \"one"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "6fc531d4-6668-4e88-98a8-470e3b56a770",
+      "api_message_id": "msg_011ChvwvyupckRQ4J5yCqWQV"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "\", \"new_string\": \"two"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "eedb7a80-ccad-47fd-8fad-c61c43477263",
+      "api_message_id": "msg_011ChvwvyupckRQ4J5yCqWQV"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "\"}"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "2e23fcff-0a69-40a1-aff3-034b686df008",
+      "api_message_id": "msg_011ChvwvyupckRQ4J5yCqWQV"
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_011ChvwvyupckRQ4J5yCqWQV",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_01CQzRWnYqCh3E7KZv1YnheB",
+            "name": "Edit",
+            "input": {
+              "replace_all": false,
+              "file_path": "C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1\\a.txt",
+              "old_string": "one",
+              "new_string": "two"
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "container": null,
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 1282,
+          "cache_read_input_tokens": 36380,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 1282
+          },
+          "output_tokens": 16,
+          "service_tier": "standard",
+          "inference_geo": "global",
+          "speed": "standard"
+        },
+        "input_transformations": [],
+        "diagnostics": null,
+        "context_management": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "d6bc74ab-710a-4c38-915f-72cf3368642f",
+      "timestamp": "2026-12-12T01:16:11.238Z",
+      "request_id": "req_011Chvwvyaj7cmA5SXxxfRMG",
+      "wire_tool_inputs": {
+        "toolu_01CQzRWnYqCh3E7KZv1YnheB": {
+          "file_path": "C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1\\a.txt",
+          "old_string": "one",
+          "new_string": "two"
+        }
+      }
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_stop",
+        "index": 0
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "93823d64-4c29-467c-98a1-fe08a3bbfe2a",
+      "api_message_id": "msg_011ChvwvyupckRQ4J5yCqWQV"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "message_delta",
+        "delta": {
+          "stop_reason": "tool_use",
+          "stop_sequence": null,
+          "stop_details": null,
+          "container": null
+        },
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 1282,
+          "cache_read_input_tokens": 36380,
+          "output_tokens": 135,
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 135,
+              "cache_read_input_tokens": 36380,
+              "cache_creation_input_tokens": 1282,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 1282
+              },
+              "type": "message"
+            }
+          ]
+        },
+        "context_management": {
+          "applied_edits": []
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "a88f2d9e-d488-430d-bc15-fd85b2e2f002",
+      "api_message_id": "msg_011ChvwvyupckRQ4J5yCqWQV"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "message_stop"
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "2d6e1c27-eb5d-4b2b-b2c4-789122718e95",
+      "api_message_id": "msg_011ChvwvyupckRQ4J5yCqWQV"
+    },
+    {
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_01CQzRWnYqCh3E7KZv1YnheB",
+            "type": "tool_result",
+            "content": "The file C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1\\a.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+          }
+        ]
+      },
+      "parent_tool_use_id": null,
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "00125ef1-a807-40ae-a0f3-951aa9fd181e",
+      "timestamp": "2026-12-12T01:16:11.396Z",
+      "tool_use_result": {
+        "filePath": "C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1\\a.txt",
+        "oldString": "one",
+        "newString": "two",
+        "originalFile": "one",
+        "structuredPatch": [
+          {
+            "oldStart": 1,
+            "oldLines": 1,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+              "-one",
+              "\\ No newline at end of file",
+              "+two",
+              "\\ No newline at end of file"
+            ]
+          }
+        ],
+        "userModified": false,
+        "replaceAll": false
+      },
+      "tool_result_meta": [
+        {
+          "id": "toolu_01CQzRWnYqCh3E7KZv1YnheB",
+          "permission_decision": {
+            "decision": "accept",
+            "source": "user_temporary"
+          }
+        }
+      ]
+    },
+    {
+      "type": "system",
+      "subtype": "status",
+      "status": "requesting",
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "1bb02cc4-a6ed-4235-8491-aaa1f5c5b47c",
+      "written_at": "2026-12-12T01:16:11.404Z"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "message_start",
+        "message": {
+          "model": "claude-haiku-5-5",
+          "id": "msg_011Chvww3rhdPHtbBsak4BfH",
+          "type": "message",
+          "role": "assistant",
+          "content": [],
+          "container": null,
+          "stop_reason": null,
+          "stop_sequence": null,
+          "stop_details": null,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 232,
+            "cache_read_input_tokens": 37662,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 232
+            },
+            "output_tokens": 3,
+            "service_tier": "standard",
+            "inference_geo": "global",
+            "speed": "standard"
+          },
+          "input_transformations": [],
+          "diagnostics": null,
+          "context_management": null
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "dee7c5a0-d10c-4387-9f7c-e48737e5541c",
+      "ttft_ms": 421,
+      "thinking_display": "updates",
+      "api_message_id": "msg_011Chvww3rhdPHtbBsak4BfH"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_start",
+        "index": 0,
+        "content_block": {
+          "type": "text",
+          "text": ""
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "c3dd4f44-dbec-438d-962e-ad9dfe8fe4cd",
+      "api_message_id": "msg_011Chvww3rhdPHtbBsak4BfH"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "text_delta",
+          "text": "done"
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "c727df32-69a9-4269-80e9-2de71da955de",
+      "api_message_id": "msg_011Chvww3rhdPHtbBsak4BfH"
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_011Chvww3rhdPHtbBsak4BfH",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "done"
+          }
+        ],
+        "container": null,
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 232,
+          "cache_read_input_tokens": 37662,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 232
+          },
+          "output_tokens": 3,
+          "service_tier": "standard",
+          "inference_geo": "global",
+          "speed": "standard"
+        },
+        "input_transformations": [],
+        "diagnostics": null,
+        "context_management": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "uuid": "68e78b6c-2077-443f-a648-c6350fac7cfc",
+      "timestamp": "2026-12-12T01:16:11.830Z",
+      "request_id": "req_011Chvww3YMVXA4EGmqvT1vR"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "content_block_stop",
+        "index": 0
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "ef44e21f-da4b-4794-a66c-c06b2163d7c3",
+      "api_message_id": "msg_011Chvww3rhdPHtbBsak4BfH"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "message_delta",
+        "delta": {
+          "stop_reason": "end_turn",
+          "stop_sequence": null,
+          "stop_details": null,
+          "container": null
+        },
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 232,
+          "cache_read_input_tokens": 37662,
+          "output_tokens": 3,
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 3,
+              "cache_read_input_tokens": 37662,
+              "cache_creation_input_tokens": 232,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 232
+              },
+              "type": "message"
+            }
+          ]
+        },
+        "context_management": {
+          "applied_edits": []
+        }
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "4f2fdcc8-35d3-490d-bfb8-d413f56a8fff",
+      "api_message_id": "msg_011Chvww3rhdPHtbBsak4BfH"
+    },
+    {
+      "type": "stream_event",
+      "event": {
+        "type": "message_stop"
+      },
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "parent_tool_use_id": null,
+      "uuid": "11edac7e-e96b-4330-9c97-2407c9f0deb2",
+      "api_message_id": "msg_011Chvww3rhdPHtbBsak4BfH"
+    },
+    {
+      "duration_api_ms": 3354,
+      "stop_reason": "end_turn",
+      "session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+      "total_cost_usd": 0.011136440000000001,
+      "usage": {
+        "input_tokens": 6,
+        "cache_creation_input_tokens": 16742,
+        "cache_read_input_tokens": 95194,
+        "output_tokens": 247,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 16742,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 3,
+            "cache_read_input_tokens": 37662,
+            "cache_creation_input_tokens": 232,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 232
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 1216,
+          "outputTokens": 265,
+          "cacheReadInputTokens": 95194,
+          "cacheCreationInputTokens": 49652,
+          "webSearchRequests": 0,
+          "costUSD": 0.011136440000000001,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 0,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 49652,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 3,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "done",
+      "ttft_ms": 908,
+      "type": "result",
+      "duration_ms": 2601,
+      "uuid": "3c450f3d-1f8b-48e5-ba35-280e2be5dd60",
+      "begun_message_ids": [
+        "msg_011Chvwvud6wMA4FfhHx7h1V",
+        "msg_011ChvwvyupckRQ4J5yCqWQV",
+        "msg_011Chvww3rhdPHtbBsak4BfH"
+      ],
+      "ttft_stream_ms": 622,
+      "time_to_request_ms": 123,
+      "first_content_frame_ms": 622,
+      "queued_turn_count": 0,
+      "result_index": 1,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 6,
+          "outputTokens": 247,
+          "cacheReadInputTokens": 95194,
+          "cacheCreationInputTokens": 16742,
+          "webSearchRequests": 0,
+          "costUSD": 0.00442444,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 0,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 16742,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "credential_expires_at": "2026-12-30T00:42:44.863Z",
+      "written_at": "2026-12-12T01:16:11.950Z"
+    }
+  ],
+  "can_use_tool_calls": [
+    {
+      "tool_name": "Write",
+      "input": {
+        "file_path": "C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1\\a.txt",
+        "content": "one"
+      },
+      "context": {
+        "tool_use_id": "toolu_01Ps5tJui6J9HJJoYVtkPD8p",
+        "agent_id": null,
+        "blocked_path": null,
+        "decision_reason": null,
+        "title": null,
+        "display_name": "Write",
+        "description": "a.txt",
+        "suggestions": [
+          {
+            "type": "setMode",
+            "destination": "session",
+            "mode": "acceptEdits"
+          }
+        ]
+      },
+      "returned": {
+        "behavior": "allow",
+        "updated_input": {
+          "file_path": "C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1\\a.txt",
+          "content": "one"
+        }
+      }
+    },
+    {
+      "tool_name": "Edit",
+      "input": {
+        "file_path": "C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1\\a.txt",
+        "old_string": "one",
+        "new_string": "two",
+        "replace_all": false
+      },
+      "context": {
+        "tool_use_id": "toolu_01CQzRWnYqCh3E7KZv1YnheB",
+        "agent_id": null,
+        "blocked_path": null,
+        "decision_reason": null,
+        "title": null,
+        "display_name": "Edit",
+        "description": "a.txt",
+        "suggestions": [
+          {
+            "type": "setMode",
+            "destination": "session",
+            "mode": "acceptEdits"
+          }
+        ]
+      },
+      "returned": {
+        "behavior": "allow",
+        "updated_input": {
+          "file_path": "C:\\Users\\user\\AppData\\Local\\Temp\\bridge-claude-probe-1\\a.txt",
+          "old_string": "one",
+          "new_string": "two",
+          "replace_all": false
+        }
+      }
+    }
+  ],
+  "error": null,
+  "timed_out": false
+}

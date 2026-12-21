@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+dist/
+Bridge.lnk
+.pytest_cache/
+AGENTS.local.md
+docs/notes/local-*.md
+docs/notes/local-*.json
+docs/notes/attachments/local-*

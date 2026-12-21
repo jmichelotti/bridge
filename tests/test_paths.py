@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from bridge.paths import load_settings, save_settings
+
+
+def test_load_settings_returns_stage2_defaults_when_missing(tmp_path):
+    settings = load_settings(tmp_path)
+    assert settings["hidden_commands"] == {"claude": [], "agy": []}
+    assert settings["default_harness"] == "claude"
+    assert settings["saved_folders"] == []
+    assert settings["file_openers"] == {
+        "default": "vscode",
+        "by_extension": {
+            ".txt": "notepad",
+            ".py": "vscode",
+            ".md": "vscode",
+        },
+    }
+    assert settings["show_statusline"] is True
+    assert settings["monthly_spend_cap"] is None
+    assert settings["model_aliases"] == {}
+
+
+def test_load_settings_merges_legacy_stage1_file_with_stage2_defaults(tmp_path):
+    (tmp_path / "settings.json").write_text(
+        json.dumps({"default_harness": "agy", "hidden_commands": {"claude": ["/foo"]}}),
+        encoding="utf-8",
+    )
+    settings = load_settings(tmp_path)
+    assert settings["default_harness"] == "agy"
+    assert settings["hidden_commands"] == {"claude": ["/foo"], "agy": []}
+    assert settings["saved_folders"] == []
+    assert settings["file_openers"]["default"] == "vscode"
+    assert settings["file_openers"]["by_extension"][".txt"] == "notepad"
+    assert settings["show_statusline"] is True
+    assert settings["monthly_spend_cap"] is None
+    assert settings["model_aliases"] == {}
+
+
+def test_save_settings_merges_and_persists_atomically(tmp_path):
+    data_dir = tmp_path / "nested" / "app"
+    saved1 = save_settings(
+        data_dir,
+        {
+            "saved_folders": [
+                {"path": r"E:\dev\bridge", "collapsed": False},
+                {"path": r"E:\dev\demoapp", "collapsed": True},
+            ],
+            "show_statusline": False,
+            "monthly_spend_cap": 1600,
+        },
+    )
+    assert (data_dir / "settings.json").is_file()
+    assert not (data_dir / "settings.json.tmp").exists()
+    assert saved1["show_statusline"] is False
+    assert saved1["monthly_spend_cap"] == 1600.0
+    assert len(saved1["saved_folders"]) == 2
+    assert saved1["file_openers"]["default"] == "vscode"
+
+    # Subsequent partial patch preserves previous fields
+    saved2 = save_settings(
+        data_dir,
+        {
+            "file_openers": {
+                "default": "notepad",
+                "by_extension": {"TXT": "vscode", ".log": ["C:\\Tools\\ed.exe", "{path}"]},
+            }
+        },
+    )
+    assert saved2["show_statusline"] is False
+    assert saved2["monthly_spend_cap"] == 1600.0
+    assert len(saved2["saved_folders"]) == 2
+    assert saved2["file_openers"] == {
+        "default": "notepad",
+        "by_extension": {
+            ".txt": "vscode",
+            ".log": ["C:\\Tools\\ed.exe", "{path}"],
+        },
+    }
+
+    # Reloading preserves removed default extensions (e.g. .py and .md were removed)
+    reloaded = load_settings(data_dir)
+    assert reloaded == saved2
+
+
+def test_save_settings_deduplicates_saved_folders_case_insensitively(tmp_path):
+    saved = save_settings(
+        tmp_path,
+        {
+            "saved_folders": [
+                {"path": r"E:\dev\bridge", "collapsed": False},
+                {"path": "e:\\dev\\bridge\\", "collapsed": True},
+                {"path": r"E:\dev\beta-app", "collapsed": True},
+            ]
+        },
+    )
+    assert saved["saved_folders"] == [
+        {"path": r"E:\dev\bridge", "collapsed": False},
+        {"path": r"E:\dev\beta-app", "collapsed": True},
+    ]
+
+
+def test_save_settings_allows_clearing_monthly_cap(tmp_path):
+    save_settings(tmp_path, {"monthly_spend_cap": 500.5})
+    cleared = save_settings(tmp_path, {"monthly_spend_cap": None})
+    assert cleared["monthly_spend_cap"] is None
+    assert load_settings(tmp_path)["monthly_spend_cap"] is None
+
+
+@pytest.mark.parametrize(
+    "bad_patch",
+    [
+        {"show_statusline": "yes"},
+        {"monthly_spend_cap": -10},
+        {"monthly_spend_cap": 0},
+        {"monthly_spend_cap": True},
+        {"monthly_spend_cap": "abc"},
+        {"saved_folders": "not-a-list"},
+        {"saved_folders": [{"path": "", "collapsed": False}]},
+        {"file_openers": {"default": "unknown_editor"}},
+        {"file_openers": {"default": []}},
+        {"file_openers": {"by_extension": {".": "vscode"}}},
+        {"file_openers": {"by_extension": {".txt": "bad_preset"}}},
+        {"default_harness": ""},
+        {"model_aliases": "not-a-dict"},
+        {"model_aliases": {"opus": ""}},
+        {"model_aliases": {"": "Opus"}},
+        {"model_aliases": {"opus": 123}},
+    ],
+)
+def test_save_settings_rejects_invalid_values(tmp_path, bad_patch):
+    with pytest.raises(ValueError):
+        save_settings(tmp_path, bad_patch)
+    assert not (tmp_path / "settings.json").exists()
+
+
+def test_save_settings_persists_model_aliases(tmp_path):
+    saved = save_settings(
+        tmp_path,
+        {"model_aliases": {" opus ": " Opus 5.5 ", "gemini-4-hydrogen": "Hydrogen"}},
+    )
+    assert saved["model_aliases"] == {
+        "opus": "Opus 5.5",
+        "gemini-4-hydrogen": "Hydrogen",
+    }
+    assert load_settings(tmp_path)["model_aliases"] == saved["model_aliases"]

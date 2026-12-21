@@ -1,0 +1,308 @@
+from __future__ import annotations
+
+import asyncio
+import sys
+from pathlib import Path
+
+from aiohttp import test_utils
+
+from bridge.adapters.agy import AgyAdapter
+from bridge.adapters.claude import ClaudeAdapter
+from bridge.adapters.fake import FakeAdapter
+from bridge.app import (
+    _JsApi,
+    _has_console,
+    close_stderr_log,
+    resolve_adapters,
+    setup_stderr_log,
+)
+from bridge.ledger import Ledger
+from bridge.server import Hooks, build_app, make_manager
+
+PRICES = Path(__file__).resolve().parent.parent / "bridge" / "prices.json"
+
+
+def test_resolve_adapters_fake_mode():
+    adapters, unavailable = resolve_adapters(fake=True, which=lambda _name: None)
+    assert list(adapters.keys()) == ["fake"]
+    assert isinstance(adapters["fake"], FakeAdapter)
+    assert unavailable == {}
+
+
+def test_resolve_adapters_both_present():
+    paths = {"claude": r"C:\bin\claude.exe", "agy": r"C:\bin\agy.exe"}
+    adapters, unavailable = resolve_adapters(fake=False, which=paths.get)
+    assert set(adapters.keys()) == {"claude", "agy"}
+    assert isinstance(adapters["claude"], ClaudeAdapter)
+    assert isinstance(adapters["agy"], AgyAdapter)
+    assert unavailable == {}
+
+
+def test_resolve_adapters_agy_missing_records_unavailable():
+    paths = {"claude": r"C:\bin\claude.exe"}
+    adapters, unavailable = resolve_adapters(fake=False, which=paths.get)
+    assert list(adapters.keys()) == ["claude"]
+    assert "agy" in unavailable
+    assert "PATH" in unavailable["agy"]
+
+
+def test_resolve_adapters_both_missing_still_succeeds():
+    adapters, unavailable = resolve_adapters(fake=False, which=lambda _name: None)
+    assert adapters == {}
+    assert set(unavailable.keys()) == {"claude", "agy"}
+    assert "PATH" in unavailable["claude"]
+    assert "PATH" in unavailable["agy"]
+
+
+def test_setup_stderr_log_redirects_when_no_console(tmp_path):
+    original = sys.stderr
+    redirect = setup_stderr_log(tmp_path, has_console=lambda: False)
+    try:
+        assert redirect is not None
+        assert redirect.path.parent == tmp_path / "logs"
+        assert redirect.path.name.startswith("bridge_")
+        assert redirect.path.suffix == ".log"
+        assert sys.stderr is redirect.log_file
+        print("windowless error line", file=sys.stderr, flush=True)
+    finally:
+        close_stderr_log(redirect)
+
+    assert sys.stderr is original
+    assert "windowless error line" in redirect.path.read_text(encoding="utf-8")
+
+
+def test_setup_stderr_log_noop_when_console_present(tmp_path):
+    original = sys.stderr
+    redirect = setup_stderr_log(tmp_path, has_console=lambda: True)
+    assert redirect is None
+    assert sys.stderr is original
+    assert not (tmp_path / "logs").exists()
+
+
+def test_has_console_false_when_stderr_is_none(monkeypatch):
+    monkeypatch.setattr(sys, "stderr", None)
+    assert _has_console() is False
+
+
+def test_harnesses_op_exposes_unavailable_harnesses(tmp_path):
+    async def run():
+        data_dir = tmp_path / "app"
+        gui_dir = tmp_path / "gui"
+        gui_dir.mkdir(parents=True)
+        (gui_dir / "index.html").write_text("<html></html>", encoding="utf-8")
+
+        adapters, unavailable = resolve_adapters(
+            fake=False, which=lambda name: r"C:\bin\claude.exe" if name == "claude" else None
+        )
+        hooks = Hooks()
+        hooks.unavailable_harnesses.update(unavailable)
+        ledger = Ledger(data_dir / "ledger.sqlite", PRICES)
+        manager = make_manager(data_dir, adapters, ledger, hooks)
+        await manager.recover_after_restart()
+        app = build_app(manager, ledger, hooks, "tok", gui_dir, data_dir)
+
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=tok") as ws:
+                await ws.send_json({"id": "1", "op": "harnesses"})
+                reply = await asyncio.wait_for(ws.receive_json(), timeout=3.0)
+                assert reply["ok"] is True
+                res = reply["result"]
+                assert "claude" in res["harnesses"]
+                assert "agy" not in res["harnesses"]
+                assert "agy" in res["unavailable"]
+                assert "PATH" in res["unavailable"]["agy"]
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_js_api_open_file_uses_settings_and_handles_errors(tmp_path, monkeypatch):
+    import bridge.app as app_mod
+
+    api = _JsApi(tmp_path)
+    bad = api.open_file("file://server/share/a.txt")
+    assert bad["ok"] is False
+    assert "UNC" in bad["error"]
+
+    sample = tmp_path / "doc.txt"
+    sample.write_text("hi", encoding="utf-8")
+    seen: list[tuple[str, dict]] = []
+
+    def fake_open(uri: str, cfg: dict):
+        seen.append((uri, cfg))
+        return {"opener": "notepad", "path": str(sample)}
+
+    monkeypatch.setattr(app_mod, "open_file_uri", fake_open)
+    good = api.open_file(sample.resolve().as_uri())
+    assert good == {"ok": True, "opener": "notepad", "path": str(sample)}
+    assert seen and seen[0][1]["by_extension"][".txt"] == "notepad"
+
+
+def test_js_api_save_and_pick_markdown_files(tmp_path):
+    class StubWindow:
+        def __init__(self, reply):
+            self.reply = reply
+            self.calls = []
+
+        def create_file_dialog(self, dialog_type, **kwargs):
+            self.calls.append((dialog_type, kwargs))
+            return self.reply
+
+    api = _JsApi(tmp_path)
+    # Without window attached
+    assert api.save_markdown_file("a.md", "hi")["ok"] is False
+    assert api.pick_markdown_files() == []
+
+    # Save dialog returning a string path
+    out_file = tmp_path / "exported.md"
+    win_save = StubWindow(str(out_file))
+    api.attach(win_save)
+    res = api.save_markdown_file("dir/my-agent", "---\nname: my-agent\n---\nBody\n")
+    assert res == {"ok": True, "path": str(out_file)}
+    assert out_file.read_text(encoding="utf-8") == "---\nname: my-agent\n---\nBody\n"
+    assert win_save.calls[0][1]["save_filename"] == "my-agent.md"
+
+    # Cancelled save dialog
+    api.attach(StubWindow(None))
+    cancelled = api.save_markdown_file("a.md", "hi")
+    assert cancelled == {"ok": False, "cancelled": True}
+
+    # Pick markdown files reads UTF-8 content
+    src1 = tmp_path / "one.md"
+    src1.write_text("---\nname: one\n---\nHi\n", encoding="utf-8")
+    src2 = tmp_path / "missing.md"
+    win_pick = StubWindow((str(src1), str(src2)))
+    api.attach(win_pick)
+    picked = api.pick_markdown_files()
+    assert len(picked) == 2
+    assert picked[0]["filename"] == "one.md"
+    assert picked[0]["content"] == "---\nname: one\n---\nHi\n"
+    assert picked[1]["filename"] == "missing.md"
+    assert "error" in picked[1]
+
+
+def test_relaunch_command_and_window_hwnd_helpers(tmp_path):
+    from bridge.app import _relaunch_command, _window_hwnd
+
+    repo = tmp_path / "bridge_repo"
+    repo.mkdir()
+    (repo / "pyproject.toml").write_text("[project]\nname='bridge'\n", encoding="utf-8")
+
+    uv_exe = tmp_path / "uv.exe"
+    uvw_exe = tmp_path / "uvw.exe"
+    uv_exe.write_bytes(b"")
+    uvw_exe.write_bytes(b"")
+
+    cmd_direct = _relaunch_command(
+        repo=repo,
+        which=lambda name: str(uvw_exe) if name == "uvw" else None,
+    )
+    assert cmd_direct == f'"{uvw_exe}" run --project "{repo.resolve()}" bridge'
+
+    cmd_sibling = _relaunch_command(
+        repo=repo,
+        which=lambda name: str(uv_exe) if name == "uv" else None,
+    )
+    assert cmd_sibling == f'"{uvw_exe}" run --project "{repo.resolve()}" bridge'
+
+    assert _relaunch_command(repo=repo, which=lambda _name: None) is None
+
+    no_proj = tmp_path / "empty_dir"
+    no_proj.mkdir()
+    assert (
+        _relaunch_command(
+            repo=no_proj,
+            which=lambda name: str(uvw_exe) if name == "uvw" else None,
+        )
+        is None
+    )
+
+    class _FakeIntPtr:
+        def ToInt64(self) -> int:
+            return 123456
+
+    class _FakeNative:
+        Handle = _FakeIntPtr()
+
+    class _FakeWindow:
+        native = _FakeNative()
+
+    assert _window_hwnd(_FakeWindow()) == 123456
+    assert _window_hwnd(None, finder=lambda _t: 654321) == 654321
+
+
+def test_stamp_window_taskbar_properties_roundtrip_and_nonfatal():
+    import ctypes
+    import os
+    from bridge.app import APP_ID, _read_window_app_id, _stamp_window_taskbar_props
+
+    # Invalid HWND must fail softly (never raise)
+    assert _stamp_window_taskbar_props(0) is False
+
+    if os.name != "nt":
+        return
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.CreateWindowExW.argtypes = (
+        ctypes.c_uint32,
+        ctypes.c_wchar_p,
+        ctypes.c_wchar_p,
+        ctypes.c_uint32,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    )
+    user32.CreateWindowExW.restype = ctypes.c_void_p
+    user32.DestroyWindow.argtypes = (ctypes.c_void_p,)
+    user32.DestroyWindow.restype = ctypes.c_int
+
+    hwnd = user32.CreateWindowExW(
+        0, "STATIC", "BridgeTestWin", 0, 0, 0, 10, 10, None, None, None, None
+    )
+    assert hwnd
+    try:
+        ok = _stamp_window_taskbar_props(
+            int(hwnd),
+            app_id=APP_ID,
+            relaunch_command=r'"C:\bin\uvw.exe" run --project "E:\dev\bridge" bridge',
+            display_name="Bridge",
+            icon_resource=r"E:\dev\bridge\bridge\gui\bridge.ico,0",
+        )
+        assert ok is True
+        assert _read_window_app_id(int(hwnd)) == APP_ID
+    finally:
+        user32.DestroyWindow(hwnd)
+
+
+def test_main_sets_app_id_before_gui_initialization(monkeypatch, tmp_path):
+    import bridge.app as app_mod
+
+    order: list[str] = []
+
+    monkeypatch.setattr(app_mod, "assign_kill_on_close_job", lambda: order.append("job"))
+    monkeypatch.setattr(app_mod, "_set_app_id", lambda: order.append("app_id"))
+    monkeypatch.setattr(app_mod, "setup_stderr_log", lambda _d: None)
+    monkeypatch.setattr(app_mod, "resolve_adapters", lambda **_kw: ({}, {}))
+
+    class _StopEarly(Exception):
+        pass
+
+    def _fake_configure_webview_env(**_kw):
+        order.append("webview_env")
+        raise _StopEarly()
+
+    monkeypatch.setattr(app_mod, "configure_webview_env", _fake_configure_webview_env)
+
+    import pytest
+
+    with pytest.raises(_StopEarly):
+        app_mod.main(["--data-dir", str(tmp_path)])
+
+    assert "app_id" in order
+    assert "webview_env" in order
+    assert order.index("app_id") < order.index("webview_env")

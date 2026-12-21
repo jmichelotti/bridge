@@ -1,0 +1,1025 @@
+import asyncio
+from pathlib import Path
+
+import aiohttp
+import pytest
+from aiohttp import test_utils
+
+from bridge.adapters.fake import FakeAdapter
+from bridge.ledger import Ledger
+from bridge.server import Hooks, build_app, make_manager
+
+PRICES = Path(__file__).resolve().parent.parent / "bridge" / "prices.json"
+
+
+def _setup(tmp_path: Path, *, app_rules: bool = True):
+    data_dir = tmp_path / "app"
+    gui_dir = tmp_path / "gui"
+    gui_dir.mkdir(parents=True)
+    (gui_dir / "index.html").write_text("<html><body>Bridge</body></html>", encoding="utf-8")
+
+    hooks = Hooks()
+    ledger = Ledger(data_dir / "ledger.sqlite", PRICES)
+    adapters = {"fake": FakeAdapter(app_rules=app_rules)}
+    manager = make_manager(data_dir, adapters, ledger, hooks)
+    app = build_app(manager, ledger, hooks, "secret-token", gui_dir, data_dir)
+    return app, manager, ledger, hooks, data_dir
+
+
+async def _ws_call(ws, op: str, req_id: str, **params) -> tuple[dict, list[dict]]:
+    await ws.send_json({"id": req_id, "op": op, **params})
+    buffered: list[dict] = []
+    while True:
+        msg = await asyncio.wait_for(ws.receive_json(), timeout=3.0)
+        if msg.get("type") == "reply" and msg.get("id") == req_id:
+            return msg, buffered
+        buffered.append(msg)
+
+
+async def _recv_until(ws, pred, buffered: list[dict] | None = None, timeout: float = 3.0) -> list[dict]:
+    seen = list(buffered or [])
+    deadline = asyncio.get_running_loop().time() + timeout
+    while not pred(seen):
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            raise TimeoutError(f"Condition not met; frames seen: {seen}")
+        msg = await asyncio.wait_for(ws.receive_json(), timeout=remaining)
+        seen.append(msg)
+    return seen
+
+
+def test_wrong_token_gets_403(tmp_path):
+    async def run():
+        app, manager, _ledger, _hooks, _data = _setup(tmp_path)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            resp = await client.get("/ws?token=wrong")
+            assert resp.status == 403
+            resp2 = await client.post("/upload?token=wrong&session=abc")
+            assert resp2.status == 403
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_create_subscribe_send_and_second_client_sees_same_records_and_sessions(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        app, manager, _ledger, _hooks, _data = _setup(tmp_path)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws1:
+                reply, _ = await _ws_call(
+                    ws1, "create", "1", folder=str(repo), harness="fake", options={}
+                )
+                assert reply["ok"] is True
+                sid = reply["result"]["session_id"]
+                inc = reply["result"]["incarnation"]
+
+                sub_reply, buf1 = await _ws_call(ws1, "subscribe", "2", session=sid, from_seq=1)
+                assert sub_reply["ok"] is True
+
+                send_reply, buf2 = await _ws_call(
+                    ws1,
+                    "send",
+                    "3",
+                    session=sid,
+                    incarnation=inc,
+                    blocks=[{"type": "text", "text": "ping"}],
+                )
+                assert send_reply["ok"] is True
+
+                def _turn_finished_idle(fs: list[dict]) -> bool:
+                    evs = [f["record"] for f in fs if f.get("type") == "event" and f.get("session") == sid]
+                    return (
+                        any(r["kind"] == "turn_done" for r in evs)
+                        and evs[-1]["kind"] == "state"
+                        and evs[-1]["data"]["state"] == "idle"
+                    )
+
+                frames1 = await _recv_until(
+                    ws1,
+                    _turn_finished_idle,
+                    buffered=buf1 + buf2,
+                )
+                events1 = [f["record"] for f in frames1 if f.get("type") == "event" and f.get("session") == sid]
+                seqs1 = [r["seq"] for r in events1]
+                assert seqs1 == list(range(1, len(seqs1) + 1))
+                assert events1[-1]["kind"] == "state"
+                assert events1[-1]["data"]["state"] == "idle"
+
+                # Second client connects later and subscribes from 1: gets identical records
+                async with client.ws_connect("/ws?token=secret-token") as ws2:
+                    sub2, buf_ws2 = await _ws_call(ws2, "subscribe", "s1", session=sid, from_seq=1)
+                    assert sub2["ok"] is True
+                    frames2 = await _recv_until(
+                        ws2,
+                        lambda fs: sum(1 for f in fs if f.get("type") == "event") >= len(events1),
+                        buffered=buf_ws2,
+                    )
+                    events2 = [f["record"] for f in frames2 if f.get("type") == "event" and f.get("session") == sid]
+                    assert [r["seq"] for r in events2[: len(events1)]] == seqs1
+                    assert [r["kind"] for r in events2[: len(events1)]] == [r["kind"] for r in events1]
+
+                    # Trigger a state change on ws1 and verify BOTH ws1 and ws2 receive a `sessions` frame
+                    await _ws_call(
+                        ws1,
+                        "send",
+                        "4",
+                        session=sid,
+                        incarnation=inc,
+                        blocks=[{"type": "text", "text": "second"}],
+                    )
+                    f1_after = await _recv_until(
+                        ws1,
+                        lambda fs: any(f.get("type") == "sessions" for f in fs),
+                    )
+                    f2_after = await _recv_until(
+                        ws2,
+                        lambda fs: any(f.get("type") == "sessions" for f in fs),
+                    )
+                    assert any(f.get("type") == "sessions" for f in f1_after)
+                    assert any(f.get("type") == "sessions" for f in f2_after)
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_stale_input_hash_answer_returns_refusal(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        app, manager, _ledger, _hooks, _data = _setup(tmp_path, app_rules=False)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                reply, _ = await _ws_call(
+                    ws, "create", "1", folder=str(repo), harness="fake", options={}
+                )
+                sid = reply["result"]["session_id"]
+                inc = reply["result"]["incarnation"]
+                await _ws_call(ws, "subscribe", "2", session=sid, from_seq=1)
+                await _ws_call(
+                    ws,
+                    "send",
+                    "3",
+                    session=sid,
+                    incarnation=inc,
+                    blocks=[{"type": "text", "text": "perm"}],
+                )
+                frames = await _recv_until(
+                    ws,
+                    lambda fs: any(
+                        f.get("type") == "event" and f["record"]["kind"] == "request_opened"
+                        for f in fs
+                    ),
+                )
+                req_rec = [
+                    f["record"]
+                    for f in frames
+                    if f.get("type") == "event" and f["record"]["kind"] == "request_opened"
+                ][0]
+                ans_reply, _ = await _ws_call(
+                    ws,
+                    "answer",
+                    "4",
+                    session=sid,
+                    incarnation=inc,
+                    request_id=req_rec["data"]["request_id"],
+                    input_hash="bad-hash",
+                    answer={"allow": True, "note": None},
+                )
+                assert ans_reply["ok"] is False
+                assert "no longer open" in ans_reply["error"]
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_upload_traversal_name_is_sanitized_inside_attachments(tmp_path):
+    async def run():
+        app, manager, _ledger, _hooks, data_dir = _setup(tmp_path)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            form = aiohttp.FormData()
+            form.add_field("file", b"hello bytes", filename=r"..\..\evil.exe")
+            resp = await client.post("/upload?token=secret-token&session=sess123", data=form)
+            assert resp.status == 200
+            body = await resp.json()
+            saved = Path(body["path"]).resolve()
+            expected_dir = (data_dir / "attachments" / "sess123").resolve()
+            assert saved.is_relative_to(expected_dir)
+            assert saved.parent == expected_dir
+            assert ".." not in saved.name
+            assert saved.name.endswith("evil.exe")
+            assert saved.read_bytes() == b"hello bytes"
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_unknown_op_returns_error_and_keeps_socket_open(tmp_path):
+    async def run():
+        app, manager, _ledger, _hooks, _data = _setup(tmp_path)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                bad_reply, _ = await _ws_call(ws, "no_such_op", "1")
+                assert bad_reply["ok"] is False
+                assert bad_reply["error"]
+
+                # Socket must stay open and serve subsequent requests
+                h_reply, _ = await _ws_call(ws, "harnesses", "2")
+                assert h_reply["ok"] is True
+                assert "hidden_commands" in h_reply["result"]
+                assert "fake" in h_reply["result"]["harnesses"]
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_settings_and_open_file_ws_ops(tmp_path, monkeypatch):
+    async def run():
+        app, manager, _ledger, _hooks, _data = _setup(tmp_path)
+        sample = tmp_path / "notes.txt"
+        sample.write_text("hello", encoding="utf-8")
+
+        launched: list[tuple[str, dict]] = []
+
+        def fake_open_file_uri(uri: str, cfg: dict):
+            launched.append((uri, cfg))
+            return {"opener": "notepad", "path": str(sample.resolve())}
+
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                # get_settings returns defaults
+                r1, _ = await _ws_call(ws, "get_settings", "1")
+                assert r1["ok"] is True
+                assert r1["result"]["settings"]["show_statusline"] is True
+                assert r1["result"]["settings"]["file_openers"]["default"] == "vscode"
+
+                # save_settings persists partial patch
+                r2, _ = await _ws_call(
+                    ws,
+                    "save_settings",
+                    "2",
+                    patch={"show_statusline": False, "monthly_spend_cap": 1200},
+                )
+                assert r2["ok"] is True
+                assert r2["result"]["settings"]["show_statusline"] is False
+                assert r2["result"]["settings"]["monthly_spend_cap"] == 1200.0
+
+                # invalid save_settings is refused
+                r3, _ = await _ws_call(
+                    ws,
+                    "save_settings",
+                    "3",
+                    patch={"monthly_spend_cap": -5},
+                )
+                assert r3["ok"] is False
+
+                # open_file refuses UNC / missing paths cleanly via real opener
+                r4, _ = await _ws_call(ws, "open_file", "4", uri="file://server/share/a.txt")
+                assert r4["ok"] is False
+                assert "UNC" in r4["error"]
+
+                # open_file delegates to open_file_uri with current file_openers settings
+                import bridge.server as server_mod
+
+                monkeypatch.setattr(server_mod, "open_file_uri", fake_open_file_uri)
+                uri = sample.resolve().as_uri()
+                r5, _ = await _ws_call(ws, "open_file", "5", uri=uri)
+                assert r5["ok"] is True
+                assert r5["result"] == {"opener": "notepad", "path": str(sample.resolve())}
+                assert launched and launched[0][0] == uri
+                assert launched[0][1]["by_extension"][".txt"] == "notepad"
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_rename_and_usage_summary_ws_ops(tmp_path):
+    async def run():
+        app, manager, ledger, _hooks, _data = _setup(tmp_path)
+        repo = tmp_path / "repo"
+        repo.mkdir()
+
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                # Set monthly spend cap in settings
+                r_cap, _ = await _ws_call(ws, "save_settings", "0", patch={"monthly_spend_cap": 1600})
+                assert r_cap["ok"] is True
+
+                # Create session and run one turn so ledger records spend
+                r_create, _ = await _ws_call(
+                    ws, "create", "1", folder=str(repo), harness="fake", options={"effort": "high"}
+                )
+                assert r_create["ok"] is True
+                sid = r_create["result"]["session_id"]
+                inc = r_create["result"]["incarnation"]
+
+                r_send, _ = await _ws_call(
+                    ws,
+                    "send",
+                    "2",
+                    session=sid,
+                    incarnation=inc,
+                    blocks=[{"type": "text", "text": "hello"}],
+                )
+                assert r_send["ok"] is True
+
+                # Wait briefly for fake turn usage to land in ledger
+                for _ in range(50):
+                    if ledger.session_totals(sid)["turns"] >= 1:
+                        break
+                    await asyncio.sleep(0.02)
+
+                # Rename session
+                r_ren, _ = await _ws_call(ws, "rename", "3", session=sid, title="Sprint Cleanup")
+                assert r_ren["ok"] is True
+                assert r_ren["result"] == {"title": "Sprint Cleanup"}
+
+                # Blank rename refused
+                r_bad, _ = await _ws_call(ws, "rename", "4", session=sid, title="   ")
+                assert r_bad["ok"] is False
+
+                # List reflects renamed title + effort + session_dollars
+                r_list, _ = await _ws_call(ws, "list", "5")
+                assert r_list["ok"] is True
+                sess_item = [s for s in r_list["result"]["sessions"] if s["session_id"] == sid][0]
+                assert sess_item["title"] == "Sprint Cleanup"
+                assert sess_item["effort"] == "high"
+                assert sess_item["session_dollars"] == pytest.approx(0.0005)
+                assert sess_item["session_unknown_turns"] == 0
+
+                # usage_summary returns today + month + monthly_spend_cap
+                r_sum, _ = await _ws_call(ws, "usage_summary", "6")
+                assert r_sum["ok"] is True
+                res = r_sum["result"]
+                assert res["monthly_spend_cap"] == 1600.0
+                assert res["today"]["turns"] >= 1
+                assert res["today"]["dollars"] == pytest.approx(0.0005)
+                assert res["month"]["turns"] >= 1
+                assert res["month"]["dollars"] == pytest.approx(0.0005)
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_ws_delete_session_removes_session_and_keeps_ledger(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        app, manager, ledger, _hooks, data_dir = _setup(tmp_path)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                r_create, _ = await _ws_call(
+                    ws, "create", "1", folder=str(repo), harness="fake", options={}
+                )
+                assert r_create["ok"] is True
+                sid = r_create["result"]["session_id"]
+                inc = r_create["result"]["incarnation"]
+
+                r_sub, _ = await _ws_call(ws, "subscribe", "2", session=sid, from_seq=1)
+                assert r_sub["ok"] is True
+
+                r_send, _ = await _ws_call(
+                    ws,
+                    "send",
+                    "3",
+                    session=sid,
+                    incarnation=inc,
+                    blocks=[{"type": "text", "text": "hello"}],
+                )
+                assert r_send["ok"] is True
+
+                for _ in range(50):
+                    if ledger.session_totals(sid)["turns"] >= 1:
+                        break
+                    await asyncio.sleep(0.02)
+
+                att_dir = data_dir / "attachments" / sid
+                att_dir.mkdir(parents=True)
+                (att_dir / "file.txt").write_text("hi", encoding="utf-8")
+
+                r_del, _ = await _ws_call(ws, "delete_session", "4", session=sid)
+                assert r_del["ok"] is True
+                assert r_del["result"] == {"deleted": True}
+
+                r_list, _ = await _ws_call(ws, "list", "5")
+                assert r_list["ok"] is True
+                assert r_list["result"]["sessions"] == []
+                assert not (data_dir / "sessions" / sid).exists()
+                assert not att_dir.exists()
+
+                # Usage summary retains ledger rows
+                r_sum, _ = await _ws_call(ws, "usage_summary", "6")
+                assert r_sum["ok"] is True
+                assert r_sum["result"]["today"]["turns"] >= 1
+                assert r_sum["result"]["today"]["dollars"] == pytest.approx(0.0005)
+
+                # Deleting unknown session fails cleanly
+                r_missing, _ = await _ws_call(ws, "delete_session", "7", session="missing")
+                assert r_missing["ok"] is False
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_ws_usage_summary_splits_claude_external_dedup_and_agy(tmp_path):
+    from datetime import datetime, timezone
+    import json
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        data_dir = tmp_path / "app"
+        gui_dir = tmp_path / "gui"
+        gui_dir.mkdir(parents=True)
+        (gui_dir / "index.html").write_text("<html></html>", encoding="utf-8")
+        claude_dir = tmp_path / "claude_home"
+
+        now_utc = datetime.now(timezone.utc)
+        now_iso = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+        now_ts = now_utc.timestamp()
+
+        # External Claude transcript ($4.00 from opus-5-5 1M input) + Bridge duplicate ($20.00, must be excluded)
+        proj_dir = claude_dir / "projects" / "proj-a"
+        proj_dir.mkdir(parents=True)
+        (proj_dir / "ext-term-1.jsonl").write_text(
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "sessionId": "ext-term-1",
+                    "timestamp": now_iso,
+                    "requestId": "r-ext",
+                    "message": {
+                        "id": "m-ext",
+                        "model": "claude-opus-5-5",
+                        "usage": {"input_tokens": 1_000_000, "output_tokens": 0},
+                    },
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        (proj_dir / "bridge-claude-uuid.jsonl").write_text(
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "sessionId": "bridge-claude-uuid",
+                    "timestamp": now_iso,
+                    "requestId": "r-dup",
+                    "message": {
+                        "id": "m-dup",
+                        "model": "claude-opus-5-5",
+                        "usage": {"input_tokens": 5_000_000, "output_tokens": 0},
+                    },
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+        hooks = Hooks()
+        ledger = Ledger(data_dir / "ledger.sqlite", PRICES)
+        # Bridge Claude turn ($1.25 reported, matching bridge-claude-uuid)
+        ledger.record(
+            "s-claude-1",
+            str(repo),
+            "claude",
+            "high",
+            {"model": "claude-opus-5-5", "input": 1000, "output": 200, "dollars": 1.25, "dollars_source": "reported"},
+            now_ts,
+            harness_session_id="bridge-claude-uuid",
+        )
+        # Bridge agy turn (known estimated + unknown model)
+        ledger.record(
+            "s-agy-1",
+            str(repo),
+            "agy",
+            "low",
+            {"model": "gemini-4-neon", "input": 1_000_000, "output": 0, "dollars": None, "dollars_source": "unknown"},
+            now_ts,
+        )
+        ledger.record(
+            "s-agy-1",
+            str(repo),
+            "agy",
+            "low",
+            {"model": "mystery-agy", "input": 1000, "output": 100, "dollars": None, "dollars_source": "unknown"},
+            now_ts,
+        )
+
+        manager = make_manager(data_dir, {"fake": FakeAdapter()}, ledger, hooks)
+        app = build_app(
+            manager, ledger, hooks, "secret-token", gui_dir, data_dir, claude_dir=claude_dir
+        )
+
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                r_sum, _ = await _ws_call(ws, "usage_summary", "1")
+                assert r_sum["ok"] is True
+                res = r_sum["result"]
+                by_h = res["month_by_harness"]
+                # Claude combines Bridge ($1.25) + external ($4.00) = $5.25 (NOT $25.25!)
+                assert by_h["claude"]["dollars"] == pytest.approx(5.25)
+                assert by_h["claude"]["bridge_dollars"] == pytest.approx(1.25)
+                assert by_h["claude"]["external_dollars"] == pytest.approx(4.00)
+                assert by_h["claude"]["unknown_turns"] == 0
+                # agy shows estimated $3.00 + 1 unknown turn
+                assert by_h["agy"]["dollars"] == pytest.approx(3.00)
+                assert by_h["agy"]["unknown_turns"] == 1
+                assert by_h["agy"]["turns"] == 2
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_ws_broadcasts_ephemeral_activity_and_clears_on_turn_done(tmp_path):
+    """ON-010: ephemeral activity frames broadcast over WS without bloating events.jsonl."""
+    from bridge.adapter import Capabilities
+    from bridge.adapters.claude import ClaudeAdapterSession
+    from bridge.adapters.claude_map import MapState
+    from bridge.events import Event
+
+    class _StreamClient:
+        def __init__(self) -> None:
+            self._q: asyncio.Queue = asyncio.Queue()
+            self._query = self
+
+        def push(self, msg) -> None:
+            self._q.put_nowait(msg)
+
+        async def receive_messages(self):
+            while True:
+                item = await self._q.get()
+                if item is None:
+                    return
+                yield item
+
+        async def query(self, prompt, session_id: str = "default") -> None:
+            return None
+
+        async def interrupt(self) -> None:
+            return None
+
+        async def get_context_usage(self):
+            return {"totalTokens": 100, "maxTokens": 400000, "model": "claude-opus-5-5"}
+
+        async def get_server_info(self):
+            return {"models": [], "commands": []}
+
+        async def disconnect(self) -> None:
+            self._q.put_nowait(None)
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        data_dir = tmp_path / "app"
+        gui_dir = tmp_path / "gui"
+        gui_dir.mkdir(parents=True)
+        (gui_dir / "index.html").write_text("<html></html>", encoding="utf-8")
+
+        stream_client = _StreamClient()
+
+        class _LiveClaudeStub:
+            name = "claude"
+
+            def capabilities(self) -> Capabilities:
+                return Capabilities(images=True, deny_note=True, app_rules=False)
+
+            async def list_sessions(self, folder: Path):
+                return []
+
+            async def open(self, folder: Path, options: dict[str, str], resume_id: str | None, emit):
+                sess = ClaudeAdapterSession(
+                    client=stream_client,  # type: ignore[arg-type]
+                    harness_session_id=resume_id or "sid-act",
+                    emit=emit,
+                    state=MapState(session_id=resume_id or "sid-act"),
+                )
+                await sess._emit_locked(Event("options", {"options": []}))
+                await sess._emit_locked(Event("commands", {"commands": []}))
+                sess._start_reader()
+                return sess
+
+        hooks = Hooks()
+        ledger = Ledger(data_dir / "ledger.sqlite", PRICES)
+        manager = make_manager(data_dir, {"claude": _LiveClaudeStub()}, ledger, hooks)  # type: ignore[dict-item]
+        app = build_app(manager, ledger, hooks, "secret-token", gui_dir, data_dir)
+
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                r_create, _ = await _ws_call(
+                    ws, "create", "1", folder=str(repo), harness="claude", options={}
+                )
+                sid = r_create["result"]["session_id"]
+                inc = r_create["result"]["incarnation"]
+                await _ws_call(ws, "subscribe", "2", session=sid, from_seq=1)
+                await _ws_call(
+                    ws,
+                    "send",
+                    "3",
+                    session=sid,
+                    incarnation=inc,
+                    blocks=[{"type": "text", "text": "run tests"}],
+                )
+
+                stream_client.push(
+                    {
+                        "type": "tool_progress",
+                        "tool_use_id": "tu-bash",
+                        "tool_name": "Bash",
+                        "elapsed_time_seconds": 18.0,
+                    }
+                )
+                frames = await _recv_until(
+                    ws,
+                    lambda fs: any(
+                        f.get("type") == "activity"
+                        and f.get("session") == sid
+                        and isinstance(f.get("activity"), dict)
+                        and f["activity"].get("kind") == "tool_progress"
+                        for f in fs
+                    ),
+                )
+                act_frame = next(
+                    f for f in frames if f.get("type") == "activity" and isinstance(f.get("activity"), dict)
+                )
+                assert act_frame["activity"]["tool_name"] == "Bash"
+                assert act_frame["activity"]["elapsed_seconds"] == 18.0
+
+                stream_client.push(
+                    {
+                        "type": "result",
+                        "subtype": "success",
+                        "is_error": False,
+                        "session_id": "sid-act",
+                        "model_usage_since_last_result": {},
+                        "total_cost_usd": 0.0,
+                    }
+                )
+                frames_after = await _recv_until(
+                    ws,
+                    lambda fs: any(
+                        f.get("type") == "activity" and f.get("session") == sid and f.get("activity") is None
+                        for f in fs
+                    ),
+                )
+                assert any(
+                    f.get("type") == "activity" and f.get("activity") is None for f in frames_after
+                )
+                # Ensure events.jsonl never stored activity frames
+                sess_obj = manager.get(sid)
+                assert all(r["kind"] != "activity" for r in sess_obj.log.read())
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_backlog_ws_ops_enrichment_broadcast_and_open_md(tmp_path, monkeypatch):
+    import bridge.server as server_mod
+
+    opened_calls: list[tuple[str, dict]] = []
+
+    def _fake_open_file_uri(uri: str, openers_cfg: dict) -> dict[str, str]:
+        opened_calls.append((uri, openers_cfg))
+        return {"opener": "vscode", "path": uri}
+
+    monkeypatch.setattr(server_mod, "open_file_uri", _fake_open_file_uri)
+
+    async def run():
+        repo = tmp_path / "demoapp"
+        repo.mkdir()
+        app, manager, _ledger, _hooks, data_dir = _setup(tmp_path)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws1:
+                async with client.ws_connect("/ws?token=secret-token") as ws2:
+                    # 1. Create a brain dump and verify ws2 receives backlog_changed
+                    r_create, _ = await _ws_call(
+                        ws1,
+                        "backlog_create",
+                        "b1",
+                        title="DemoApp DVR overhaul",
+                        body="- Fix scrubber\n- Add keyboard seek",
+                        kind="brain_dump",
+                        folder=str(repo),
+                    )
+                    assert r_create["ok"] is True
+                    dump_id = r_create["result"]["item"]["id"]
+                    assert r_create["result"]["item"]["kind"] == "brain_dump"
+
+                    ws2_frames = await _recv_until(
+                        ws2,
+                        lambda fs: any(f.get("type") == "backlog_changed" for f in fs),
+                    )
+                    assert any(f.get("type") == "backlog_changed" for f in ws2_frames)
+
+                    # 2. Extract two tasks from the brain dump
+                    r_ext, _ = await _ws_call(
+                        ws1,
+                        "backlog_extract_tasks",
+                        "b2",
+                        parent_id=dump_id,
+                        tasks=[
+                            {"title": "Fix scrubber", "body": "Details"},
+                            {"title": "Add keyboard seek"},
+                        ],
+                    )
+                    assert r_ext["ok"] is True
+                    t1_id = r_ext["result"]["items"][0]["id"]
+                    t2_id = r_ext["result"]["items"][1]["id"]
+                    assert r_ext["result"]["parent"]["children_count"] == 2
+
+                    # 3. Reorder t2 before t1
+                    r_reord, _ = await _ws_call(
+                        ws1, "backlog_reorder", "b3", item_id=t2_id, before_id=t1_id
+                    )
+                    assert r_reord["ok"] is True
+
+                    # 4. List & counts
+                    r_list, _ = await _ws_call(ws1, "backlog_list", "b4", folder=str(repo))
+                    assert r_list["ok"] is True
+                    assert r_list["result"]["counts"] == {"open_tasks": 2, "total": 3}
+                    listed_ids = [i["id"] for i in r_list["result"]["items"]]
+                    assert listed_ids.index(t2_id) < listed_ids.index(t1_id)
+
+                    # 5. Update + detail fetch
+                    r_upd, _ = await _ws_call(
+                        ws1, "backlog_update", "b5", item_id=t1_id, patch={"priority": "high"}
+                    )
+                    assert r_upd["ok"] is True
+                    assert r_upd["result"]["item"]["priority"] == "high"
+
+                    r_get, _ = await _ws_call(ws1, "backlog_get", "b6", item_id=dump_id)
+                    assert r_get["ok"] is True
+                    assert len(r_get["result"]["children"]) == 2
+                    assert r_get["result"]["parent"] is None
+
+                    # 6. Create a live session, link it to t1, verify enrichment + auto in_progress
+                    r_sess, _ = await _ws_call(
+                        ws1, "create", "s1", folder=str(repo), harness="fake", options={}
+                    )
+                    assert r_sess["ok"] is True
+                    sid = r_sess["result"]["session_id"]
+
+                    r_link, _ = await _ws_call(
+                        ws1,
+                        "backlog_link_session",
+                        "b7",
+                        item_id=t1_id,
+                        session_id=sid,
+                        role="work",
+                        mark_in_progress=True,
+                        defaults={"default_harness": "fake"},
+                    )
+                    assert r_link["ok"] is True
+                    linked_item = r_link["result"]["item"]
+                    assert linked_item["status"] == "in_progress"
+                    assert linked_item["default_harness"] == "fake"
+                    assert len(linked_item["sessions"]) == 1
+                    assert linked_item["sessions"][0]["exists"] is True
+                    assert linked_item["sessions"][0]["harness"] == "fake"
+                    assert linked_item["sessions"][0]["state"] == "idle"
+
+                    # Delete session -> linked session gracefully degrades to exists=False
+                    r_del_sess, _ = await _ws_call(ws1, "delete_session", "s2", session=sid)
+                    assert r_del_sess["ok"] is True
+                    r_get_t1, _ = await _ws_call(ws1, "backlog_get", "b8", item_id=t1_id)
+                    assert r_get_t1["ok"] is True
+                    assert r_get_t1["result"]["item"]["sessions"][0]["exists"] is False
+
+                    # 7. Export markdown (item & folder) and open snapshot
+                    r_exp_item, _ = await _ws_call(ws1, "backlog_export_md", "b9", item_id=dump_id)
+                    assert r_exp_item["ok"] is True
+                    assert r_exp_item["result"]["filename"].endswith(".md")
+                    assert "DemoApp DVR overhaul" in r_exp_item["result"]["markdown"]
+
+                    r_exp_proj, _ = await _ws_call(
+                        ws1, "backlog_export_md", "b10", folder=str(repo)
+                    )
+                    assert r_exp_proj["ok"] is True
+                    assert r_exp_proj["result"]["filename"] == "demoapp-backlog.md"
+
+                    r_open, _ = await _ws_call(ws1, "backlog_open_md", "b11", item_id=dump_id)
+                    assert r_open["ok"] is True
+                    assert r_open["result"]["opener"] == "vscode"
+                    assert len(opened_calls) == 1
+                    assert (data_dir / "backlog_exports").is_dir()
+
+                    # 8. Validation error surfaces as clean WS refusal
+                    r_bad, _ = await _ws_call(
+                        ws1, "backlog_create", "b12", title="Bad", kind="invalid"
+                    )
+                    assert r_bad["ok"] is False
+                    assert "Invalid kind" in r_bad["error"]
+
+                    # 9. Delete item
+                    r_del, _ = await _ws_call(ws1, "backlog_delete", "b13", item_id=t2_id)
+                    assert r_del["ok"] is True
+                    assert r_del["result"]["deleted"] is True
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_backlog_launch_link_session_end_to_end_with_fake_adapter(tmp_path):
+    """ON-014 Task 6: launch task + Promptify brain dump via FakeAdapter and verify live linking."""
+
+    async def run():
+        repo_a = tmp_path / "demoapp"
+        repo_a.mkdir()
+        repo_b = tmp_path / "bridge"
+        repo_b.mkdir()
+        app, manager, _ledger, _hooks, _data_dir = _setup(tmp_path)
+
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                # 1. Create a task in backlog, a ready task, and an unassigned brain dump
+                r_t1, _ = await _ws_call(
+                    ws,
+                    "backlog_create",
+                    "c1",
+                    title="Fix DVR seek bar",
+                    body="Check live edge scrubbing.",
+                    kind="task",
+                    status="backlog",
+                    folder=str(repo_a),
+                )
+                assert r_t1["ok"] is True
+                t1_id = r_t1["result"]["item"]["id"]
+
+                r_t2, _ = await _ws_call(
+                    ws,
+                    "backlog_create",
+                    "c2",
+                    title="Cross-folder ready task",
+                    body="Move to bridge when launched.",
+                    kind="task",
+                    status="ready",
+                    folder=str(repo_a),
+                )
+                assert r_t2["ok"] is True
+                t2_id = r_t2["result"]["item"]["id"]
+
+                r_dump, _ = await _ws_call(
+                    ws,
+                    "backlog_create",
+                    "c3",
+                    title="Multi-day architecture dump",
+                    body="- Explore caching\n- Profile startup",
+                    kind="brain_dump",
+                    status="backlog",
+                    folder=None,
+                )
+                assert r_dump["ok"] is True
+                dump_id = r_dump["result"]["item"]["id"]
+
+                # 2. Launch task 1: create FakeAdapter session -> subscribe -> send prompt -> link
+                r_sess, _ = await _ws_call(
+                    ws, "create", "s1", folder=str(repo_a), harness="fake", options={"effort": "high"}
+                )
+                assert r_sess["ok"] is True
+                sid1 = r_sess["result"]["session_id"]
+                inc1 = r_sess["result"]["incarnation"]
+                await _ws_call(ws, "subscribe", "sub1", session=sid1, from_seq=1)
+                r_send, _ = await _ws_call(
+                    ws,
+                    "send",
+                    "send1",
+                    session=sid1,
+                    incarnation=inc1,
+                    blocks=[{"type": "text", "text": "# Fix DVR seek bar\n\nCheck live edge scrubbing."}],
+                )
+                assert r_send["ok"] is True
+                await _recv_until(
+                    ws,
+                    lambda fs: any(
+                        f.get("type") == "event"
+                        and f.get("session") == sid1
+                        and f.get("record", {}).get("kind") == "turn_done"
+                        for f in fs
+                    ),
+                )
+
+                r_link1, _ = await _ws_call(
+                    ws,
+                    "backlog_link_session",
+                    "l1",
+                    item_id=t1_id,
+                    session_id=sid1,
+                    role="work",
+                    mark_in_progress=True,
+                    defaults={
+                        "default_harness": "fake",
+                        "default_model": "fake-1",
+                        "default_effort": "high",
+                        "default_mode": "default",
+                        "default_blueprint_id": None,
+                    },
+                )
+                assert r_link1["ok"] is True
+                linked1 = r_link1["result"]["item"]
+                assert linked1["status"] == "in_progress"
+                assert linked1["default_harness"] == "fake"
+                assert linked1["default_model"] == "fake-1"
+                assert linked1["default_effort"] == "high"
+                assert linked1["default_mode"] == "default"
+
+                # 3. Launch ready task 2 into repo_b with folder move/link
+                r_sess2, _ = await _ws_call(
+                    ws, "create", "s2", folder=str(repo_b), harness="fake", options={}
+                )
+                assert r_sess2["ok"] is True
+                sid2 = r_sess2["result"]["session_id"]
+                r_link2, _ = await _ws_call(
+                    ws,
+                    "backlog_link_session",
+                    "l2",
+                    item_id=t2_id,
+                    session_id=sid2,
+                    role="work",
+                    mark_in_progress=True,
+                    folder=str(repo_b),
+                    defaults={"default_harness": "fake"},
+                )
+                assert r_link2["ok"] is True
+                assert r_link2["result"]["item"]["status"] == "in_progress"
+                assert r_link2["result"]["item"]["folder"] == str(repo_b)
+
+                # 4. 1-click Promptify flow on brain dump via launch_blueprint + send + link
+                r_pf, _ = await _ws_call(
+                    ws,
+                    "launch_blueprint",
+                    "s3",
+                    blueprint_id="builtin:promptify",
+                    folder=str(repo_b),
+                    harness="fake",
+                    options={},
+                    auto_send=False,
+                )
+                assert r_pf["ok"] is True
+                sid_pf = r_pf["result"]["session_id"]
+                inc_pf = r_pf["result"]["incarnation"]
+                await _ws_call(ws, "subscribe", "sub3", session=sid_pf, from_seq=1)
+                r_pf_send, _ = await _ws_call(
+                    ws,
+                    "send",
+                    "send3",
+                    session=sid_pf,
+                    incarnation=inc_pf,
+                    blocks=[
+                        {
+                            "type": "text",
+                            "text": "# Multi-day architecture dump\n\n- Explore caching\n- Profile startup",
+                        }
+                    ],
+                )
+                assert r_pf_send["ok"] is True
+                await _recv_until(
+                    ws,
+                    lambda fs: any(
+                        f.get("type") == "event"
+                        and f.get("session") == sid_pf
+                        and f.get("record", {}).get("kind") == "turn_done"
+                        for f in fs
+                    ),
+                )
+
+                r_link_pf, _ = await _ws_call(
+                    ws,
+                    "backlog_link_session",
+                    "l3",
+                    item_id=dump_id,
+                    session_id=sid_pf,
+                    role="promptify",
+                    mark_in_progress=False,
+                    folder=str(repo_b),
+                )
+                assert r_link_pf["ok"] is True
+                assert r_link_pf["result"]["item"]["status"] == "backlog"
+                assert r_link_pf["result"]["item"]["folder"] == str(repo_b)
+
+                # 5. Verify backlog_list surfaces live session state for all linked items
+                r_list, _ = await _ws_call(ws, "backlog_list", "list1")
+                assert r_list["ok"] is True
+                by_id = {it["id"]: it for it in r_list["result"]["items"]}
+                assert by_id[t1_id]["status"] == "in_progress"
+                assert by_id[t1_id]["sessions"][0]["exists"] is True
+                assert by_id[t1_id]["sessions"][0]["session_id"] == sid1
+                assert by_id[t1_id]["sessions"][0]["role"] == "work"
+                assert by_id[t1_id]["sessions"][0]["state"] == "idle"
+                assert by_id[t1_id]["sessions"][0]["harness"] == "fake"
+
+                assert by_id[dump_id]["sessions"][0]["exists"] is True
+                assert by_id[dump_id]["sessions"][0]["session_id"] == sid_pf
+                assert by_id[dump_id]["sessions"][0]["role"] == "promptify"
+                assert by_id[dump_id]["sessions"][0]["state"] == "idle"
+
+                # Stopping session 1 immediately updates live enriched state in backlog_list
+                r_stop, _ = await _ws_call(ws, "stop", "stop1", session=sid1)
+                assert r_stop["ok"] is True
+                r_list2, _ = await _ws_call(ws, "backlog_list", "list2")
+                by_id2 = {it["id"]: it for it in r_list2["result"]["items"]}
+                assert by_id2[t1_id]["sessions"][0]["exists"] is True
+                assert by_id2[t1_id]["sessions"][0]["state"] == "stopped"
+        await manager.stop_all()
+
+    asyncio.run(run())

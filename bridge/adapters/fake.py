@@ -1,0 +1,543 @@
+from __future__ import annotations
+
+import asyncio
+import inspect
+import uuid
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo
+from bridge.events import Event
+
+_DEFAULT_COMMANDS: list[dict[str, str]] = [
+    {"name": "clear", "description": "Clear conversation history", "hint": ""},
+    {"name": "compact", "description": "Compact conversation context", "hint": "[focus]"},
+    {"name": "context", "description": "Show context window usage", "hint": ""},
+    {"name": "model", "description": "Switch model mid-session", "hint": "<name>"},
+    {"name": "help", "description": "Show available fake prompts", "hint": ""},
+]
+
+_OPTION_SPECS: list[tuple[str, str, str, list[tuple[str, str]], bool]] = [
+    (
+        "model",
+        "Model",
+        "fake-1",
+        [("fake-1", "fake-1"), ("fake-2", "fake-2")],
+        True,
+    ),
+    (
+        "effort",
+        "Effort",
+        "medium",
+        [("low", "Low"), ("medium", "Medium"), ("high", "High")],
+        True,
+    ),
+    (
+        "mode",
+        "Mode",
+        "auto",
+        [
+            ("default", "Default"),
+            ("acceptEdits", "Accept edits"),
+            ("auto", "Auto"),
+            ("plan", "Plan"),
+        ],
+        True,
+    ),
+]
+
+
+def _first_text(blocks: list[dict[str, Any]]) -> str:
+    for block in blocks:
+        if block.get("type") == "text":
+            return str(block.get("text", ""))
+    return ""
+
+
+class FakeAdapterSession:
+    def __init__(
+        self,
+        folder: Path,
+        options: dict[str, str],
+        resume_id: str | None,
+        emit: Emit,
+        script: dict[str, list[Event | Callable[..., Any]]] | None,
+    ) -> None:
+        self.folder = folder
+        self.harness_session_id = resume_id or f"fake-{uuid.uuid4().hex[:8]}"
+        self.opened_options: dict[str, str] = dict(options)
+        self.resume_id: str | None = resume_id
+        self._emit = emit
+        self._script = script or {}
+        self._options: dict[str, str] = {
+            name: options.get(name, default)
+            for name, _label, default, _choices, _mid in _OPTION_SPECS
+        }
+        if self._options.get("mode") == "accept-edits":
+            self._options["mode"] = "acceptEdits"
+        self._dead = False
+        self._closed = False
+        self._turn_queue: asyncio.Queue[
+            tuple[list[dict[str, Any]], str, asyncio.Event] | None
+        ] = asyncio.Queue()
+        self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
+        self._current_interrupt: asyncio.Event | None = None
+        self._interrupted = asyncio.Event()
+        self._worker = asyncio.create_task(self._run_loop())
+
+    def _check_alive(self) -> None:
+        if self._dead or self._closed:
+            raise AdapterError("Fake adapter session is no longer running")
+
+    def _options_event(self) -> Event:
+        items = []
+        for name, label, _default, choices, midsession in _OPTION_SPECS:
+            items.append(
+                {
+                    "name": name,
+                    "label": label,
+                    "value": self._options[name],
+                    "choices": [{"value": v, "label": lbl} for v, lbl in choices],
+                    "midsession": midsession,
+                }
+            )
+        return Event("options", {"options": items})
+
+    def _usage_event(self, turn_id: str) -> Event:
+        return Event(
+            "usage",
+            {
+                "model": self._options["model"],
+                "input": 120,
+                "output": 45,
+                "cache_read": 0,
+                "cache_write": 0,
+                "thinking": 0,
+                "dollars": 0.0005,
+                "dollars_source": "reported",
+            },
+            turn_id=turn_id,
+        )
+
+    async def _emit_initial(self) -> None:
+        await self._emit(self._options_event())
+        await self._emit(Event("commands", {"commands": list(_DEFAULT_COMMANDS)}))
+
+    async def send(self, blocks: list[dict[str, Any]], turn_id: str) -> None:
+        self._check_alive()
+        turn_interrupt = asyncio.Event()
+        self._current_interrupt = turn_interrupt
+        self._turn_queue.put_nowait((blocks, turn_id, turn_interrupt))
+
+    async def answer(self, request_id: str, answer: dict[str, Any]) -> None:
+        self._check_alive()
+        fut = self._pending.pop(request_id, None)
+        if fut is not None and not fut.done():
+            fut.set_result(answer)
+
+    async def interrupt(self) -> None:
+        self._check_alive()
+        self._interrupted.set()
+        if self._current_interrupt is not None:
+            self._current_interrupt.set()
+        for req_id in list(self._pending):
+            fut = self._pending.pop(req_id, None)
+            if fut is not None and not fut.done():
+                fut.cancel()
+
+    async def set_option(self, name: str, value: str) -> None:
+        self._check_alive()
+        if name not in self._options:
+            raise AdapterError(f"Unknown option: {name}")
+        self._options[name] = value
+        await self._emit(self._options_event())
+
+    async def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._interrupted.set()
+        for fut in list(self._pending.values()):
+            if not fut.done():
+                fut.cancel()
+        self._pending.clear()
+        self._turn_queue.put_nowait(None)
+        if not self._worker.done():
+            self._worker.cancel()
+            try:
+                await self._worker
+            except asyncio.CancelledError:
+                pass
+
+    async def _ask_and_wait(
+        self, turn_id: str, data: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        req_id = data["request_id"]
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[dict[str, Any]] = loop.create_future()
+        self._pending[req_id] = fut
+        await self._emit(Event("request_opened", data, turn_id=turn_id))
+        try:
+            return await fut
+        except asyncio.CancelledError:
+            self._pending.pop(req_id, None)
+            if self._closed:
+                raise
+            return None
+
+    async def _run_loop(self) -> None:
+        try:
+            while True:
+                item = await self._turn_queue.get()
+                if item is None:
+                    break
+                blocks, turn_id, turn_interrupt = item
+                self._interrupted = turn_interrupt
+                await self._execute_turn(blocks, turn_id)
+                if self._dead:
+                    break
+        except asyncio.CancelledError:
+            return
+
+    async def _execute_turn(self, blocks: list[dict[str, Any]], turn_id: str) -> None:
+        text = _first_text(blocks)
+        if text in self._script:
+            await self._run_script(self._script[text], turn_id)
+            return
+
+        if text == "perm":
+            await self._run_perm(turn_id, outside_sandbox=False, command="git push origin main", tool_name="Bash")
+        elif text == "sandbox":
+            await self._run_perm(turn_id, outside_sandbox=True, command="git tag v1", tool_name="run_command")
+        elif text == "question":
+            await self._run_question(turn_id)
+        elif text == "plan":
+            await self._run_plan(turn_id)
+        elif text == "edit":
+            await self._run_edit(turn_id)
+        elif text == "long":
+            await self._run_long(turn_id)
+        elif text == "crash":
+            await self._run_crash(turn_id)
+        elif text == "unknown":
+            await self._run_unknown(turn_id)
+        elif text == "msgq":
+            await self._run_msgq(turn_id)
+        elif text == "withdraw":
+            await self._run_withdraw(turn_id)
+        elif text == "/clear":
+            await self._emit(Event("history_cleared", {"how": "clear"}, turn_id=turn_id))
+            await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
+        else:
+            msg_id = f"m-{uuid.uuid4().hex[:8]}"
+            await self._emit(
+                Event("text", {"text": f"echo: {text}", "message_id": msg_id}, turn_id=turn_id)
+            )
+            await self._emit(self._usage_event(turn_id))
+            await self._emit(Event("context", {"used": 12400, "size": 200000}, turn_id=turn_id))
+            await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
+
+    async def _run_script(
+        self, items: list[Event | Callable[..., Any]], turn_id: str
+    ) -> None:
+        for entry in items:
+            if isinstance(entry, Event):
+                ev = entry if entry.turn_id is not None else replace(entry, turn_id=turn_id)
+                await self._emit(ev)
+            elif callable(entry):
+                sig = inspect.signature(entry)
+                argc = len(sig.parameters)
+                if argc == 0:
+                    res = entry()
+                elif argc == 1:
+                    res = entry(turn_id)
+                else:
+                    res = entry(self, turn_id)
+                if inspect.isawaitable(res):
+                    res = await res
+                if isinstance(res, Event):
+                    ev = res if res.turn_id is not None else replace(res, turn_id=turn_id)
+                    await self._emit(ev)
+                elif isinstance(res, list):
+                    for sub in res:
+                        if isinstance(sub, Event):
+                            ev = sub if sub.turn_id is not None else replace(sub, turn_id=turn_id)
+                            await self._emit(ev)
+
+    async def _run_perm(
+        self, turn_id: str, *, outside_sandbox: bool, command: str, tool_name: str
+    ) -> None:
+        req_id = f"req-{uuid.uuid4().hex[:8]}"
+        raw = (
+            {"CommandLine": command, "BypassSandbox": outside_sandbox}
+            if tool_name == "run_command"
+            else {"command": command}
+        )
+        ans = await self._ask_and_wait(
+            turn_id,
+            {
+                "request_id": req_id,
+                "kind": "permission",
+                "answer_by": "request",
+                "tool": {
+                    "name": tool_name,
+                    "shape": "command",
+                    "command": command,
+                    "raw": raw,
+                },
+                "outside_sandbox": outside_sandbox,
+            },
+        )
+        if ans is None or self._interrupted.is_set():
+            await self._emit(Event("turn_done", {"ended": "interrupted"}, turn_id=turn_id))
+            return
+        msg_id = f"m-{uuid.uuid4().hex[:8]}"
+        if ans.get("allow"):
+            reply = f"Ran `{command}` successfully."
+        else:
+            note = ans.get("note")
+            reply = f"Denied `{command}`" + (f" ({note})." if note else ".")
+        await self._emit(Event("text", {"text": reply, "message_id": msg_id}, turn_id=turn_id))
+        await self._emit(self._usage_event(turn_id))
+        await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
+
+    async def _run_question(self, turn_id: str) -> None:
+        req_id = f"req-{uuid.uuid4().hex[:8]}"
+        ans = await self._ask_and_wait(
+            turn_id,
+            {
+                "request_id": req_id,
+                "kind": "question",
+                "answer_by": "request",
+                "questions": [
+                    {
+                        "question": "Which branch should receive the change?",
+                        "header": "Target",
+                        "options": [
+                            {"label": "main", "description": "Apply directly to main"},
+                            {"label": "fix/branch", "description": "Create a new branch"},
+                        ],
+                        "multi": False,
+                    }
+                ],
+                "outside_sandbox": False,
+            },
+        )
+        if ans is None or self._interrupted.is_set():
+            await self._emit(Event("turn_done", {"ended": "interrupted"}, turn_id=turn_id))
+            return
+        msg_id = f"m-{uuid.uuid4().hex[:8]}"
+        await self._emit(
+            Event(
+                "text",
+                {"text": f"Received answers: {ans.get('answers', {})}", "message_id": msg_id},
+                turn_id=turn_id,
+            )
+        )
+        await self._emit(self._usage_event(turn_id))
+        await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
+
+    async def _run_plan(self, turn_id: str) -> None:
+        req_id = f"req-{uuid.uuid4().hex[:8]}"
+        ans = await self._ask_and_wait(
+            turn_id,
+            {
+                "request_id": req_id,
+                "kind": "plan",
+                "answer_by": "request",
+                "plan": "## Plan\n1. Inspect affected files\n2. Apply fix\n3. Run test suite",
+                "outside_sandbox": False,
+            },
+        )
+        if ans is None or self._interrupted.is_set():
+            await self._emit(Event("turn_done", {"ended": "interrupted"}, turn_id=turn_id))
+            return
+        msg_id = f"m-{uuid.uuid4().hex[:8]}"
+        reply = "Plan approved; proceeding." if ans.get("approve") else f"Plan rejected: {ans.get('note') or ''}".strip()
+        await self._emit(Event("text", {"text": reply, "message_id": msg_id}, turn_id=turn_id))
+        await self._emit(self._usage_event(turn_id))
+        await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
+
+    async def _run_edit(self, turn_id: str) -> None:
+        tool_id = f"tool-{uuid.uuid4().hex[:8]}"
+        await self._emit(
+            Event(
+                "tool_started",
+                {
+                    "tool_id": tool_id,
+                    "name": "Edit",
+                    "title": "Edit sample.py",
+                    "shape": "edit",
+                    "input": {"path": "sample.py"},
+                },
+                turn_id=turn_id,
+            )
+        )
+        await self._emit(
+            Event(
+                "tool_updated",
+                {
+                    "tool_id": tool_id,
+                    "status": "done",
+                    "diff": {
+                        "path": "sample.py",
+                        "old_text": "def value():\n    return 1\n",
+                        "new_text": "def value():\n    return 2\n",
+                        "hunks": [
+                            {
+                                "oldStart": 1,
+                                "oldLines": 2,
+                                "newStart": 1,
+                                "newLines": 2,
+                                "lines": [" def value():", "-    return 1", "+    return 2"],
+                            }
+                        ],
+                    },
+                },
+                turn_id=turn_id,
+            )
+        )
+        msg_id = f"m-{uuid.uuid4().hex[:8]}"
+        await self._emit(
+            Event("text", {"text": "Updated `sample.py`.", "message_id": msg_id}, turn_id=turn_id)
+        )
+        await self._emit(self._usage_event(turn_id))
+        await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
+
+    async def _run_long(self, turn_id: str) -> None:
+        msg_id = f"m-{uuid.uuid4().hex[:8]}"
+        for i in range(40):
+            if self._interrupted.is_set():
+                await self._emit(Event("turn_done", {"ended": "interrupted"}, turn_id=turn_id))
+                return
+            await self._emit(
+                Event("text", {"text": f"chunk {i + 1} ", "message_id": msg_id}, turn_id=turn_id)
+            )
+            try:
+                await asyncio.wait_for(self._interrupted.wait(), timeout=0.05)
+                await self._emit(Event("turn_done", {"ended": "interrupted"}, turn_id=turn_id))
+                return
+            except asyncio.TimeoutError:
+                pass
+        await self._emit(self._usage_event(turn_id))
+        await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
+
+    async def _run_crash(self, turn_id: str) -> None:
+        self._dead = True
+        await self._emit(
+            Event("error", {"message": "Fake harness process exited unexpectedly"}, turn_id=turn_id)
+        )
+        await self._emit(Event("turn_done", {"ended": "failed"}, turn_id=turn_id))
+
+    async def _run_unknown(self, turn_id: str) -> None:
+        await self._emit(
+            Event(
+                "error",
+                {
+                    "message": "Unrecognised harness message",
+                    "raw": {"type": "mystery_frame", "value": 42},
+                },
+                turn_id=turn_id,
+            )
+        )
+        msg_id = f"m-{uuid.uuid4().hex[:8]}"
+        await self._emit(
+            Event("text", {"text": "Recovered after unknown frame.", "message_id": msg_id}, turn_id=turn_id)
+        )
+        await self._emit(self._usage_event(turn_id))
+        await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
+
+    async def _run_msgq(self, turn_id: str) -> None:
+        req_id = f"req-{uuid.uuid4().hex[:8]}"
+        await self._emit(
+            Event(
+                "request_opened",
+                {
+                    "request_id": req_id,
+                    "kind": "question",
+                    "answer_by": "message",
+                    "questions": [
+                        {
+                            "question": "Continue with deployment?",
+                            "options": [
+                                {"label": "Yes", "description": "Proceed"},
+                                {"label": "No", "description": "Stop here"},
+                            ],
+                            "multi": False,
+                        }
+                    ],
+                    "outside_sandbox": False,
+                },
+                turn_id=turn_id,
+            )
+        )
+        await self._emit(self._usage_event(turn_id))
+        await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
+
+    async def _run_withdraw(self, turn_id: str) -> None:
+        req_id = f"req-{uuid.uuid4().hex[:8]}"
+        await self._emit(
+            Event(
+                "request_opened",
+                {
+                    "request_id": req_id,
+                    "kind": "permission",
+                    "answer_by": "request",
+                    "tool": {
+                        "name": "Bash",
+                        "shape": "command",
+                        "command": "git push origin main",
+                        "raw": {"command": "git push origin main"},
+                    },
+                    "outside_sandbox": False,
+                },
+                turn_id=turn_id,
+            )
+        )
+        await asyncio.sleep(0.02)
+        await self._emit(
+            Event(
+                "request_closed",
+                {"request_id": req_id, "outcome": "lost", "by": "auto"},
+                turn_id=turn_id,
+            )
+        )
+        await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
+
+
+class FakeAdapter:
+    def __init__(
+        self,
+        script: dict[str, list[Event | Callable[..., Any]]] | None = None,
+        *,
+        name: str = "fake",
+        images: bool = True,
+        deny_note: bool = True,
+        app_rules: bool = True,
+    ) -> None:
+        self.name = name
+        self._script = script
+        self._caps = Capabilities(
+            images=images, deny_note=deny_note, app_rules=app_rules
+        )
+        self.opened: list[FakeAdapterSession] = []
+
+    def capabilities(self) -> Capabilities:
+        return self._caps
+
+    async def list_sessions(self, folder: Path) -> list[SessionInfo]:
+        return []
+
+    async def open(
+        self,
+        folder: Path,
+        options: dict[str, str],
+        resume_id: str | None,
+        emit: Emit,
+    ) -> FakeAdapterSession:
+        session = FakeAdapterSession(folder, options, resume_id, emit, self._script)
+        self.opened.append(session)
+        await session._emit_initial()
+        return session

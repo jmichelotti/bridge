@@ -1,0 +1,385 @@
+from __future__ import annotations
+
+import math
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from bridge.backlog import (
+    SCHEMA_VERSION,
+    BacklogError,
+    BacklogStore,
+    normalize_folder,
+)
+
+
+def test_schema_v1_wal_foreign_keys_and_idempotent_reopen(tmp_path: Path):
+    db_path = tmp_path / "data" / "backlog.sqlite"
+    store = BacklogStore(db_path)
+    assert db_path.is_file()
+
+    conn = sqlite3.connect(db_path)
+    try:
+        user_version = conn.execute("PRAGMA user_version").fetchone()[0]
+        journal_mode = str(conn.execute("PRAGMA journal_mode").fetchone()[0]).lower()
+        tables = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        indexes = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='index'"
+            ).fetchall()
+        }
+    finally:
+        conn.close()
+
+    assert user_version == SCHEMA_VERSION == 1
+    assert journal_mode == "wal"
+    assert {"items", "item_sessions"}.issubset(tables)
+    assert {
+        "idx_items_folder_pos",
+        "idx_items_parent",
+        "idx_items_external",
+        "idx_item_sessions_session",
+    }.issubset(indexes)
+
+    # Reopening existing database preserves rows cleanly
+    created = store.create(title="Persisted task", folder=r"E:\dev\bridge")
+    reopened = BacklogStore(db_path)
+    fetched = reopened.get(created["id"])
+    assert fetched["title"] == "Persisted task"
+    assert fetched["folder"] == r"E:\dev\bridge"
+
+
+def test_normalize_folder_windows_semantics():
+    assert normalize_folder(None) == (None, "")
+    assert normalize_folder("   ") == (None, "")
+
+    disp_a, key_a = normalize_folder(r"E:\dev\Bridge\\")
+    disp_b, key_b = normalize_folder("e:/dev/bridge/")
+    assert disp_a == r"E:\dev\Bridge"
+    assert key_a == key_b
+
+    disp_root, key_root = normalize_folder("E:\\")
+    assert disp_root == "E:\\"
+    assert key_root == "e:\\"
+
+
+def test_crud_folder_grouping_filtering_and_counts(tmp_path: Path):
+    store = BacklogStore(tmp_path / "backlog.sqlite")
+
+    t1 = store.create(
+        title="Fix seek bar",
+        body="Investigate timeline scrubber drift.",
+        kind="task",
+        folder=r"E:\dev\demoapp",
+        priority="high",
+        default_harness="claude",
+        default_model="claude-opus-5-5",
+        default_effort="high",
+        default_mode="auto",
+        start_at=1765800000.0,
+        due_at=1765886400.0,
+        external_source="jira",
+        external_key="CV-42",
+        external_url="https://jira.example.com/browse/CV-42",
+        external_meta={"sprint": "S12"},
+        now=100.0,
+    )
+    d1 = store.create(
+        title="DemoApp v2 brain dump",
+        body="Huge multi-day notes...",
+        kind="brain_dump",
+        folder="e:/dev/demoapp/",
+        now=110.0,
+    )
+    n1 = store.create(
+        title="Release checklist",
+        body="- tag\n- publish",
+        kind="note",
+        folder=None,
+        now=120.0,
+    )
+    t_archived = store.create(
+        title="Old archived task",
+        kind="task",
+        status="archived",
+        folder=r"E:\dev\demoapp",
+        now=130.0,
+    )
+
+    assert t1["position"] == 1000.0
+    assert d1["position"] == 2000.0
+    assert t1["folder_key"] == d1["folder_key"]
+    assert t1["external_meta"] == {"sprint": "S12"}
+    assert t1["start_at"] == 1765800000.0
+    assert t1["due_at"] == 1765886400.0
+    assert n1["folder"] is None
+    assert n1["folder_key"] == ""
+
+    # Default list excludes archived
+    active = store.list_items()
+    assert [i["id"] for i in active] == [n1["id"], t1["id"], d1["id"]]
+
+    # Include archived
+    all_items = store.list_items(include_archived=True)
+    assert t_archived["id"] in {i["id"] for i in all_items}
+
+    # Filter by folder (case/slash insensitive)
+    demoapp_items = store.list_items(folder="E:/DEV/DEMOAPP")
+    assert [i["id"] for i in demoapp_items] == [t1["id"], d1["id"]]
+
+    # Filter unassigned only
+    general = store.list_items(unassigned_only=True)
+    assert [i["id"] for i in general] == [n1["id"]]
+
+    # Filter by kind and explicit status='archived'
+    dumps = store.list_items(kind="brain_dump")
+    assert [i["id"] for i in dumps] == [d1["id"]]
+    archived_only = store.list_items(status="archived")
+    assert [i["id"] for i in archived_only] == [t_archived["id"]]
+
+    # Counts: open_tasks counts only active tasks, total excludes archived
+    assert store.counts() == {"open_tasks": 1, "total": 3}
+
+    # Update + completed_at transitions
+    done_t1 = store.update(t1["id"], {"status": "done", "title": "Fix seek bar v2"}, now=200.0)
+    assert done_t1["title"] == "Fix seek bar v2"
+    assert done_t1["completed_at"] == 200.0
+    assert done_t1["updated_at"] == 200.0
+    assert store.counts() == {"open_tasks": 0, "total": 3}
+
+    # Archiving a done task preserves completed_at
+    arch_t1 = store.update(t1["id"], {"status": "archived"}, now=210.0)
+    assert arch_t1["completed_at"] == 200.0
+
+    # Reopening clears completed_at
+    reopened_t1 = store.update(t1["id"], {"status": "ready"}, now=220.0)
+    assert reopened_t1["completed_at"] is None
+    assert store.counts() == {"open_tasks": 1, "total": 3}
+
+    # Moving to a new folder appends to target folder positions
+    moved = store.update(n1["id"], {"folder": r"E:\dev\demoapp"}, now=230.0)
+    assert moved["folder_key"] == t1["folder_key"]
+    assert moved["position"] > d1["position"]
+
+    # Delete removes row
+    store.delete(t_archived["id"])
+    with pytest.raises(BacklogError):
+        store.get(t_archived["id"])
+
+
+def test_validation_rejects_bad_inputs_and_parent_cycles(tmp_path: Path):
+    store = BacklogStore(tmp_path / "backlog.sqlite")
+
+    with pytest.raises(BacklogError):
+        store.create(title="   ")
+    with pytest.raises(BacklogError):
+        store.create(title="Bad kind", kind="epic")
+    with pytest.raises(BacklogError):
+        store.create(title="Bad status", status="blocked")
+    with pytest.raises(BacklogError):
+        store.create(title="Bad priority", priority="p0")
+    with pytest.raises(BacklogError):
+        store.create(title="Missing parent", parent_id="does-not-exist")
+    with pytest.raises(BacklogError):
+        store.create(title="NaN due", due_at=math.nan)
+    with pytest.raises(BacklogError):
+        store.create(title="Inf start", start_at=math.inf)
+
+    a = store.create(title="A", kind="brain_dump")
+    b = store.create(title="B", kind="task", parent_id=a["id"])
+    c = store.create(title="C", kind="task", parent_id=b["id"])
+
+    # Self-parent refused
+    with pytest.raises(BacklogError):
+        store.update(a["id"], {"parent_id": a["id"]})
+    # Cycle A -> C -> B -> A refused
+    with pytest.raises(BacklogError):
+        store.update(a["id"], {"parent_id": c["id"]})
+    # Unknown patch key refused
+    with pytest.raises(BacklogError):
+        store.update(a["id"], {"nonexistent_field": 123})
+    # Invalid role refused
+    with pytest.raises(BacklogError):
+        store.link_session(a["id"], "sess-1", role="invalid")
+    # Deleting missing item refused
+    with pytest.raises(BacklogError):
+        store.delete("missing")
+
+
+def test_extract_tasks_parent_deletion_and_cascade(tmp_path: Path):
+    store = BacklogStore(tmp_path / "backlog.sqlite")
+    dump = store.create(
+        title="Big Backlog Brain Dump",
+        body="- First thing\n- Second thing",
+        kind="brain_dump",
+        folder=r"E:\dev\bridge",
+        now=10.0,
+    )
+
+    extracted = store.extract_tasks(
+        dump["id"],
+        [
+            {"title": "First thing", "body": "Details for first"},
+            {"title": "Second thing"},
+        ],
+        now=20.0,
+    )
+    children = extracted["items"]
+    assert len(children) == 2
+    assert all(c["parent_id"] == dump["id"] for c in children)
+    assert all(c["folder"] == r"E:\dev\bridge" for c in children)
+    assert all(c["kind"] == "task" for c in children)
+    assert children[0]["parent_title"] == "Big Backlog Brain Dump"
+    assert extracted["parent"]["children_count"] == 2
+    assert extracted["parent"]["children_done_count"] == 0
+
+    # Complete one child -> parent done count updates
+    store.update(children[0]["id"], {"status": "done"}, now=30.0)
+    detail = store.get_detail(dump["id"])
+    assert detail["item"]["children_count"] == 2
+    assert detail["item"]["children_done_count"] == 1
+    assert len(detail["children"]) == 2
+    assert detail["parent"] is None
+
+    child_detail = store.get_detail(children[1]["id"])
+    assert child_detail["parent"] is not None
+    assert child_detail["parent"]["id"] == dump["id"]
+
+    # Link a session to parent, then delete parent -> child survives with parent_id=None, parent's session link cascades
+    store.link_session(dump["id"], "sess-promptify", role="promptify", now=40.0)
+    store.delete(dump["id"])
+
+    surviving = store.get(children[1]["id"])
+    assert surviving["parent_id"] is None
+    assert surviving["parent_title"] is None
+
+    conn = sqlite3.connect(tmp_path / "backlog.sqlite")
+    try:
+        remaining_links = conn.execute(
+            "SELECT COUNT(*) FROM item_sessions WHERE item_id = ?", (dump["id"],)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert remaining_links == 0
+
+
+def test_reorder_within_folder_cross_folder_status_and_respace(tmp_path: Path):
+    store = BacklogStore(tmp_path / "backlog.sqlite")
+    a = store.create(title="A", folder=r"E:\dev\bridge", now=1.0)
+    b = store.create(title="B", folder=r"E:\dev\bridge", now=2.0)
+    c = store.create(title="C", folder=r"E:\dev\bridge", now=3.0)
+
+    # Move C before A -> [C, A, B]
+    store.reorder(c["id"], before_id=a["id"], now=4.0)
+    ordered = [i["id"] for i in store.list_items(folder=r"E:\dev\bridge")]
+    assert ordered == [c["id"], a["id"], b["id"]]
+
+    # Move B between C and A -> [C, B, A]
+    store.reorder(b["id"], after_id=c["id"], before_id=a["id"], now=5.0)
+    ordered = [i["id"] for i in store.list_items(folder=r"E:\dev\bridge")]
+    assert ordered == [c["id"], b["id"], a["id"]]
+
+    # Force 60 alternating midpoint insertions between two items so float gap collapses & triggers automatic re-spacing
+    for i in range(60):
+        target = a if i % 2 == 0 else b
+        other = b if i % 2 == 0 else a
+        store.reorder(target["id"], after_id=c["id"], before_id=other["id"], now=10.0 + i)
+    items_after = store.list_items(folder=r"E:\dev\bridge")
+    positions = [x["position"] for x in items_after]
+    assert len(set(positions)) == 3
+    assert positions == sorted(positions)
+
+    # Cross-folder & cross-status move (Kanban seam)
+    moved = store.reorder(
+        a["id"], folder=r"E:\dev\demoapp", status="in_progress", now=200.0
+    )
+    assert moved["folder"] == r"E:\dev\demoapp"
+    assert moved["status"] == "in_progress"
+    assert [i["id"] for i in store.list_items(folder=r"E:\dev\demoapp")] == [a["id"]]
+
+
+def test_link_session_promotions_defaults_and_idempotency(tmp_path: Path):
+    store = BacklogStore(tmp_path / "backlog.sqlite")
+    task = store.create(title="Implement feature", kind="task", status="backlog", now=1.0)
+    dump = store.create(title="Raw dump", kind="brain_dump", status="backlog", now=2.0)
+    done_task = store.create(title="Already done", kind="task", status="done", now=3.0)
+
+    # Task promoted backlog -> in_progress, folder assigned, launch defaults saved
+    linked = store.link_session(
+        task["id"],
+        "s-work-1",
+        role="work",
+        mark_in_progress=True,
+        folder=r"E:\dev\bridge",
+        defaults={
+            "default_harness": "claude",
+            "default_model": "claude-opus-5-5",
+            "default_effort": "high",
+            "default_mode": "auto",
+            "default_blueprint_id": None,
+        },
+        now=10.0,
+    )
+    assert linked["status"] == "in_progress"
+    assert linked["folder"] == r"E:\dev\bridge"
+    assert linked["default_harness"] == "claude"
+    assert linked["default_model"] == "claude-opus-5-5"
+    assert len(linked["sessions"]) == 1
+    assert linked["sessions"][0]["session_id"] == "s-work-1"
+    assert linked["sessions"][0]["role"] == "work"
+
+    # Re-linking same session updates role without duplicating
+    relinked = store.link_session(task["id"], "s-work-1", role="review", now=11.0)
+    assert len(relinked["sessions"]) == 1
+    assert relinked["sessions"][0]["role"] == "review"
+
+    # Brain dump & done task stay in their own status even if mark_in_progress=True
+    linked_dump = store.link_session(
+        dump["id"], "s-prompt-1", role="promptify", mark_in_progress=True, now=12.0
+    )
+    assert linked_dump["status"] == "backlog"
+    linked_done = store.link_session(
+        done_task["id"], "s-work-2", role="work", mark_in_progress=True, now=13.0
+    )
+    assert linked_done["status"] == "done"
+
+
+def test_markdown_export_and_safe_snapshot(tmp_path: Path):
+    store = BacklogStore(tmp_path / "backlog.sqlite")
+    dump = store.create(
+        title="../../Weird: Name / Brain Dump!",
+        body="Line 1\n\n- bullet A\n- bullet B",
+        kind="brain_dump",
+        folder=r"E:\dev\demoapp",
+        now=100.0,
+    )
+    store.extract_tasks(dump["id"], [{"title": "Follow-up task"}], now=110.0)
+    store.create(title="Quick note", body="Remember X", kind="note", folder=r"E:\dev\demoapp", now=120.0)
+
+    fname, md = store.export_item_markdown(dump["id"])
+    assert fname.endswith(".md")
+    assert ".." not in fname and "/" not in fname and "\\" not in fname
+    assert "Weird: Name / Brain Dump!" in md
+    assert "Line 1" in md
+    assert "Follow-up task" in md
+
+    proj_fname, proj_md = store.export_folder_markdown(r"E:\dev\demoapp")
+    assert proj_fname == "demoapp-backlog.md"
+    assert "Follow-up task" in proj_md
+    assert "Quick note" in proj_md
+
+    gen_fname, _ = store.export_folder_markdown(None)
+    assert gen_fname == "general-backlog.md"
+
+    exports_dir = tmp_path / "backlog_exports"
+    snap = store.write_markdown_snapshot(dump["id"], exports_dir)
+    assert snap.is_file()
+    assert snap.resolve().is_relative_to(exports_dir.resolve())
+    assert snap.read_text(encoding="utf-8") == md

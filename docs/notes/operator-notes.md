@@ -1,0 +1,403 @@
+# Bridge — Operator Notes & Requests
+
+Canonical, harness- and model-agnostic ledger of every note, bug report, UX friction point,
+feature request, preference, and question raised by the operator during day-to-day use of Bridge.
+
+See also: [`original-brain-dump-and-roadmap.md`](original-brain-dump-and-roadmap.md) (the
+operator's verbatim Stage 1–4+ vision and long-term roadmap).
+
+## Standing rules for all coding agents (Claude Code, `agy`, etc.)
+
+1. **Read before planning or starting work:** Read this file in full so no open operator note is
+   missed across sessions, harnesses, or models.
+2. **Append immediately and verbatim:** Whenever the operator shares a note, bug, idea,
+   preference, or request in chat, append a new entry with the next monotonic `ON-###` ID, date,
+   status `open`, and the operator's **exact verbatim text** under `Operator (verbatim)`.
+3. **Never delete, overwrite, or condense operator text:** Only the operator may approve deleting,
+   removing, or archiving information that came directly from them. Do **not** delete entries when
+   marking them `done`, `parked`, or folding them into a spec/plan.
+4. **Keep agent text separate:** Put clarifications, code pointers, hypotheses, linked specs/plans,
+   or resolution commit SHAs strictly under `Agent notes`, never mixed into the verbatim quote.
+5. **Save attachments in the repo:** If an entry references operator screenshots or log snippets,
+   save them under `docs/notes/attachments/` (e.g. `ON-006-claude-error-1.png`) and link them here
+   so they are never lost in one harness's chat history.
+6. **Status values:** `open` · `planned` · `in-progress` · `done` · `parked`.
+
+---
+
+## Quick Index
+
+| ID | Captured | Status | Topic |
+| --- | --- | --- | --- |
+| [ON-001](#on-001--collapsible-and-resizable-left-sidebar) | 2026-12-14 | `done` | Collapsible and resizable left sidebar |
+| [ON-002](#on-002--better-layout-for-3-sessions) | 2026-12-14 | `done` | Better sizing/layout/format for 3+ sessions |
+| [ON-003](#on-003--claude-session-showed-done-while-still-workingwaiting) | 2026-12-14 | `done` | Claude session showed "DONE" while still working/waiting |
+| [ON-004](#on-004--stop-session-action-inside-the-pane) | 2026-12-14 | `done` | Stop a session from inside a pane (not just sidebar) |
+| [ON-005](#on-005--send-now-on-queued-message-should-interrupt-and-send) | 2026-12-14 | `done` | "Send now" on queued message disabled while working |
+| [ON-006](#on-006--fix-unrecognized-claude-messages-from-screenshots) | 2026-12-14 | `done` | Fix "unrecognized claude" messages from screenshots |
+| [ON-007](#on-007--keyboard-shortcuts-for-permission-approvals) | 2026-12-14 | `done` | Keyboard shortcuts to approve permissions |
+| [ON-008](#on-008--ready-to-launch-prompt-card-for-markdown-prompts-in-any-session) | 2026-12-14 | `done` | Ready-to-Launch Prompt card for markdown prompts in any session |
+| [ON-009](#on-009--up-arrow-in-composer-recalls-previous-messages) | 2026-12-14 | `done` | Up arrow in composer recalls previous messages |
+| [ON-010](#on-010--in-pane-progress-and-activity-indication-for-long-running-work) | 2026-12-14 | `done` | In-pane progress/activity indication for long-running work |
+| [ON-011](#on-011--windows-taskbar-pinned-icon-grouping-aumid) | 2026-12-14 | `done` | Launch over pinned Windows taskbar icon instead of opening a duplicate icon |
+| [ON-012](#on-012--unrecognised-claude-system-message-subtype-vcs_state_changed) | 2026-12-14 | `done` | Handle Claude system message subtype `vcs_state_changed` |
+| [ON-013](#on-013--claude-cost-displayed-weirdly-on-bottom-statusline) | 2026-12-14 | `done` | Fix huge/scientific-notation Claude cost on bottom statusline |
+| [ON-014](#on-014--per-project-backlog-and-tasklist) | 2026-12-15 | `done` | Per-project backlog/tasklist (tasks, brain dumps, notes, drag-to-launch) |
+| [ON-015](#on-015--bridge-desktop-app-crashed-during-multi-session-work) | 2026-12-15 | `open` | Investigate full Bridge app crash while running multi-session work |
+| [ON-016](#on-016--add-claude-session-titles-to-left-sidebar) | 2026-12-16 | `done` | Automatic Claude session titles in the left sidebar |
+| [ON-017](#on-017--fix-claude-artifacts-in-bridge) | 2026-12-16 | `in-progress` | Artifact publish tool missing from Claude sessions |
+| [ON-018](#on-018--parity-with-terminal-and-desktop-claude-code-sessions) | 2026-12-16 | `parked` | Bring Bridge Claude sessions to parity with terminal / desktop app |
+| [ON-019](#on-019--change-sorting-order-in-left-sidebar) | 2026-12-16 | `done` | Sort left sidebar sessions by last-active timeline order |
+| [ON-020](#on-020--show-last-active-date-and-time-on-left-sidebar-rows) | 2026-12-16 | `done` | Show last-active date and time indicator on left sidebar session rows |
+| [ON-021](#on-021--unrecognised-claude-system-message-subtypes-session_metadata-and-code_change_published) | 2026-12-16 | `done` | Handle Claude system message subtypes `session_metadata` and `code_change_published` |
+| [ON-022](#on-022--leave-active-sessions-exposed-when-a-folder-is-collapsed) | 2026-12-17 | `done` | Leave active sessions exposed when a sidebar folder is collapsed |
+| [ON-023](#on-023--collapse-folders-by-default-when-first-opening-bridge) | 2026-12-17 | `done` | Collapse folders by default when first opening Bridge |
+
+---
+
+## Entries
+
+### ON-001 — Collapsible and resizable left sidebar
+- **Captured:** 2026-12-14
+- **Status:** `done`
+- **Operator (verbatim):**
+  > need to make left sidebar fully collapsible and draggable to resize
+- **Agent notes:**
+  - Persist collapsed state and width across restarts (e.g. in `localStorage` or `settings.json`, matching pane split persistence).
+  - Implemented in commit `7bc7ef6` (`bridge/gui/index.html`, `bridge/gui/style.css`, `bridge/gui/js/store.js`, `bridge/gui/js/app.js`): added `#sidebar-splitter` (190–480 px, double-click resets to 256 px, keyboard ArrowLeft/ArrowRight/Home support), full collapse button + `Ctrl+B` toggle, alert-aware left-edge reopen tab (`#btn-sidebar-expand` pulsing `!` whenever any session needs you), and pre-paint `localStorage` persistence (`bridge.sidebar`). Verified by `tests/test_gui_layout.py::test_on001_sidebar_collapse_resize_and_persistence` and full suite (`uv run pytest -q`: `262 passed`).
+
+### ON-002 — Better layout for 3+ sessions
+- **Captured:** 2026-12-14
+- **Status:** `done`
+- **Operator (verbatim):**
+  > need to add better sizing/layout/format for 3+ sessions, 2 is good side by side but need to rethink 3+
+- **Agent notes:**
+  - Operator selected Option A (switchable layout presets + Focus-Zoom toggle).
+  - Implemented in commit `485b2a4` (`bridge/gui/js/store.js`, `bridge/gui/js/panes.js`, `bridge/gui/js/header.js`, `bridge/gui/js/app.js`, `bridge/gui/style.css`): kept 1-pane and 2-pane side-by-side untouched; added `.workspace-bar` preset switcher for 3–4 panes (`Main + Stack` default for 3 panes, `Columns`, and `2+1`/`2×2 Grid`, persisted per pane count with resizable multi-splitters), 1-click `↖ Main` promotion on stacked panes, and Focus-Zoom (`⤢`/`⤡` header button + `Ctrl+Shift+M`) with live status tab pills. Verified by `tests/test_gui_layout.py::test_on002_three_plus_pane_layouts_promote_and_focus_zoom` and full suite (`262 passed`).
+
+### ON-003 — Claude session showed "DONE" while still working/waiting
+- **Captured:** 2026-12-14
+- **Status:** `done`
+- **Operator (verbatim):**
+  > had an instance with claude where the session was still working and waiting for something to finish running but it showed "DONE" on the left sidebar
+- **Agent notes:**
+  - Root cause: `bridge/adapters/claude_map.py` ignored `session_state_changed`, `task_started`, `task_notification`, and `task_updated` (and `ClaudeAdapter.open()` did not opt into `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1`), so a turn `result` flipped `Session` to `idle` ("Done") while background agents/owed follow-up turns were still running — and autonomous background wake-ups never transitioned `Session` back to `working`.
+  - Implemented in commit `38f80fe` (`bridge/adapters/claude_map.py`, `bridge/adapters/claude.py`, `bridge/session.py`): opted into `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1`, tracked `session_state_changed` and deferring task lifecycle frames (`task_started`/`task_updated` terminal statuses/`task_notification`) so `turn_done` defers until background work settles, handled interrupt-while-deferred without hanging, and re-entered `working` on autonomous background wake-ups. Verified by 4 new tests in `tests/test_claude_map.py` and full suite (`262 passed`).
+
+### ON-004 — Stop session action inside the pane
+- **Captured:** 2026-12-14
+- **Status:** `done`
+- **Operator (verbatim):**
+  > need to add option in a pane to stop a session, not just from the left sidebar
+- **Agent notes:**
+  - Implemented in commit `4678c0f` (`bridge/gui/js/header.js`, `bridge/gui/style.css`): added a distinct `■ Stop` button (`.pane-stop-btn`) in live pane headers (hidden once `stopped`/`failed`, confirming only when `working`/`waiting` to protect active turns next to `×` Close pane). Verified by `tests/test_gui_layout.py::test_on004_in_pane_stop_button_visibility_and_confirm_guard` and full suite (`262 passed`).
+
+### ON-005 — "Send now" on queued message should interrupt and send
+- **Captured:** 2026-12-14
+- **Status:** `done`
+- **Operator (verbatim):**
+  > I don't understand why the "Send now" button is disabled when I queue a message, I would think that hitting "Send now" would interrupt and send it without me needing to also click the interrupt button myself too
+- **Agent notes:**
+  - Implemented in commit `fe2197d` (`bridge/session.py`, `bridge/gui/js/chat.js`): `Session.send_queued` now interrupts the active turn while `working` and dispatches the queued message only once `turn_done` arrives for that exact `turn_id` (preserving late interrupted-turn `turn_done` guards, manual `Interrupt` pause behaviour, Discard cancellation, and blocking-request refusal); `chat.js` enables `Send now` while `working` with an `Interrupting…` in-flight state. Verified by 4 new tests in `tests/test_session.py`, `tests/test_gui_layout.py::test_on005_queued_send_now_enabled_while_working_and_guarded_on_request`, and full suite (`262 passed`).
+
+### ON-006 — Fix "unrecognized claude" messages from screenshots
+- **Captured:** 2026-12-14
+- **Status:** `done`
+- **Operator (verbatim):**
+  > fix "unrecognized claude" stuff from my screenshots
+- **Agent notes:**
+  - Operator screenshot archived locally (gitignored) during public-repo scrub; observed frames recorded below.
+  - Observed frames: system subtype `permission_check_status` (auto-mode permission classifier status) and top-level message type `tool_progress` (periodic elapsed-time heartbeat while a tool runs).
+  - Implemented in commit `7111507` (`bridge/adapters/claude_map.py`): added `permission_check_status` to `_IGNORED_SYSTEM_SUBTYPES` and handled top-level `tool_progress` as a no-op while preserving loud `error` cards for genuinely unknown Claude message types/subtypes. Verified with `tests/test_claude_map.py::test_permission_check_status_and_tool_progress_produce_no_error` and full suite (`262 passed`).
+
+### ON-007 — Keyboard shortcuts for permission approvals
+- **Captured:** 2026-12-14
+- **Status:** `done`
+- **Operator (verbatim):**
+  > add shortcuts to approve permissions, maybe on keyboard like 1/2/3/etc or if something better works I'm open to suggestions
+- **Agent notes:**
+  - Operator selected Option A (`Alt+1`/`Alt+2`/`Alt+3` everywhere + bare `1`/`2`/`3` outside editable inputs + `Ctrl+J` focusing the open request card).
+  - Implemented in commit `c0b145e` (`bridge/gui/js/cards.js`, `bridge/gui/js/chat.js`, `bridge/gui/js/panes.js`, `bridge/gui/js/app.js`, `bridge/gui/index.html`, `bridge/gui/style.css`): added `handleRequestCardShortcut` scoped strictly to the focused pane's first unresolved `.is-shortcut-target` card (`[1]`/`[2]`/`[3]` for Permission & Plan cards, `[1]`–`[N]` + `Enter`/`Alt+Enter` for single-question cards), dynamic `.card-kbd` badges shown only on the focused target card, and `Ctrl+J` card focus so `Ctrl+J` → `1` works seamlessly. Verified by `tests/test_gui_layout.py::test_on007_permission_plan_question_keyboard_shortcuts` and full suite (`262 passed`).
+
+### ON-008 — Ready-to-Launch Prompt card for markdown prompts in any session
+- **Captured:** 2026-12-14
+- **Status:** `done`
+- **Operator (verbatim):**
+  > I want to look into a way so that whenever a session gives me a prompt in markdown we get the nice Launch fresh session... button appearing in our Ready-To-Launch Prompt box.
+- **Agent notes:**
+  - Operator selected Option A (zero-token layered UI-side detection + compact Launch button on remaining markdown/text fences).
+  - Implemented in commit `3d9e902` (`bridge/gui/js/markdown.js`, `bridge/gui/style.css`): promoted ```` ```prompt ```` to `.md-prompt-card` in all sessions, added `looksLikeHandoffPrompt` to auto-upgrade ```` ```markdown ````/```` ```md ````/```` ```text ```` blocks matching handoff-prompt intro phrasing or structured prompt headings/openers (with recursion disabled inside `.md-prompt-body`), and added a compact `Launch fresh session…` action in `.md-code-head` for all remaining markdown/text blocks. Verified by `tests/test_gui_layout.py::test_on008_markdown_prompt_detection_and_code_block_launch_button` and full suite (`262 passed`).
+
+### ON-009 — Up arrow in composer recalls previous messages
+- **Captured:** 2026-12-14
+- **Status:** `done`
+- **Operator (verbatim):**
+  > need to add logic so if I hit the up arrow in the text box it puts my previous message there like claude code and the terminal do
+- **Agent notes:**
+  - Investigate composer keyboard handling (`bridge/gui/js/composer.js`) and session/local history recall (ArrowUp / ArrowDown when cursor is at start/end or empty, preserving current unsent draft).
+  - Implemented in commit `74ba9ea` (`bridge/gui/js/store.js`, `bridge/gui/js/composer.js`): added persisted `bridge.promptHistory` (capped at 100 entries, deduplicating consecutive identical prompts, with same-folder preference and global fallback) and ArrowUp/ArrowDown recall in both `mountComposer` (deriving from session `user_message` records first, falling back to `bridge.promptHistory`) and `mountDraftComposer`, preserving and restoring unsent drafts, respecting slash-menu precedence, modifiers, IME composition, and multiline line-1/last-line caret rules. Verified by `tests/test_gui_layout.py::test_on009_composer_prompt_history_recall` and full suite (`uv run pytest -q`: `283 passed`).
+
+### ON-010 — In-pane progress and activity indication for long-running work
+- **Captured:** 2026-12-14
+- **Status:** `done`
+- **Operator (verbatim):**
+  > would be nice to get some kind of indication of current progress, for example I've been sitting and watching this command for 5+ mins with really no indication of if it's actually working or just stuck other than the small loading spinner in the left sidebar
+- **Agent notes:**
+  - Investigate what Claude Code (`tool_progress` elapsed time heartbeats, `system/status`, `task_progress`, streaming/thinking/running tools) and `agy` ACP emit during long-running turns/tools, plus live in-pane working indicator / elapsed timer / running tool progress in `bridge/gui/js/chat.js`, `panes.js`, `cards.js`, `style.css`.
+  - Implemented in commit `d70d8ca` (`bridge/adapters/claude_map.py`, `bridge/adapters/claude.py`, `bridge/session.py`, `bridge/manager.py`, `bridge/server.py`, `bridge/gui/js/ws.js`, `bridge/gui/js/app.js`, `bridge/gui/js/store.js`, `bridge/gui/js/chat.js`, `bridge/gui/js/header.js`, `bridge/gui/style.css`): added `extract_progress()` and ephemeral WS `{"type": "activity"}` broadcasts without touching `events.jsonl` or `bridge/events.py` `KINDS`, fixed `formatToolStepLabel` for `shape === "command"` and `PowerShell`, added pinned `.chat-activity-bar` (`flex-shrink: 0`) with animated spinner/scan shimmer, live step label, 1s ticking elapsed timer, and proof-of-life heartbeat/stream/command-wait metadata, added ticking `running · <elapsed>` to `.tool-row` summaries, upgraded `.pane-working-pill` and blueprint `.agent-banner` with live elapsed timers, and cleaned up intervals strictly on idle/unmount. Verified by `tests/test_claude_map.py::test_extract_progress_recognizes_tool_progress_status_and_task_progress`, `tests/test_claude_map.py::test_claude_adapter_emits_ephemeral_activity_without_writing_to_eventlog`, `tests/test_server.py::test_ws_broadcasts_ephemeral_activity_and_clears_on_turn_done`, `tests/test_gui_layout.py::test_on010_in_pane_progress_activity_bar_timers_and_heartbeats`, and full suite (`uv run pytest -q`: `283 passed`).
+
+### ON-011 — Windows taskbar pinned icon grouping (AUMID)
+- **Captured:** 2026-12-14
+- **Status:** `done`
+- **Operator (verbatim):**
+  > when I launch bridge from the taskbar it opens a window farther left on the taskbar and the Bridge icon I clicked on is still there. Can we make it so the app launches over the icon like the other normal apps on Windows?
+- **Agent notes:**
+  - Verified live on 2026-12-14: `E:\dev\bridge\Bridge.lnk` and `%APPDATA%\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Bridge.lnk` both have `System.AppUserModel.ID = None`, while `bridge/app.py` sets `APP_ID = "Bridge.Desktop"` via `SetCurrentProcessExplicitAppUserModelID`. A sibling Windows pywebview app stamps `System.AppUserModel.ID` via pure-ctypes COM (`IShellLinkW` + `IPropertyStore` + `IPersistFile`) and groups properly on the taskbar.
+  - Fix: port the COM `IPropertyStore` AUMID stamping pattern into `tools/make_shortcut.py` using `bridge.app.APP_ID` (`"Bridge.Desktop"`), add `read_app_id()` + `--start-menu`, call `_set_app_id()` early in `bridge/app.py` (plus optionally set window `Relaunch*` properties via `SHGetPropertyStoreForWindow` so pinning the running window also works), regenerate `Bridge.lnk`, and remind the operator to unpin the old taskbar icon once and re-pin the regenerated `Bridge.lnk`.
+  - Implemented in commit `6a1310a` (`tools/make_shortcut.py`, `bridge/app.py`): replaced WScript.Shell PowerShell creation with pure-`ctypes` COM (`IShellLinkW` + `IPropertyStore` + `IPersistFile`) stamping `System.AppUserModel.ID = bridge.app.APP_ID` (`"Bridge.Desktop"`), added `read_app_id()`, `start_menu_path()`, and `--start-menu`, called `_set_app_id()` at startup in `bridge/app.py`, and added best-effort `SHGetPropertyStoreForWindow` stamping for `System.AppUserModel.ID` and `Relaunch*` properties when the Bridge window is shown. Regenerated `E:\dev\bridge\Bridge.lnk` and verified `read_app_id(Path("Bridge.lnk")) == "Bridge.Desktop"`. Verified by `tests/test_make_shortcut.py` (8 passed), `tests/test_app.py` (13 passed), and full suite (`uv run pytest -q`: `283 passed`). Operator note: unpin the old Bridge taskbar icon once and re-pin the regenerated `E:\dev\bridge\Bridge.lnk`.
+
+### ON-012 — Unrecognised Claude system message subtype `vcs_state_changed`
+- **Captured:** 2026-12-14
+- **Status:** `done`
+- **Operator (verbatim):**
+  > fix this: "Error
+  > Unrecognised Claude system message subtype: 'vcs_state_changed'
+  > Raw payload
+  > {
+  >   "type": "system",
+  >   "subtype": "vcs_state_changed",
+  >   "kind": "merge",
+  >   "cwd": "E:\\dev\\sample_repo",
+  >   "uuid": "b488c472-736a-48df-ba0a-85580b3f023e",
+  >   "session_id": "ef2e1a9e-e7df-4ca4-845a-38a0d0fdc08e",
+  >   "written_at": "2026-12-14T22:23:38.447Z"
+  > }"
+- **Agent notes:**
+  - Observed in multiple real Bridge sessions (`06076063546f`, `3fee557f869f`, `c638a469c7ed`, `d1e7395e0db1`, `fc9dec10edd8`) with `kind: "merge"` and `kind: "push"` (sometimes including `branch`).
+  - Add `"vcs_state_changed"` to `_IGNORED_SYSTEM_SUBTYPES` in `bridge/adapters/claude_map.py` (handling both raw dict and SDK `SystemMessage` while keeping genuinely unknown subtypes loud).
+  - Implemented in commit `3fc5a10` (`bridge/adapters/claude_map.py`): added `"vcs_state_changed"` to `_IGNORED_SYSTEM_SUBTYPES` so both raw wire dicts and SDK `SystemMessage` frames return `[]` while genuinely unknown system subtypes still emit `error` events. Verified by `tests/test_claude_map.py::test_vcs_state_changed_system_message_produces_no_error` and full suite (`uv run pytest -q`: `283 passed`).
+
+### ON-013 — Claude cost displayed weirdly on bottom statusline
+- **Captured:** 2026-12-14
+- **Status:** `done`
+- **Operator (verbatim):**
+  > claude cost getting displayed weirdly on bottom statusline: "sample_repo
+  > ⎇ daily-job-runs
+  > Opus 5.5
+  > medium
+  > ctx: —
+  > session: $0.00
+  > claude: $4.111111111111111e+28
+  > agy: ~$62.12"
+- **Agent notes:**
+  - Verified live on 2026-12-14 (read-only): `%LOCALAPPDATA%\Bridge\ledger.sqlite` has all 134 turns intact (`id` 1..134, Claude `$37.73`, max single turn `$5.13`; agy `$62.12` -> `$69.80`), and scanning all 902 `~/.claude/projects/**/*.jsonl` files (311,818 lines, 82,428 assistant records) found zero anomalous records (max single record `$6.33`, total `$1,102.14`). Running `server.py`'s `usage_summary` handler against a snapshot copy returned `$1,139.87`. Operator confirmed the open Bridge window subsequently self-healed to the normal amount.
+  - Note: Edge WebView2 `158.0.4370.61` also logged renderer `STATUS_ACCESS_VIOLATION` crashes right around the same timestamp (`16:51:18`).
+  - Defensive hardening to implement: strict type/finite/non-negative/sanity validation on token counts and per-record costs in `bridge/claude_spend.py` (preventing corrupt/string/NaN/Inf/absurd values from crashing or poisoning totals), thread-safe `threading.Lock` on `ClaudeSpendCache`, finite non-negative dollar validation in `bridge/adapters/claude_map.py` and `bridge/ledger.py`, and `Number.isFinite` + safe handling in `formatDollars` (`bridge/gui/js/store.js`).
+  - Implemented in commit `c28d10a` (`bridge/claude_spend.py`, `bridge/adapters/claude_map.py`, `bridge/ledger.py`, `bridge/server.py`, `bridge/gui/js/store.js`): added `_parse_token_count` (rejecting `bool`, non-numeric strings, `NaN`/`Inf`, negatives, and `> 1_000_000_000` tokens so corrupt turns count as unknown rather than `$0` or crashing), protected `ClaudeSpendCache.get()` with `threading.Lock`, rejected non-finite/negative costs as `dollars=None, dollars_source="unknown"` in `claude_map.py`, `ledger.py`, and `server.py`, and hardened `formatDollars()` + `setUsageSummary()` in `store.js` against `NaN`/`Infinity`/negatives/absurd scientific-notation figures. Verified by `tests/test_claude_spend.py::test_record_cost_and_scan_reject_corrupt_nonfinite_and_absurd_tokens`, `tests/test_claude_map.py::test_nonfinite_or_negative_cost_usd_becomes_unknown`, `tests/test_ledger.py::test_ledger_rejects_nonfinite_or_negative_dollars_as_unknown`, `tests/test_gui_layout.py::test_on013_format_dollars_rejects_nonfinite_negative_and_absurd_values`, and full suite (`uv run pytest -q`: `283 passed`).
+
+### ON-014 — Per-project backlog and tasklist
+- **Captured:** 2026-12-15
+- **Status:** `done`
+- **Operator (verbatim):**
+  > - I have an idea to add a backlog/tasklist so I can write myself tasks per project, basically replacing what I currently have in notepad. Probably will want to have different "types" for real tasks vs brain dumps vs just basic notes because I like to type up massive brain dumps over the course of hours or days and then convert them into tasks whenever I'm done, but there are some things that I can just type up as tasks from the beginning
+  > -- Also would be nice to have some kind of "drag and drop" or assigning functionality so I could have a task and give of drag it to a folder or assign it to a folder with a model and harness and it just starts working on the task immediately
+  > -- For now in my head I would be able to link to a folder, because right now what I do in notepad is I just have typed up sections like:
+  > sample_repo
+  > -------------
+  > - task 1
+  > - task 2
+  > -------------
+  >
+  > demoapp
+  > -------------
+  > - task 1
+  > - brain dump 1
+  > -------------
+  >
+  > bridge
+  > -------------
+  > - note 1
+  > - task 1
+  > -------------
+  >
+  >
+  > and that would allow me to create DemoApp Tasks or Bridge Tasks, etc.
+  > -- we can start basic but would be nice to leave room for future expansion and development like having a timeline or Kanban board view or maybe even Jira integrations and stuff like that in the future
+- **Agent notes:**
+  - Operator aligned on v1 design choices (2026-12-15): dedicated Backlog view + drag-onto-sidebar-folder; compact pre-filled Launch sheet (Enter starts immediately); all three brain-dump-to-task flows (in-place convert, extract/split to linked child tasks, 1-click Send to Promptify); SQLite storage (`%LOCALAPPDATA%\Bridge\backlog.sqlite`) with future-ready Kanban/Timeline/Jira seams + Markdown export/open.
+  - Approved design spec at [`docs/superpowers/specs/2026-12-15-bridge-backlog-design.md`](../superpowers/specs/2026-12-15-bridge-backlog-design.md) and implementation plan at [`docs/superpowers/plans/2026-12-15-bridge-backlog.md`](../superpowers/plans/2026-12-15-bridge-backlog.md).
+  - Implemented across Milestones 1–3 (Tasks 1–6):
+    - Milestone 1: `e09cb8c` (Task 1: SQLite `BacklogStore` in `bridge/backlog.py` + `tests/test_backlog.py`), `26abdea` (Task 2: all 10 `backlog_*` WS ops, live `Manager` session enrichment, and `backlog_changed` broadcast in `bridge/server.py` + `tests/test_server.py`).
+    - Milestone 2: `cd0ba24` (Task 3: `ws.js`, `store.js`, `index.html`, `app.js` navigation, store state, `Ctrl+Shift+B`, and WS sync), `5e3680b` (Task 4: `backlog.js` master-detail view & 500 ms debounced autosaving Markdown editor with Edit/Preview, Convert/Extract/Split bullets, Export/Snapshot `.md`, 6-theme `--backlog-*` tokens in `themes.css`, and `flex-shrink: 0` guards in `style.css`).
+    - Milestone 3: `84bb7f4` (Task 5: intra-list drag-reorder & cross-project section drops in `backlog.js`, sidebar `.folder-group` & `.other-folder-group` drop targets with Shift-assign-only and saved-folder reorder isolation in `sessions.js` + `style.css`), `658565c` (Task 6: `handoff.js` Backlog Launch sheet mode with sticky defaults precedence, `"Link / move item to this folder"` checkbox, 1-click Promptify preset, Enter fast-launch, and `app.js` live session linking + `FakeAdapter` E2E verification).
+  - Verified by `tests/test_backlog.py`, `tests/test_server.py`, `tests/test_gui_layout.py`, and full suite (`uv run pytest -q`: `300 passed`).
+
+### ON-015 — Bridge desktop app crashed during multi-session work
+- **Captured:** 2026-12-15
+- **Status:** `open`
+- **Operator (verbatim):**
+  > The Bridge app completely crashed, was it something you did or the other session I had running in another repo? Are you able to continue working here? Can you file a follow up task or something to investigate that crash?
+- **Agent notes:**
+  - Timeline at crash (~2026-12-15 07:19 PST / 15:19 UTC): this session had **not** edited any Bridge source code yet (only markdown files under `docs/notes/` and `docs/superpowers/`), and had just issued an unsandboxed `git add ...; git commit ...` tool call (`BypassSandbox: true`), which was canceled when the Bridge process / ACP server restarted. Another session in a sibling project was also running concurrently.
+  - Follow-up investigation checklist: inspect `%LOCALAPPDATA%\Bridge\logs\crashes.jsonl`, `%LOCALAPPDATA%\Bridge\logs\stderr.log`, `%LOCALAPPDATA%\Bridge\webview\EBWebView\Crashpad\reports\`, and Windows Event Viewer Application logs around 2026-12-15 07:17–07:20 PST; check `bridge/webview_guard.py` and Edge WebView2 `STATUS_ACCESS_VIOLATION` history (previously seen on 2026-12-14 in `ON-013`), and verify whether a WebView2 renderer/browser crash, unhandled Python exception, or multi-session/permission-card interaction killed the host process.
+
+### ON-016 — Add Claude session titles to left sidebar
+- **Captured:** 2026-12-16
+- **Status:** `done`
+- **Operator (verbatim):**
+  > # Add Claude Session Titles to Left Sidebar
+  >
+  > In the left sidebar, AGY sessions get nice automatic titles based on the work that is done in that session. For a claude session it makes the title the name of the folder, but not something that actually identifies the session. I think this is probably just a case of us needing to be able to read the automatic title that claude is setting, because when I use claude code in the terminal it does give an automatic title to each session
+- **Agent notes:**
+  - Verified live (read-only) on 2026-12-16 across 11 real Bridge Claude sessions and 201 recent `~/.claude/projects/**/*.jsonl` transcripts (Claude Code 2.1.350, `claude-agent-sdk` 0.2.193): Claude Code already generates and writes `{"type": "ai-title", "aiTitle": "...", "sessionId": "..."}` (and `{"type": "custom-title", "customTitle": "...", "sessionId": "..."}` on `/rename`) directly to `~/.claude/projects/<sanitized-cwd>/<harness_session_id>.jsonl` within ~1–3s of the first prompt, rather than emitting them as stream-json stdout frames.
+  - Implemented in commit `d1a1d56` (`bridge/claude_titles.py`, `bridge/adapters/claude.py`, `bridge/session.py`, `bridge/manager.py`, `tests/test_claude_titles.py`): added strictly read-only `bridge/claude_titles.py` (head/tail 128 KiB fast path + streaming fallback, top-level JSON type validation to prevent prompt/tool spoofing, `custom-title` > `ai-title` precedence, Windows extended-length path handling, respecting `BRIDGE_CLAUDE_CONFIG_DIR`), added `Session.apply_auto_title()` deduplicating and respecting `title_custom` (manual Bridge renames & blueprint titles), wired live mid-turn/post-turn/resume/`/rename`/`/clear` title syncing into `ClaudeAdapterSession`, and wired idempotent startup backfill for existing stopped Claude sessions in `Manager.recover_after_restart()`.
+  - Verified by `tests/test_claude_titles.py` (6 tests), full suite (`uv run pytest -q`: `306 passed`), and read-only check resolving `11/11` existing real Bridge Claude sessions in `24.78 ms`.
+
+### ON-017 — Fix Claude Artifacts in Bridge
+- **Captured:** 2026-12-16
+- **Status:** `in-progress`
+- **Operator (verbatim):**
+  > # Fix Claude Artifacts in Bridge
+  >
+  > Artifact publishing was not available in a Claude Code session on 2026-12-16
+  > (Windows, working directory E:\dev\demoapp, non-interactive session).
+  >
+  > What I was doing: building an HTML slideshow (scratch\deck\index.html) that was
+  > meant to be published as a claude.ai artifact, the same way an earlier
+  > pitch page was published on 2026-12-11.
+  >
+  > What went wrong:
+  > - The session's tool list had no artifact tool at all. The memory note for the
+  >   pitch page says it was republished with "publish_files and the slug"; no tool
+  >   of that name, and no Artifact tool, was present or offered as a deferred tool.
+  > - A tool search for "artifact publish html slides" returned only unrelated
+  >   tools (PublishPlugin, a Miro HTML upload, Claude Docs export/read, Drive search).
+  > - The Claude Docs connector was connected, but it creates documents, not
+  >   standalone HTML pages, so it could not stand in.
+  > - The agent-type descriptions in this session mention Artifact, ArtifactComments,
+  >   ArtifactData and ArtifactCheck as tools that exist somewhere, so the capability
+  >   appears to exist but was not given to the main session.
+  >
+  > Separately, the claude.ai Google Slides connector was listed as needing
+  > authorization, which a non-interactive session cannot do. Google Drive was
+  > connected and worked: uploading the .pptx converted it to Google Slides.
+  >
+  > What to find out: which session type or setting exposes the artifact publish
+  > tool (the 2026-12-11 session had it), and how to get it in this kind of session.
+- **Agent notes:**
+  - Root cause (verified 2026-12-16, Claude Code 2.1.350, `claude-agent-sdk` 0.2.193): the failing deck session (`~/.claude/projects/E--dev-demoapp/4c175418-...jsonl`) was a Bridge-hosted session (`"entrypoint":"sdk-py"`). Every previous session that published artifacts was a terminal session (`"entrypoint":"cli"`): 2.1.333 ones used the built-in `Artifact` tool, 2.1.346+ ones used `mcp__claude-artifacts__publish_files` (server `artifacts` 0.2.0). Neither is configured in any settings file; the CLI attaches them itself, and leaves the artifact toolset off by default for SDK and `-p` sessions (the binary carries an `sdk_default_off` reason string).
+  - Probes from a scratch folder, reading the SDK `init` message's tool list (haiku, one turn each): Bridge-like SDK launch → no artifact tools, no `claude-artifacts` server; plain `claude -p` → none; `CLAUDE_CODE_ARTIFACT_MCP=1` or `CLAUDE_CODE_ARTIFACT_TOOLSET=1` → none; **`CLAUDE_CODE_ARTIFACT=1` passed through `ClaudeAgentOptions.env` → `claude-artifacts` server `connected` with 41 tools, including `publish_files`, `list_files`, `create_from_type`**. `CLAUDE_CODE_ENTRYPOINT=claude-desktop` also turns on the built-in `Artifact`/`ArtifactComments`/`ArtifactData` tools, but Bridge should not pose as the desktop app, so that route was not taken.
+  - Fix: `bridge/adapters/claude.py` now adds `CLAUDE_CODE_ARTIFACT=1` to the SDK env for every Claude session (Bridge's own scrub of inherited `CLAUDE*` variables does not touch `options.env`). Publishing still goes through Bridge's permission card like any other tool. Test: `tests/test_blueprint_delivery.py::test_claude_adapter_open_sets_tools_system_prompt_and_normalises_mode`; full suite `306 passed`.
+  - Verified through Bridge's real code path (2026-12-16): a probe drove `ClaudeAdapter().open()` + `send()` unmodified and captured the `init` message: `claude-artifacts` `connected`, all 41 artifact tools including `publish_files`, plus the `design` / `slides` / `whiteboard` skills that come with them. Bridge launches through `uvw run --project <repo> bridge` (`Bridge.lnk`), so it runs from source and picks this up on restart.
+  - Still to verify: the operator confirming in a real Bridge session (newly started or resumed after a Bridge restart) that `mcp__claude-artifacts__publish_files` is listed. Existing sessions keep their old tool list until they restart.
+  - Google Slides `needs-auth`: claude.ai connectors can only be authorized from claude.ai connector settings, not from any Claude Code session. Not a Bridge issue.
+
+### ON-018 — Parity with terminal and desktop Claude Code sessions
+- **Captured:** 2026-12-16
+- **Status:** `parked`
+- **Operator (verbatim):**
+  > Is there anything else we can do to bring Bridge to parity with my normal claude code terminal sessions and in the claude desktop app? But you are saying now when I restart Bridge claude sessions will be able to publish artifacts?
+  >
+  > (2026-12-16, follow-up) I'm good to end this session here, we can leave Claude in Chrome and the claude environment variables out of scope for Bridge unless I change my mind in the future if I ever have a real need for it
+- **Agent notes:**
+  - Method (2026-12-16, Claude Code 2.1.350): diffed the SDK `init` message (tools, MCP servers, skills, agents, slash commands, plugins) for (a) Bridge's real `ClaudeAdapter`, (b) `claude -p`, (c) `claude -p` with `CLAUDE_CODE_ENTRYPOINT=claude-desktop`, one haiku turn each in a scratch folder; and compared the tools offered/used in the last 400 transcripts by entrypoint (`claude-desktop` 229, `cli` 139, `sdk-py` 30).
+  - Already at parity (with artifacts fixed): the same 11 plugins, the same skills and agents as `claude -p`, WebSearch, Skill, ToolSearch, SendMessage/ListAgents, PushNotification, Cron*, Monitor, ScheduleWakeup and worktrees. Bridge also has AskUserQuestion and plan mode, which `-p` lacks. claude.ai Miro shows `pending` at init in Bridge but connects shortly after; that is timing, not a gap.
+  - Gap 1, Claude in Chrome: terminal sessions used `mcp__claude-in-chrome__*` (15 calls). `~/.claude.json` has `claudeInChromeDefaultEnabled: true`, but the CLI applies it only to interactive sessions. Probe: SDK launch with `extra_args={"chrome": None}` (`--chrome`) → `claude-in-chrome` `connected`. Not yet wired into Bridge. It needs a live check of how Chrome's own site-permission prompts reach Bridge's permission card.
+  - Gap 2, env scrub: `_scrubbed_env_pop()` strips every inherited `CLAUDE*` variable (plus `ANTHROPIC_API_KEY`) from the launched CLI, so `CLAUDE_CODE_*` switches set in the Windows environment for terminal use do not reach Bridge sessions (`settings.json` `env` blocks are unaffected). Could be narrowed to a denylist (e.g. `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, SSE/IPC vars).
+  - Desktop-app-only (not reachable without posing as the desktop app, which is not recommended): host-provided `ccd_*` servers (sidebar, session management, PR, view), the built-in `Claude_Browser`, `SendUserFile`, `Task*` tools, built-in `Artifact`/`ArtifactComments`/`ArtifactData`, the `artifact-capabilities` / `artifact-diagramming` skills, and the `claude-code-guide` agent. Most of these call back into the desktop host, which Bridge does not implement; the `claude-artifacts` MCP covers publishing, comments and data.
+  - Interactive-only slash commands (`doctor`, `color`, `focus`, `reload-plugins`) are already flagged terminal-only in Bridge.
+  - Parked 2026-12-16 at the operator's call: Gap 1 (Claude in Chrome) and Gap 2 (env scrub) are out of scope unless the operator raises a real need. Nothing was implemented for either.
+
+### ON-019 — Change sorting order in left sidebar
+- **Captured:** 2026-12-16
+- **Status:** `done`
+- **Operator (verbatim):**
+  > # Change Sorting Order in Left Sidebar
+  >
+  > I don't know how the left sidebar is currently sorted to show the past sessions in a folder but whatever it is now is hard to use.
+  >
+  > I want the sessions to just go by timeline order like by datetime when the session was last active so I can easily trace back through a folder and see the work I've done in the different sessions
+- **Agent notes:**
+  - Root cause: `bridge/gui/js/sessions.js` previously sorted sessions inside each folder by state (`STATE_SORT_ORDER`: waiting → working → starting → idle → failed → stopped) and then alphabetically by `title` (`localeCompare`), while `Session`/`Manager.summaries()` did not expose `last_active_at` or `created_at` timestamps at all (and unpinned "Other sessions" folders rendered in UUID directory order).
+  - Implemented in commit `9c951fd` (`bridge/session.py`, `bridge/manager.py`, `bridge/gui/js/sessions.js`):
+    - Added `is_activity_record()` and `derive_session_timestamps()` plus `Session.created_at` / `Session.last_active_at` tracked through `Session._append()` and persisted in `session.json`. Excludes shutdown/crash-recovery `state: stopped`, `request_closed` with `outcome: "lost"`, and `title` events (manual renames and ON-016 startup backfills) so housekeeping events never scramble historical timeline order.
+    - Updated `Manager.recover_after_restart()` to derive `created_at` and `last_active_at` directly from each existing session's `events.jsonl` (falling back to metadata / `session.json` mtime only if empty), and exposed both fields in `Manager.summaries()` (sorted newest-first).
+    - Replaced `STATE_SORT_ORDER`/alphabetical sorting in `bridge/gui/js/sessions.js` with pure last-active timeline order (`compareSessions`: `last_active_at` desc, `created_at` desc, then deterministic title/id tie-break) across saved folders, unpinned "Other sessions" folders (folders themselves also ordered by most recently active session), and the pinned top "Needs you" strip; added `last_active_at`/`created_at` to `renderList()`'s render-cache signature and added formatted `Last active: <local datetime>` to each row's hover tooltip.
+  - Verified by `tests/test_manager.py::test_session_timestamps_track_activity_and_ignore_stop_rename_and_backfill`, `tests/test_manager.py::test_recover_after_restart_derives_true_last_active_ignoring_stop_lost_and_title`, `tests/test_gui_layout.py::test_on019_sidebar_sorts_sessions_by_last_active_timeline_order`, and full suite (`uv run pytest -q`: `309 passed`).
+
+### ON-020 — Show last-active date and time on left sidebar rows
+- **Captured:** 2026-12-16
+- **Status:** `done`
+- **Operator (verbatim):**
+  > actually I'm thinking it would be nice to add some sort of date indicator to show the last active time. I'm good with just the date like 12/16 for today, but if you can fit the time in there too that would be pretty cool. but date is the only requirement
+- **Agent notes:**
+  - Implemented in commit `9c951fd` (`bridge/gui/js/sessions.js`, `bridge/gui/style.css`): added `formatSessionLastActive()` formatting timestamps as `M/D h:mm AM/PM` (`M/D/YY h:mm AM/PM` for prior years) and rendered `.session-last-active` in a balanced `.session-row-foot` footer row opposite `.state-badge` (giving model labels full width on `.session-row-meta`, aligning blueprint avatar indentation at `27px`, and using tabular numerals + ellipsis truncation at narrow widths).
+  - Verified by `tests/test_gui_layout.py::test_on019_sidebar_sorts_sessions_by_last_active_timeline_order` and full suite (`uv run pytest -q`: `309 passed`).
+
+### ON-021 — Unrecognised Claude system message subtypes `session_metadata` and `code_change_published`
+- **Captured:** 2026-12-16
+- **Status:** `done`
+- **Operator (verbatim):**
+  > # Fix Claude Error
+  >
+  > First One
+  > Error
+  > Unrecognised Claude system message subtype: 'session_metadata'
+  > Raw payload
+  > {
+  >   "type": "system",
+  >   "subtype": "session_metadata",
+  >   "metadata": {
+  >     "artifacts": [
+  >       {
+  >         "url": "https://claude.ai/artifact/example-artifact-id",
+  >         "title": "DemoApp: Interactive Pitch Deck",
+  >         "kind": "frame",
+  >         "updated_at": "2026-12-16T21:21:40.081Z"
+  >       }
+  >     ]
+  >   },
+  >   "uuid": "310469eb-cefd-4d56-83a5-593ed4ea41ae",
+  >   "session_id": "2cc716dd-ecf1-4295-8a22-112fe04c4ec8",
+  >   "written_at": "2026-12-16T21:21:40.082Z"
+  > }
+  >
+  >
+  >
+  > Second One:
+  > Error
+  > Unrecognised Claude system message subtype: 'code_change_published'
+  > Raw payload
+  > {
+  >   "type": "system",
+  >   "subtype": "code_change_published",
+  >   "provider": "github",
+  >   "url": "https://github.com/example-org/sample_repo/pull/96",
+  >   "repo": "example-org/sample_repo",
+  >   "identifier": "96",
+  >   "action": "pushed",
+  >   "uuid": "ee35df4e-68cc-40fe-b52d-520eb7fbc4a7",
+  >   "session_id": "447045c8-b9c2-4608-86bc-3c16e064619e",
+  >   "written_at": "2026-12-16T23:56:25.493Z"
+  > }
+- **Agent notes:**
+  - Both are informational Claude Code system frames: `session_metadata` reports published session artifacts (e.g. after ON-017 enabled `CLAUDE_CODE_ARTIFACT=1`), and `code_change_published` reports pushed/published VCS PR changes (analogous to `vcs_state_changed` in ON-012).
+  - Implemented in commit `63df0ca` (`bridge/adapters/claude_map.py`): added `"session_metadata"` and `"code_change_published"` to `_IGNORED_SYSTEM_SUBTYPES` so both raw wire dicts and SDK `SystemMessage` frames return `[]` while genuinely unknown system subtypes still emit `error` events. Verified by `tests/test_claude_map.py::test_session_metadata_and_code_change_published_produce_no_error` and full suite (`uv run pytest -q`: `310 passed`).
+
+### ON-022 — Leave active sessions exposed when a folder is collapsed
+- **Captured:** 2026-12-17
+- **Status:** `done`
+- **Operator (verbatim):**
+  > When a Folder is Collapsed, Leave Active Sessions Exposed, Not Hidden
+- **Agent notes:**
+  - Operator confirmed active sessions = all live sessions (`starting`, `working`, `waiting`, `idle`), with only `stopped` and `failed` past sessions hidden when a folder is collapsed.
+  - Implemented in commit `f9064d6` (`bridge/gui/js/sessions.js`, `bridge/gui/style.css`): exported `isActiveSession()` and updated both saved folders (`.folder-group`) and unpinned "Other sessions" folders (`.other-folder-group`) so collapsing hides only `stopped`/`failed` sessions while leaving all live sessions exposed in last-active timeline order inside `.folder-sessions.folder-sessions--collapsed`, adds `.has-exposed-sessions` (keeping backlog drop badges properly sized), replaces redundant collapsed rollup dots with a clickable `.folder-hidden-count` pill (`+N` when active sessions are exposed, `N` when none are exposed) that expands the folder on click, and updates dynamically as sessions start, stop, or resume. Verified by `tests/test_gui_layout.py::test_on022_collapsed_folder_leaves_active_sessions_exposed` and full suite (`uv run --no-sync pytest -q`: `311 passed`).
+
+### ON-023 — Collapse folders by default when first opening Bridge
+- **Captured:** 2026-12-17
+- **Status:** `done`
+- **Operator (verbatim):**
+  > Folders Should be Collapsed by Default when First Opening Bridge App
+- **Agent notes:**
+  - Operator confirmed: always start collapsed on every app launch (expanding a folder is ephemeral for the current run, and reopening Bridge starts all folders collapsed again with active sessions still exposed per ON-022), scoped to left sidebar folders only (Saved Folders and "Other sessions" folders; Backlog project sections unchanged).
+  - Implemented in commit `f147535` (`bridge/gui/js/sessions.js`, `bridge/gui/js/backlog.js`): replaced persisted per-folder collapse lookups (`saved_folders[].collapsed` and `bridge.collapsedOtherFolders` in `localStorage`) with a unified in-memory `expandedFolders` set initialized empty on every `initSessions()` launch so both Saved Folders (`.folder-group`) and unpinned "Other sessions" folders (`.other-folder-group`) start collapsed on launch without writing settings/localStorage on toggle, and defaulted newly pinned folders to `collapsed: true` (keeping `settings.json` schema backwards-compatible). Verified by `tests/test_gui_layout.py::test_on023_sidebar_folders_collapsed_by_default_on_launch` (plus updated preconditions in `test_task10b`, `test_on019`, and `test_on022`) and full suite (`uv run --no-sync pytest -q`: `312 passed`).

@@ -1,0 +1,100 @@
+# bridge
+
+A Windows desktop app that hosts Claude Code and Antigravity (`agy`) sessions behind one
+interface. This file is the project's standing instructions for any coding agent (Claude Code
+reads it through `CLAUDE.md`; agy and others read it directly).
+
+## Where things are
+
+- Approved Stage 1 design: `docs/superpowers/specs/2026-12-11-bridge-design.md`. Read it in full
+  before any work. It records what was tested against the real harnesses, with versions.
+- Completed Stage 1 plan: `docs/superpowers/plans/2026-12-11-bridge-first-version.md`
+  (Milestones A–D, Tasks 1–15 complete).
+- Approved Stage 2 design: `docs/superpowers/specs/2026-12-11-bridge-stage2-design.md` (workspace
+  ergonomics, Agent Blueprints, Promptify handoff, post-M2 daily-use polish, verified `agy` 1.5.29
+  ACP system-prompt spikes, and Task 11 live verification).
+- Completed Stage 2 plan: `docs/superpowers/plans/2026-12-11-bridge-stage2.md`
+  (Milestones 1–4, Tasks 1–11 including 10b complete).
+- Future stages (Stage 3 live `agy-workers` / round-table view, Stage 4 cross-harness subagents,
+  terminal session resume, rich usage charts, and plan-to-session linking) are outlined under
+  "Later" / "Seams Left Clean" in the design docs; write a new spec and plan before implementing a
+  new stage. For any active plan, do tasks in order, tick each step's checkbox as it is finished,
+  and commit the plan file with the task.
+- Ongoing operator notes, bugs, ideas & requests (**read before planning or starting work**):
+  `docs/notes/operator-notes.md` (with any referenced screenshots/logs under
+  `docs/notes/attachments/`).
+- Original operator brain dump & Stage 3/4 roadmap notes:
+  `docs/notes/original-brain-dump-and-roadmap.md`.
+- Spike scripts and captures: `docs/spikes/` (reference only).
+- Machine-local context (optional, gitignored): if `AGENTS.local.md` exists in the repo root (or
+  `docs/notes/local-*.md`), read it for local machine-specific pointers and rules without ever
+  copying them into tracked files.
+
+## Rules that always apply
+
+- Windows 11 only. Python >=3.12,<3.14, managed with uv. Package `bridge`, console script
+  `bridge`.
+- Runtime dependencies are exactly `aiohttp`, `pywebview>=5.3`, `claude-agent-sdk>=0.2.193`.
+  Adding one needs the operator's yes.
+- App data lives under `%LOCALAPPDATA%\Bridge`. Tests use a temp folder and never touch it (and
+  `tests/conftest.py` isolates `BRIDGE_CLAUDE_CONFIG_DIR` so unit tests never scan `~/.claude`).
+- Never use `--dangerously-skip-permissions`, `toolPermission: always-proceed`, Claude's
+  `bypassPermissions`, or Claude's `allowed_tools` (use `tools` for blueprint tool restriction).
+  Never edit `~/.gemini/antigravity-cli/settings.json`, any Claude settings file, or any user
+  repo's `.claude/agents/` directory.
+- Harnesses are driven only through claude-agent-sdk and `agy acp`. No terminal scraping.
+- agy may spend paid or shared org credits. Unit tests never call agy or Claude. Every step the
+  plan marks **Gate** needs the operator's yes first; for agy, state the number of calls and a
+  token estimate, use `gemini-4-hydrogen` at thinking level `low`, in a scratch repo.
+- "Cost unknown" is stored as unknown, never as zero.
+- The default "bridge" theme is original work: no Star Wars (or other film or game) names,
+  logos, fonts, sounds or artwork.
+- Work only inside this repo (and a scratch repo for live checks). Do not edit files in sibling
+  project folders.
+
+## Operator notes (never forget or delete)
+
+- Everything under `docs/notes/` (`docs/notes/operator-notes.md`,
+  `docs/notes/original-brain-dump-and-roadmap.md`, and `docs/notes/attachments/`) is
+  operator-originated memory and the cross-harness, cross-model source of truth for what the
+  operator has asked for or observed.
+- **Read first:** Before planning new work or starting a task, read `docs/notes/operator-notes.md`
+  in full so no open operator note is missed.
+- **Capture immediately and verbatim:** Whenever the operator shares a note, bug, friction point,
+  feature idea, preference, or request in chat, append it to `docs/notes/operator-notes.md` with
+  the next `ON-###` ID, date, status `open`, and their **exact verbatim wording** under
+  `Operator (verbatim)`. Put agent context, hypotheses, links, or resolution details strictly
+  under `Agent notes`. Save any referenced operator screenshots or log snippets under
+  `docs/notes/attachments/` and link them from the entry.
+- **Never delete or rewrite operator text:** Only the operator can approve deleting, removing, or
+  pruning information that came directly from them. Never delete, overwrite, condense away, or
+  silently drop operator-authored text in `docs/notes/` — even after an item is `done`, `parked`,
+  or folded into a spec or plan.
+- **Public repo hygiene:** This repository is public. Never commit employer/internal URLs,
+  hostnames, org/repo names, or screenshots of private work repos into tracked files (including
+  `docs/notes/operator-notes.md`). Store any private machine- or work-specific notes under
+  gitignored `docs/notes/local-*.md` and `docs/notes/attachments/local-*`.
+- **Track through to completion:** Reference `ON-###` IDs in specs, plans, and commit messages.
+  Only mark an item `done` once implemented and verified, noting the commit/spec reference under
+  `Agent notes` while leaving the operator's verbatim text untouched.
+
+## How to work
+
+- Test first where the plan gives tests: write the failing test, see it fail, implement, see it
+  pass. Run only the tests that cover a change; run the whole suite (`uv run pytest -q`) once per
+  milestone.
+- The plan fixes names, signatures and event shapes that other tasks rely on. Do not rename or
+  reshape them. If one cannot work as written, stop and tell the operator instead of improvising.
+- If a live check contradicts the design, stop, write what was observed (with versions) into the
+  design's spike section, and tell the operator before building on it.
+- Stop at the end of each milestone (A, B, C, D) with a short report: what was built, test
+  results as run, anything skipped or changed. The operator has the milestone reviewed before
+  the next one starts.
+- Report honestly: if a test fails or a step was skipped, say so with the output.
+
+## Commits
+
+- Commit locally at the end of each task, as the plan says. Imperative title, no `feat:`-style
+  prefix, a short body saying why when the why is not obvious.
+- Never push, add a remote, rebase, amend a commit that is not the latest, or force anything
+  without the operator's yes.

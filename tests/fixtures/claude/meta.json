@@ -1,0 +1,12 @@
+{
+  "claude_cli_version": "2.1.346 (Claude Code)",
+  "claude_agent_sdk_version": "0.2.193",
+  "cli_path": "C:\\Users\\user\\.local\\bin\\claude.EXE",
+  "session_1_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+  "session_1_last_cost_usd": 0.18687679999999998,
+  "resumed_session_id": "ae047f7e-b7f3-4a2f-8e8e-b82031b62882",
+  "resume_first_cost_usd": 0.18733782999999998,
+  "auto_session_id": "d297ec83-eae5-4a72-89d2-cfc769cfd391",
+  "auto_init_permission_mode": "auto",
+  "auto_can_use_tool_called": []
+}
