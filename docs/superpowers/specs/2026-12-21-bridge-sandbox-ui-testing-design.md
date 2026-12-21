@@ -1,6 +1,6 @@
 # Bridge: agents test UI changes in the real window (ON-025)
 
-Date: 2026-12-21. Status: **reviewed; awaiting the operator's approval**. Round table
+Date: 2026-12-21. Status: **approved** by the operator on 2026-12-21. Round table
 `round-table/2026-12-21-sandbox-ui-testing/` (codex-a, gpt-6-astra, effort medium) closed on
 2026-12-21 by operator ruling: the fixes for the sustained objections O1, O2 and the new O9 were
 accepted as written here, without a further round. Operator request, follow-ups and choices: `docs/notes/operator-notes.md`

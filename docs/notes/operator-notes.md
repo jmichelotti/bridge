@@ -455,6 +455,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > I'm thinking it would be good to run a round table with gpt-6-astra medium before committing to one design for this automated testing
 - **Operator (verbatim, 2026-12-21 ON-025 session):**
   > accept the three fixes and close the thread
+- **Operator (verbatim, 2026-12-21 ON-025 session):**
+  > approved, write the plan
 - **Agent notes:**
   - Context: ON-024's Task 9 live checks ran in `bridge --browser` mode (same server and GUI files, driven with a Playwright browser) because the agent's browser tooling cannot attach to the pywebview window.
   - 2026-12-21 feasibility check (Windows 10 Pro, pywebview on WebView2): launching `uv run bridge --data-dir <scratch folder>` with the environment variable `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` exposes the real window on the Chrome DevTools Protocol at `http://127.0.0.1:<port>/json`. A scratch script using only `aiohttp` (already a runtime dependency) read the harness picker and statusline with `Runtime.evaluate` and took a screenshot with `Page.captureScreenshot`. No Bridge code change was needed.
