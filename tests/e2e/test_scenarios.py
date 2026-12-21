@@ -15,11 +15,16 @@ import time
 
 import pytest
 
+from bridge.testkit import SandboxError
+
 pytestmark = pytest.mark.e2e
 
-# Read from bridge/gui/js: composer.js (statusline, textarea), header.js
-# (draft harness select, working pill), sessions.js (sidebar state badge),
-# cards.js (request cards), panes.js (the pane's data-session).
+# Read from bridge/gui/js: composer.js (statusline, textarea, the Send /
+# Interrupt button in .composer-input-row), header.js (draft harness select,
+# working/stopped/failed pills, .pane-stop-btn, "Split pane"), sessions.js
+# (sidebar state badge, folder toggle), cards.js (request cards, question
+# options, "Send answer"), chat.js ("Turn interrupted." / "Turn failed."),
+# panes.js (the pane's data-session, .composer-wrap, the resume bar).
 SIDEBAR = "#sidebar"
 COMPOSER = ".pane.focused .composer-textarea"
 HARNESS_PICKER = '.pane.focused select[data-control="draft-harness"]'
@@ -43,6 +48,21 @@ async def _wait_chat(app, sid: str, text: str, *, timeout: float = 10.0) -> None
     await app.wait_until(
         f"(() => {{ const c = document.querySelector({chat}); "
         f"return !!c && c.innerText.includes({json.dumps(text)}); }})()",
+        timeout=timeout,
+    )
+
+
+def _state(sid: str) -> str:
+    return f"(window.__bridge.store.sessions.get({json.dumps(sid)}) || {{}}).state"
+
+
+async def _wait_pane(app, sid: str, pill: str, text: str, *, timeout: float = 10.0) -> None:
+    """Wait until the session's pane shows ``pill`` and ``text`` (its resume bar)."""
+    pane = json.dumps(_pane(sid))
+    await app.wait_until(
+        f"(() => {{ const p = document.querySelector({pane}); "
+        f"return !!p && !!p.querySelector({json.dumps(pill)}) "
+        f"&& p.innerText.includes({json.dumps(text)}); }})()",
         timeout=timeout,
     )
 
@@ -136,5 +156,171 @@ def test_permission_allow_and_deny(app, run):
         await app.wait_until(f"!document.querySelector({open_card})")
         for req in (request, request2):
             assert await app.exists(_card(sid, req) + ".resolved")
+
+    run(scenario())
+
+
+def test_question_answer(app, run):
+    async def scenario():
+        sid, tid = await app.send("question", folder=app.paths.work)
+        request = await app.wait_request(tid)
+        card = _card(sid, request)
+        # The fake offers "main" first and "fix/branch" second; pick the second.
+        await app.click_text("fix/branch", within=card)
+        await app.click_text("Send answer", within=card)
+        assert await app.wait_turn_done(tid) == "normal"
+        # The card also lists the options, so match the reply itself.
+        await _wait_chat(
+            app, sid,
+            "Received answers: {'Which branch should receive the change?': 'fix/branch'}",
+        )
+        await app.wait_until(f"!!document.querySelector({json.dumps(card + '.resolved')})")
+
+    run(scenario())
+
+
+def test_interrupt_stop_and_crash(app, run):
+    async def scenario():
+        # Interrupt a streaming turn from the composer's Interrupt button.
+        sid, tid = await app.send("long", folder=app.paths.work)
+        await _wait_chat(app, sid, "chunk 1 ")
+        await app.click_text("Interrupt", within=f"{_pane(sid)} .composer-input-row")
+        assert await app.wait_turn_done(tid) == "interrupted"
+        await _wait_chat(app, sid, "Turn interrupted.")
+        records = [r for r in await app.records(sid) if r.get("turn_id") == tid]
+        assert not any(r["kind"] == "text" and "chunk 40" in r["data"].get("text", "")
+                       for r in records), "the turn ran to the end"
+
+        # Stop the now idle session from the pane header.
+        await app.wait_until(f"{_state(sid)} === 'idle'")
+        await app.click(f"{_pane(sid)} .pane-stop-btn")
+        await _wait_pane(app, sid, ".pane-stopped-pill", "This session is stopped.")
+        assert await app.eval(_state(sid)) == "stopped"
+        textarea = json.dumps(f"{_pane(sid)} .composer-textarea")
+        assert await app.eval(f"document.querySelector({textarea}).disabled") is True
+
+        # A harness that dies mid-turn: the error shows and the session fails.
+        crashed, turn = await app.send("crash", folder=app.paths.work)
+        assert crashed != sid
+        assert await app.wait_turn_done(turn) == "failed"
+        await _wait_chat(app, crashed, "Fake harness process exited unexpectedly")
+        await _wait_chat(app, crashed, "Turn failed.")
+        # A collapsed folder hides failed sessions from the sidebar, so the
+        # pane's own pill and resume bar carry the failed state.
+        await _wait_pane(app, crashed, ".pane-failed-pill", "This session failed.")
+        assert await app.eval(_state(crashed)) == "failed"
+
+    run(scenario())
+
+
+# Every pane in the main area, its composer box, input row and textarea:
+# rectangles, and whether the textarea is the hit target at its centre.
+_LAYOUT = """(() => {
+  const box = (el) => {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom,
+             width: r.width, height: r.height };
+  };
+  const panes = Array.from(document.querySelectorAll("#main-area .pane")).map((p) => {
+    const ta = p.querySelector(".composer-textarea");
+    let hit = false;
+    if (ta) {
+      const r = ta.getBoundingClientRect();
+      const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      hit = !!h && (h === ta || ta.contains(h));
+    }
+    return {
+      index: p.dataset.paneIndex,
+      pane: box(p),
+      composer: box(p.querySelector(".composer-wrap")),
+      row: box(p.querySelector(".composer-input-row")),
+      textarea: box(ta),
+      hit,
+    };
+  });
+  return {
+    width: window.innerWidth, height: window.innerHeight,
+    sidebar: box(document.getElementById("sidebar")),
+    main: box(document.getElementById("main-area")),
+    panes,
+  };
+})()"""
+
+
+def _inside(inner: dict, outer: dict, slack: float = 1.0) -> bool:
+    return (
+        inner["left"] >= outer["left"] - slack
+        and inner["top"] >= outer["top"] - slack
+        and inner["right"] <= outer["right"] + slack
+        and inner["bottom"] <= outer["bottom"] + slack
+    )
+
+
+def _check_layout(layout: dict, count: int) -> None:
+    viewport = {"left": 0, "top": 0, "right": layout["width"], "bottom": layout["height"]}
+    panes = layout["panes"]
+    assert len(panes) == count, f"{len(panes)} panes shown, not {count}"
+    for p in panes:
+        where = f"pane {p['index']} of {count}"
+        for part in ("pane", "composer", "row", "textarea"):
+            rect = p[part]
+            assert rect is not None, f"{where}: no {part}"
+            assert rect["width"] > 200 and rect["height"] > 0, f"{where}: {part} size {rect}"
+            assert _inside(rect, viewport), f"{where}: {part} {rect} outside the viewport"
+            if part != "pane":
+                assert _inside(rect, p["pane"]), f"{where}: {part} {rect} outside its pane"
+        assert p["hit"], f"{where}: the composer textarea is not the hit target at its centre"
+    side, main = layout["sidebar"], layout["main"]
+    overlap = (
+        side["left"] < main["right"] and main["left"] < side["right"]
+        and side["top"] < main["bottom"] and main["top"] < side["bottom"]
+    )
+    assert not overlap, f"the sidebar {side} intersects the main area {main}"
+
+
+def test_layout_geometry_one_two_three_panes(app, run):
+    async def scenario():
+        sid, tid = await app.send("hi", folder=app.paths.work)
+        assert await app.wait_turn_done(tid) == "normal"
+        for count in (1, 2, 3):
+            if count > 1:
+                await app.click('.pane.focused .pane-win-btn[title="Split pane"]')
+            await app.wait_until(
+                f"document.querySelectorAll('#main-area .pane').length === {count}"
+            )
+            _check_layout(await app.eval(_LAYOUT), count)
+
+    run(scenario())
+
+
+# Last in the module: it restarts the shared window.
+def test_restart_shows_history(app, run):
+    async def scenario():
+        sid, tid = await app.send("hi", folder=app.paths.work)
+        assert await app.wait_turn_done(tid) == "normal"
+        await _wait_chat(app, sid, "echo: hi")
+
+        await app.restart()
+
+        # Folders start collapsed with stopped sessions hidden (ON-023), and
+        # the pane layout does not survive a launch: show the folder's
+        # sessions, then open this one from its row. The sidebar re-renders
+        # as the new process reports in, which can swallow a click (pressed
+        # on the old element, released on its replacement), so each step is
+        # tried up to three times.
+        row = f"#session-list .session-row[data-session={json.dumps(sid)}]"
+        opened = f"!!document.querySelector({json.dumps(_pane(sid))})"
+        for _ in range(3):
+            if not await app.exists(row):
+                await app.click('#session-list .folder-toggle-btn[aria-expanded="false"]')
+            try:
+                await app.wait_until(f"!!document.querySelector({json.dumps(row)})", timeout=2.0)
+                await app.click(row)
+                await app.wait_until(opened, timeout=2.0)
+                break
+            except SandboxError:
+                continue
+        await _wait_chat(app, sid, "echo: hi")
 
     run(scenario())

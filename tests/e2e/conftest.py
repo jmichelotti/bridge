@@ -98,6 +98,20 @@ _PANES = (
 )
 
 
+# The store changes at once but the panes render on the next animation
+# frame (app.js scheduleRender), and a pane's header rebuilds its buttons
+# when the pane count changes. A click aimed before that render can be
+# pressed on the old button and released on its replacement, which is no
+# click at all, so each step waits until the DOM shows the store's panes.
+_RENDERED = (
+    "(() => { const s = window.__bridge.store; "
+    "if (document.querySelectorAll('#main-area .pane').length !== s.panes.length) return false; "
+    "return s.panes.every((p, i) => { "
+    "const el = document.querySelector('.pane[data-pane-index=\"' + i + '\"]'); "
+    "return !!el && (el.dataset.session || null) === (p.session || null); }); })()"
+)
+
+
 def _close_control(index: int) -> str:
     pane = f'.pane[data-pane-index="{int(index)}"]'
     return f'{pane} .pane-close-btn, {pane} .pane-win-btns button[title="Close pane"]'
@@ -106,6 +120,7 @@ def _close_control(index: int) -> str:
 async def _reset_layout(app) -> None:
     """Close every pane through its close control until one draft pane is left."""
     for _ in range(8):
+        await app.wait_until(_RENDERED, timeout=5.0)
         state = await app.eval(_PANES)
         if state["count"] == 1 and not state["session"]:
             return

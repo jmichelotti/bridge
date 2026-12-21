@@ -408,7 +408,7 @@ def test_permission_allow_and_deny(app, run): ...
 **Files:**
 - Modify: `tests/e2e/test_scenarios.py`, this plan (sensitivity table below)
 
-- [ ] **Step 1: Write the failing scenarios**
+- [x] **Step 1: Write the failing scenarios**
 
 ```python
 def test_question_answer(app, run): ...
@@ -426,22 +426,22 @@ def test_restart_shows_history(app, run): ...
     # send("hi") → done; app.restart(); the session row is listed and opening it shows "echo: hi"
 ```
 
-- [ ] **Step 2: Run, implement, run.** `uv run pytest -m e2e -q` → PASS; whole set ≤ 45 s (write the measured time here: ____ s).
+- [x] **Step 2: Run, implement, run.** `uv run pytest -m e2e -q` → PASS; whole set ≤ 45 s (write the measured time here: 16.0–17.8 s by pytest, 16.9–18.6 s wall, 8 passed, two runs on 2026-12-21; no scenario over 10 s, the slowest is restart at about 6.2 s, which is a close and a relaunch).
 
-- [ ] **Step 3: Sensitivity check** — for each row, apply the break locally (never commit it), run only that scenario, confirm FAIL, revert, and fill in the result. If a break's location does not exist as written, pick the nearest equivalent and write what you used. Drop a scenario only if no targeted break makes it fail.
+- [x] **Step 3: Sensitivity check** — for each row, apply the break locally (never commit it), run only that scenario, confirm FAIL, revert, and fill in the result. If a break's location does not exist as written, pick the nearest equivalent and write what you used. Drop a scenario only if no targeted break makes it fail.
 
 | Scenario | Deliberate break (local, reverted) | Fails? |
 |---|---|---|
-| boot | `throw new Error("x")` at the top of `bridge/gui/js/header.js` | |
-| streaming | `store.js`: ignore `text` records in the event reducer | |
-| fast turn | `store.js`: ignore `turn_done` (state never leaves working) | |
-| permission | `cards.js`: Allow button sends the Deny answer | |
-| question | `cards.js`: always submit the first option | |
-| interrupt/stop/crash | `header.js`: Stop button handler returns early | |
-| layout | `style.css`: `.composer-input-row { position: fixed; top: 0 }` | |
-| restart | `manager.py`: `recover_after_restart` returns before loading sessions | |
+| boot | `throw new Error("x")` at the top of `bridge/gui/js/header.js` | yes — the module's launch raises `BootError` at stage `boot` (readiness timed out; the artefacts' errors.json holds `Error: x` at header.js:1), so the scenario errors in its `app` fixture |
+| streaming | `store.js`: ignore `text` records in the event reducer | yes — `AssertionError: the streaming reply never showed` (`if (kind === "text") return;` at the top of `applyRecord`) |
+| fast turn | `store.js`: ignore `turn_done` (state never leaves working) | as written: **no**, it passes — the badge and working pill read the session summary from the server's session list, not `turn_done`, and for `hi` the store first sees the summary already idle. Nearest equivalent used: `store.js` `setSessions` stores an `idle` summary as `working` (the state never leaves working): yes — timed out after 2 s waiting for the badge to read Done with no working pill |
+| permission | `cards.js`: Allow button sends the Deny answer | yes — the turn ends normal but the chat never shows "Ran git push origin main successfully." (timed out after 10 s) |
+| question | `cards.js`: always submit the first option | yes — the turn ends normal but the chat never shows the `'fix/branch'` answer ("main" was sent; timed out after 10 s) |
+| interrupt/stop/crash | `header.js`: Stop button handler returns early | yes — timed out after 10 s waiting for the pane's Stopped pill and "This session is stopped." |
+| layout | `style.css`: `.composer-input-row { position: fixed; top: 0 }` | yes — `pane 0 of 1: textarea size {... 'width': 135.3 ...}`, `assert 135.3 > 200` (the fixed row shrinks to fit) |
+| restart | `manager.py`: `recover_after_restart` returns before loading sessions | yes — after the restart nothing is listed: `no element matches: #session-list .folder-toggle-btn[aria-expanded="false"]` (waited 10 s) |
 
-- [ ] **Step 4: Milestone 3 suite and commit.** `uv run pytest -q` (known deselects), `uv run pytest -m e2e -q`; commit `"Add remaining e2e scenarios and sensitivity record (ON-025)"`. Stop for the Milestone 3 report.
+- [x] **Step 4: Milestone 3 suite and commit.** `uv run pytest -q` (known deselects), `uv run pytest -m e2e -q`; commit `"Add remaining e2e scenarios and sensitivity record (ON-025)"`. Stop for the Milestone 3 report.
 
 ---
 
