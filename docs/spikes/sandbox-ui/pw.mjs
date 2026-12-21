@@ -1,0 +1,22 @@
+import { chromium } from "playwright-core";
+const port = process.argv[2], work = process.argv[3];
+const t = () => performance.now();
+const r = {};
+let s = t();
+const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+r.connect_ms = Math.round(t() - s);
+const page = browser.contexts()[0].pages().find(p => p.url().includes("127.0.0.1"));
+await page.waitForFunction(() => !!window.__bridge);
+s = t(); for (let i = 0; i < 50; i++) await page.evaluate(() => document.body.innerText.length);
+r.eval_ms = +((t() - s) / 50).toFixed(2);
+s = t();
+await page.locator(".draft-folder-input").fill(work);
+await page.locator(".draft-folder-input").press("Enter");
+await page.locator(".composer-textarea").fill("long");
+await page.locator(".composer-textarea").press("Enter");
+await page.getByText("chunk 40").waitFor({ timeout: 20000 });
+r.turn_total_ms = Math.round(t() - s);
+s = t(); await page.screenshot({ path: process.argv[4] }); r.shot_ms = Math.round(t() - s);
+s = t(); const txt = await page.locator("body").innerText(); r.innertext_ms = Math.round(t() - s);
+await browser.close();  // over CDP: disconnects only
+console.log(JSON.stringify(r));
