@@ -59,6 +59,7 @@ export function formatStatuslineSegments({
   context = null,
   sessionDollars = null,
   sessionUnknownTurns = 0,
+  sessionQuotaDollars = null,
   isDraft = false,
   usageSummary = null,
   monthlySpendCap = null,
@@ -123,7 +124,15 @@ export function formatStatuslineSegments({
 
     const sUnk = Number(sessionUnknownTurns) || 0;
     const sUnkSuffix = sUnk > 0 ? ` +${sUnk}?` : "";
-    if (sessionDollars != null) {
+    if (harness === "opencode" && sessionQuotaDollars != null) {
+      segs.push({
+        kind: "session",
+        text: `session: ${formatDollars(sessionQuotaDollars)} Go${sUnkSuffix}`,
+        title:
+          "OpenCode Go usage this session at opencode's list prices, counted against your Go limits; not billed per turn",
+        tone: sUnk > 0 ? "warn" : "",
+      });
+    } else if (sessionDollars != null) {
       segs.push({
         kind: "session",
         text: `session: ${formatDollars(sessionDollars)}${sUnkSuffix}`,
@@ -234,6 +243,18 @@ export function formatStatuslineSegments({
         text: "agy: ~$0.00",
         title: "agy month-to-date (estimated from list prices)",
         tone: "",
+      });
+    }
+
+    const oc = byHarness.opencode;
+    if (oc && typeof oc === "object") {
+      const oUnk = Number(oc.unknown_turns) || 0;
+      segs.push({
+        kind: "month-opencode",
+        text: `opencode: ${formatDollars(oc.quota_dollars ?? 0)} Go${oUnk > 0 ? ` +${oUnk}?` : ""}`,
+        title:
+          "OpenCode Go usage this month at opencode's list prices, counted against your Go limits; not billed per turn",
+        tone: oUnk > 0 ? "warn" : "",
       });
     }
   } else {
@@ -1027,6 +1048,7 @@ export function mountComposer(composerEl, sessionId, ctx) {
       context: log?.context || null,
       sessionDollars: summary?.session_dollars ?? null,
       sessionUnknownTurns: summary?.session_unknown_turns ?? 0,
+      sessionQuotaDollars: summary?.session_quota_dollars ?? null,
       isDraft: false,
       usageSummary: store.usageSummary,
       monthlySpendCap: store.settings?.monthly_spend_cap,

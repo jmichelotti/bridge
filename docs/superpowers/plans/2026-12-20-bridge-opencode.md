@@ -387,14 +387,14 @@ Permissions:
   - The pane/session spend reads `$0.004 Go` from `session_quota_dollars`.
   - In `blueprints.js`, when opencode is the chosen harness, the tool-list hint reads: "opencode removes tools by group. List all of Edit, Write, MultiEdit and NotebookEdit or none, and whole MCP servers as mcp__<server>. Read also allows MCP resource reads."
 
-- [ ] **Step 1: Write failing node-run test** `test_on024_opencode_gui_only_when_registered`, in the style of the existing node tests:
+- [x] **Step 1: Write failing node-run test** `test_on024_opencode_gui_only_when_registered`, in the style of the existing node tests:
   - a statusline built from a summary without `opencode` has no segment containing "opencode", and the same summary with `opencode: {quota_dollars: 0.42, unknown_turns: 1, turns: 3}` gives `"opencode: $0.42 Go +1?"`;
   - `normalizeModeForHarness("opencode", "plan") === "plan"`;
   - the store normaliser drops nothing for claude/agy and adds no `opencode` key when it is absent;
   - the header/sessions labels map `opencode` to `"OpenCode"`;
   - the usage table renders no "Go usage" header when no row has `quota_dollars`.
-- [ ] **Step 2:** `uv run pytest tests/test_gui_layout.py -q -k on024` → FAIL. **Step 3:** implement. **Step 4:** `uv run pytest tests/test_gui_layout.py -q` → pass.
-- [ ] **Step 5: Commit** `Show opencode in the GUI where it is registered (ON-024)`.
+- [x] **Step 2:** `uv run pytest tests/test_gui_layout.py -q -k on024` → FAIL. **Step 3:** implement. **Step 4:** `uv run pytest tests/test_gui_layout.py -q` → pass.
+- [x] **Step 5: Commit** `Show opencode in the GUI where it is registered (ON-024)`.
 
 **Milestone 3 boundary — stop here:** `uv run pytest -q`; whole-branch review; report on Milestones 1–3, with a screenshot of the draft pane harness picker showing OpenCode. Wait for the operator before Task 9.
 

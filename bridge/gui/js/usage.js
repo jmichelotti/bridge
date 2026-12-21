@@ -124,6 +124,8 @@ export function initUsage(usageEl, ctx) {
   const kpiOutput = makeKpi("Output + Thinking");
   usageEl.appendChild(kpiGrid);
 
+  const goHeaders = [];
+
   function makeTableSection(title, firstColHeader, id) {
     const section = document.createElement("div");
     section.className = "usage-section";
@@ -142,6 +144,12 @@ export function initUsage(usageEl, ctx) {
       th.textContent = col;
       tr.appendChild(th);
     });
+    const goTh = document.createElement("th");
+    goTh.className = "num";
+    goTh.textContent = "Go usage";
+    goTh.hidden = true;
+    tr.appendChild(goTh);
+    goHeaders.push(goTh);
     thead.appendChild(tr);
     table.appendChild(thead);
 
@@ -162,6 +170,9 @@ export function initUsage(usageEl, ctx) {
 
   function fillTable(tbody, rows, asHarnessBadge) {
     tbody.textContent = "";
+    const showGo = (rows || []).some((r) => r.quota_dollars != null);
+    const goTh = goHeaders[tbody === tbodyHarness ? 0 : tbody === tbodyModel ? 1 : 2];
+    if (goTh) goTh.hidden = !showGo;
     if (!rows || rows.length === 0) {
       const tr = document.createElement("tr");
       const td = document.createElement("td");
@@ -196,10 +207,11 @@ export function initUsage(usageEl, ctx) {
         formatExact(r.cache_read),
         formatExact(r.output),
         formatExact(r.thinking),
-      ].forEach((val) => {
+      ].forEach((val, i) => {
         const td = document.createElement("td");
         td.className = "num";
-        td.textContent = val;
+        const untokened = Number(r.untokened_turns) || 0;
+        td.textContent = i > 0 && untokened > 0 && untokened === Number(r.turns) ? "not reported" : val;
         tr.appendChild(td);
       });
 
@@ -221,6 +233,13 @@ export function initUsage(usageEl, ctx) {
 
       tdCost.appendChild(wrap);
       tr.appendChild(tdCost);
+
+      if (showGo) {
+        const tdGo = document.createElement("td");
+        tdGo.className = "num";
+        tdGo.textContent = r.quota_dollars != null ? `${formatDollars(r.quota_dollars)} Go` : "—";
+        tr.appendChild(tdGo);
+      }
       tbody.appendChild(tr);
     }
   }

@@ -1056,6 +1056,7 @@ export function normalizeModeForHarness(harness, mode) {
     if (m === "auto") return "default";
     return m;
   }
+  if (h === "opencode") return m;
   return m;
 }
 
@@ -1125,6 +1126,14 @@ export function setUsageSummary(summary) {
       },
       agy: norm(rawAgy),
     };
+    const rawOpencode = summary.month_by_harness.opencode;
+    if (rawOpencode && typeof rawOpencode === "object") {
+      monthByHarness.opencode = {
+        quota_dollars: safeDollar(rawOpencode.quota_dollars),
+        unknown_turns: Number(rawOpencode.unknown_turns) || 0,
+        turns: Number(rawOpencode.turns) || 0,
+      };
+    }
   }
   const cap =
     summary.monthly_spend_cap === null || summary.monthly_spend_cap === undefined

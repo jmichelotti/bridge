@@ -7112,3 +7112,119 @@ for (const key of ["e:\\\\dev\\\\bridge", "e:\\\\dev\\\\demoapp", "e:\\\\dev\\\\
 
 
 
+
+
+def test_on024_opencode_gui_only_when_registered():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+
+    store_uri = (GUI_DIR / "js" / "store.js").as_uri()
+    composer_uri = (GUI_DIR / "js" / "composer.js").as_uri()
+    usage_uri = (GUI_DIR / "js" / "usage.js").as_uri()
+    labels = {
+        name: (GUI_DIR / "js" / name).read_text(encoding="utf-8") for name in ("header.js", "sessions.js")
+    }
+
+    script = f"""
+class El {{
+  constructor(tag) {{
+    this.nodeType = 1; this.tagName = tag.toUpperCase(); this.children = [];
+    this.dataset = {{}}; this.style = {{}}; this.hidden = false; this._text = "";
+    this.classList = {{ add() {{}}, remove() {{}}, toggle() {{}}, contains() {{ return false; }} }};
+  }}
+  set textContent(v) {{ this._text = String(v ?? ""); if (this._text === "") this.children = []; }}
+  get textContent() {{ return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }}
+  appendChild(c) {{ this.children.push(c); return c; }}
+  setAttribute() {{}}
+  addEventListener() {{}}
+  walk(fn) {{ fn(this); for (const c of this.children) c.walk(fn); }}
+}}
+globalThis.localStorage = {{
+  _m: new Map(),
+  getItem(k) {{ return this._m.has(k) ? this._m.get(k) : null; }},
+  setItem(k, v) {{ this._m.set(k, String(v)); }},
+}};
+globalThis.document = {{
+  documentElement: {{ dataset: {{}} }},
+  createElement: (tag) => new El(tag),
+}};
+
+const {{ store, setUsageSummary, normalizeModeForHarness }} = await import({json.dumps(store_uri)});
+const {{ formatStatuslineSegments }} = await import({json.dumps(composer_uri)});
+const {{ initUsage }} = await import({json.dumps(usage_uri)});
+
+const base = {{
+  today: {{ dollars: 0, unknown_turns: 0, turns: 0 }},
+  month: {{ dollars: 1, unknown_turns: 0, turns: 1 }},
+  month_by_harness: {{
+    claude: {{ dollars: 1, unknown_turns: 0, turns: 1 }},
+    agy: {{ dollars: null, unknown_turns: 0, turns: 0 }},
+  }},
+}};
+const statusline = (summary, extra = {{}}) => {{
+  setUsageSummary(summary);
+  return formatStatuslineSegments({{ folder: "E:\\\\x", harness: "claude", isDraft: false, usageSummary: store.usageSummary, ...extra }});
+}};
+
+// No opencode: no segment mentions it; the store has no opencode key.
+let segs = statusline(base);
+if (segs.some((s) => /opencode/i.test(s.text + " " + s.title))) throw new Error("opencode leaked into statusline");
+if ("opencode" in store.usageSummary.month_by_harness) throw new Error("store invented an opencode key");
+if (!store.usageSummary.month_by_harness.claude || !store.usageSummary.month_by_harness.agy) throw new Error("claude/agy dropped");
+
+// With opencode: the Go segment.
+segs = statusline({{ ...base, month_by_harness: {{ ...base.month_by_harness, opencode: {{ quota_dollars: 0.42, unknown_turns: 1, turns: 3 }} }} }});
+const oc = segs.find((s) => s.kind === "month-opencode");
+if (!oc || oc.text !== "opencode: $0.42 Go +1?") throw new Error("Bad opencode seg: " + JSON.stringify(oc));
+if (oc.title !== "OpenCode Go usage this month at opencode's list prices, counted against your Go limits; not billed per turn") throw new Error("Bad title: " + oc.title);
+
+// Session spend reads the Go figure for an opencode session.
+segs = statusline(base, {{ harness: "opencode", sessionDollars: 0, sessionQuotaDollars: 0.0018 }});
+const sess = segs.find((s) => s.kind === "session");
+if (!sess || sess.text !== "session: $0.0018 Go") throw new Error("Bad session seg: " + JSON.stringify(sess));
+segs = statusline(base, {{ harness: "claude", sessionDollars: 0.5 }});
+if (segs.find((s) => s.kind === "session").text !== "session: $0.50") throw new Error("claude session changed");
+
+if (normalizeModeForHarness("opencode", "plan") !== "plan") throw new Error("opencode mode changed");
+if (normalizeModeForHarness("opencode", "build") !== "build") throw new Error("opencode build changed");
+
+// Usage tables: Go column only when some row has quota_dollars.
+async function usageHeaders(rows) {{
+  const el = new El("div");
+  const ctx = {{ ws: {{ call: async () => ({{ rows }}) }} }};
+  const u = initUsage(el, ctx);
+  await u.refresh();
+  const heads = [];
+  const cells = [];
+  el.walk((n) => {{
+    if (n.tagName === "TH" && !n.hidden) heads.push(n.textContent);
+    if (n.tagName === "TD") cells.push(n.textContent);
+  }});
+  return {{ heads, cells }};
+}}
+const plain = await usageHeaders([{{ key: "claude", turns: 2, input: 5, cache_read: 0, output: 3, thinking: 0, dollars: 0.5, unknown_turns: 0 }}]);
+if (plain.heads.some((h) => /Go usage/.test(h))) throw new Error("Go usage header without quota rows");
+const go = await usageHeaders([
+  {{ key: "opencode", turns: 2, untokened_turns: 2, input: null, cache_read: null, output: null, thinking: null, dollars: null, quota_dollars: 0.004, unknown_turns: 0 }},
+]);
+if (!go.heads.some((h) => h === "Go usage")) throw new Error("Go usage header missing: " + go.heads);
+if (!go.cells.includes("not reported")) throw new Error("tokens should read not reported: " + go.cells);
+if (!go.cells.includes("$0.0040 Go")) throw new Error("Go cell missing: " + go.cells);
+"""
+    proc = subprocess.run(
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert proc.returncode == 0, f"node opencode GUI check failed:\n{proc.stdout}\n{proc.stderr}"
+
+    for name, text in labels.items():
+        assert 'opencode: "OpenCode"' in text, name
+        assert 'harness === "opencode"' in text, name
+    bp = (GUI_DIR / "js" / "blueprints.js").read_text(encoding="utf-8")
+    assert (
+        "opencode removes tools by group. List all of Edit, Write, MultiEdit and NotebookEdit or none, "
+        "and whole MCP servers as mcp__<server>. Read also allows MCP resource reads."
+    ) in bp

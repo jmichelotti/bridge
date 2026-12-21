@@ -1668,6 +1668,11 @@ export function initBlueprints(viewEl, actions) {
       const execCols1 = document.createElement("div");
       execCols1.className = "form-cols";
 
+      const toolsHint = document.createElement("div");
+      toolsHint.className = "settings-help";
+      toolsHint.textContent =
+        "opencode removes tools by group. List all of Edit, Write, MultiEdit and NotebookEdit or none, and whole MCP servers as mcp__<server>. Read also allows MCP resource reads.";
+      toolsHint.hidden = draft.harness !== "opencode";
       const harnessNames = Array.from(
         new Set(["claude", "agy", ...Object.keys(store.harnesses || {}), ...(draft.harness ? [draft.harness] : [])])
       );
@@ -1682,6 +1687,7 @@ export function initBlueprints(viewEl, actions) {
           }
           sel.addEventListener("change", () => {
             draft.harness = sel.value;
+            toolsHint.hidden = draft.harness !== "opencode";
           });
           return sel;
         })
@@ -1833,6 +1839,7 @@ export function initBlueprints(viewEl, actions) {
       }
       toolsRow.appendChild(toolsLbl);
       toolsRow.appendChild(toolsInline);
+      toolsRow.appendChild(toolsHint);
       secExec.appendChild(toolsRow);
       visualPane.appendChild(secExec);
 
