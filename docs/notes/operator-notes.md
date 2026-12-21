@@ -52,6 +52,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-021](#on-021--unrecognised-claude-system-message-subtypes-session_metadata-and-code_change_published) | 2026-12-16 | `done` | Handle Claude system message subtypes `session_metadata` and `code_change_published` |
 | [ON-022](#on-022--leave-active-sessions-exposed-when-a-folder-is-collapsed) | 2026-12-17 | `done` | Leave active sessions exposed when a sidebar folder is collapsed |
 | [ON-023](#on-023--collapse-folders-by-default-when-first-opening-bridge) | 2026-12-17 | `done` | Collapse folders by default when first opening Bridge |
+| [ON-024](#on-024--add-opencode-as-a-harness-without-affecting-the-work-setup) | 2026-12-20 | `open` | Add opencode as a harness on the personal machine without affecting the work setup |
 
 ---
 
@@ -401,3 +402,16 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 - **Agent notes:**
   - Operator confirmed: always start collapsed on every app launch (expanding a folder is ephemeral for the current run, and reopening Bridge starts all folders collapsed again with active sessions still exposed per ON-022), scoped to left sidebar folders only (Saved Folders and "Other sessions" folders; Backlog project sections unchanged).
   - Implemented in commit `f147535` (`bridge/gui/js/sessions.js`, `bridge/gui/js/backlog.js`): replaced persisted per-folder collapse lookups (`saved_folders[].collapsed` and `bridge.collapsedOtherFolders` in `localStorage`) with a unified in-memory `expandedFolders` set initialized empty on every `initSessions()` launch so both Saved Folders (`.folder-group`) and unpinned "Other sessions" folders (`.other-folder-group`) start collapsed on launch without writing settings/localStorage on toggle, and defaulted newly pinned folders to `collapsed: true` (keeping `settings.json` schema backwards-compatible). Verified by `tests/test_gui_layout.py::test_on023_sidebar_folders_collapsed_by_default_on_launch` (plus updated preconditions in `test_task10b`, `test_on019`, and `test_on022`) and full suite (`uv run --no-sync pytest -q`: `312 passed`).
+
+### ON-024 — Add opencode as a harness without affecting the work setup
+- **Captured:** 2026-12-20
+- **Status:** `open`
+- **Operator (verbatim):**
+  > I'm good to start with adding opencode next but do you think we should stay in this session for that or do you want to wrap up here and ucp or cleanup or do whatever is needed and then put a prompt on my clipboard for me to feed to a fresh session to do the opencode implementation? and then end here? I also want to make sure that if we add opencode for my personal Bridge that it doesn't interfere with the Bridge repo for my Work laptop/account that only has claude and agy. I can answer any further questions needed on the subscriptions between my personal and work if needed
+- **Agent notes:**
+  - Context: the operator has cloned Bridge to a personal Windows machine (Windows 10 Pro, where Bridge launches and runs Claude sessions fine, including taskbar grouping). The personal and work machines pull the same `origin/main`. The work machine has only `claude` and `agy`; the personal machine has `claude`, `opencode` 1.19.5 (`opencode acp` available, signed in to an OpenCode Go subscription) and `codex`, and no `agy`. Earlier in the same chat the operator said they have other personal subscriptions they eventually want in Bridge.
+  - Operator's answers to follow-up questions (2026-12-20, chosen from options the agent offered):
+    - Work safety: **same `main` branch; opencode is registered only when `opencode` is on PATH and is hidden entirely otherwise** (not shown as "unavailable"), so the work machine looks and behaves exactly as today.
+    - Live calls: OpenCode Go is a flat subscription, so **small one-turn live checks in a scratch folder may run without asking**; anything long still needs the operator's yes.
+    - Pushing: **push to `origin/main` once all tests pass and the operator has signed off** (so the work machine gets it on its next pull).
+  - Done in a fresh session with a new spec and plan, per AGENTS.md. Start from `bridge/adapters/acp.py` (a generic ACP client); `agy_map.py` has agy-only parts (`_meta.antigravity`, `BypassSandbox`, `ask_question`, the plan file) that should not be assumed for opencode.
