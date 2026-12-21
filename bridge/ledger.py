@@ -9,6 +9,11 @@ from typing import Any
 
 _VALID_GROUPS = frozenset({"harness", "model", "folder", "day"})
 
+# Subscription rows (OpenCode Go) carry a reported amount that is quota use, not money.
+_MONEY_SUM = "SUM(CASE WHEN dollars_source != 'subscription' THEN dollars END)"
+_QUOTA_SUM = "SUM(CASE WHEN dollars_source = 'subscription' THEN dollars END)"
+_UNTOKENED_SUM = "COALESCE(SUM(CASE WHEN input_tokens IS NULL THEN 1 ELSE 0 END), 0)"
+
 
 def _safe_dollars(raw: Any) -> float | None:
     if raw is None or isinstance(raw, bool):
@@ -140,6 +145,11 @@ class Ledger:
     ) -> tuple[float | None, str]:
         source = str(usage.get("dollars_source") or "unknown")
         raw_dollars = usage.get("dollars")
+        if source == "subscription":
+            safe = _safe_dollars(raw_dollars)
+            if safe is None:
+                return None, "unknown"
+            return safe, source
         if source in {"reported", "estimated"} and raw_dollars is not None:
             safe = _safe_dollars(raw_dollars)
             if safe is None:
@@ -217,7 +227,9 @@ class Ledger:
         finally:
             conn.close()
 
-    def totals(self, since_ts: float, group_by: str) -> list[dict[str, Any]]:
+    def totals(
+        self, since_ts: float, group_by: str, *, with_quota: bool = False
+    ) -> list[dict[str, Any]]:
         if group_by not in _VALID_GROUPS:
             raise ValueError(f"Unsupported group_by: {group_by!r}")
 
@@ -226,6 +238,11 @@ class Ledger:
         else:
             key_expr = group_by
 
+        quota_cols = (
+            f",\n                {_QUOTA_SUM} AS quota_sum,\n                {_UNTOKENED_SUM} AS untokened"
+            if with_quota
+            else ""
+        )
         query = f"""
             SELECT
                 {key_expr} AS grp_key,
@@ -234,9 +251,9 @@ class Ledger:
                 COALESCE(SUM(cache_read_tokens), 0) AS cache_read_sum,
                 COALESCE(SUM(cache_write_tokens), 0) AS cache_write_sum,
                 COALESCE(SUM(thinking_tokens), 0) AS thinking_sum,
-                SUM(dollars) AS dollars_sum,
+                {_MONEY_SUM} AS dollars_sum,
                 SUM(CASE WHEN dollars IS NULL THEN 1 ELSE 0 END) AS unknown_turns,
-                COUNT(*) AS turns
+                COUNT(*) AS turns{quota_cols}
             FROM turns
             WHERE ts >= ?
             GROUP BY grp_key
@@ -248,8 +265,9 @@ class Ledger:
         finally:
             conn.close()
 
-        return [
-            {
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            item: dict[str, Any] = {
                 "key": row[0],
                 "input": int(row[1]),
                 "output": int(row[2]),
@@ -260,66 +278,70 @@ class Ledger:
                 "unknown_turns": int(row[7]),
                 "turns": int(row[8]),
             }
-            for row in rows
-        ]
+            if with_quota:
+                item["quota_dollars"] = _safe_dollars(row[9])
+                item["untokened_turns"] = int(row[10] or 0)
+            out.append(item)
+        return out
 
-    def session_totals(self, session_id: str) -> dict[str, Any]:
-        query = """
+    @staticmethod
+    def _totals_result(row: Any, with_quota: bool) -> dict[str, Any]:
+        if row is None:
+            result: dict[str, Any] = {"dollars": None, "unknown_turns": 0, "turns": 0}
+            if with_quota:
+                result["quota_dollars"] = None
+                result["untokened_turns"] = 0
+            return result
+        result = {
+            "dollars": _safe_dollars(row[0]),
+            "unknown_turns": int(row[1] or 0),
+            "turns": int(row[2] or 0),
+        }
+        if with_quota:
+            result["quota_dollars"] = _safe_dollars(row[3])
+            result["untokened_turns"] = int(row[4] or 0)
+        return result
+
+    def _summary_query(self, where: str, params: tuple[Any, ...], with_quota: bool) -> Any:
+        quota_cols = (
+            f",\n                {_QUOTA_SUM} AS quota_sum,\n                {_UNTOKENED_SUM} AS untokened"
+            if with_quota
+            else ""
+        )
+        query = f"""
             SELECT
-                SUM(dollars) AS dollars_sum,
+                {_MONEY_SUM} AS dollars_sum,
                 COALESCE(SUM(CASE WHEN dollars IS NULL THEN 1 ELSE 0 END), 0) AS unknown_turns,
-                COUNT(*) AS turns
+                COUNT(*) AS turns{quota_cols}
             FROM turns
-            WHERE session_id = ?
+            WHERE {where}
         """
         conn = self._connect()
         try:
-            row = conn.execute(query, (str(session_id),)).fetchone()
+            return conn.execute(query, params).fetchone()
         finally:
             conn.close()
-        if row is None:
-            return {"dollars": None, "unknown_turns": 0, "turns": 0}
-        return {
-            "dollars": _safe_dollars(row[0]),
-            "unknown_turns": int(row[1] or 0),
-            "turns": int(row[2] or 0),
-        }
+
+    def session_totals(
+        self, session_id: str, *, with_quota: bool = False
+    ) -> dict[str, Any]:
+        row = self._summary_query("session_id = ?", (str(session_id),), with_quota)
+        return self._totals_result(row, with_quota)
 
     def range_totals(
-        self, since_ts: float, *, harness: str | None = None
+        self,
+        since_ts: float,
+        *,
+        harness: str | None = None,
+        with_quota: bool = False,
     ) -> dict[str, Any]:
         if harness is not None:
-            query = """
-                SELECT
-                    SUM(dollars) AS dollars_sum,
-                    COALESCE(SUM(CASE WHEN dollars IS NULL THEN 1 ELSE 0 END), 0) AS unknown_turns,
-                    COUNT(*) AS turns
-                FROM turns
-                WHERE ts >= ? AND harness = ?
-            """
-            params: tuple[Any, ...] = (float(since_ts), str(harness))
+            row = self._summary_query(
+                "ts >= ? AND harness = ?", (float(since_ts), str(harness)), with_quota
+            )
         else:
-            query = """
-                SELECT
-                    SUM(dollars) AS dollars_sum,
-                    COALESCE(SUM(CASE WHEN dollars IS NULL THEN 1 ELSE 0 END), 0) AS unknown_turns,
-                    COUNT(*) AS turns
-                FROM turns
-                WHERE ts >= ?
-            """
-            params = (float(since_ts),)
-        conn = self._connect()
-        try:
-            row = conn.execute(query, params).fetchone()
-        finally:
-            conn.close()
-        if row is None:
-            return {"dollars": None, "unknown_turns": 0, "turns": 0}
-        return {
-            "dollars": _safe_dollars(row[0]),
-            "unknown_turns": int(row[1] or 0),
-            "turns": int(row[2] or 0),
-        }
+            row = self._summary_query("ts >= ?", (float(since_ts),), with_quota)
+        return self._totals_result(row, with_quota)
 
     def harness_session_ids(self, since_ts: float, harness: str) -> set[str]:
         query = """

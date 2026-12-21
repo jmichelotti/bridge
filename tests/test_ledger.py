@@ -394,3 +394,99 @@ def test_ledger_rejects_nonfinite_or_negative_dollars_as_unknown(tmp_path, bad_d
     grouped = ledger.totals(ts - 1, "harness")
     assert grouped[0]["dollars"] == pytest.approx(0.42)
     assert grouped[0]["unknown_turns"] == 1
+
+
+def _sub_usage(dollars):
+    return {
+        "model": "opencode-go/x",
+        "input": None,
+        "output": None,
+        "cache_read": None,
+        "cache_write": None,
+        "thinking": None,
+        "dollars": dollars,
+        "dollars_source": "subscription",
+    }
+
+
+def _mixed_ledger(tmp_path):
+    ledger = Ledger(tmp_path / "ledger.sqlite", PRICES)
+    ts = datetime(2026, 12, 11, 10, 0, 0).timestamp()
+    ledger.record(
+        "s1", r"E:\dev\demoapp", "claude", "high",
+        {
+            "model": "claude-opus-4-6", "input": 10, "output": 5,
+            "cache_read": 0, "cache_write": 0, "thinking": 0,
+            "dollars": 1.0, "dollars_source": "estimated",
+        },
+        ts,
+    )
+    ledger.record("s2", r"E:\dev\demoapp", "opencode", "low", _sub_usage(0.5), ts + 1)
+    return ledger, ts
+
+
+def test_subscription_row_stored_as_reported_amount(tmp_path):
+    ledger = Ledger(tmp_path / "ledger.sqlite", PRICES)
+    ts = datetime(2026, 12, 11, 10, 0, 0).timestamp()
+    ledger.record("s1", r"E:\dev\demoapp", "opencode", "low", _sub_usage(0.004), ts)
+    conn = ledger._connect()
+    try:
+        row = conn.execute("SELECT dollars, dollars_source FROM turns").fetchone()
+    finally:
+        conn.close()
+    assert row == (0.004, "subscription")
+
+
+def test_subscription_invalid_dollars_unknown(tmp_path):
+    ledger = Ledger(tmp_path / "ledger.sqlite", PRICES)
+    ts = datetime(2026, 12, 11, 10, 0, 0).timestamp()
+    ledger.record("s1", r"E:\dev\demoapp", "opencode", "low", _sub_usage("x"), ts)
+    conn = ledger._connect()
+    try:
+        row = conn.execute("SELECT dollars, dollars_source FROM turns").fetchone()
+    finally:
+        conn.close()
+    assert row == (None, "unknown")
+
+
+def test_money_totals_exclude_subscription(tmp_path):
+    ledger, ts = _mixed_ledger(tmp_path)
+    rt = ledger.range_totals(0)
+    assert rt["dollars"] == 1.0
+    assert rt["turns"] == 2
+    assert rt["unknown_turns"] == 0
+    assert ledger.session_totals("s2")["dollars"] is None
+    by_harness = {r["key"]: r for r in ledger.totals(0, "harness")}
+    assert by_harness["claude"]["dollars"] == 1.0
+    assert by_harness["opencode"]["dollars"] is None
+    assert by_harness["opencode"]["unknown_turns"] == 0
+
+
+def test_with_quota_adds_fields(tmp_path):
+    ledger, ts = _mixed_ledger(tmp_path)
+    rt = ledger.range_totals(0, with_quota=True)
+    assert rt["quota_dollars"] == 0.5
+    assert rt["untokened_turns"] == 1
+    assert rt["dollars"] == 1.0
+    assert ledger.range_totals(0, harness="claude", with_quota=True)["quota_dollars"] is None
+    st = ledger.session_totals("s2", with_quota=True)
+    assert st["quota_dollars"] == 0.5
+    assert st["untokened_turns"] == 1
+    assert st["dollars"] is None
+    by_harness = {r["key"]: r for r in ledger.totals(0, "harness", with_quota=True)}
+    assert by_harness["opencode"]["quota_dollars"] == 0.5
+    assert by_harness["opencode"]["untokened_turns"] == 1
+    assert by_harness["claude"]["quota_dollars"] is None
+    assert by_harness["claude"]["untokened_turns"] == 0
+
+
+def test_without_quota_keys_unchanged(tmp_path):
+    ledger, ts = _mixed_ledger(tmp_path)
+    assert set(ledger.range_totals(0)) == {"dollars", "unknown_turns", "turns"}
+    assert set(ledger.range_totals(0, harness="claude")) == {"dollars", "unknown_turns", "turns"}
+    assert set(ledger.session_totals("s1")) == {"dollars", "unknown_turns", "turns"}
+    for row in ledger.totals(0, "harness"):
+        assert set(row) == {
+            "key", "input", "output", "cache_read", "cache_write",
+            "thinking", "dollars", "unknown_turns", "turns",
+        }

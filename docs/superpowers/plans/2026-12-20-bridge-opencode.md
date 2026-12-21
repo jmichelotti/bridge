@@ -151,16 +151,16 @@ Usage dict from `end_turn` (keys as `agy_map.usage_from_prompt_result`, plus `co
 - In every mode, `dollars` sums only rows whose `dollars_source != 'subscription'`. `unknown_turns` keeps its meaning (`dollars IS NULL`), and `turns` counts all rows.
 - With `with_quota=True` each result also has `quota_dollars` (the sum over subscription rows, or `None` when there are none) and `untokened_turns` (rows with `input_tokens IS NULL`).
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - `test_subscription_row_stored_as_reported_amount`: recording `{"model": "opencode-go/x", "dollars": 0.004, "dollars_source": "subscription", "input": None, ...}` stores `dollars == 0.004` and source `subscription`.
   - `test_money_totals_exclude_subscription`: one claude row at $1.00 estimated and one opencode subscription row at $0.50 → `range_totals(0)["dollars"] == 1.0`, `turns == 2`, `unknown_turns == 0`.
   - `test_with_quota_adds_fields`: the same rows with `with_quota=True` → `quota_dollars == 0.5` and `untokened_turns == 1`. Covers `totals` rows and `session_totals`.
   - `test_without_quota_keys_unchanged`: the key sets equal today's exactly (`{"dollars", "unknown_turns", "turns"}` for range/session; the nine keys for `totals` rows).
   - `test_subscription_invalid_dollars_unknown`: `dollars: "x"` → stored `None`, `unknown`.
-- [ ] **Step 2:** `uv run pytest tests/test_ledger.py -q` → new tests FAIL.
-- [ ] **Step 3:** Implement with `SUM(CASE WHEN dollars_source != 'subscription' THEN dollars END)`, plus the quota expressions only when `with_quota`.
-- [ ] **Step 4:** `uv run pytest tests/test_ledger.py tests/test_server.py tests/test_manager.py -q` → pass.
-- [ ] **Step 5: Commit** `Record OpenCode Go usage as a subscription source in the ledger (ON-024)`.
+- [x] **Step 2:** `uv run pytest tests/test_ledger.py -q` → new tests FAIL.
+- [x] **Step 3:** Implement with `SUM(CASE WHEN dollars_source != 'subscription' THEN dollars END)`, plus the quota expressions only when `with_quota`.
+- [x] **Step 4:** `uv run pytest tests/test_ledger.py tests/test_server.py tests/test_manager.py -q` → pass.
+- [x] **Step 5: Commit** `Record OpenCode Go usage as a subscription source in the ledger (ON-024)`.
 
 ### Task 3: `opencode_config.py` — argv, resolved config, overlay, tool lists, mode check
 
