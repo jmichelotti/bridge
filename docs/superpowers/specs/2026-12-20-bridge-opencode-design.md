@@ -1,6 +1,7 @@
 # Bridge: opencode as a third harness (ON-024)
 
-Date: 2026-12-20. Status: **draft**. The operator accepted the recommendations for D1–D4 on
+Date: 2026-12-20. Status: **approved** by the operator on 2026-12-20, after the round table
+`round-table/2026-12-20-opencode-harness-design/` (O10 fix accepted). History: the operator accepted the recommendations for D1–D4 on
 2026-12-20 and asked that opencode run Agent Blueprints (D5, reworked below after a second
 spike). A round table (gpt-6-astra, medium) reviews this design before final approval; on
 2026-12-20 the operator accepted the coordinator's recommendations on its stage-04 objections
@@ -231,7 +232,9 @@ source; all read-only or in the scratch repo):
   a 15-second limit. **If it fails, times out, or prints something that is not a JSON object,
   the session does not open** and shows that reason (operator ruling, 2026-12-20). Without the
   resolved config Bridge cannot add the ask rules safely, and opening anyway would let
-  `git push` run unasked.
+  `git push` run unasked. On timeout Bridge kills the child and waits for it to exit. Error
+  messages and the session log name the failure (exit code, timeout, "not a JSON object") but
+  never include the resolved config's contents or any environment value.
 - The environment is Bridge's own, plus `OPENCODE_CONFIG_CONTENT`: one JSON object holding
   whatever the rules below allow, namely the D4 ask rules and, for a blueprint session,
   `instructions` and the tool denies. If Bridge's environment already has an
@@ -311,6 +314,16 @@ out later, once a fourth ACP harness exists.
     - **Documented limit (accepted by the operator, 2026-12-20):** listing Read also leaves
       opencode's three MCP resource-reading tools available, because opencode checks them
       against the `read` key. The blueprint editor's opencode hint says so.
+    - An agent entry whose `permission` or `tools` is present but not an object (malformed, or
+      a shape Bridge does not recognise) counts as non-empty, so the launch is refused.
+    - **Mode changes (round-table O10, accepted 2026-12-20).** opencode applies an agent's
+      rules after the top-level ones, so switching mode mid-session could select an agent
+      that restores a denied tool. In a session launched with a blueprint tool list, the
+      adapter's `set_option("mode", value)` checks the target against the resolved config read
+      at open. It refuses, **before** sending `session/set_config_option`, a mode whose agent
+      has a non-empty `permission` or `tools`, a malformed one, or a mode with no agent entry
+      in that config. The refusal is an `error` event naming the mode. The session keeps its
+      current mode and its restrictions. Sessions without a tool list are not checked.
     - When `bash` is denied, no D4 ask object is added.
   - The alternative of a native inline agent (`agent.bridge-<slug>`, selected as the mode) was
     rejected for now, because its prompt **replaces** opencode's base prompt. That changes
@@ -594,8 +607,14 @@ Every other rule stays as it is.
 - **Blueprint tool tests:** an exact list such as Read/Grep/Glob gives the expected denies,
   including `read`-key and MCP-server denies; partial edit group, partial MCP server and
   unmappable names are refused with the named item; also refused when plugins are configured,
-  when `OPENCODE_PERMISSION` is set, or when the mode's agent has non-empty permission or tools
-  (an empty `{}` is allowed).
+  when `OPENCODE_PERMISSION` is set, or when the mode's agent has non-empty or malformed
+  permission or tools (an empty `{}` is allowed).
+- **Mode-change tests (O10):** in a restricted session, switching to a mode whose agent has its
+  own rules, a malformed entry, or no entry is refused with no `session/set_config_option`
+  sent, and the mode stays as it was; switching to `plan` with `permission: {}` goes through;
+  an unrestricted session switches freely.
+- **`debug config` hardening tests:** a timeout kills and reaps the child; error text never
+  contains config or environment values.
 - **The `AcpClient` `env` default** keeps inheriting the environment.
 - `uv run pytest -q` in full at each milestone.
 
