@@ -3,8 +3,8 @@ schema: rt/1
 thread: 2026-12-21-sandbox-ui-testing
 topic: Pressure-test the draft design for agents launching and driving the real Bridge window in a sandbox (ON-025) before the operator approves it
 opened: 2026-12-21
-state: needs-operator
-resolution: null
+state: closed
+resolution: accepted
 coordinator: claude-coordinator
 coordinator_backup: null
 lease_acquired: 2026-12-21T07:02:00-08:00
@@ -76,12 +76,12 @@ objections:
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: sustained in 04
+    disposition: operator-ruled (fix accepted without a further round; distilled)
   - id: codex-a/O2
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: sustained in 04
+    disposition: operator-ruled (fix accepted without a further round; distilled)
   - id: codex-a/O3
     class: safety
     raised_in: 02-review-codex-a.md
@@ -116,16 +116,25 @@ objections:
     class: factual
     raised_in: 04-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: operator-ruled (fix accepted without a further round; distilled)
 round_extensions: []
 escalations:
   - at: "2026-12-21T07:55:00-08:00"
     transition: T8
     reason: challenge stage 04 released with codex-a/O1 (factual) and codex-a/O2 (safety) sustained and codex-a/O9 (factual) newly open
     awaiting: operator ruling
-rulings: []
+rulings:
+  - at: "2026-12-21T08:05:00-08:00"
+    transition: T14 to distilling
+    ruling: operator answered "accept the three fixes and close the thread" - the coordinator's stated fixes for codex-a/O1, codex-a/O2 and codex-a/O9 are accepted without stages 05-06
+  - at: "2026-12-21T08:10:00-08:00"
+    transition: T11 to closed
+    ruling: fixes distilled into the design; spec approval itself remains the operator's separate step
 deferred: []
-distilled_to: []
+distilled_to:
+  - decision: O1-O8 dispositions from 03 and the O1, O2, O9 fixes
+    doc: docs/superpowers/specs/2026-12-21-bridge-sandbox-ui-testing-design.md
+    commit: 1222b6f
 ```
 
 ## Notes
