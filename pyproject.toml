@@ -23,3 +23,10 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["bridge"]
+
+[tool.pytest.ini_options]
+markers = [
+    "e2e: real-window scenarios (fake adapter)",
+    "e2e_acceptance: real-window lifecycle and desktop checks",
+]
+addopts = "-m 'not e2e and not e2e_acceptance'"

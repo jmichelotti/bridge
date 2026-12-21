@@ -269,7 +269,7 @@ def test_non_event_frames_ignored(): ...                # "reply", "sessions", "
   - `pyproject.toml`: `[tool.pytest.ini_options] markers = ["e2e: real-window scenarios (fake adapter)", "e2e_acceptance: real-window lifecycle and desktop checks"]`, `addopts = "-m 'not e2e and not e2e_acceptance'"`.
   - `tests/e2e/conftest.py`: skip (with reason) unless `sys.platform == "win32"` and the WebView2 runtime is installed (EdgeUpdate client key `{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}` under HKLM WOW6432Node or HKCU); fixture `run` = a module-scoped event loop's `run_until_complete`.
 
-- [ ] **Step 1: Write the failing unit tests** (`tests/test_testkit_sandbox.py`)
+- [x] **Step 1: Write the failing unit tests** (`tests/test_testkit_sandbox.py`)
 
 ```python
 def test_build_env_strips_inherited_webview2_and_data_dir(tmp_path):
@@ -287,7 +287,7 @@ def test_launch_spawn_failure_raises_and_keeps_root(tmp_path, monkeypatch): ...
     # monkeypatch JobProcess.spawn to raise JobError → Sandbox.launch raises SandboxError; scratch root kept
 ```
 
-- [ ] **Step 2: Write the failing acceptance tests** (`tests/e2e/test_acceptance_lifecycle.py`, `@pytest.mark.e2e_acceptance`)
+- [x] **Step 2: Write the failing acceptance tests** (`tests/e2e/test_acceptance_lifecycle.py`, `@pytest.mark.e2e_acceptance`)
 
 ```python
 def test_launch_ready_on_empty_sandbox_and_close_leaves_nothing(run): ...
@@ -303,25 +303,25 @@ def test_driver_hard_kill_closes_window_and_children(): ... # separate python pr
 def test_restart_reconnects_on_same_data(run): ...       # restart(); boot.ok True again; new port file under the same paths.data; old pids gone
 ```
 
-- [ ] **Step 3: Run to verify they fail**
+- [x] **Step 3: Run to verify they fail**
 
 Run: `uv run pytest tests/test_testkit_sandbox.py -q` and `uv run pytest -m e2e_acceptance tests/e2e/test_acceptance_lifecycle.py -q`
 Expected: FAIL (module missing).
 
-- [ ] **Step 4: Implement `bridge/testkit/sandbox.py`**
+- [x] **Step 4: Implement `bridge/testkit/sandbox.py`**
 
 Launch order (cleanup owned from the first line): `make_scratch` → `assert_not_real_data` → `JobProcess.spawn([sys.executable, "-m", "bridge.app", "--data-dir", data, *(["--fake"] if fake), *(["--offscreen"] if offscreen)], env=build_env(...), cwd=root)` → wait for `data\webview\EBWebView\DevToolsActivePort` → check the listener's pid (`GetExtendedTcpTable` via `ctypes`, or `netstat -ano` parsing) is in `job.pids()` → `/json` page target whose URL starts with `http://127.0.0.1:` and contains `/?token=` → `CdpConnection` → `Network.enable`, `Runtime.enable`, `Log.enable`, `Page.enable` → feed `Network.webSocketFrameReceived` payloads into `WireLog`; collect `Runtime.exceptionThrown`, `Runtime.consoleAPICalled` of type `error`, and `Log.entryAdded` of level `error` into `errors()` → `Page.addScriptToEvaluateOnNewDocument(init_script)` when given → `Page.reload` → wait `document.readyState == "complete"` and `window.__bridge?.boot` → `BootError(error)` if `ok` is false → install desktop stubs (Task 7 defines them; until then none). Any exception or cancellation from `make_scratch` on: capture artefacts (`screen.png`, `text.txt`, `errors.json`, `frames.json` tail, Bridge's newest `data\logs\*.log` path) with a 5 s overall deadline, then `close()`, keep the root, and raise with the paths in the message. `close()`: `job.post_close()`, `wait_exit(15)`, `job.terminate()` if needed, assert `job.pids() == []` (raise `SandboxError` naming survivors), delete the root unless `keep` or failed. `restart()`: close the process only, delete the stale port file, spawn again on the same paths, reconnect, re-run readiness; on failure clean up as above.
 
-- [ ] **Step 5: Run**
+- [x] **Step 5: Run**
 
 Run: `uv run pytest tests/test_testkit_sandbox.py -q` and `uv run pytest -m e2e_acceptance tests/e2e/test_acceptance_lifecycle.py -q`
 Expected: PASS.
 
-- [ ] **Step 6: Debugging-switch acceptance (scratch check, not a committed test)**
+- [x] **Step 6: Debugging-switch acceptance (scratch check, not a committed test)**
 
 With `--fake` there is no harness child to inspect, so check the Bridge process itself: after `Sandbox.launch`, a throwaway script reads the Bridge process's environment block (`NtQueryInformationProcess` → PEB → `ReadProcessMemory`) and confirms `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` no longer contains `--remote-debugging-port`, while the port still answers `/json/version`. Record the result in Task 11's acceptance record.
 
-- [ ] **Step 7: Commit** `"Add testkit sandbox lifecycle with acceptance checks (ON-025)"`.
+- [x] **Step 7: Commit** `"Add testkit sandbox lifecycle with acceptance checks (ON-025)"`.
 
 ### Task 7: Sandbox actions, turns and desktop stubs
 

@@ -1,0 +1,128 @@
+"""Unit tests for the sandbox driver's pure parts (ON-025): no window starts."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import tempfile
+import time
+from pathlib import Path
+
+import pytest
+
+from bridge import paths as bridge_paths
+from bridge.testkit import sandbox as sb
+from bridge.testkit.sandbox import (
+    BootError,
+    Sandbox,
+    SandboxError,
+    assert_not_real_data,
+    build_env,
+    make_scratch,
+)
+from bridge.testkit.winjob import JobError, JobProcess
+
+
+def test_build_env_strips_inherited_webview2_and_data_dir(tmp_path):
+    parent = {"PATH": "x", "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--remote-debugging-port=9222",
+              "WEBVIEW2_USER_DATA_FOLDER": "C:/elsewhere", "BRIDGE_DATA_DIR": "C:/real"}
+    env = build_env(parent, claude_empty=tmp_path)
+    assert env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] == "--remote-debugging-port=0"
+    assert "WEBVIEW2_USER_DATA_FOLDER" not in env and "BRIDGE_DATA_DIR" not in env
+    assert env["BRIDGE_CLAUDE_CONFIG_DIR"] == str(tmp_path) and env["PATH"] == "x"
+
+
+def test_build_env_ignores_key_case_and_leaves_parent_alone(tmp_path):
+    parent = {"Path": "x", "webview2_browser_executable_folder": "C:/x",
+              "Bridge_Data_Dir": "C:/real", "BRIDGE_CLAUDE_CONFIG_DIR": "C:/mine"}
+    before = dict(parent)
+    env = build_env(parent, claude_empty=None)
+    assert parent == before
+    assert {k.upper() for k in env} == {
+        "PATH", "BRIDGE_CLAUDE_CONFIG_DIR", "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
+    }
+    assert env["BRIDGE_CLAUDE_CONFIG_DIR"] == "C:/mine"
+
+
+def test_make_scratch_writes_settings_with_spaces_and_unicode(tmp_path):
+    base = tmp_path / "a b é"
+    p = make_scratch([Path("work") / "sub", Path("extra")], base=base)
+    assert p.root.parent == base and p.root.name.startswith("bridge-sandbox-")
+    for d in (p.data, p.work, p.claude_empty):
+        assert d.is_dir() and d.parent == p.root
+    assert (p.root / "work" / "sub").is_dir() and (p.root / "extra").is_dir()
+    raw = json.loads((p.data / "settings.json").read_text(encoding="utf-8"))
+    wanted = [str(p.work), str(p.root / "work" / "sub"), str(p.root / "extra")]
+    assert [f["path"] for f in raw["saved_folders"]] == wanted
+    # Bridge itself reads the file back the same way.
+    loaded = bridge_paths.load_settings(p.data)
+    assert [f["path"] for f in loaded["saved_folders"]] == wanted
+
+
+def test_make_scratch_refuses_outside_folder(tmp_path):
+    base = tmp_path / "b"
+    outside = tmp_path / "elsewhere"
+    with pytest.raises(SandboxError, match="outside"):
+        make_scratch([outside], base=base)
+    with pytest.raises(SandboxError, match="outside"):
+        make_scratch([Path("..") / "escape"], base=base)
+    assert not list(base.glob("bridge-sandbox-*"))
+    p = make_scratch([outside], allow_outside=True, base=base)
+    raw = json.loads((p.data / "settings.json").read_text(encoding="utf-8"))
+    assert [f["path"] for f in raw["saved_folders"]] == [str(p.work), str(outside)]
+
+
+def test_assert_not_real_data_refuses_default(monkeypatch, tmp_path):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setenv("BRIDGE_DATA_DIR", str(tmp_path / "override"))
+    real = tmp_path / "local" / "Bridge"
+    for candidate in (real, tmp_path / "local" / "x" / ".." / "Bridge",
+                      Path(str(real).upper()), real / "sub"):
+        with pytest.raises(SandboxError, match="real"):
+            assert_not_real_data(candidate)
+    assert_not_real_data(tmp_path / "override")
+    assert_not_real_data(tmp_path / "local" / "Bridge2")
+    monkeypatch.delenv("BRIDGE_DATA_DIR")
+    with pytest.raises(SandboxError):
+        assert_not_real_data(bridge_paths.data_dir())
+
+
+def test_launch_spawn_failure_raises_and_keeps_root(tmp_path, monkeypatch):
+    def boom(*_a, **_k):
+        raise JobError(5, "CreateProcessW failed: denied")
+
+    monkeypatch.setattr(JobProcess, "spawn", staticmethod(boom))
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+
+    async def scenario():
+        async with Sandbox.launch():
+            pytest.fail("launch should not succeed")
+
+    with pytest.raises(SandboxError) as ei:
+        asyncio.run(scenario())
+    assert isinstance(ei.value, BootError)
+    assert "spawn" in str(ei.value) and "denied" in str(ei.value)
+    roots = list(tmp_path.glob("bridge-sandbox-*"))
+    assert len(roots) == 1 and (roots[0] / "data" / "settings.json").is_file()
+    assert str(roots[0]) in str(ei.value)
+
+
+class _HangingCdp:
+    overflowed = False
+
+    async def call(self, method, params=None, *, timeout=10.0):
+        await asyncio.sleep(3600)
+
+
+def test_artefact_capture_has_a_deadline(tmp_path, monkeypatch):
+    monkeypatch.setattr(sb, "_ARTEFACT_DEADLINE", 0.3)
+    paths = make_scratch(base=tmp_path)
+    app = Sandbox(paths)
+    app.cdp = _HangingCdp()
+
+    started = time.monotonic()
+    found = asyncio.run(app._capture_artefacts())
+    assert time.monotonic() - started < 2.0
+    assert found["errors"].is_file() and found["frames"].is_file()
+    assert json.loads(found["frames"].read_text(encoding="utf-8")) == []
+    assert "screen" not in found
