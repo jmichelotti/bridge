@@ -26,6 +26,33 @@ from bridge.paths import load_settings
 from bridge.session import Refused, Session, derive_session_timestamps
 
 
+def _merge_effort_choices_by_model(
+    cached: list[dict[str, Any]] | None, options: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Keep cached per-model effort choices the new options lack (opencode only).
+
+    A live opencode session reports efforts only for the models it has seen, so
+    replacing the cache outright would drop the probe's entries for every other
+    model. The new map's entries win.
+    """
+    old_effort = next(
+        (o for o in cached or [] if isinstance(o, dict) and o.get("name") == "effort"), None
+    )
+    old_map = old_effort.get("choices_by_model") if old_effort else None
+    if not isinstance(old_map, dict) or not old_map:
+        return options
+    merged_options: list[dict[str, Any]] = []
+    for opt in options:
+        if isinstance(opt, dict) and opt.get("name") == "effort":
+            new_map = opt.get("choices_by_model")
+            merged = copy.deepcopy(old_map)
+            if isinstance(new_map, dict):
+                merged.update(copy.deepcopy(new_map))
+            opt = {**opt, "choices_by_model": merged}
+        merged_options.append(opt)
+    return merged_options
+
+
 class Manager:
     def __init__(
         self,
@@ -77,6 +104,8 @@ class Manager:
         )
 
     def _record_options(self, harness: str, options: list[dict[str, Any]]) -> None:
+        if harness == "opencode":
+            options = _merge_effort_choices_by_model(self._options_cache.get(harness), options)
         self._options_cache[harness] = list(options)
         self._save_options_cache()
 

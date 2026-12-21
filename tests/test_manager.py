@@ -350,3 +350,62 @@ def test_probe_uses_probe_options_hook(tmp_path):
         assert seen_dirs == [tmp_path / "app" / "probe"]
 
     asyncio.run(run())
+
+
+def _effort_options(model: str, by_model: dict[str, list[str]]) -> list[dict]:
+    return [
+        {"name": "model", "label": "Model", "value": model, "choices": [{"value": m, "label": m} for m in by_model]},
+        {
+            "name": "effort",
+            "label": "Effort",
+            "value": "low",
+            "choices": [{"value": e, "label": e} for e in by_model.get(model, [])],
+            "choices_by_model": {m: [{"value": e, "label": e} for e in efforts] for m, efforts in by_model.items()},
+        },
+    ]
+
+
+def _options_cache_run(tmp_path: Path, harness: str) -> list[dict]:
+    probe_map = {"m-a": ["low", "medium", "high"], "m-b": ["low", "high"], "m-c": ["minimal"]}
+    live = _effort_options("m-b", {"m-b": ["low", "medium", "high", "max"]})
+
+    class OptionsAdapter(FakeAdapter):
+        async def probe_options(self, folder):
+            return _effort_options("m-a", probe_map)
+
+        async def open(self, folder, options, resume_id, emit):
+            sess = await super().open(folder, options, resume_id, emit)
+            await emit(Event("options", {"options": live}))
+            return sess
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, OptionsAdapter(name=harness))
+        await mgr.probe(harness)
+        effort = next(o for o in mgr.cached_options(harness) if o["name"] == "effort")
+        assert set(effort["choices_by_model"]) == {"m-a", "m-b", "m-c"}
+        await mgr.create(repo, harness, {})
+        await _wait_for(lambda: mgr.cached_options(harness)[0]["value"] == "m-b")
+        cached = mgr.cached_options(harness)
+        await mgr.stop_all()
+        return cached
+
+    return asyncio.run(run())
+
+
+def test_opencode_session_options_merge_per_model_efforts_into_cache(tmp_path):
+    cached = _options_cache_run(tmp_path, "opencode")
+    effort = next(o for o in cached if o["name"] == "effort")
+    by_model = {m: [c["value"] for c in cs] for m, cs in effort["choices_by_model"].items()}
+    assert by_model == {
+        "m-a": ["low", "medium", "high"],
+        "m-b": ["low", "medium", "high", "max"],
+        "m-c": ["minimal"],
+    }
+    assert [c["value"] for c in effort["choices"]] == ["low", "medium", "high", "max"]
+
+
+def test_non_opencode_session_options_replace_cache(tmp_path):
+    cached = _options_cache_run(tmp_path, "fake2")
+    assert cached == _effort_options("m-b", {"m-b": ["low", "medium", "high", "max"]})
