@@ -21,6 +21,7 @@ from bridge.adapters.opencode_config import (
     ConfigError,
     build_launch_config,
     debug_config_argv,
+    mode_refusal,
     read_resolved_config,
     write_instructions_file,
 )
@@ -78,12 +79,17 @@ class OpencodeAdapterSession:
         state: OpencodeMapState,
         tracker: CostTracker,
         folder: Path,
+        resolved: dict[str, Any] | None = None,
+        restricted: bool = False,
     ) -> None:
         self._client = client
         self._emit = emit
         self._state = state
         self._tracker = tracker
         self._folder = folder
+        # The resolved config read at open, kept for the mode guard (round-table O10).
+        self._resolved: dict[str, Any] = resolved if resolved is not None else {}
+        self._restricted = restricted
         self.harness_session_id: str = ""
         self.agent_info: dict[str, Any] = {}
 
@@ -364,6 +370,15 @@ class OpencodeAdapterSession:
         self._check_alive()
         if name not in _OPTION_APPLY_ORDER:
             raise AdapterError(f"Unknown opencode option: {name!r}")
+        if name == "mode" and self._restricted:
+            # opencode applies an agent's rules after the top-level ones, so another agent
+            # could restore a tool the blueprint denied. Refuse before anything is sent.
+            reason = mode_refusal(self._resolved, value)
+            if reason is not None:
+                await self._emit_locked(
+                    Event("error", {"message": reason}, turn_id=self._current_turn_id)
+                )
+                raise AdapterError(reason)
 
         async def _on_set_reply(res: dict[str, Any]) -> None:
             opts = self._record_options(res)
@@ -417,7 +432,9 @@ class OpencodeAdapter:
             return await self._config_reader(folder, env)
         return await read_resolved_config(debug_config_argv(self._argv[0]), folder, env)
 
-    async def _launch_env(self, folder: Path, options: dict[str, str]) -> dict[str, str]:
+    async def _launch_env(
+        self, folder: Path, options: dict[str, str]
+    ) -> tuple[dict[str, str], dict[str, Any], bool]:
         env = dict(os.environ)
         try:
             resolved = await self._read_config(folder, dict(env))
@@ -445,7 +462,7 @@ class OpencodeAdapter:
         for note in launch.notes:
             _log_note(folder, note)
         env["OPENCODE_CONFIG_CONTENT"] = json.dumps(launch.content, separators=(",", ":"))
-        return env
+        return env, resolved, launch.restricted
 
     async def open(
         self,
@@ -455,7 +472,7 @@ class OpencodeAdapter:
         emit: Emit,
     ) -> OpencodeAdapterSession:
         folder = Path(folder)
-        env = await self._launch_env(folder, options)
+        env, resolved, restricted = await self._launch_env(folder, options)
 
         state = OpencodeMapState()
         tracker = CostTracker(baseline=0.0 if resume_id is None else None)
@@ -478,7 +495,13 @@ class OpencodeAdapter:
             self._argv, folder, _dispatch_notify, _dispatch_request, _dispatch_malformed, env=env
         )
         session = OpencodeAdapterSession(
-            client=client, emit=emit, state=state, tracker=tracker, folder=folder
+            client=client,
+            emit=emit,
+            state=state,
+            tracker=tracker,
+            folder=folder,
+            resolved=resolved,
+            restricted=restricted,
         )
         session_holder.append(session)
         client.on_exit = session._on_exit
@@ -570,3 +593,48 @@ class OpencodeAdapter:
             raise AdapterError(str(exc)) from exc
 
         return session
+
+    async def probe_options(self, folder: Path) -> list[dict[str, Any]]:
+        """Picker options for a folder with per-model effort choices (spec: the probe).
+
+        Opens a throwaway session, keeps the values session/new reported, then cycles the
+        model locally (no model calls) to learn each model's effort choices.
+        """
+
+        async def _discard(event: Event) -> None:
+            return None
+
+        session = await self.open(Path(folder), {}, None, _discard)
+        try:
+            options = [dict(o) for o in session._state.latest_options]
+            model_opt = next((o for o in options if o["name"] == "model"), None)
+            effort_opt = next((o for o in options if o["name"] == "effort"), None)
+            if model_opt is None or effort_opt is None:
+                return options
+            by_model: dict[str, list[dict[str, str]]] = {}
+            for choice in model_opt["choices"]:
+                model = choice["value"]
+                try:
+                    res = await session._client.call(
+                        "session/set_config_option",
+                        {
+                            "sessionId": session.harness_session_id,
+                            "configId": "model",
+                            "value": model,
+                        },
+                    )
+                except AcpError as exc:
+                    raise AdapterError(f"opencode refused model {model!r}: {exc}") from exc
+                cycled = next(
+                    (
+                        o for o in options_from_config_options(res.get("configOptions") or [])
+                        if o["name"] == "effort"
+                    ),
+                    None,
+                )
+                if cycled is not None:
+                    by_model[model] = cycled["choices"]
+            effort_opt["choices_by_model"] = by_model
+            return options
+        finally:
+            await session.close()

@@ -1034,3 +1034,183 @@ def test_set_option_midsession_and_unknown_name(tmp_path: Path) -> None:
         assert sets == [{"sessionId": "ses_new", "configId": "model", "value": "zen/other-model"}]
 
     asyncio.run(run())
+
+
+# ---------------------------------------------------------------------------
+# Mode guard (round-table O10) and probe_options
+
+
+_MODE_STUB = """
+for msg in messages():
+    common(msg)
+"""
+
+_RESTRICTED_TOOLS = "Read, Grep, Glob"
+
+
+def _guard_reader(agents: dict[str, Any]) -> Any:
+    async def reader(folder: Path, env: Any) -> dict[str, Any]:
+        resolved = json.loads(json.dumps(RESOLVED))
+        resolved["agent"].update(agents)
+        return resolved
+
+    return reader
+
+
+async def _open_with_mode_agents(
+    tmp_path: Path, log: Path, agents: dict[str, Any], tools: str | None
+) -> tuple[Any, _Recorder]:
+    rec = _Recorder()
+    adapter = OpencodeAdapter(_oc_stub(log, _MODE_STUB), config_reader=_guard_reader(agents))
+    options = {"tools": tools} if tools is not None else {}
+    return await adapter.open(tmp_path, options, None, rec.emit), rec
+
+
+def _mode_calls(log: Path) -> list[dict[str, Any]]:
+    return [
+        c["params"] for c in _calls(log, "session/set_config_option")
+        if c["params"]["configId"] == "mode"
+    ]
+
+
+def test_restricted_mode_change_refused_without_call(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+
+    async def run() -> None:
+        sess, rec = await _open_with_mode_agents(
+            tmp_path, log, {"custom": {"permission": {"edit": "allow"}}}, _RESTRICTED_TOOLS
+        )
+        try:
+            with pytest.raises(AdapterError, match="custom"):
+                await sess.set_option("mode", "custom")
+            err = next(e for e in rec.events if e.kind == "error")
+            assert "custom" in err.data["message"]
+            assert _mode_calls(log) == []
+            assert sess._option_value("mode") == "build"
+        finally:
+            await sess.close()
+
+    asyncio.run(run())
+
+
+def test_restricted_mode_change_to_plan_allowed(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+
+    async def run() -> None:
+        sess, rec = await _open_with_mode_agents(tmp_path, log, {}, _RESTRICTED_TOOLS)
+        try:
+            await sess.set_option("mode", "plan")
+            assert [c["value"] for c in _mode_calls(log)] == ["plan"]
+            assert sess._option_value("mode") == "plan"
+            assert not [e for e in rec.events if e.kind == "error"]
+        finally:
+            await sess.close()
+
+    asyncio.run(run())
+
+
+def test_restricted_mode_change_unknown_or_malformed_refused(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+    agents = {"bad": {"permission": "allow"}, "oldtools": {"tools": {"bash": True}}}
+
+    async def run() -> None:
+        sess, rec = await _open_with_mode_agents(tmp_path, log, agents, _RESTRICTED_TOOLS)
+        try:
+            for mode in ("ghost", "bad", "oldtools"):
+                with pytest.raises(AdapterError, match=mode):
+                    await sess.set_option("mode", mode)
+            assert _mode_calls(log) == []
+            assert len([e for e in rec.events if e.kind == "error"]) == 3
+            assert sess._option_value("mode") == "build"
+        finally:
+            await sess.close()
+
+    asyncio.run(run())
+
+
+def test_unrestricted_mode_change_not_checked(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+
+    async def run() -> None:
+        sess, rec = await _open_with_mode_agents(
+            tmp_path, log, {"custom": {"permission": {"edit": "allow"}}}, None
+        )
+        try:
+            await sess.set_option("mode", "custom")
+            assert [c["value"] for c in _mode_calls(log)] == ["custom"]
+            assert not [e for e in rec.events if e.kind == "error"]
+        finally:
+            await sess.close()
+
+    asyncio.run(run())
+
+
+def test_live_config_option_update_re_emits_options(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+    stub = _oc_stub(log, """
+    for msg in messages():
+        if common(msg):
+            continue
+        if msg.get("method") == "session/prompt":
+            CONFIG_OPTS[0]["currentValue"] = "zen/other-model"
+            update({"sessionUpdate": "config_option_update", "configOptions": CONFIG_OPTS})
+            reply(msg, {"stopReason": "end_turn"})
+    """)
+
+    async def run() -> None:
+        rec = _Recorder()
+        adapter = OpencodeAdapter(stub, config_reader=_reader)
+        sess = await adapter.open(tmp_path, {}, None, rec.emit)
+        try:
+            before = len([e for e in rec.events if e.kind == "options"])
+            await sess.send([{"type": "text", "text": "hi"}], "t1")
+            await rec.wait_for(_turn_done("t1"))
+            later = [e for e in rec.events if e.kind == "options"][before:]
+            assert later
+            assert {o["name"]: o["value"] for o in later[-1].data["options"]}["model"] == "zen/other-model"
+        finally:
+            await sess.close()
+
+    asyncio.run(run())
+
+
+_PROBE_STUB = """
+EFFORTS = {
+    "opencode-go/deepseek-v4.1-flash": ["low", "high", "default"],
+    "opencode-go/glm-5.3-flash": ["default"],
+    "zen/other-model": ["low", "medium", "high", "max", "default"],
+}
+for msg in messages():
+    if msg.get("method") == "session/set_config_option":
+        cid, val = msg["params"]["configId"], msg["params"]["value"]
+        for opt in CONFIG_OPTS:
+            if opt["id"] == cid:
+                opt["currentValue"] = val
+            if cid == "model" and opt["id"] == "effort":
+                opt["options"] = [{"value": v, "name": v} for v in EFFORTS[val]]
+                opt["currentValue"] = "default"
+        reply(msg, {"configOptions": CONFIG_OPTS})
+        continue
+    common(msg)
+"""
+
+
+def test_probe_options_keeps_initial_values(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+    adapter = OpencodeAdapter(_oc_stub(log, _PROBE_STUB), config_reader=_reader)
+
+    opts = asyncio.run(adapter.probe_options(tmp_path))
+
+    by_name = {o["name"]: o for o in opts}
+    assert by_name["model"]["value"] == GO_MODEL
+    assert by_name["effort"]["value"] == "default"
+    assert by_name["mode"]["value"] == "build"
+    by_model = by_name["effort"]["choices_by_model"]
+    assert set(by_model) == {GO_MODEL, "opencode-go/glm-5.3-flash", "zen/other-model"}
+    assert [c["value"] for c in by_model["zen/other-model"]] == [
+        "low", "medium", "high", "max", "default"
+    ]
+    assert [c["value"] for c in by_model["opencode-go/glm-5.3-flash"]] == ["default"]
+    cycled = [c["params"]["value"] for c in _calls(log, "session/set_config_option")]
+    assert cycled == [GO_MODEL, "opencode-go/glm-5.3-flash", "zen/other-model"]
+    assert _log(log)[-1] == {"eof": True}

@@ -327,14 +327,14 @@ Permissions:
   - opens a throwaway session (no options), records the `session/new` option values, then calls `set_config_option model=<m>` for each model choice and collects that reply's effort choices;
   - returns the options with the **pre-cycling** `value`s and `effort.choices_by_model = {model: choices}`, then closes.
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - `test_restricted_mode_change_refused_without_call`: launch config restricted; resolved has agent `custom` with `permission: {"edit": "allow"}`. `set_option("mode", "custom")` raises, the stub saw no `set_config_option`, and the session mode is unchanged.
   - `test_restricted_mode_change_to_plan_allowed`: `plan` has `permission: {}`.
   - `test_restricted_mode_change_unknown_or_malformed_refused`.
   - `test_unrestricted_mode_change_not_checked`.
   - `test_probe_options_keeps_initial_values`: the stub has three models with different effort lists. The result's `model.value` is the `session/new` value, `effort.value` is unchanged, and `choices_by_model` has all three.
-- [ ] **Step 2:** run → FAIL. **Step 3:** implement. **Step 4:** `uv run pytest tests/test_opencode_adapter.py -q` → pass.
-- [ ] **Step 5: Commit** `Guard opencode mode changes in restricted blueprint sessions; add probe (ON-024)`.
+- [x] **Step 2:** run → FAIL. **Step 3:** implement. **Step 4:** `uv run pytest tests/test_opencode_adapter.py -q` → pass.
+- [x] **Step 5: Commit** `Guard opencode mode changes in restricted blueprint sessions; add probe (ON-024)`.
 
 ### Task 7: Registration, probe hook, server opt-in, isolation tests
 
