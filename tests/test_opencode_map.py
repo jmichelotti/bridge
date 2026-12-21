@@ -128,15 +128,17 @@ def test_flush_held_at_turn_end() -> None:
 
 
 def test_interleaved_tool_calls_keep_inputs_apart() -> None:
+    # A holds a real input and its first update carries none, so its start must fall back
+    # to A's own held input while B (held empty) starts with its update's input.
     events, _ = _run([
-        _tc("A"), _tc("B", title="grep", kind="search"),
+        _tc("A", raw={"filePath": "held-a.txt"}), _tc("B", title="grep", kind="search"),
         _tu("B", "in_progress", title="grep", kind="search", raw={"pattern": "b"}),
-        _tu("A", "in_progress", raw={"filePath": "a.txt"}),
+        _tu("A", "in_progress"),
         _tu("A", "completed"), _tu("B", "completed", title="grep", kind="search"),
     ])
     starts = {e.data["tool_id"]: e.data for e in events if e.kind == "tool_started"}
     assert set(starts) == {"A", "B"}
-    assert starts["A"]["input"] == {"filePath": "a.txt"}
+    assert starts["A"]["input"] == {"filePath": "held-a.txt"}
     assert starts["A"]["name"] == "read"
     assert starts["B"]["input"] == {"pattern": "b"}
     assert starts["B"]["name"] == "grep"
