@@ -164,14 +164,36 @@ which are read-only):
 - opencode's resolved defaults deny `question`, `plan_enter` and `plan_exit`, and ask before
   reading `*.env` / `*.env.*`. That explains why no question or plan tool appeared over ACP.
 
+**Follow-up checks during the round table** (`wire-13`, `-14`, `-14b`; opencode's embedded
+source; all read-only or in the scratch repo):
+- **Outside-folder deletes** (`wire-13`, all answered Reject): `rm ../x` sent a request (opencode
+  parses the bash command's paths). **`powershell -NoProfile -Command "Remove-Item ../x"` and
+  `cmd /c del ..\x` ran with no request.** Neither deleted its target, but only because the
+  probe prompts carried a stray trailing `.`, which made `Remove-Item` fail and made `del` ask
+  "Are you sure (Y/N)?" about the scratch repo itself. opencode does not see paths inside
+  wrapped interpreters.
+- **Removing tools** (`wire-14` against the control `wire-14b`): a top-level `permission`
+  with `"searx_*": "deny"` removed the MCP tool `searx_search`. `edit` removed `edit` and
+  `write`; `webfetch`, `websearch` and `task` removed those tools. Denying
+  `list_mcp_resources`, `list_mcp_resource_templates` and `read_mcp_resource` by name did
+  **not** remove them. opencode's source shows why: it checks `edit`, `write` and
+  `apply_patch` against the `edit` key, and the three MCP resource tools against the `read`
+  key. A tool is removed only when the **last** matching rule for its key is a `*`-pattern
+  deny. Rules are evaluated **last-match-wins** (`findLast`).
+- `opencode debug config` (read-only) prints the fully resolved config for a folder in about
+  0.9 s. On this machine it shows no `permission` block, one MCP server (`searx`), and a
+  `plugin` list.
+
 ## Design
 
 ### Isolation: what a claude + agy machine sees
 
-- `resolve_adapters(fake, which)` registers `"opencode"` only when `which("opencode")` returns
-  a path. When it does not, nothing is added to `adapters` **or** to `unavailable`. Claude and
-  agy keep today's "unavailable" behaviour. The existing `resolve_adapters` tests keep passing
-  as they are, because `paths.get("opencode")` is `None`.
+- `resolve_adapters(fake, which, data_dir=None)` registers `"opencode"` only when
+  `which("opencode")` returns a path. When it does not, nothing is added to `adapters` **or**
+  to `unavailable`. Claude and agy keep today's "unavailable" behaviour. The new keyword
+  `data_dir` (passed by `main`, and needed only for blueprint instructions) defaults to `None`,
+  so existing callers and the existing `resolve_adapters` tests are unchanged
+  (`paths.get("opencode")` is `None`).
 - Everything above the adapters already works from `manager.adapters` and the `harnesses` op.
   Where opencode needs special handling, it is keyed on `"opencode"` being registered (server)
   or on `store.harnesses.opencode` existing (GUI). No new code path runs for a harness that is
@@ -179,9 +201,17 @@ which are read-only):
 - `usage_summary.month_by_harness` gains an `"opencode"` key only when the opencode adapter is
   registered. On the work machine the reply is identical to today's.
 - `--fake` mode is unchanged.
-- One manual check (plan, final milestone): launch Bridge with `opencode` off PATH and confirm
-  that no "opencode" text appears in the window, the harness pickers, the statusline, the usage
-  page or the startup log.
+- **Server replies stay byte-identical without opencode.** The new ledger fields are opt-in
+  (see "Usage ledger"), so the `harnesses`, `list`, `usage`, `usage_summary` and session
+  summary replies on a machine without opencode match today's exactly. Tests compare **whole
+  replies** against today's code path, not just the absence of the word "opencode".
+- **Retained data.** "Hidden entirely" describes a machine where opencode has never run (the
+  work machine). On a machine where opencode was used and then taken off PATH, its past
+  sessions stay listed, and resuming one is refused with the existing "Harness 'opencode' is
+  not available" message. Its ledger rows stay in the usage tables as history.
+- One manual check (plan, final milestone): launch Bridge with `opencode` off PATH and a fresh
+  `BRIDGE_DATA_DIR`, as on the work machine, and confirm that no "opencode" text appears in the
+  window, the harness pickers, the statusline, the usage page or the startup log.
 
 ### Launching opencode
 
@@ -191,13 +221,22 @@ which are read-only):
   `proc.kill()` reaches opencode itself, not a `cmd.exe` in front of it. The job object still
   catches everything when Bridge exits.
 - The working directory is the session folder (as for agy). `--cwd` is not passed.
+- **Resolved config first.** Before launching, the adapter runs `opencode debug config`
+  (read-only, about 0.9 s) with the session folder as its working directory and Bridge's
+  environment. This reads the config opencode will actually use: global, `OPENCODE_CONFIG`,
+  project, `.opencode/` folders, any inherited `OPENCODE_CONFIG_CONTENT`, and
+  `OPENCODE_PERMISSION`. Bridge never re-implements opencode's config search. If the command
+  fails or prints something that is not JSON, the session still opens, but with no ask rules
+  added ("Approvals" explains why that is safe). A blueprint session with instructions or tools
+  fails to open instead, with the reason shown.
 - The environment is Bridge's own, plus `OPENCODE_CONFIG_CONTENT`: one JSON object holding
-  the D4 ask rules, and, for a blueprint session, `instructions` and the tool denies. Any
-  `OPENCODE_CONFIG_CONTENT` already in Bridge's environment is not merged; the adapter
-  replaces it, and records that it did. That needs **one change to `bridge/adapters/acp.py`**:
-  an optional `env` keyword on `AcpClient`, defaulting to `None` ("inherit", exactly today's
-  behaviour). agy passes nothing. This is the only edit to shared ACP code, and a test pins the
-  default.
+  whatever the rules below allow, namely the D4 ask rules and, for a blueprint session,
+  `instructions` and the tool denies. If Bridge's environment already has an
+  `OPENCODE_CONFIG_CONTENT`, Bridge merges into it and never replaces a key it already sets. If
+  that value is not a JSON object, the session fails to open with that reason, rather than
+  dropping it. That needs **one change to `bridge/adapters/acp.py`**: an optional `env` keyword
+  on `AcpClient`, defaulting to `None` ("inherit", exactly today's behaviour). agy passes
+  nothing. This is the only edit to shared ACP code, and a test pins the default.
 
 ### The adapter
 
@@ -218,8 +257,10 @@ out later, once a fourth ACP harness exists.
   `options` holds them (in that order: model first, because the effort choices depend on it).
   Then emit `options` and `commands`. Option names are Bridge's own (`model`, `effort`,
   `mode`), and the opencode ids are the same words.
-- **Open (resume):** `session/resume` (no replay). If opencode refuses it, fall back to
-  `session/load` with `replayed: true` on everything that arrives before the reply, which the
+- **Open (resume):** `session/resume` (no replay). Bridge falls back to `session/load` **only**
+  when `initialize` does not list `sessionCapabilities.resume`, or `session/resume` fails with
+  JSON-RPC `-32601` (method not found). Any other error (a missing session, auth, transport)
+  is shown as the open's error. The fallback is `session/load`, with `replayed: true` on everything that arrives before the reply, which the
   Session drops as it does for agy. Then re-apply `model`, `effort` and `mode` as above. They
   survived in the spike anyway, but re-applying makes Bridge's recorded choice the truth.
 - **Blueprint instructions and tools** (`append_system_prompt`, `tools`), delivered at
@@ -233,30 +274,49 @@ out later, once a fourth ACP harness exists.
     constructor argument, and tests use a temp folder.
   - On resume the file is written again and passed again: opencode does not keep inline config
     between processes, so instructions are never duplicated (unlike agy's `_meta`).
-  - Tools: a blueprint's list uses Claude tool names. Bridge maps them to opencode permission
-    keys (Read→`read`; Edit, Write, MultiEdit, NotebookEdit→`edit`; Bash→`bash`;
-    Glob→`glob`; Grep→`grep`; WebFetch→`webfetch`; WebSearch→`websearch`; Task, Agent→`task`;
-    TodoWrite→`todowrite`; Skill→`skill`). Every key in that table that the list does not
-    reach is set to `deny`, which removes the tool. A name with no mapping (an MCP tool, say)
-    is ignored and listed in a note in the session log. When `bash` is denied, the D4 ask
-    object is left out, because `"deny"` covers it.
+  - **Tools.** opencode removes tools per permission **key**, which is coarser than Claude's
+    per-tool lists. A blueprint's list (Claude tool names) is therefore treated as an allowlist
+    over opencode's keys, and is **refused at open when it cannot be represented exactly**.
+    It is never silently broadened.
+    - The keys are: `read` (opencode's `read` plus its three MCP resource tools), `edit`
+      (`edit`, `write`, `apply_patch`), `bash`, `glob`, `grep`, `list`, `webfetch`,
+      `websearch`, `task`, `todowrite`, `skill`, and one `<server>_*` key for each MCP server
+      in the resolved config.
+    - Mapping: Read→`read`; Edit, Write, MultiEdit, NotebookEdit→`edit`; Bash→`bash`;
+      Glob→`glob`; Grep→`grep`; LS→`list`; WebFetch→`webfetch`; WebSearch→`websearch`; Task,
+      Agent→`task`; TodoWrite→`todowrite`; Skill→`skill`; `mcp__<server>__*`→`<server>_*`.
+    - Every key the list does not reach is set to `"deny"`, which removes those tools (verified
+      in `wire-14`). A deny can only tighten the operator's own rules.
+    - Refused, because each would broaden the list: part of the edit group without all of it
+      (Edit without Write, say); a single `mcp__<server>__<tool>` without the rest of that
+      server; a name Bridge cannot map. The error names the item and what to list instead.
+      The blueprint editor shows the same rule as a hint when opencode is the chosen harness.
+    - Not covered: tools that opencode plugins add. They cannot be listed from the resolved
+      config, so a blueprint tool list cannot remove them. This is recorded as a risk.
+    - When `bash` is denied, no D4 ask object is added.
   - The alternative of a native inline agent (`agent.bridge-<slug>`, selected as the mode) was
     rejected for now, because its prompt **replaces** opencode's base prompt. That changes
     what a blueprint means, compared with Claude and agy.
   - A blueprint's model, effort and mode are passed as usual. A model name opencode does not
     know (such as `opus`) is rejected at open and shown as an error (Stage 1 rule).
-- **Tool calls:** opencode's first `tool_call` has an empty input, and the GUI draws a tool row
-  from `tool_started` only. So the mapper holds `tool_started` back until the input is known:
-  - It remembers the first `title` as the tool's **name**.
-  - It emits `tool_started` on the first update whose `rawInput` is non-empty, or on a
-    terminal status if no input ever came.
-  - `title` is that update's title, `input` is its `rawInput`, and `shape` comes from `kind`
-    (`read` → read, `edit` → edit, `execute` → command, anything else → other).
-  - Later updates become `tool_updated` (`status`, `output`, `diff`), handled the same way
-    agy's are.
-  - In replayed history the first `tool_call` already has its input, so `tool_started` is
-    emitted at once.
-  - Event shapes are unchanged.
+- **Tool calls.** A live opencode `tool_call` arrives `pending` with an empty or partial
+  input (`{}` for read/edit; `{cwd}` only for bash, as in `wire-02` and `wire-09`). The GUI
+  draws a tool row from `tool_started` only and does not merge input from `tool_updated`. So
+  the mapper **holds** each `tool_call` and emits exactly **one** `tool_started` per
+  `toolCallId`:
+  - At the first `tool_call_update` for that id. `input` is the update's `rawInput` if it is
+    non-empty, otherwise the held one. `title` is the update's title if it is `in_progress`,
+    otherwise the held title. `name` is the held first `title`, the tool's name. `shape` comes
+    from `kind` (`read` → read, `edit` → edit, `execute` → command, anything else → other).
+  - If that first update is already terminal (`completed` / `failed`, as in replayed history
+    or a failure before any input), the mapper emits `tool_started` and then that update's
+    `tool_updated`, so status, output and diff survive.
+  - Any `tool_call` still held when the turn ends (prompt reply) or when the process exits is
+    flushed as `tool_started` from its held data.
+  - A second `tool_call` for an id already started becomes a `tool_updated`. A
+    `tool_call_update` for an unknown id is mapped as for agy.
+  - Event shapes are unchanged. Tests cover exactly one start per id, failure before input,
+    terminal-first, and flushing at turn end.
 - **Permissions:** each `session/request_permission` becomes `request_opened {kind:
   permission, answer_by: request, tool, outside_sandbox: false}`.
   - `tool.name` is the name remembered for that `toolCallId` (such as `bash`), or `"opencode"`
@@ -288,11 +348,18 @@ out later, once a fourth ACP harness exists.
 
 - The picker cache works as for the other harnesses: options from the last session opened, or
   from a probe session opened in Bridge's own probe folder on first use or Refresh.
-- Effort choices depend on the model. So the opencode probe, and only the probe, calls
-  `set_config_option` for each model in turn (32 local calls, no model calls) and records each
-  model's effort choices as `choices_by_model` on the `effort` option, the same field agy's
-  effort option uses. The draft pane and new-session dialog then show the right efforts for
-  whichever model is picked.
+- Effort choices depend on the model. `Manager.probe` gains an optional hook: if the adapter
+  has `probe_options(folder) -> list[dict]`, Manager calls that instead of `open(...)` +
+  `close()`, and records the result the same way. Other adapters lack the hook, so their probe
+  is unchanged.
+  - `OpencodeAdapter.probe_options` opens a throwaway session in the probe folder, calls
+    `set_config_option` for each model in turn (32 local calls, no model calls), records each
+    model's effort choices as `choices_by_model` on the `effort` option (the field agy's
+    effort option uses), and closes it.
+  - Nothing needs restoring: the session is discarded, and choosing a model in one session did
+    not change opencode's default for the next one (`wire-05` then `wire-07`).
+  - Cycling never runs in a real session. The draft pane and new-session dialog then show the
+    right efforts for whichever model is picked.
 - In a live session, a model change brings the new choices in `config_option_update`.
 - A probe session shows up in opencode's own session list (one per Refresh, under Bridge's
   probe folder). There is no ACP call that deletes one, and Bridge never touches opencode's
@@ -314,24 +381,39 @@ Stage 1's `ask` list:
 {"permission": {"bash": {
   "git push*": "ask", "git merge*": "ask", "git rebase*": "ask", "git pull*": "ask",
   "git reset --hard*": "ask", "*--force*": "ask", "*--no-verify*": "ask",
-  "git commit*--amend*": "ask"
+  "git commit*--amend*": "ask",
+  "powershell*": "ask", "pwsh*": "ask", "cmd *": "ask", "cmd.exe *": "ask",
+  "*Remove-Item*": "ask"
 }}}
 ```
 
-- `rm`/`del`/`Remove-Item` outside the session folder needs no pattern, because opencode's
-  `external_directory` rule already asks for any path outside the folder.
+- **Outside-folder deletes.** opencode's `external_directory` rule asked for `rm ../x`, but
+  **not** for `powershell -Command "Remove-Item ../x"` or `cmd /c del ..\x` (`wire-13`). So the
+  list asks for every `powershell` / `pwsh` / `cmd` wrapper and every `Remove-Item`. Commands
+  wrapped any other way (`python -c`, `node -e`, a script) are still not seen. That is Stage
+  1's accepted wrapped-command risk, carried into this design, and it is listed under Risks
+  for the operator to rule on.
 - Unlike Stage 1's list, `--amend --no-edit` also asks (a glob has no "except").
 - The list lives in Bridge's code. A later version can move it into Bridge's settings if the
   operator wants to edit it.
-- The operator's own opencode rules still apply, because opencode merges the inline config on
-  top of them.
-- One edge case: if the operator ever sets `permission.bash` to a single word (such as
-  `"ask"`), an object merged over it replaces it. Bridge therefore reads the global config
-  (`~/.config/opencode/opencode.json` / `.jsonc`) and the session folder's `opencode.json` /
-  `.jsonc`, **read-only**. If `permission` or `permission.bash` is a plain string, Bridge does
-  not inject the rules, and writes a note to the session log saying so.
-- The same Stage 1 risk applies: a wrapped command (a script, an interpreter one-liner) does
-  not match a pattern.
+- **Never weaken the operator's rules.** opencode merges the inline config over the
+  operator's, key by key, and evaluates rules last-match-wins. So an added `"git push*":
+  "ask"` could override the operator's own `"git *": "deny"`, or replace a one-word
+  `"bash": "ask"`. Bridge therefore adds the list **only** when the resolved config's
+  `permission` allows that without loosening anything:
+  - `permission` absent, or `permission.bash` absent: add the object above.
+  - `permission.bash` is the single word `"allow"`: add the object with `"*": "allow"` as its
+    first entry, which keeps the operator's meaning.
+  - `permission` or `permission.bash` is `"ask"` or `"deny"`, or `permission.bash` is an
+    object (the operator has their own shell rules): add **nothing**, and record that in the
+    session log. Their rules govern.
+  - `permission` is the single word `"allow"`: add `{"bash": {...}}`. The other keys then fall
+    back to opencode's defaults, which are stricter than "allow", never looser.
+  - Resolved config unreadable: add nothing. opencode then behaves exactly as it does in a
+    terminal.
+- `OPENCODE_PERMISSION` (an environment variable) merges after the inline config, so it can
+  override Bridge's additions, but never the operator's own rules. The operator's environment
+  wins, as it should.
 
 ### Usage ledger and statusline
 
@@ -342,30 +424,51 @@ What opencode gives over ACP:
 
 The proposal (decisions D1–D3):
 
-- **Per-turn cost:** the adapter remembers the last `cost.amount`. When a turn ends normally,
-  the turn's figure is `amount − previous amount`, recorded with a **new
-  `dollars_source = "subscription"`**. The usage event also carries `cost_total` (the new
-  running total).
-- **Baseline:**
-  - A new session starts at 0. The spike's first `usage_update` equalled the first turn's
-    exact cost.
-  - On resume, `Session.start` finds the last `usage` record in its own `events.jsonl` that
-    has a numeric `cost_total`, and calls `adapter_session.seed_cost_total(value)` if the
-    adapter session has that method. This is the same optional `getattr` hook pattern as the
-    existing `set_activity_callback`.
-  - With no baseline, the first turn after a resume is `unknown`.
-- **Unknown:** a cancelled turn, a failed turn, a turn with no `usage_update`, and (D3) any
-  turn that ran a `task` tool, because its subagent cost is missing, so the figure would be a
-  lower bound shown as fact. The running total still moves forward, so later turns stay exact.
+- **Per-turn cost: the baseline rules.** The adapter keeps `baseline` (the last trusted
+  running total, or none) and `observed` (the latest `cost.amount` seen in the current turn,
+  reset at each send).
+  - A new session starts with `baseline = 0`. The spike's first `usage_update` equalled the
+    first turn's exact cost.
+  - A `usage_update` during a turn sets `observed`; the last one wins. One arriving between
+    turns (never seen in the spike) sets `baseline` to its amount: it is the authoritative
+    total, and any cost in between is left unattributed rather than misattributed.
+  - At the turn's end (the prompt reply), the turn gets a figure **only** when all of these
+    hold: it ended `end_turn`; the model at send time starts with `opencode-go/`; no `task`
+    tool ran; there is a baseline; `observed` exists and is not below it. The figure is
+    `observed − baseline`, with a **new `dollars_source = "subscription"`**. Anything else is
+    `unknown`.
+  - After every turn: if `observed` exists, `baseline = observed`. If it does not (a failed
+    turn, or a turn with no update), `baseline` becomes **none**, because cost may have been
+    spent unmeasured. The next turn is then `unknown`, and the turn after it is exact again.
+    A total that went down is `unknown`, and `observed` becomes the new baseline.
+  - The `usage` event carries `cost_total`, the baseline after the turn (null when none).
+- **Resume seeding.** `Session.start` calls `adapter_session.seed_cost_total(value)` (an
+  optional `getattr` hook, the same pattern as `set_activity_callback`) only when the log's
+  last `usage` record has a numeric `cost_total` and belongs to the same turn as the log's last
+  `turn_done`, with no later `user_message`. A crash mid-turn therefore never seeds a stale
+  total, and the first turn after such a resume is `unknown`.
+- **Other providers.** opencode can be set up with other providers (pay-as-you-go Zen, API
+  keys). Only models whose id starts with `opencode-go/` are recorded as `subscription`. Any
+  other model's turns are `unknown`, since Bridge cannot tell over ACP what they bill.
+- **Unknown, summarised:** cancelled, failed, no update, a turn after an unmeasured interval,
+  a non-Go model, and (D3) any turn that ran `task`, because the subagent cost is missing and
+  the figure would be a lower bound shown as fact. The running total still moves on, so later
+  turns stay exact.
 - **Tokens (D2):** stored as unknown (NULL), not as the last-step figures, which undercount.
   The usage page shows "not reported" where every turn in a row has NULL tokens.
-- **Money totals exclude subscription rows.**
-  - `Ledger.totals`, `range_totals` and `session_totals` keep `dollars` as money only, and add
-    `quota_dollars` (the sum of `subscription` rows).
-  - The usage summary's `today` / `month` totals and the Claude spend cap therefore never mix
-    in Go usage.
-  - On a machine with no subscription rows every figure is identical to today's.
-  - `unknown_turns` keeps its meaning.
+- **Money totals exclude subscription rows; the new fields are opt-in.**
+  - `Ledger.totals`, `range_totals` and `session_totals` take a new keyword
+    `with_quota=False`.
+  - Without it they return exactly today's keys. `dollars` is money only: `SUM` over rows
+    whose source is not `subscription`, which is a no-op where no such rows exist.
+  - With it they add `quota_dollars` (the sum of `subscription` rows, null when there are
+    none) and `untokened_turns` (rows with NULL `input_tokens`), so "not reported" can be told
+    apart from zero.
+  - The server passes `with_quota=True` only when the opencode adapter is registered, so a
+    machine without opencode gets byte-identical replies.
+  - Session summaries gain `session_quota_dollars` only for opencode sessions.
+  - The usage summary's `today` / `month` totals and the Claude spend cap never mix in Go
+    usage. `unknown_turns` keeps its meaning.
 - **Statusline:** when opencode is registered, one more segment, `opencode: $0.42 Go`, with
   the tooltip "OpenCode Go usage this month at opencode's list prices, counted against your Go
   limits; not billed per turn". Unknown turns are flagged as for agy (`+N?`). There is no cap.
@@ -447,8 +550,20 @@ Every other rule stays as it is.
   - The `harnesses` and `usage_summary` replies with no opencode contain no "opencode" string
     anywhere.
   - A node-run GUI test: no opencode statusline segment without `month_by_harness.opencode`.
-- **Ledger tests:** the subscription source, money totals excluding it, `quota_dollars`, and
-  NULL tokens.
+- **Ledger tests:** the subscription source, money totals excluding it, opt-in
+  `quota_dollars` / `untokened_turns`, and today's exact keys when `with_quota` is off.
+- **Cost baseline tests:** a failed turn with no update invalidates the baseline (the next turn
+  is unknown, the one after is exact); the last of several updates wins; an update between
+  turns re-baselines; a decreasing total; `/compact` (an update but no `usage`); cancel; a
+  `task` turn; a non-Go model; resume seeding only from a completed turn, and none after a
+  crash mid-turn.
+- **Config overlay tests** against fixture `debug config` outputs: absent `permission`;
+  `bash: "allow"`; `bash: "ask"`; `bash: "deny"`; an operator bash object (nothing added);
+  `permission: "allow"`; unreadable config; an inherited `OPENCODE_CONFIG_CONTENT` that is
+  merged without replacing keys, and one that is invalid.
+- **Blueprint tool tests:** an exact list such as Read/Grep/Glob gives the expected denies,
+  including `read`-key and MCP-server denies; partial edit group, partial MCP server and
+  unmappable names are refused with the named item.
 - **The `AcpClient` `env` default** keeps inheriting the environment.
 - `uv run pytest -q` in full at each milestone.
 
@@ -507,3 +622,12 @@ D1–D4 were accepted as recommended on 2026-12-20.
 - **Probe sessions pile up** in opencode's own session list.
 - **Duplicated ACP session code** in `opencode.py` and `agy.py` can drift. This is accepted to
   keep agy untouched.
+- **Wrapped commands** (`python -c`, `node -e`, scripts) bypass both opencode's
+  outside-folder check and the ask list (`wire-13` shows the gap for PowerShell and cmd, now
+  covered by the list). This is a residual risk for the operator to accept, as for agy in
+  Stage 1.
+- **Plugin-provided tools** cannot be removed by a blueprint tool list.
+- **Cost between turns** (never observed) is left unattributed rather than charged to a turn.
+- **`opencode debug config`** is a second, read-only opencode invocation per session open
+  (about 0.9 s). If its output format changes, Bridge falls back to adding no ask rules and
+  refusing blueprint launches, and never guesses.

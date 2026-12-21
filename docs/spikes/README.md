@@ -35,3 +35,8 @@ For `docs/superpowers/specs/2026-12-20-bridge-opencode-design.md` (ON-024). open
   `wire-11a`/`-11b`/`-12` (blueprint delivery) were run with `OPENCODE_CONFIG_CONTENT` set:
   `wire-11b` with an inline `agent.bridge-bp-test`, and `wire-12` with `instructions` pointing at
   a scratch file holding a `BLUEPRINT-MARKER` line, plus `permission.edit: deny`.
+  `wire-13` (outside-folder deletes via `rm`, PowerShell `Remove-Item` and `cmd /c del`, all
+  answered Reject) and `wire-14`/`-14b` (tool removal through `permission` denies, against a
+  control) were run during the round table `round-table/2026-12-20-opencode-harness-design/`.
+  `wire-13`'s prompts carry a stray trailing ` .`, a mistake that made the PowerShell and cmd
+  commands fail; see the design's spike section.
