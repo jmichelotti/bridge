@@ -163,7 +163,7 @@ Run: `uv run pytest -q` (with the two known deselects). Expected: all pass. Comm
 **Interfaces:**
 - Produces: `class JobError(OSError)`. `class JobProcess` with `spawn(argv: list[str], *, env: Mapping[str, str], cwd: Path) -> JobProcess` (classmethod), `pid: int`, `pids() -> list[int]`, `alive() -> bool`, `post_close() -> int` (posts `WM_CLOSE` to visible top-level windows owned by job processes; returns how many), `wait_exit(timeout: float) -> int | None` (main process exit code or `None`), `terminate() -> None`, `close() -> None` (terminates if alive, closes handles; idempotent).
 
-- [ ] **Step 1: Write the failing tests** (harmless Python children only; root folder name contains `"a b é"`)
+- [x] **Step 1: Write the failing tests** (harmless Python children only; root folder name contains `"a b é"`)
 
 ```python
 def test_spawn_runs_inside_job_and_lists_tree(tmp_path): ...
@@ -183,21 +183,21 @@ def test_post_close_and_wait_exit_for_windowless_child_returns_zero_windows(tmp_
     # post_close() == 0 for a windowless child; wait_exit(0.2) is None; close() kills it
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `uv run pytest tests/test_testkit_winjob.py -q`
 Expected: FAIL (module missing).
 
-- [ ] **Step 3: Implement `bridge/testkit/winjob.py`**
+- [x] **Step 3: Implement `bridge/testkit/winjob.py`**
 
 `CreateJobObjectW` (no inheritable handle) with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and no breakaway flags; `InitializeProcThreadAttributeList` + `UpdateProcThreadAttribute(PROC_THREAD_ATTRIBUTE_JOB_LIST = 0x2000D)` + `CreateProcessW` with `EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | DETACHED_PROCESS` (no console, so Bridge writes its own stderr log under `<data>\logs\`), command line from `subprocess.list2cmdline(argv)`, `bInheritHandles=False`. On failure raise `JobError` with the Win32 error; nothing exists then. `pids()` uses `QueryInformationJobObject(JobObjectBasicProcessIdList)`; `post_close()` uses `EnumWindows` + `GetWindowThreadProcessId` + `IsWindowVisible` + `PostMessageW(WM_CLOSE)`.
 
-- [ ] **Step 4: Run the tests**
+- [x] **Step 4: Run the tests**
 
 Run: `uv run pytest tests/test_testkit_winjob.py -q`
 Expected: PASS.
 
-- [ ] **Step 5: Commit** `"Add testkit job-contained process spawning (ON-025)"`.
+- [x] **Step 5: Commit** `"Add testkit job-contained process spawning (ON-025)"`.
 
 ### Task 4: `cdp.py` — one CDP connection with response/event routing
 

@@ -1,0 +1,349 @@
+"""A process tree created inside a kill-on-close Job Object (ON-025).
+
+The job is created first and the main process is created *into* it
+(PROC_THREAD_ATTRIBUTE_JOB_LIST), so no descendant can ever exist outside
+it. Closing the last handle to the job, including by the driver dying
+without cleanup, kills the whole tree. No breakaway flag is set.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import subprocess
+from collections.abc import Mapping
+from ctypes import wintypes
+from pathlib import Path
+
+from bridge.jobobject import (
+    _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+    _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    _JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+)
+
+__all__ = ["JobError", "JobProcess"]
+
+_PROC_THREAD_ATTRIBUTE_JOB_LIST = 0x0002000D
+_EXTENDED_STARTUPINFO_PRESENT = 0x00080000
+_CREATE_UNICODE_ENVIRONMENT = 0x00000400
+_DETACHED_PROCESS = 0x00000008
+_JOB_OBJECT_BASIC_PROCESS_ID_LIST = 3
+_ERROR_MORE_DATA = 234
+_STILL_ACTIVE = 259
+_WAIT_OBJECT_0 = 0
+_WAIT_TIMEOUT = 258
+_WM_CLOSE = 0x0010
+
+
+class JobError(OSError):
+    """A Win32 call needed to build or query the job failed."""
+
+
+class _STARTUPINFOW(ctypes.Structure):
+    _fields_ = [
+        ("cb", wintypes.DWORD),
+        ("lpReserved", wintypes.LPWSTR),
+        ("lpDesktop", wintypes.LPWSTR),
+        ("lpTitle", wintypes.LPWSTR),
+        ("dwX", wintypes.DWORD),
+        ("dwY", wintypes.DWORD),
+        ("dwXSize", wintypes.DWORD),
+        ("dwYSize", wintypes.DWORD),
+        ("dwXCountChars", wintypes.DWORD),
+        ("dwYCountChars", wintypes.DWORD),
+        ("dwFillAttribute", wintypes.DWORD),
+        ("dwFlags", wintypes.DWORD),
+        ("wShowWindow", wintypes.WORD),
+        ("cbReserved2", wintypes.WORD),
+        ("lpReserved2", ctypes.c_void_p),
+        ("hStdInput", wintypes.HANDLE),
+        ("hStdOutput", wintypes.HANDLE),
+        ("hStdError", wintypes.HANDLE),
+    ]
+
+
+class _STARTUPINFOEXW(ctypes.Structure):
+    _fields_ = [
+        ("StartupInfo", _STARTUPINFOW),
+        ("lpAttributeList", ctypes.c_void_p),
+    ]
+
+
+class _PROCESS_INFORMATION(ctypes.Structure):
+    _fields_ = [
+        ("hProcess", wintypes.HANDLE),
+        ("hThread", wintypes.HANDLE),
+        ("dwProcessId", wintypes.DWORD),
+        ("dwThreadId", wintypes.DWORD),
+    ]
+
+
+_WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+
+def _load():
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    u = ctypes.WinDLL("user32", use_last_error=True)
+
+    def sig(fn, argtypes, restype):
+        fn.argtypes = argtypes
+        fn.restype = restype
+
+    sig(k.CreateJobObjectW, (ctypes.c_void_p, wintypes.LPCWSTR), wintypes.HANDLE)
+    sig(
+        k.SetInformationJobObject,
+        (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD),
+        wintypes.BOOL,
+    )
+    sig(
+        k.QueryInformationJobObject,
+        (
+            wintypes.HANDLE,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD),
+        ),
+        wintypes.BOOL,
+    )
+    sig(
+        k.InitializeProcThreadAttributeList,
+        (ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(ctypes.c_size_t)),
+        wintypes.BOOL,
+    )
+    sig(
+        k.UpdateProcThreadAttribute,
+        (
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.c_size_t,
+            ctypes.c_void_p,
+            ctypes.c_size_t,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+        ),
+        wintypes.BOOL,
+    )
+    sig(k.DeleteProcThreadAttributeList, (ctypes.c_void_p,), None)
+    sig(
+        k.CreateProcessW,
+        (
+            wintypes.LPCWSTR,
+            wintypes.LPWSTR,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            wintypes.BOOL,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            wintypes.LPCWSTR,
+            ctypes.c_void_p,
+            ctypes.POINTER(_PROCESS_INFORMATION),
+        ),
+        wintypes.BOOL,
+    )
+    sig(k.TerminateJobObject, (wintypes.HANDLE, wintypes.UINT), wintypes.BOOL)
+    sig(k.WaitForSingleObject, (wintypes.HANDLE, wintypes.DWORD), wintypes.DWORD)
+    sig(
+        k.GetExitCodeProcess,
+        (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)),
+        wintypes.BOOL,
+    )
+    sig(k.CloseHandle, (wintypes.HANDLE,), wintypes.BOOL)
+    sig(u.EnumWindows, (_WNDENUMPROC, wintypes.LPARAM), wintypes.BOOL)
+    sig(
+        u.GetWindowThreadProcessId,
+        (wintypes.HWND, ctypes.POINTER(wintypes.DWORD)),
+        wintypes.DWORD,
+    )
+    sig(u.IsWindowVisible, (wintypes.HWND,), wintypes.BOOL)
+    sig(
+        u.PostMessageW,
+        (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM),
+        wintypes.BOOL,
+    )
+    return k, u
+
+
+_K, _U = _load()
+
+
+def _err(what: str) -> JobError:
+    code = ctypes.get_last_error()
+    return JobError(code, f"{what} failed: {ctypes.FormatError(code).strip()}")
+
+
+def _env_block(env: Mapping[str, str]) -> ctypes.Array:
+    # Windows wants the block sorted case-insensitively, double-NUL ended.
+    items = sorted(env.items(), key=lambda kv: kv[0].upper())
+    text = "".join(f"{k}={v}\0" for k, v in items) + "\0"
+    if not items:
+        text = "\0\0"
+    return ctypes.create_unicode_buffer(text, len(text))
+
+
+class JobProcess:
+    """The main process of a tree that lives inside its own kill-on-close job."""
+
+    def __init__(self, job: int, process: int, pid: int) -> None:
+        self._job: int | None = job
+        self._process: int | None = process
+        self.pid = pid
+
+    @classmethod
+    def spawn(
+        cls, argv: list[str], *, env: Mapping[str, str], cwd: Path
+    ) -> JobProcess:
+        job = _K.CreateJobObjectW(None, None)
+        if not job:
+            raise _err("CreateJobObjectW")
+        attr_buf = None
+        attr_ready = False
+        try:
+            info = _JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+            info.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            if not _K.SetInformationJobObject(
+                job,
+                _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+                ctypes.byref(info),
+                ctypes.sizeof(info),
+            ):
+                raise _err("SetInformationJobObject")
+
+            size = ctypes.c_size_t(0)
+            _K.InitializeProcThreadAttributeList(None, 1, 0, ctypes.byref(size))
+            attr_buf = ctypes.create_string_buffer(size.value)
+            if not _K.InitializeProcThreadAttributeList(
+                attr_buf, 1, 0, ctypes.byref(size)
+            ):
+                raise _err("InitializeProcThreadAttributeList")
+            attr_ready = True
+            job_list = (wintypes.HANDLE * 1)(job)
+            if not _K.UpdateProcThreadAttribute(
+                attr_buf,
+                0,
+                _PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                job_list,
+                ctypes.sizeof(job_list),
+                None,
+                None,
+            ):
+                raise _err("UpdateProcThreadAttribute")
+
+            si = _STARTUPINFOEXW()
+            si.StartupInfo.cb = ctypes.sizeof(si)
+            si.lpAttributeList = ctypes.addressof(attr_buf)
+            pi = _PROCESS_INFORMATION()
+            cmd = ctypes.create_unicode_buffer(subprocess.list2cmdline(argv))
+            env_block = _env_block(env)
+            flags = (
+                _EXTENDED_STARTUPINFO_PRESENT
+                | _CREATE_UNICODE_ENVIRONMENT
+                | _DETACHED_PROCESS
+            )
+            if not _K.CreateProcessW(
+                None,
+                cmd,
+                None,
+                None,
+                False,
+                flags,
+                ctypes.addressof(env_block),
+                str(cwd),
+                ctypes.byref(si),
+                ctypes.byref(pi),
+            ):
+                raise _err("CreateProcessW")
+            _K.CloseHandle(pi.hThread)
+            return cls(job, pi.hProcess, pi.dwProcessId)
+        except BaseException:
+            _K.CloseHandle(job)  # kill-on-close: nothing outlives a failure
+            raise
+        finally:
+            if attr_ready:
+                _K.DeleteProcThreadAttributeList(attr_buf)
+
+    def pids(self) -> list[int]:
+        if self._job is None:
+            return []
+        capacity = 64
+        while True:
+            class _List(ctypes.Structure):
+                _fields_ = [
+                    ("NumberOfAssignedProcesses", wintypes.DWORD),
+                    ("NumberOfProcessIdsInList", wintypes.DWORD),
+                    ("ProcessIdList", ctypes.c_size_t * capacity),
+                ]
+
+            buf = _List()
+            ok = _K.QueryInformationJobObject(
+                self._job,
+                _JOB_OBJECT_BASIC_PROCESS_ID_LIST,
+                ctypes.byref(buf),
+                ctypes.sizeof(buf),
+                None,
+            )
+            if ok:
+                return [int(buf.ProcessIdList[i]) for i in range(buf.NumberOfProcessIdsInList)]
+            if ctypes.get_last_error() != _ERROR_MORE_DATA:
+                raise _err("QueryInformationJobObject")
+            capacity *= 4
+
+    def _exit_code(self) -> int | None:
+        if self._process is None:
+            return None
+        code = wintypes.DWORD()
+        if not _K.GetExitCodeProcess(self._process, ctypes.byref(code)):
+            raise _err("GetExitCodeProcess")
+        return None if code.value == _STILL_ACTIVE else int(code.value)
+
+    def alive(self) -> bool:
+        if self._process is None:
+            return False
+        # Alive means the main process runs; an exit code of 259 is
+        # indistinguishable via GetExitCodeProcess, so confirm by wait.
+        if _K.WaitForSingleObject(self._process, 0) == _WAIT_OBJECT_0:
+            return False
+        return self._exit_code() is None
+
+    def post_close(self) -> int:
+        """Post WM_CLOSE to visible top-level windows of job processes."""
+        pids = set(self.pids())
+        if not pids:
+            return 0
+        posted = 0
+
+        @_WNDENUMPROC
+        def visit(hwnd, _lparam):
+            nonlocal posted
+            owner = wintypes.DWORD()
+            _U.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            if owner.value in pids and _U.IsWindowVisible(hwnd):
+                if _U.PostMessageW(hwnd, _WM_CLOSE, 0, 0):
+                    posted += 1
+            return True
+
+        _U.EnumWindows(visit, 0)
+        return posted
+
+    def wait_exit(self, timeout: float) -> int | None:
+        if self._process is None:
+            return None
+        ms = max(0, int(timeout * 1000))
+        if _K.WaitForSingleObject(self._process, ms) == _WAIT_TIMEOUT:
+            return None
+        return self._exit_code()
+
+    def terminate(self) -> None:
+        if self._job is not None:
+            _K.TerminateJobObject(self._job, 1)
+
+    def close(self) -> None:
+        if self._job is None and self._process is None:
+            return
+        self.terminate()
+        if self._process is not None:
+            _K.WaitForSingleObject(self._process, 5000)
+            _K.CloseHandle(self._process)
+            self._process = None
+        if self._job is not None:
+            _K.CloseHandle(self._job)
+            self._job = None
