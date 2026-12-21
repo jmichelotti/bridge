@@ -151,6 +151,30 @@ def test_buffer_overflow_sets_flag():
     assert kept == [2, 3, 4]
 
 
+def test_skipped_methods_reach_callbacks_but_not_the_buffer():
+    async def handler(ws):
+        for n in range(5):
+            await ws.send_json({"method": "Kept.elsewhere", "params": {"n": n}})
+        await ws.send_json({"method": "Other.e", "params": {"n": 9}})
+        await ws.receive()
+
+    async def scenario(conn):
+        seen = []
+        conn.on("Kept.elsewhere", lambda p: seen.append(p["n"]))
+        for _ in range(100):
+            if conn.events:
+                break
+            await asyncio.sleep(0.01)
+        return seen, [e["method"] for e in conn.events], conn.overflowed
+
+    seen, buffered, overflowed = run_with_server(
+        handler, scenario, buffer_limit=3, buffer_skip={"Kept.elsewhere"}
+    )
+    assert seen == [0, 1, 2, 3, 4]
+    assert buffered == ["Other.e"]
+    assert overflowed is False
+
+
 def test_raising_callback_does_not_stop_routing():
     async def handler(ws):
         await ws.send_json({"method": "E.e", "params": {"n": 1}})

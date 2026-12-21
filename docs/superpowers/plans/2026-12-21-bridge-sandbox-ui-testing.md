@@ -336,7 +336,7 @@ With `--fake` there is no harness child to inspect, so check the Bridge process 
 - `send`: per-session `asyncio.Lock` held until the `user_message` match; with `folder`, fills `.draft-folder-input` + Enter first (new draft, `session_id=None`); otherwise types into the focused pane's `.composer-textarea`. Snapshot `wire.snapshot()` **before** typing.
 - Desktop stubs (installed after every boot unless `allow_desktop`): `pywebview.api.pick_folder` → `str(paths.work)`, `pick_files`/`pick_markdown_files` → `[]`, `save_markdown_file` → `{"ok": False, "cancelled": True}`, `open_external` → `False`, `open_file`/`open_crash_log` → `{"ok": True}`; `window.confirm` → `true`, `window.alert`/`window.prompt` → `undefined`/`null`. Each records `{name, args}` in `window.__bridgeTestDesktopCalls`.
 
-- [ ] **Step 1: Write the failing acceptance tests**
+- [x] **Step 1: Write the failing acceptance tests**
 
 ```python
 def test_send_same_prompt_twice_gets_distinct_turns(run): ...      # "perm" twice (answer each) → two turn_ids, each matched
@@ -348,10 +348,10 @@ def test_pick_folder_stub_returns_work_folder(run): ...             # eval pyweb
 def test_restart_keeps_history(run): ...                            # send "hello" → done; restart(); records(sid) still include it and the sidebar lists the session
 ```
 
-- [ ] **Step 2: Run to verify they fail.** `uv run pytest -m e2e_acceptance tests/e2e/test_acceptance_driver.py -q` → FAIL.
-- [ ] **Step 3: Implement** the methods above.
-- [ ] **Step 4: Run.** Same command → PASS; also rerun `tests/e2e/test_acceptance_lifecycle.py`.
-- [ ] **Step 5: Commit** `"Add testkit actions, turn tracking and desktop stubs (ON-025)"`.
+- [x] **Step 2: Run to verify they fail.** `uv run pytest -m e2e_acceptance tests/e2e/test_acceptance_driver.py -q` → FAIL.
+- [x] **Step 3: Implement** the methods above.
+- [x] **Step 4: Run.** Same command → PASS; also rerun `tests/e2e/test_acceptance_lifecycle.py`.
+- [x] **Step 5: Commit** `"Add testkit actions, turn tracking and desktop stubs (ON-025)"`.
 
 ### Task 8: `python -m bridge.testkit look`
 

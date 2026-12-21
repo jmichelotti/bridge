@@ -8,6 +8,12 @@ Chrome DevTools Protocol, reloads the page under observation and waits for
 on every exit path: a failed launch, a failure in the block, a failed
 ``restart()`` and cancellation. A failure keeps the scratch root and leaves
 artefacts there (screenshot, page text, errors, wire frames, Bridge's log).
+
+Actions act as a user does (real mouse and key events over CDP) and check
+what a user would see; turns are seen in Bridge's own wire records. Unless
+``allow_desktop``, the page's native dialogs and desktop bridges are
+replaced by recording stubs on every document, so a ``confirm()`` can never
+freeze the driver.
 """
 
 from __future__ import annotations
@@ -17,6 +23,7 @@ import base64
 import collections
 import contextlib
 import ctypes
+import itertools
 import json
 import os
 import shutil
@@ -33,6 +40,7 @@ from typing import Any, TypeVar
 
 import aiohttp
 
+from bridge.testkit import _page
 from bridge.testkit.cdp import CdpConnection, CdpDisconnected, CdpError
 from bridge.testkit.winjob import JobProcess
 from bridge.testkit.wire import WireLog
@@ -56,6 +64,17 @@ _ARTEFACT_DEADLINE = 5.0  # total time for failure artefacts
 _POLL = 0.05
 _FRAMES_TAIL = 200
 _PORT_FILE = ("webview", "EBWebView", "DevToolsActivePort")
+# Events whose content is kept elsewhere (wire frames by WireLog and the
+# frames tail, problems by errors()) stay out of CDP's bounded buffer, so
+# the buffer cannot fill up during a long run without losing anything.
+_BUFFER_SKIP = (
+    "Network.webSocketFrameReceived",
+    "Network.webSocketFrameSent",
+    "Runtime.exceptionThrown",
+    "Runtime.consoleAPICalled",
+    "Log.entryAdded",
+)
+_NEVER = 1 << 62  # a seq floor no record reaches
 
 # Readiness is checked against a fresh document: the page that existed
 # before the reload carries this marker, the reloaded one does not.
@@ -287,6 +306,11 @@ async def _finish(work: Awaitable[T]) -> T:
     return result
 
 
+def _left(deadline: float) -> float:
+    """Time left for one CDP call before ``deadline`` (never less than a beat)."""
+    return max(0.5, deadline - time.monotonic())
+
+
 def _remote_text(obj: dict) -> str:
     if "value" in obj:
         value = obj["value"]
@@ -340,6 +364,11 @@ class Sandbox:
         self._closed = False
         self._artefacts: dict[str, Path] | None = None
         self._raised: BaseException | None = None  # a start failure already explained
+        self._desktop_returns = _page.default_returns(str(paths.work))
+        self._stub_script_id: str | None = None
+        self._send_locks: dict[str, asyncio.Lock] = {}
+        self._draft_lock = asyncio.Lock()
+        self._marks = itertools.count(1)
 
     @classmethod
     @contextlib.asynccontextmanager
@@ -403,6 +432,179 @@ class Sandbox:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(base64.b64decode(shot["data"]))
         return path
+
+    async def text(self, selector: str | None = None, *, timeout: float = 10.0) -> str:
+        """The page's visible text, or one element's (``SandboxError`` if none)."""
+        found = await self._eval_raw(_page.query_text(selector), timeout=timeout)
+        if selector is None:
+            return str(found or "")
+        if not isinstance(found, dict) or not found.get("found"):
+            raise SandboxError(f"no element matches: {selector}")
+        return str(found.get("text") or "")
+
+    async def exists(self, selector: str, *, timeout: float = 10.0) -> bool:
+        return bool(await self._eval_raw(_page.query_exists(selector), timeout=timeout))
+
+    async def box(self, selector: str, *, timeout: float = 10.0) -> dict | None:
+        """``{x, y, width, height}`` in CSS pixels of the viewport, or None."""
+        return await self._eval_raw(_page.query_box(selector), timeout=timeout)
+
+    async def desktop_calls(self, *, timeout: float = 10.0) -> list[dict]:
+        """``{name, args}`` of every stubbed call made by the current document."""
+        return list(await self._eval_raw(_page.DESKTOP_CALLS, timeout=timeout) or [])
+
+    async def records(self, session_id: str) -> list[dict]:
+        """Every wire record of the session seen so far, in ``seq`` order."""
+        return self.wire.records(session_id)
+
+    # -- actions ----------------------------------------------------------
+
+    async def click(self, selector: str, *, timeout: float = 10.0) -> None:
+        """Click the first match like a user: it must be visible and on top.
+
+        Waits up to ``timeout`` for the element to exist; raises
+        ``SandboxError("covered or hidden: ...")`` if it is not the hit
+        target at its centre once scrolled into view.
+        """
+        await self._click(selector, selector, timeout)
+
+    async def click_text(
+        self, text: str, *, within: str | None = None, timeout: float = 10.0
+    ) -> None:
+        """Click the smallest visible element whose trimmed text is ``text``
+        (buttons, links and labels first), under ``within`` if given."""
+        label = f"text={text!r}" + (f" within {within}" if within else "")
+        mark = str(next(self._marks))
+        deadline = time.monotonic() + timeout
+        try:
+            while True:
+                found = await self._eval_raw(
+                    _page.mark_text(text, within, mark), timeout=_left(deadline)
+                )
+                if isinstance(found, dict) and found.get("state") == "ok":
+                    break
+                if time.monotonic() >= deadline:
+                    raise SandboxError(f"no visible element matches {label} (waited {timeout:g} s)")
+                await asyncio.sleep(_POLL)
+            await self._click(
+                _page.marked(mark), label, max(0.0, deadline - time.monotonic())
+            )
+        finally:
+            with contextlib.suppress(Exception):
+                await self._eval_raw(_page.unmark(mark), timeout=2.0)
+
+    async def fill(self, selector: str, text: str, *, timeout: float = 10.0) -> None:
+        """Click a field, select what it holds and type ``text`` over it."""
+        deadline = time.monotonic() + timeout
+        await self._click(selector, selector, timeout)
+        state = await self._eval_raw(_page.prepare_fill(selector), timeout=_left(deadline))
+        if state != "ok":
+            raise SandboxError(f"cannot fill {selector}: {state}")
+        if text:
+            await self._input("Input.insertText", {"text": text}, deadline, selector)
+        else:
+            await self.press("Backspace", timeout=_left(deadline))
+        value = await self._eval_raw(_page.field_value(selector), timeout=_left(deadline))
+        if value != text:
+            raise SandboxError(f"fill {selector}: the field reads {value!r}, not {text!r}")
+
+    async def type(self, text: str, *, timeout: float = 10.0) -> None:
+        """Type ``text`` into whatever has focus."""
+        deadline = time.monotonic() + timeout
+        await self._input("Input.insertText", {"text": text}, deadline, "the focused element")
+
+    async def press(
+        self, key: str, *, modifiers: Sequence[str] = (), timeout: float = 10.0
+    ) -> None:
+        """Press and release one key (``Enter``, ``Escape``, ``Tab``, arrows,
+        ``Backspace``, a single character ...) with Alt/Control/Meta/Shift."""
+        try:
+            down, up = _page.key_events(key, _page.modifier_mask(modifiers))
+        except ValueError as exc:
+            raise SandboxError(str(exc)) from None
+        deadline = time.monotonic() + timeout
+        await self._input("Input.dispatchKeyEvent", down, deadline, f"key {key}")
+        await self._input("Input.dispatchKeyEvent", up, deadline, f"key {key}")
+
+    async def wait_until(self, js: str, *, timeout: float = 10.0) -> Any:
+        """Poll ``js`` until it is truthy and return its value."""
+        deadline = time.monotonic() + timeout
+        last: BaseException | None = None
+        while True:
+            try:
+                value = await self._eval_raw(js, timeout=_left(deadline))
+                if value:
+                    return value
+                last = None
+            except CdpDisconnected:
+                raise
+            except (CdpError, SandboxError, TimeoutError) as exc:
+                last = exc  # e.g. the document is being replaced
+            if time.monotonic() >= deadline:
+                why = f" (last error: {last})" if last is not None else ""
+                raise SandboxError(f"timed out after {timeout:g} s waiting until: {js}{why}")
+            await asyncio.sleep(_POLL)
+
+    async def wait_text(self, text: str, *, timeout: float = 10.0) -> None:
+        """Wait until the page's visible text contains ``text``."""
+        await self.wait_until(
+            f"!!document.body && document.body.innerText.includes({_page.js_str(text)})",
+            timeout=timeout,
+        )
+
+    # -- turns ------------------------------------------------------------
+
+    async def send(
+        self, text: str, *, folder: Path | None = None, timeout: float = 10.0
+    ) -> tuple[str, str]:
+        """Type ``text`` and submit it like a user; return ``(session_id, turn_id)``.
+
+        With ``folder``: a new draft in that folder starts a session. Without:
+        the focused pane's session gets the message. Returns once Bridge
+        records the ``user_message`` (a message queued behind a working turn
+        returns when it is dispatched). One unmatched send per session at a
+        time; ``timeout`` applies to the typing and to the wait, each.
+        """
+        if folder is not None:
+            async with self._draft_lock:
+                return await self._send_new(text, Path(folder), timeout)
+        async with self._draft_lock:
+            pane = await self._eval_raw(_page.FOCUSED_PANE)
+        sid = pane.get("session") if isinstance(pane, dict) else None
+        if not sid:
+            raise SandboxError("the focused pane has no session; pass folder= to start one")
+        async with self._send_locks.setdefault(sid, asyncio.Lock()):
+            since = self.wire.snapshot()
+            await self._submit(f"{_page.session_pane(sid)} .composer-textarea", text, timeout)
+            return await self.wire.wait_user_message(
+                text, since, session_id=sid, timeout=timeout
+            )
+
+    async def wait_turn_done(self, turn_id: str, *, timeout: float = 10.0) -> str:
+        """The turn's ``ended`` value: ``normal``, ``interrupted`` or ``failed``."""
+        return await self.wire.wait_turn_done(turn_id, timeout=timeout)
+
+    async def wait_request(self, turn_id: str, *, timeout: float = 10.0) -> dict:
+        """The data of the turn's ``request_opened`` record."""
+        return await self.wire.wait_request(turn_id, timeout=timeout)
+
+    async def stub_desktop(self, returns: Mapping[str, Any]) -> None:
+        """Script what stubbed calls return, now and on every later document."""
+        if self._allow_desktop:
+            raise SandboxError("the desktop stubs are off (allow_desktop=True)")
+        unknown = sorted(set(returns) - _page.STUB_NAMES)
+        if unknown:
+            raise SandboxError(
+                f"no desktop stub named {unknown}; known: {sorted(_page.STUB_NAMES)}"
+            )
+        try:
+            json.dumps(dict(returns))
+        except (TypeError, ValueError) as exc:
+            raise SandboxError(f"stub return values must be JSON: {exc}") from None
+        self._desktop_returns.update(returns)
+        if self.cdp is not None:
+            await self._register_desktop_stubs(self.cdp)
+            await self._eval_raw(_page.stub_script(self._desktop_returns))
 
     # -- lifecycle --------------------------------------------------------
 
@@ -484,13 +686,17 @@ class Sandbox:
             await asyncio.sleep(_POLL)
 
         self._stage = "attach"
-        cdp = await CdpConnection.connect(target["webSocketDebuggerUrl"], http=self._http)
+        cdp = await CdpConnection.connect(
+            target["webSocketDebuggerUrl"], http=self._http, buffer_skip=_BUFFER_SKIP
+        )
         self.cdp = cdp
         self._subscribe(cdp)
         for domain in ("Network", "Runtime", "Log", "Page"):
             await cdp.call(f"{domain}.enable")
 
         self._stage = "reload"
+        self._stub_script_id = None  # a new connection: nothing registered yet
+        await self._register_desktop_stubs(cdp)
         if self._init_script:
             await cdp.call(
                 "Page.addScriptToEvaluateOnNewDocument", {"source": self._init_script}
@@ -511,10 +717,35 @@ class Sandbox:
 
         await self._install_desktop_stubs()
 
-    async def _install_desktop_stubs(self) -> None:
-        """The one place page stubs go in after every boot (Task 7 adds them)."""
+    async def _register_desktop_stubs(self, cdp: CdpConnection) -> None:
+        """(Re)register the stubs for every new document, including a reload
+        the driver did not make."""
         if self._allow_desktop:
             return
+        if self._stub_script_id is not None:
+            with contextlib.suppress(CdpError):
+                await cdp.call(
+                    "Page.removeScriptToEvaluateOnNewDocument",
+                    {"identifier": self._stub_script_id},
+                )
+            self._stub_script_id = None
+        added = await cdp.call(
+            "Page.addScriptToEvaluateOnNewDocument",
+            {"source": _page.stub_script(self._desktop_returns)},
+        )
+        self._stub_script_id = added.get("identifier")
+
+    async def _install_desktop_stubs(self) -> None:
+        """The one place page stubs go in after every boot: run the stub
+        script on the booted document (idempotent) and wait until
+        pywebview's API members are the stubs."""
+        if self._allow_desktop:
+            return
+        self._stage = "desktop stubs"
+        await self._eval_raw(_page.stub_script(self._desktop_returns))
+        while not await self._probe(_page.STUBS_PATCHED):
+            self._check_alive()
+            await asyncio.sleep(_POLL)
 
     def _check_alive(self) -> None:
         job = self._job
@@ -563,6 +794,108 @@ class Sandbox:
             raise
         except (CdpError, SandboxError):
             return None  # the context is being replaced by the reload
+
+    # -- action plumbing --------------------------------------------------
+
+    async def _click(self, selector: str, label: str, timeout: float) -> None:
+        deadline = time.monotonic() + timeout
+        while True:
+            aimed = await self._eval_raw(_page.aim(selector), timeout=_left(deadline))
+            state = aimed.get("state") if isinstance(aimed, dict) else None
+            if state == "ok":
+                break
+            if state in ("hidden", "covered"):
+                raise SandboxError(f"covered or hidden: {label}")
+            if time.monotonic() >= deadline:
+                raise SandboxError(f"no element matches: {label} (waited {timeout:g} s)")
+            await asyncio.sleep(_POLL)
+        for kind in ("mousePressed", "mouseReleased"):
+            params = {
+                "type": kind,
+                "x": aimed["x"],
+                "y": aimed["y"],
+                "button": "left",
+                "buttons": 1 if kind == "mousePressed" else 0,
+                "clickCount": 1,
+            }
+            await self._input("Input.dispatchMouseEvent", params, deadline, label)
+
+    async def _input(self, method: str, params: dict, deadline: float, what: str) -> None:
+        cdp = self._require_cdp()
+        try:
+            await cdp.call(method, params, timeout=_left(deadline))
+        except TimeoutError:
+            raise SandboxError(
+                f"the page did not take {method} on {what} in time "
+                "(a native dialog or a frozen page?)"
+            ) from None
+
+    async def _submit(self, selector: str, text: str, timeout: float) -> None:
+        """Type ``text`` into an enabled composer and press Enter, as a user does."""
+        deadline = time.monotonic() + timeout
+        await self.wait_until(_page.composer_ready(selector), timeout=timeout)
+        await self.fill(selector, text, timeout=_left(deadline))
+        await self.press("Enter", timeout=_left(deadline))
+
+    async def _send_new(self, text: str, folder: Path, timeout: float) -> tuple[str, str]:
+        # Only a session that did not exist before can match.
+        known = set(await self._eval_raw(_page.KNOWN_SESSIONS) or [])
+        since = self.wire.snapshot()
+        since.update({s: _NEVER for s in known | set(since)})
+
+        pane = await self._eval_raw(_page.FOCUSED_PANE)
+        if not isinstance(pane, dict) or pane.get("session"):
+            await self.click("#btn-new-session", timeout=timeout)
+            pane = await self.wait_until(
+                f"(() => {{ const p = {_page.FOCUSED_PANE}; return p && !p.session ? p : null; }})()",
+                timeout=timeout,
+            )
+        index = int(pane["index"])
+        base = _page.pane(index)
+        await self.wait_until(_page.query_exists(base + '[data-state="draft"]'), timeout=timeout)
+
+        want = str(folder)
+        folder_input = f"{base} .draft-folder-input"
+        if await self.exists(folder_input):
+            await self.fill(folder_input, want, timeout=timeout)
+            await self.press("Enter", timeout=timeout)
+        elif os.path.normcase(pane.get("folder") or "") != os.path.normcase(want):
+            await self._browse_folder(base, want, timeout)
+        else:
+            want = pane.get("folder") or want
+        draft_folder = (
+            "(() => { const s = window.__bridge.store; "
+            f"const p = s.panes[{index}]; return !!p && !p.session && !!p.draft "
+            f"&& p.draft.folder === {_page.js_str(want)}; }})()"
+        )
+        await self.wait_until(draft_folder, timeout=timeout)
+
+        pane = await self._eval_raw(_page.FOCUSED_PANE)
+        if self._fake and pane.get("harness") not in ("", "fake"):
+            await self._eval_raw(_page.choose_harness(index, "fake"))
+            await self.wait_until(
+                f"window.__bridge.store.panes[{index}].draft.harness === 'fake'", timeout=timeout
+            )
+
+        await self._submit(f"{base} .composer-textarea", text, timeout)
+        return await self.wire.wait_user_message(text, since, timeout=timeout)
+
+    async def _browse_folder(self, base: str, folder: str, timeout: float) -> None:
+        """The draft already has another folder and no path field: pick
+        ``folder`` through its Browse button, the stubbed dialog answering
+        it once (the call shows in ``desktop_calls()``)."""
+        if self._allow_desktop:
+            raise SandboxError(
+                f"the draft already has another folder; with allow_desktop=True the "
+                f"driver cannot pick {folder} without a native dialog"
+            )
+        await self._eval_raw(_page.set_return("pick_folder", folder))
+        try:
+            await self.click(f"{base} .draft-identity .pane-win-btn", timeout=timeout)
+        finally:
+            await self._eval_raw(
+                _page.set_return("pick_folder", self._desktop_returns.get("pick_folder"))
+            )
 
     # -- CDP plumbing -----------------------------------------------------
 

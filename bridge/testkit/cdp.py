@@ -1,8 +1,9 @@
 """One Chrome DevTools Protocol WebSocket connection (ON-025).
 
 A single receiver task routes each reply to its pending call by id and each
-event to subscribers and a bounded buffer. When the socket ends, every
-pending call fails at once; every call has a timeout.
+event to subscribers and a bounded buffer (methods named in ``buffer_skip``,
+which their subscribers keep elsewhere, go to subscribers only). When the
+socket ends, every pending call fails at once; every call has a timeout.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import asyncio
 import collections
 import contextlib
 import logging
-from typing import Callable
+from collections.abc import Callable, Collection
 
 import aiohttp
 
@@ -27,8 +28,14 @@ class CdpDisconnected(CdpError):
 
 
 class CdpConnection:
-    def __init__(self, ws: aiohttp.ClientWebSocketResponse, buffer_limit: int) -> None:
+    def __init__(
+        self,
+        ws: aiohttp.ClientWebSocketResponse,
+        buffer_limit: int,
+        buffer_skip: Collection[str] = (),
+    ) -> None:
         self._ws = ws
+        self._buffer_skip = frozenset(buffer_skip)
         self._next_id = 0
         self._pending: dict[int, asyncio.Future] = {}
         self._subs: dict[str, list[Callable[[dict], None]]] = {}
@@ -39,11 +46,16 @@ class CdpConnection:
 
     @classmethod
     async def connect(
-        cls, ws_url: str, *, http: aiohttp.ClientSession, buffer_limit: int = 10_000
+        cls,
+        ws_url: str,
+        *,
+        http: aiohttp.ClientSession,
+        buffer_limit: int = 10_000,
+        buffer_skip: Collection[str] = (),
     ) -> "CdpConnection":
         # max_msg_size=0: screenshots come back as one multi-MB message.
         ws = await http.ws_connect(ws_url, max_msg_size=0)
-        conn = cls(ws, buffer_limit)
+        conn = cls(ws, buffer_limit, buffer_skip)
         conn._receiver = asyncio.ensure_future(conn._receive_loop())
         return conn
 
@@ -104,9 +116,10 @@ class CdpConnection:
         if not method:
             return
         params = data.get("params", {})
-        if len(self.events) == self.events.maxlen:
-            self.overflowed = True
-        self.events.append({"method": method, "params": params})
+        if method not in self._buffer_skip:
+            if len(self.events) == self.events.maxlen:
+                self.overflowed = True
+            self.events.append({"method": method, "params": params})
         for cb in list(self._subs.get(method, ())):
             try:
                 cb(params)
