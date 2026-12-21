@@ -135,11 +135,11 @@ Usage dict from `end_turn` (keys as `agy_map.usage_from_prompt_result`, plus `co
 
 **Interfaces:** Produces `AcpClient(argv, cwd, on_notification, on_request, on_malformed, *, env: Mapping[str, str] | None = None)`. `None` means inherit (today's behaviour); a mapping is passed whole to `create_subprocess_exec(env=...)`.
 
-- [ ] **Step 1: Write failing tests** `test_acp_client_env_default_inherits` (a stub child prints `os.environ.get("BRIDGE_ACP_ENV_PROBE")` as a notification; with the test process's `os.environ["BRIDGE_ACP_ENV_PROBE"]="inherit"` set by monkeypatch and no `env` given, the notification carries `"inherit"`) and `test_acp_client_env_mapping_replaces` (`env={**os.environ, "BRIDGE_ACP_ENV_PROBE": "given"}` → `"given"`).
-- [ ] **Step 2:** `uv run pytest tests/test_acp.py -q -k env` → FAIL (unexpected keyword `env`).
-- [ ] **Step 3:** Add the keyword; store `dict(env) if env is not None else None`; pass `env=` to `create_subprocess_exec`.
-- [ ] **Step 4:** `uv run pytest tests/test_acp.py tests/test_agy_adapter.py -q` → all pass.
-- [ ] **Step 5: Commit** `Add optional env to AcpClient for opencode launches (ON-024)`.
+- [x] **Step 1: Write failing tests** `test_acp_client_env_default_inherits` (a stub child prints `os.environ.get("BRIDGE_ACP_ENV_PROBE")` as a notification; with the test process's `os.environ["BRIDGE_ACP_ENV_PROBE"]="inherit"` set by monkeypatch and no `env` given, the notification carries `"inherit"`) and `test_acp_client_env_mapping_replaces` (`env={**os.environ, "BRIDGE_ACP_ENV_PROBE": "given"}` → `"given"`).
+- [x] **Step 2:** `uv run pytest tests/test_acp.py -q -k env` → FAIL (unexpected keyword `env`).
+- [x] **Step 3:** Add the keyword; store `dict(env) if env is not None else None`; pass `env=` to `create_subprocess_exec`.
+- [x] **Step 4:** `uv run pytest tests/test_acp.py tests/test_agy_adapter.py -q` → all pass.
+- [x] **Step 5: Commit** `Add optional env to AcpClient for opencode launches (ON-024)`.
 
 ### Task 2: Ledger `subscription` source and opt-in quota fields
 

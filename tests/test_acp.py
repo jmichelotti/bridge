@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 import textwrap
 from pathlib import Path
@@ -393,3 +394,46 @@ def test_consumer_survives_exception_in_on_notification(tmp_path: Path) -> None:
             await client.close()
 
     asyncio.run(run())
+
+
+_ENV_PROBE_STUB = """
+import json, os, sys
+sys.stdout.write(json.dumps({"jsonrpc": "2.0", "method": "probe",
+                             "params": {"v": os.environ.get("BRIDGE_ACP_ENV_PROBE")}}) + "\\n")
+sys.stdout.flush()
+call_msg = json.loads(sys.stdin.readline())
+sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": call_msg["id"], "result": {}}) + "\\n")
+sys.stdout.flush()
+"""
+
+
+def _probe_env_value(tmp_path: Path, **kwargs: Any) -> Any:
+    async def run() -> Any:
+        notes: list[tuple[str, dict[str, Any]]] = []
+
+        async def on_notification(method: str, params: dict[str, Any]) -> None:
+            notes.append((method, params))
+
+        client = AcpClient(
+            _stub_argv(_ENV_PROBE_STUB), tmp_path, on_notification, _noop_request, _noop_malformed, **kwargs
+        )
+        await client.start()
+        try:
+            await client.call("done", {}, timeout=5.0)
+        finally:
+            await client.close()
+        assert len(notes) == 1 and notes[0][0] == "probe"
+        return notes[0][1]["v"]
+
+    return asyncio.run(run())
+
+
+def test_acp_client_env_default_inherits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BRIDGE_ACP_ENV_PROBE", "inherit")
+    assert _probe_env_value(tmp_path) == "inherit"
+
+
+def test_acp_client_env_mapping_replaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BRIDGE_ACP_ENV_PROBE", "inherit")
+    env = {**os.environ, "BRIDGE_ACP_ENV_PROBE": "given"}
+    assert _probe_env_value(tmp_path, env=env) == "given"

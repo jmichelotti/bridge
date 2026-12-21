@@ -6,7 +6,7 @@ import json
 import logging
 import os
 import subprocess
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -38,12 +38,15 @@ class AcpClient:
         on_notification: Callable[[str, dict[str, Any]], Awaitable[None]],
         on_request: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]],
         on_malformed: Callable[[str], Awaitable[None]],
+        *,
+        env: Mapping[str, str] | None = None,
     ) -> None:
         self._argv = list(argv)
         self._cwd = Path(cwd)
         self._on_notification = on_notification
         self._on_request = on_request
         self._on_malformed = on_malformed
+        self._env = dict(env) if env is not None else None
 
         self.on_exit: Callable[[int | None], Awaitable[None]] | None = None
 
@@ -75,6 +78,7 @@ class AcpClient:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=str(self._cwd),
+                env=self._env,
                 limit=STREAM_LIMIT,
                 creationflags=creationflags,
             )
