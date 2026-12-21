@@ -10,6 +10,23 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-20-bridge-opencode-design.md` (approved 2026-12-20; round table `round-table/2026-12-20-opencode-harness-design/`). Wire captures: `docs/spikes/opencode-acp/wire-*.jsonl` (opencode 1.19.5).
 
+## Operator pre-approvals (2026-12-20)
+
+Given in chat before execution started. They apply to this plan only:
+- **Execution:** subagent-driven (superpowers:subagent-driven-development), with a fresh
+  implementer and a fresh reviewer per task, and a whole-branch review at the end.
+- **Milestone stops:** waived for Milestones 1–3, overriding AGENTS.md's per-milestone stop
+  for this plan only. Run the full suite at each milestone boundary anyway and note the result
+  in the next task's commit body. **Stop once, before Task 9**, with a report covering
+  Milestones 1–3. Stop earlier if a test fails that you cannot fix within the plan, a live
+  check contradicts the spec, or a fixed name or shape cannot work as written (AGENTS.md "How
+  to work").
+- **Live checks:** Task 9 Step 3's Bridge-window session (about 6 turns, scratch repo outside
+  this repo, `opencode-go/deepseek-v4.1-flash`, effort `low`) is pre-approved. Stop and ask if
+  it would need more than about 10 turns. One-turn checks (the Milestone 2 smoke run) need no
+  yes, per AGENTS.md.
+- **Push:** approved only after the operator signs off on the final report (Task 9 Step 7).
+
 ## Global Constraints
 
 - Windows only. Python >=3.12,<3.14. Runtime dependencies stay exactly `aiohttp`, `pywebview>=5.3`, `claude-agent-sdk>=0.2.193`.
@@ -240,7 +257,7 @@ Usage dict from `end_turn` (keys as `agy_map.usage_from_prompt_result`, plus `co
 - [ ] **Step 5:** `uv run pytest tests/test_opencode_map.py -q` → pass.
 - [ ] **Step 6: Commit** `Map opencode ACP updates, permissions and Go cost to Bridge events (ON-024)`.
 
-**Milestone 1 stop:** `uv run pytest -q`; report.
+**Milestone 1 boundary:** `uv run pytest -q`; record the result (no stop, see pre-approvals).
 
 ---
 
@@ -348,7 +365,7 @@ Permissions:
 - [ ] **Step 2:** run → FAIL. **Step 3:** implement. **Step 4:** `uv run pytest tests/test_app.py tests/test_manager.py tests/test_server.py -q` → pass, existing tests untouched.
 - [ ] **Step 5: Commit** `Register opencode only when on PATH; opt-in quota fields (ON-024)`.
 
-**Milestone 2 stop:** `uv run pytest -q`; one small live smoke run (`uv run bridge` → New session → opencode → "say hi"), reported with its result.
+**Milestone 2 boundary:** `uv run pytest -q`; one small live smoke run (`uv run bridge` → New session → opencode → "say hi"), with its result recorded (no stop).
 
 ---
 
@@ -379,7 +396,7 @@ Permissions:
 - [ ] **Step 2:** `uv run pytest tests/test_gui_layout.py -q -k on024` → FAIL. **Step 3:** implement. **Step 4:** `uv run pytest tests/test_gui_layout.py -q` → pass.
 - [ ] **Step 5: Commit** `Show opencode in the GUI where it is registered (ON-024)`.
 
-**Milestone 3 stop:** `uv run pytest -q`; report, with a screenshot of the draft pane harness picker showing OpenCode.
+**Milestone 3 boundary — stop here:** `uv run pytest -q`; whole-branch review; report on Milestones 1–3, with a screenshot of the draft pane harness picker showing OpenCode. Wait for the operator before Task 9.
 
 ---
 
