@@ -213,6 +213,13 @@ def write_instructions_file(data_dir: Path, text: str) -> Path:
     folder = Path(data_dir) / "opencode" / "instructions"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{hashlib.sha256(data).hexdigest()}.md"
+    # Same hash, same content: leave it alone. Replacing it can fail on Windows while
+    # opencode or antivirus holds the file open.
+    try:
+        if path.read_bytes() == data:
+            return path
+    except OSError:
+        pass
     fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
     try:
         with os.fdopen(fd, "wb") as f:

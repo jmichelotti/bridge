@@ -347,3 +347,22 @@ def test_launch_config_unrestricted_ignores_default_agent():
     r = resolved(default_agent="custom", agent={"custom": {"permission": {"edit": "allow"}}})
     lc = _build(r)
     assert lc.restricted is False and lc.open_mode is None
+
+
+def test_write_instructions_file_skips_existing_same_content(tmp_path, monkeypatch):
+    first = write_instructions_file(tmp_path, "keep me")
+
+    def locked(*args, **kwargs):
+        raise PermissionError(13, "The process cannot access the file")
+
+    monkeypatch.setattr("bridge.adapters.opencode_config.os.replace", locked)
+    assert write_instructions_file(tmp_path, "keep me") == first
+    assert first.read_text(encoding="utf-8") == "keep me"
+    assert [p.name for p in first.parent.iterdir()] == [first.name]
+
+
+def test_write_instructions_file_rewrites_damaged_file(tmp_path):
+    path = write_instructions_file(tmp_path, "intact")
+    path.write_text("damaged", encoding="utf-8")
+    assert write_instructions_file(tmp_path, "intact") == path
+    assert path.read_text(encoding="utf-8") == "intact"
