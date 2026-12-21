@@ -3,7 +3,7 @@ schema: rt/1
 thread: 2026-12-21-sandbox-ui-testing
 topic: Pressure-test the draft design for agents launching and driving the real Bridge window in a sandbox (ON-025) before the operator approves it
 opened: 2026-12-21
-state: collecting
+state: needs-operator
 resolution: null
 coordinator: claude-coordinator
 coordinator_backup: null
@@ -68,7 +68,7 @@ stages:
     deadline: 2026-12-21T23:59:00-08:00
     dispatches:
       - {participant: codex-a, at: "2026-12-21T07:45:00-08:00", kind: initial}
-    released: []
+    released: [04-review-codex-a.md]
     independence: sequential
 
 objections:
@@ -76,44 +76,53 @@ objections:
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03 (pending challenge)
+    disposition: sustained in 04
   - id: codex-a/O2
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03 (pending challenge)
+    disposition: sustained in 04
   - id: codex-a/O3
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03 (pending challenge)
+    disposition: resolved in 04
   - id: codex-a/O4
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03 (pending challenge)
+    disposition: resolved in 04
   - id: codex-a/O5
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03 (pending challenge)
+    disposition: resolved in 04
   - id: codex-a/O6
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03 (pending challenge)
+    disposition: resolved in 04
   - id: codex-a/O7
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03 (pending challenge)
+    disposition: resolved in 04
   - id: codex-a/O8
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03 (pending challenge)
+    disposition: resolved in 04
+  - id: codex-a/O9
+    class: factual
+    raised_in: 04-review-codex-a.md
+    risk_residual: false
+    disposition: open
 round_extensions: []
-escalations: []
+escalations:
+  - at: "2026-12-21T07:55:00-08:00"
+    transition: T8
+    reason: challenge stage 04 released with codex-a/O1 (factual) and codex-a/O2 (safety) sustained and codex-a/O9 (factual) newly open
+    awaiting: operator ruling
 rulings: []
 deferred: []
 distilled_to: []
