@@ -11,7 +11,7 @@ lease_acquired: 2026-12-21T07:02:00-08:00
 lease_expires: 2026-12-22T07:02:00-08:00
 integration_owner: claude-coordinator
 round_cap: 6
-current_stage: "02"
+current_stage: "04"
 retrofitted: false
 dispatch: driven
 commit_note: the operator's ON-025 instruction "Commit locally per task" covers local commits of thread files at release; never pushed without the operator's sign-off
@@ -52,10 +52,66 @@ stages:
     deadline: 2026-12-21T23:59:00-08:00
     dispatches:
       - {participant: codex-a, at: "2026-12-21T07:05:00-08:00", kind: initial}
+    released: [02-review-codex-a.md]
+    independence: sequential
+  - stage: "03"
+    role: synthesis
+    expected: [claude-coordinator]
+    deadline: null
+    dispatches: []
+    released: [03-synthesis-claude-coordinator.md]
+    independence: null
+  - stage: "04"
+    role: review
+    label: challenge
+    expected: [codex-a]
+    deadline: 2026-12-21T23:59:00-08:00
+    dispatches:
+      - {participant: codex-a, at: "2026-12-21T07:45:00-08:00", kind: initial}
     released: []
     independence: sequential
 
-objections: []
+objections:
+  - id: codex-a/O1
+    class: factual
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: accepted in 03 (pending challenge)
+  - id: codex-a/O2
+    class: safety
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: accepted in 03 (pending challenge)
+  - id: codex-a/O3
+    class: safety
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: accepted in 03 (pending challenge)
+  - id: codex-a/O4
+    class: safety
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: accepted in 03 (pending challenge)
+  - id: codex-a/O5
+    class: factual
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: accepted in 03 (pending challenge)
+  - id: codex-a/O6
+    class: factual
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: accepted in 03 (pending challenge)
+  - id: codex-a/O7
+    class: factual
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: accepted in 03 (pending challenge)
+  - id: codex-a/O8
+    class: factual
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: accepted in 03 (pending challenge)
 round_extensions: []
 escalations: []
 rulings: []
