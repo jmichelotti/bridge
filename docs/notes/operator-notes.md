@@ -624,3 +624,20 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - With `agy` on PATH (the work machine) the reply and the statusline are unchanged, including `agy: ~$0.00` before the first turn of a month. If `agy` drops off PATH mid-month, its spend stays visible.
   - The harness picker still lists "Antigravity (agy) (unavailable)" on a machine without agy; not part of this request.
   - Covered by `test_usage_summary_hides_agy_only_when_missing_and_unused` in `tests/test_server.py` and `test_on024_opencode_gui_only_when_registered` in `tests/test_gui_layout.py`, both seen failing first. `test_replies_identical_without_opencode` still pins the claude + agy reply.
+
+### ON-032 — Track round table (Claude + Codex) usage, and add Codex to the statusline
+- **Captured:** 2026-12-22
+- **Status:** `open`
+- **Operator (verbatim):**
+  > # Confirm Round Table Usage is Tracked
+  >
+  > I recently had Opus 5.6 and GPT 6.3 Astra work together in a session in the everything-razor folder. I want to make sure that we are able to accurately track the tokens/cost used in a round table like that so we can keep our usage tab accurate and up to date and the statusline and everything
+  >
+  > Also I'm thinking we should try to add codex to the statusline with whatever usage stats we can get out like how we have opencode in the statusline for the cost. Not sure if we can get cost from codex or if we can only get info for how much usage % we have left for the week or 5hr period or whatever it gives us access to see
+- **Operator (verbatim, 2026-12-22 follow-up):**
+  > design sounds right and the live lookup and rule change are fine if needed. You have my approval
+- **Agent notes:**
+  - Checked on 2026-12-22: for the 2026-12-21 design round table Bridge's Claude figure matched the transcript ($12.48). The Codex half (493,492 tokens, about $1.02 at list price) was not recorded anywhere in Bridge.
+  - Codex reports tokens and the percentage used of its 5-hour and weekly limits, but returned no cost for this account.
+  - Also found: the terminal part of a Claude session that Bridge also ran is left out of the month figure.
+  - Spec: `docs/superpowers/specs/2026-12-22-bridge-codex-usage-design.md`. Plan: `docs/superpowers/plans/2026-12-22-bridge-codex-usage.md`.
