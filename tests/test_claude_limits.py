@@ -1,0 +1,201 @@
+"""Claude's plan limits (ON-034). A stand-in client plays the SDK; Claude is never run."""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from datetime import datetime, timezone
+
+import pytest
+
+import bridge.claude_limits as claude_limits
+from bridge.claude_limits import (
+    ClaudeLimitsError,
+    ClaudeLimitsTracker,
+    normalize_claude_limits,
+    read_claude_limits,
+)
+
+FIVE_RESET = datetime(2026, 12, 22, 23, 50, tzinfo=timezone.utc).timestamp()
+WEEK_RESET = datetime(2026, 12, 26, 18, 0, tzinfo=timezone.utc).timestamp()
+
+
+def reply(five=34, week=43, **extra):
+    """The parts of a real get_usage reply (Claude Code 2.1.356) that matter here."""
+    return {
+        "rate_limits_available": True,
+        "subscription_type": "SECRET-PLAN",
+        "rate_limits": {
+            "five_hour": {"utilization": five, "resets_at": "2026-12-22T23:50:00+00:00"},
+            "seven_day": {"utilization": week, "resets_at": "2026-12-26T18:00:00+00:00"},
+            "seven_day_opus": None,
+            "spend": {"balance": "SECRET-BALANCE"},
+            **extra,
+        },
+    }
+
+
+def summary(limits):
+    return [(w["label"], w["minutes"], w["used_percent"], w["resets_at"]) for w in limits["windows"]]
+
+
+def test_both_windows():
+    limits = normalize_claude_limits(reply(), as_of=7.0)
+    assert summary(limits) == [("5h", 300, 34, FIVE_RESET), ("7d", 10080, 43, WEEK_RESET)]
+    assert (limits["source"], limits["as_of"]) == ("live", 7.0)
+    assert "SECRET" not in json.dumps(limits)
+
+
+def test_only_one_window():
+    assert [w["label"] for w in normalize_claude_limits(reply(five_hour=None), as_of=0)["windows"]] == ["7d"]
+
+
+@pytest.mark.parametrize("used,shown", [(0, 0), (104, 100), (33.9, 34)])
+def test_percent_is_rounded_and_clamped(used, shown):
+    assert normalize_claude_limits(reply(five=used), as_of=0)["windows"][0]["used_percent"] == shown
+
+
+@pytest.mark.parametrize("resets_at", [None, "soon", 5])
+def test_unreadable_reset_time_is_unknown(resets_at):
+    raw = reply(five_hour={"utilization": 1, "resets_at": resets_at})
+    assert normalize_claude_limits(raw, as_of=0)["windows"][0]["resets_at"] is None
+
+
+def test_account_without_plan_limits():
+    assert normalize_claude_limits({"rate_limits_available": False, "rate_limits": None}, as_of=0) is None
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [{}, {"rate_limits_available": True, "rate_limits": None}, reply(five="x", seven_day=None), reply(five=True, seven_day={})],
+)
+def test_no_usable_window_is_an_error(raw):
+    with pytest.raises(ClaudeLimitsError):
+        normalize_claude_limits(raw, as_of=0)
+
+
+@pytest.fixture
+def client(monkeypatch):
+    class Client:
+        """Plays ClaudeSDKClient: ``mode`` picks what goes wrong."""
+
+        mode = "ok"
+        calls: list = []
+        options = None
+
+        def __init__(self, options):
+            type(self).options = options
+            self._query = self
+
+        async def connect(self, prompt=None):
+            assert prompt is None
+            self.calls.append("connect")
+            if self.mode == "no start":
+                raise RuntimeError("no such program")
+            if self.mode == "hang":
+                await asyncio.Event().wait()
+
+        async def _send_control_request(self, request):
+            self.calls.append(request)
+            if self.mode == "refused":
+                raise RuntimeError("Unsupported control request subtype")
+            return reply()
+
+        async def disconnect(self):
+            self.calls.append("disconnect")
+
+    Client.calls = []
+    monkeypatch.setattr(claude_limits, "ClaudeSDKClient", Client)
+    return Client
+
+
+def test_lookup_asks_only_for_usage(client, tmp_path):
+    before = time.time()
+    limits = asyncio.run(read_claude_limits("claude.exe", tmp_path))
+    assert [w["used_percent"] for w in limits["windows"]] == [34, 43]
+    assert before <= limits["as_of"] <= time.time()
+    assert client.calls == ["connect", {"subtype": "get_usage"}, "disconnect"]
+    options = client.options
+    assert (options.cli_path, options.cwd) == ("claude.exe", str(tmp_path))
+    # No hooks or settings of the operator's, no tools, no MCP servers.
+    assert (options.setting_sources, options.tools, options.strict_mcp_config) == ([], [], True)
+
+
+@pytest.mark.parametrize("mode", ["no start", "refused", "hang"])
+def test_lookup_failure_raises_and_disconnects(client, tmp_path, mode):
+    client.mode = mode
+    with pytest.raises(ClaudeLimitsError):
+        asyncio.run(asyncio.wait_for(read_claude_limits("claude.exe", tmp_path, timeout=0.2), 5))
+    assert client.calls[-1] == "disconnect"
+
+
+def test_lookup_restores_the_environment(client, tmp_path, monkeypatch):
+    import os
+
+    monkeypatch.setenv("CLAUDE_CODE_TEST_MARK", "1")
+    client.mode = "hang"
+    with pytest.raises(ClaudeLimitsError):
+        asyncio.run(read_claude_limits("claude.exe", tmp_path, timeout=0.2))
+    assert os.environ["CLAUDE_CODE_TEST_MARK"] == "1"
+
+
+@pytest.fixture
+def lookup(monkeypatch):
+    answers = []
+
+    async def fake(cli_path, cwd):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(claude_limits, "read_claude_limits", fake)
+    return answers
+
+
+def live(used, as_of):
+    window = {"label": "5h", "minutes": 300, "used_percent": used, "resets_at": 9_000.0}
+    return {"source": "live", "as_of": as_of, "windows": [window]}
+
+
+def shown(tracker, now=1_000):
+    limits = tracker.limits(now)
+    return limits and (limits["source"], limits["as_of"], limits["windows"][0]["used_percent"])
+
+
+def test_tracker_reports_change_once(lookup, tmp_path):
+    t = ClaudeLimitsTracker("claude.exe", tmp_path)
+    assert shown(t) is None
+    lookup += [live(11, 500.0), live(11, 800.0), live(12, 900.0), None]
+    assert [asyncio.run(t.refresh_limits()) for _ in range(2)] == [True, False]
+    assert shown(t) == ("live", 800.0, 11)
+    assert asyncio.run(t.refresh_limits()) is True
+    assert asyncio.run(t.refresh_limits()) is True  # signed in without a plan now
+    assert shown(t) is None
+
+
+def test_failed_lookup_keeps_the_last_reading_marked_old(lookup, tmp_path, caplog):
+    t = ClaudeLimitsTracker("claude.exe", tmp_path)
+    lookup += [live(11, 500.0), ClaudeLimitsError("a"), ClaudeLimitsError("b"), live(11, 900.0)]
+    asyncio.run(t.refresh_limits())
+    assert asyncio.run(t.refresh_limits()) is True
+    assert shown(t) == ("log", 500.0, 11)
+    assert asyncio.run(t.refresh_limits()) is False
+    assert len(caplog.records) == 1
+    assert asyncio.run(t.refresh_limits()) is True
+    assert shown(t) == ("live", 900.0, 11)
+
+
+def test_failure_without_a_reading_warns_once(lookup, tmp_path, caplog):
+    t = ClaudeLimitsTracker("claude.exe", tmp_path)
+    lookup += [ClaudeLimitsError("a"), ClaudeLimitsError("b")]
+    assert [asyncio.run(t.refresh_limits()) for _ in range(2)] == [False, False]
+    assert shown(t) is None
+    assert len(caplog.records) == 1
+
+
+def test_reset_window_is_unknown(lookup, tmp_path):
+    t = ClaudeLimitsTracker("claude.exe", tmp_path)
+    lookup += [live(11, 500.0)]
+    asyncio.run(t.refresh_limits())
+    assert shown(t, now=9_000) == ("live", 500.0, None)

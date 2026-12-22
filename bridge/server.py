@@ -26,6 +26,7 @@ from bridge.blueprints import (
     blueprint_to_summary,
 )
 from bridge.claude_spend import ClaudeSpendCache, claude_config_dir
+from bridge.claude_limits import ClaudeLimitsTracker
 from bridge.codex_tracker import CodexTracker
 from bridge.eventlog import GapError
 from bridge.ledger import Ledger
@@ -38,9 +39,9 @@ logger = logging.getLogger(__name__)
 
 # How often to look for a replaced harness CLI (a file stat, not a CLI call).
 OPTIONS_CHECK_SECONDS = 60.0
-# How often to look for new Codex logs, and to ask Codex for its limits.
+# How often to look for new Codex logs, and to ask Claude and Codex for their limits.
 CODEX_IMPORT_SECONDS = 60.0
-CODEX_LIMITS_SECONDS = 300.0
+LIMITS_SECONDS = 300.0
 
 _SAFE_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -195,6 +196,7 @@ def build_app(
     claude_dir: Path | None = None,
     backlog: BacklogStore | None = None,
     codex: CodexTracker | None = None,
+    claude_limits: ClaudeLimitsTracker | None = None,
 ) -> web.Application:
     app = web.Application(client_max_size=64 * 1024 * 1024)
     gui_root = Path(gui_dir).resolve()
@@ -478,6 +480,8 @@ def build_app(
                     "external_unknown_turns": int(ext_claude["unknown_turns"]),
                     "external_turns": int(ext_claude["turns"]),
                 }
+                if claude_limits is not None:
+                    claude_month["limits"] = claude_limits.limits(time.time())
                 agy_month = ledger.range_totals(month_ts, harness="agy")
                 quota = "opencode" in manager.adapters or codex is not None
                 month_by_harness: dict[str, Any] = {
@@ -917,6 +921,26 @@ def build_app(
             except Exception:
                 pass
 
+    async def _limits_loop(name: str, tracker: ClaudeLimitsTracker | CodexTracker) -> None:
+        while True:
+            await window_connected.wait()
+            if not hooks.sockets:
+                window_connected.clear()
+                continue
+            try:
+                if await tracker.refresh_limits():
+                    await _push_usage_changed()
+            except Exception:
+                logger.exception("Reading %s limits failed", name)
+            await asyncio.sleep(LIMITS_SECONDS)
+
+    async def _watch_claude_limits(_app: web.Application) -> AsyncIterator[None]:
+        assert claude_limits is not None
+        task = asyncio.create_task(_limits_loop("Claude", claude_limits))
+        yield
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
     async def _watch_codex(_app: web.Application) -> AsyncIterator[None]:
         assert codex is not None
 
@@ -929,26 +953,18 @@ def build_app(
                     logger.exception("Importing Codex logs failed")
                 await asyncio.sleep(CODEX_IMPORT_SECONDS)
 
-        async def _limits_loop() -> None:
-            while True:
-                await window_connected.wait()
-                if not hooks.sockets:
-                    window_connected.clear()
-                    continue
-                try:
-                    if await codex.refresh_limits():
-                        await _push_usage_changed()
-                except Exception:
-                    logger.exception("Reading Codex limits failed")
-                await asyncio.sleep(CODEX_LIMITS_SECONDS)
-
-        tasks = [asyncio.create_task(_import_loop()), asyncio.create_task(_limits_loop())]
+        tasks = [
+            asyncio.create_task(_import_loop()),
+            asyncio.create_task(_limits_loop("Codex", codex)),
+        ]
         yield
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
     app.cleanup_ctx.append(_watch_options)
+    if claude_limits is not None:
+        app.cleanup_ctx.append(_watch_claude_limits)
     if codex is not None:
         app.cleanup_ctx.append(_watch_codex)
     app.on_shutdown.append(_close_sockets)

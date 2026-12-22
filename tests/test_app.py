@@ -14,6 +14,7 @@ from bridge.app import (
     _has_console,
     close_stderr_log,
     resolve_adapters,
+    resolve_claude_limits,
     resolve_codex_tracker,
     setup_stderr_log,
 )
@@ -420,3 +421,11 @@ def test_codex_tracker_only_when_on_path(tmp_path):
     tracker = resolve_codex_tracker(ledger, fake=False, which=found)
     assert tracker is not None
     assert tracker.argv == [r"C:\bin\codex.exe", "app-server"]
+
+
+def test_claude_limits_only_with_claude_installed(tmp_path):
+    found = {"claude": r"C:\bin\claude.exe"}.get
+    assert resolve_claude_limits(tmp_path, fake=True, which=found) is None
+    assert resolve_claude_limits(tmp_path, fake=False, which=lambda _name: None) is None
+    tracker = resolve_claude_limits(tmp_path, fake=False, which=found)
+    assert (tracker.cli_path, tracker.cwd) == (r"C:\bin\claude.exe", tmp_path)

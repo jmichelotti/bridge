@@ -1403,7 +1403,7 @@ class _StubCodexTracker:
         return self._limits
 
 
-def _codex_app(tmp_path, tracker):
+def _codex_app(tmp_path, tracker, claude_limits=None):
     from datetime import datetime
 
     data_dir = tmp_path / "app"
@@ -1429,7 +1429,7 @@ def _codex_app(tmp_path, tracker):
         ]
     )
     manager = make_manager(data_dir, {"claude": FakeAdapter(name="claude")}, ledger, hooks)
-    app = build_app(manager, ledger, hooks, "secret-token", gui_dir, data_dir, codex=tracker)
+    app = build_app(manager, ledger, hooks, "secret-token", gui_dir, data_dir, codex=tracker, claude_limits=claude_limits)
     return app, manager
 
 
@@ -1469,6 +1469,42 @@ def test_usage_summary_does_not_wait_for_limits(tmp_path):
                 await _wait_for(lambda: tracker.limit_calls == 1)
                 reply, _ = await asyncio.wait_for(_ws_call(ws, "usage_summary", "1"), 2)
                 assert reply["result"]["month_by_harness"]["codex"]["limits"] is None
+        await manager.stop_all()
+
+    asyncio.run(asyncio.wait_for(run(), 15))
+
+
+def test_usage_summary_includes_claude_limits(tmp_path):
+    limits = {"source": "live", "as_of": 1.0, "windows": []}
+
+    async def run():
+        # No Codex on this machine: Claude's limits do not depend on it.
+        claude = _StubCodexTracker(limits=limits)
+        app, manager = _codex_app(tmp_path, None, claude)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            await asyncio.sleep(0.1)
+            assert claude.limit_calls == 0  # no window connected yet
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                await _wait_for(lambda: claude.limit_calls == 1)
+                reply, _ = await _ws_call(ws, "usage_summary", "1")
+                months = reply["result"]["month_by_harness"]
+                assert months["claude"]["limits"] == limits
+                assert months["claude"]["dollars"] == pytest.approx(1.25)
+                assert "codex" not in months
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_hung_claude_limits_delay_nothing(tmp_path):
+    async def run():
+        claude, codex = _StubCodexTracker(hang_limits=True), _StubCodexTracker()
+        app, manager = _codex_app(tmp_path, codex, claude)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                await _wait_for(lambda: claude.limit_calls == 1 and codex.limit_calls == 1)
+                reply, _ = await asyncio.wait_for(_ws_call(ws, "usage_summary", "1"), 2)
+                assert reply["result"]["month_by_harness"]["claude"]["limits"] is None
         await manager.stop_all()
 
     asyncio.run(asyncio.wait_for(run(), 15))
@@ -1525,7 +1561,7 @@ def test_usage_changed_pushed_after_import(tmp_path, monkeypatch):
 
 
 def test_limits_lookup_only_with_a_window_connected(tmp_path, monkeypatch):
-    monkeypatch.setattr("bridge.server.CODEX_LIMITS_SECONDS", 0.05)
+    monkeypatch.setattr("bridge.server.LIMITS_SECONDS", 0.05)
 
     async def run():
         tracker = _StubCodexTracker()

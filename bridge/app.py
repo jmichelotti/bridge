@@ -29,6 +29,7 @@ from bridge.adapters.claude import ClaudeAdapter
 from bridge.adapters.fake import FakeAdapter
 from bridge.adapters.opencode import OpencodeAdapter
 from bridge.adapters.opencode_config import resolve_opencode_argv
+from bridge.claude_limits import ClaudeLimitsTracker
 from bridge.codex_tracker import CodexTracker
 from bridge.codex_usage import CodexImporter
 from bridge.flash import find_window, flash_window, is_foreground
@@ -443,6 +444,17 @@ def resolve_adapters(
     return adapters, unavailable
 
 
+def resolve_claude_limits(
+    data_dir: Path,
+    *,
+    fake: bool,
+    which: Callable[[str], str | None] = shutil.which,
+) -> ClaudeLimitsTracker | None:
+    """Show Claude's plan limits only where Claude Code is installed."""
+    claude_path = None if fake else which("claude")
+    return ClaudeLimitsTracker(claude_path, data_dir) if claude_path else None
+
+
 def resolve_codex_tracker(
     ledger: Ledger,
     *,
@@ -681,6 +693,7 @@ def main(argv: list[str] | None = None) -> int:
                     gui_dir,
                     data_path,
                     codex=resolve_codex_tracker(ledger, fake=args.fake),
+                    claude_limits=resolve_claude_limits(data_path, fake=args.fake),
                 )
                 runner, port = await serve(app, hooks, port=0)
                 state["manager"] = manager
