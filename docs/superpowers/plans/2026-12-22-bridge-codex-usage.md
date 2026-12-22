@@ -92,7 +92,7 @@ assert cost("gpt-6.3-astra", 10, 20, 0, 0) is None  # cached above input: corrup
   - `expire_windows(limits: dict[str, Any], now: float) -> dict[str, Any]`: a copy in which a window with `resets_at <= now` has `left_percent` None.
   - `async read_live_limits(argv: list[str], *, timeout: float = 20.0) -> dict[str, Any]`: raises `CodexLimitsError` on any failure.
 
-- [ ] **Step 1: Write failing tests.** Live tests use a small Python script as the stand-in server, passed as `argv`.
+- [x] **Step 1: Write failing tests.** Live tests use a small Python script as the stand-in server, passed as `argv`.
   - `test_both_shapes_normalize_alike`: 11% used of 300 minutes and 15% of 10080 give labels `5h`, `wk` and 89, 85 left.
   - `test_window_labels`: 300 `5h`, 10080 `wk`, 1440 `1d`, 90 `90m`; a weekly window in the `primary` slot is still `wk`.
   - `test_left_percent_is_clamped`: 104 used gives 0.
@@ -102,10 +102,10 @@ assert cost("gpt-6.3-astra", 10, 20, 0, 0) is None  # cached above input: corrup
   - `test_hung_lookup_is_killed`: with `timeout=0.5` it raises `CodexLimitsError` and the stand-in process is gone.
   - `test_error_reply_raises`
   - `test_result_holds_no_account_details`: a reply with `accountId` and credits; neither value appears in the result.
-- [ ] **Step 2: Run** `uv run pytest tests/test_codex_limits.py -q`. Expected: fails on import.
-- [ ] **Step 3: Implement** with `asyncio.create_subprocess_exec`, `CREATE_NO_WINDOW` as in `bridge/adapters/acp.py`, stderr discarded, a stream limit of at least 1 MiB, and `clientInfo` `{"name": "bridge", "version": "0.1.0"}`. Always end the process and wait for it. Read `result["rateLimits"]`.
-- [ ] **Step 4: Run** the Step 2 command. Expected: all pass.
-- [ ] **Step 5: Commit** "Read Codex's remaining limits from its app server (ON-032)".
+- [x] **Step 2: Run** `uv run pytest tests/test_codex_limits.py -q`. Expected: fails on import.
+- [x] **Step 3: Implement** with `asyncio.create_subprocess_exec`, `CREATE_NO_WINDOW` as in `bridge/adapters/acp.py`, stderr discarded, a stream limit of at least 1 MiB, and `clientInfo` `{"name": "bridge", "version": "0.1.0"}`. Always end the process and wait for it. Read `result["rateLimits"]`.
+- [x] **Step 4: Run** the Step 2 command. Expected: all pass.
+- [x] **Step 5: Commit** "Read Codex's remaining limits from its app server (ON-032)".
 
 ### Task 3: Serve Codex usage
 
