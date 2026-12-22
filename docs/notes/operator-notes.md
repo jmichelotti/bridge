@@ -56,6 +56,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-025](#on-025--let-agents-launch-and-drive-the-real-bridge-app-in-a-sandbox-for-testing) | 2026-12-21 | `done` | Let agents launch and drive the real Bridge app in a sandbox for testing |
 | [ON-026](#on-026--new-claude-models-missing-from-the-model-dropdown) | 2026-12-21 | `done` | New Claude models missing from the model dropdown |
 | [ON-027](#on-027--left-sidebar-spinner-races-while-a-session-is-working) | 2026-12-22 | `done` | Left sidebar spinner races while a session is working |
+| [ON-029](#on-029--left-sidebar-spinner-frozen-after-the-on-027-fix) | 2026-12-22 | `done` | Left sidebar spinner frozen after the ON-027 fix |
 
 ---
 
@@ -508,3 +509,17 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Cause: with Windows animation effects turned off, the page gets `prefers-reduced-motion: reduce`. The global reduced-motion rule in `bridge/gui/style.css` cut every animation to 0.01 ms but left `infinite` loops running, so the sidebar ring (and the pane's working sweep) raced. The chat and pane-header spinners had their own overrides and held still.
   - Fixed in the commit "Stop spinners racing when Windows animations are off (ON-027)": the rule now also runs each animation once, so these indicators hold still. With Windows animation effects on, nothing changes (one turn per 0.9 s).
   - Covered by `test_reduced_motion_leaves_no_racing_animation` in `tests/e2e/test_scenarios.py`, seen failing before the fix.
+
+### ON-029 — Left sidebar spinner frozen after the ON-027 fix
+- **Captured:** 2026-12-22
+- **Status:** `done`
+- **Operator (verbatim):**
+  > # Investigate Spinner in Left Sidebar Frozen
+  >
+  > We recently worked on a task today to stop the spinner in the left sidebar from spinning a million miles a minute like crazy, but now the spinner is just stuck and not moving. I wanted it to be a slower, more normal pace spin, not completely frozen.
+  >
+  > If you don't understand make some mockups for me to choose between
+- **Agent notes:**
+  - Cause: the ON-027 fix made every animation run once for 0.01 ms when Windows animation effects are off (they are off on this machine), so the sidebar ring stopped completely.
+  - Fixed in the commit "Keep the sidebar spinner turning at a calm pace (ON-029)": in reduced-motion mode the sidebar's working rings (session row, folder, and the button that reopens a hidden sidebar) make one turn per 1.2 s. With Windows animation effects on they still take 0.9 s. The pane-header and chat spinners still hold still in reduced-motion mode.
+  - Covered by `test_reduced_motion_keeps_sidebar_spinner_calm` in `tests/e2e/test_scenarios.py`, seen failing before the fix; it also samples the ring's angle while a reply streams.

@@ -117,9 +117,9 @@ def test_streaming_turn(app, run):
     run(scenario())
 
 
-def test_reduced_motion_leaves_no_racing_animation(app, run):
-    """With Windows animation effects off, the working spinners must hold
-    still, not loop at a near-zero duration (ON-027)."""
+def test_reduced_motion_keeps_sidebar_spinner_calm(app, run):
+    """With Windows animation effects off, the sidebar's working ring must keep
+    turning at a calm pace: not race (ON-027), not freeze (ON-029)."""
 
     async def scenario():
         await app.cdp.call(
@@ -136,10 +136,29 @@ def test_reduced_motion_leaves_no_racing_animation(app, run):
                 ".filter(a => a.effect.getTiming().iterations === Infinity"
                 " && a.effect.getTiming().duration < 100)"
                 ".map(a => a.effect.target.className + ' ' + a.animationName); "
-                "return { count: getComputedStyle(i).animationIterationCount, racing }; })()",
+                "const probe = c => { const e = document.createElement('span'); e.className = c; "
+                "document.body.append(e); const s = getComputedStyle(e); "
+                "const r = [s.animationName, s.animationDuration, s.animationIterationCount]; "
+                "e.remove(); return r; }; "
+                "const s = getComputedStyle(i); "
+                "return { row: [s.animationName, s.animationDuration, s.animationIterationCount], "
+                "folder: probe('folder-rollup-working'), reopen: probe('sidebar-reopen-working'), "
+                "racing }; })()",
                 timeout=5.0,
             )
-            assert found == {"count": "1", "racing": []}
+            calm = ["spin", "1.2s", "infinite"]
+            assert found == {"row": calm, "folder": calm, "reopen": calm, "racing": []}
+
+            # It really turns on screen, including while the reply streams in.
+            angles = set()
+            for _ in range(6):
+                angles.add(
+                    await app.eval(
+                        f"getComputedStyle(document.querySelector({json.dumps(icon)})).transform"
+                    )
+                )
+                await asyncio.sleep(0.1)
+            assert len(angles) >= 4, angles
             assert await app.wait_turn_done(tid) == "normal"
         finally:
             await app.cdp.call("Emulation.setEmulatedMedia", {"features": []})

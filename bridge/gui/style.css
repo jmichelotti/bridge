@@ -7173,6 +7173,16 @@ details.thinking-block summary:hover {
     transition: none !important;
   }
 
+  /* The sidebar's working rings keep turning, a little slower than usual:
+     a still ring reads as a hung session (ON-029). */
+  .session-row[data-state="working"] .state-icon,
+  .session-row[data-state="starting"] .state-icon,
+  .folder-rollup-working,
+  .sidebar-reopen-working {
+    animation-duration: 1.2s !important;
+    animation-iteration-count: infinite !important;
+  }
+
   .bp-avatar.is-active .bp-avatar-ring {
     animation: none !important;
     opacity: 1;
