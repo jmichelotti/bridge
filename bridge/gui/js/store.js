@@ -1136,6 +1136,15 @@ export function setUsageSummary(summary) {
         turns: Number(rawOpencode.turns) || 0,
       };
     }
+    const rawCodex = summary.month_by_harness.codex;
+    if (rawCodex && typeof rawCodex === "object") {
+      monthByHarness.codex = {
+        quota_dollars: safeDollar(rawCodex.quota_dollars),
+        unknown_turns: Number(rawCodex.unknown_turns) || 0,
+        turns: Number(rawCodex.turns) || 0,
+        limits: Array.isArray(rawCodex.limits?.windows) ? rawCodex.limits : null,
+      };
+    }
   }
   const cap =
     summary.monthly_spend_cap === null || summary.monthly_spend_cap === undefined

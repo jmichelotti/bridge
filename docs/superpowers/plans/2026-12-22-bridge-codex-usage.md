@@ -154,7 +154,7 @@ assert cost("gpt-6.3-astra", 10, 20, 0, 0) is None  # cached above input: corrup
 - Consumes: the `codex` bucket and the `usage_changed` frame from Task 3.
 - Produces: statusline segment of kind `month-codex`, placed after opencode.
 
-- [ ] **Step 1: Write failing node tests,** `test_on032_codex_gui`, in the style of `test_on024_opencode_gui_only_when_registered`:
+- [x] **Step 1: Write failing node tests,** `test_on032_codex_gui`, in the style of `test_on024_opencode_gui_only_when_registered`:
 
 | Case | Text | Tone |
 |---|---|---|
@@ -167,11 +167,11 @@ assert cost("gpt-6.3-astra", 10, 20, 0, 0) is None  # cached above input: corrup
 | no `codex` bucket | no segment; the store invents no key | |
 
   The title gives each reset in local time, says "at OpenAI's list prices; not billed per turn", and for `source: "log"` says "Limits from Codex's last run" with the time. In the Usage tab: the header is `Plan usage`, Go cells still read `$0.0040 Go`, Codex cells read `~$1.02`, and the subtitle mentions Codex only when a `codex` row is present. Model and folder rows carry no harness, so their cells show the plain amount. Update the existing `Go usage` assertions to `Plan usage`.
-- [ ] **Step 2: Run** `uv run pytest tests/test_gui_layout.py -q -k "on032 or on024"`. Expected: fails.
-- [ ] **Step 3: Implement.** `usage_changed` calls the existing `scheduleUsageSummaryRefresh()`. Add `--harness-codex` and `--harness-codex-soft` to all six themes, next to the agy pair, and a `.harness-pill.codex` rule.
-- [ ] **Step 4: Add an e2e scenario,** `test_codex_statusline_segment`: feed a summary with a codex bucket to the page's own `setUsageSummary`, assert the segment text in the focused pane, and assert the statusline stays inside the pane at the sandbox's default size.
-- [ ] **Step 5: Run** the Step 2 command, then `uv run pytest -m e2e -q`. Expected: all pass.
-- [ ] **Step 6: Commit** "Show Codex limits and usage in the GUI (ON-032)".
+- [x] **Step 2: Run** `uv run pytest tests/test_gui_layout.py -q -k "on032 or on024"`. Expected: fails.
+- [x] **Step 3: Implement.** `usage_changed` calls the existing `scheduleUsageSummaryRefresh()`. Add `--harness-codex` and `--harness-codex-soft` to all six themes, next to the agy pair, and a `.harness-pill.codex` rule.
+- [x] **Step 4: Add an e2e scenario,** `test_codex_statusline_segment`: feed a summary with a codex bucket to the page's own `setUsageSummary`, assert the segment text in the focused pane, and assert the statusline stays inside the pane at the sandbox's default size.
+- [x] **Step 5: Run** the Step 2 command, then `uv run pytest -m e2e -q`. Expected: all pass.
+- [x] **Step 6: Commit** "Show Codex limits and usage in the GUI (ON-032)".
 
 ### Task 5: Count the terminal part of Claude sessions
 

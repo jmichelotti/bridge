@@ -25,6 +25,20 @@ function formatExact(n) {
   return (Number(n) || 0).toLocaleString();
 }
 
+const SUBTITLE =
+  "Sessions run in Bridge. Claude dollars are reported; agy dollars are list-price estimates. Unknown-cost turns are never folded into zero.";
+const CODEX_NOTE =
+  " Codex rows cover every Codex session on this PC; their plan usage is a list-price estimate, not a bill.";
+
+// Only the harness table knows whose plan an amount belongs to.
+function formatPlanUsage(row, byHarness) {
+  if (row.quota_dollars == null) return "—";
+  const amount = formatDollars(row.quota_dollars);
+  if (byHarness && row.key === "codex") return `~${amount}`;
+  if (byHarness && row.key === "opencode") return `${amount} Go`;
+  return amount;
+}
+
 export function initUsage(usageEl, ctx) {
   let currentRange = "today";
   let refreshSeq = 0;
@@ -41,8 +55,7 @@ export function initUsage(usageEl, ctx) {
   h1.textContent = "Usage & Spend";
   const subtitle = document.createElement("p");
   subtitle.className = "usage-subtitle";
-  subtitle.textContent =
-    "Sessions run in Bridge. Claude dollars are reported; agy dollars are list-price estimates. Unknown-cost turns are never folded into zero.";
+  subtitle.textContent = SUBTITLE;
   titleGroup.appendChild(h1);
   titleGroup.appendChild(subtitle);
 
@@ -124,7 +137,7 @@ export function initUsage(usageEl, ctx) {
   const kpiOutput = makeKpi("Output + Thinking");
   usageEl.appendChild(kpiGrid);
 
-  const goHeaders = [];
+  const planHeaders = [];
 
   function makeTableSection(title, firstColHeader, id) {
     const section = document.createElement("div");
@@ -144,12 +157,12 @@ export function initUsage(usageEl, ctx) {
       th.textContent = col;
       tr.appendChild(th);
     });
-    const goTh = document.createElement("th");
-    goTh.className = "num";
-    goTh.textContent = "Go usage";
-    goTh.hidden = true;
-    tr.appendChild(goTh);
-    goHeaders.push(goTh);
+    const planTh = document.createElement("th");
+    planTh.className = "num";
+    planTh.textContent = "Plan usage";
+    planTh.hidden = true;
+    tr.appendChild(planTh);
+    planHeaders.push(planTh);
     thead.appendChild(tr);
     table.appendChild(thead);
 
@@ -170,9 +183,9 @@ export function initUsage(usageEl, ctx) {
 
   function fillTable(tbody, rows, asHarnessBadge) {
     tbody.textContent = "";
-    const showGo = (rows || []).some((r) => r.quota_dollars != null);
-    const goTh = goHeaders[tbody === tbodyHarness ? 0 : tbody === tbodyModel ? 1 : 2];
-    if (goTh) goTh.hidden = !showGo;
+    const showPlan = (rows || []).some((r) => r.quota_dollars != null);
+    const planTh = planHeaders[tbody === tbodyHarness ? 0 : tbody === tbodyModel ? 1 : 2];
+    if (planTh) planTh.hidden = !showPlan;
     if (!rows || rows.length === 0) {
       const tr = document.createElement("tr");
       const td = document.createElement("td");
@@ -234,11 +247,11 @@ export function initUsage(usageEl, ctx) {
       tdCost.appendChild(wrap);
       tr.appendChild(tdCost);
 
-      if (showGo) {
-        const tdGo = document.createElement("td");
-        tdGo.className = "num";
-        tdGo.textContent = r.quota_dollars != null ? `${formatDollars(r.quota_dollars)} Go` : "—";
-        tr.appendChild(tdGo);
+      if (showPlan) {
+        const tdPlan = document.createElement("td");
+        tdPlan.className = "num";
+        tdPlan.textContent = formatPlanUsage(r, asHarnessBadge);
+        tr.appendChild(tdPlan);
       }
       tbody.appendChild(tr);
     }
@@ -317,6 +330,8 @@ export function initUsage(usageEl, ctx) {
       ]);
       if (seq !== refreshSeq) return;
       renderKpis(byHarness.rows || []);
+      const hasCodex = (byHarness.rows || []).some((r) => r.key === "codex");
+      subtitle.textContent = hasCodex ? SUBTITLE + CODEX_NOTE : SUBTITLE;
       fillTable(tbodyHarness, byHarness.rows || [], true);
       fillTable(tbodyModel, byModel.rows || [], false);
       fillTable(tbodyFolder, byFolder.rows || [], false);

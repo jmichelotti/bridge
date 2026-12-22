@@ -7227,11 +7227,11 @@ async function usageHeaders(rows) {{
   return {{ heads, cells }};
 }}
 const plain = await usageHeaders([{{ key: "claude", turns: 2, input: 5, cache_read: 0, output: 3, thinking: 0, dollars: 0.5, unknown_turns: 0 }}]);
-if (plain.heads.some((h) => /Go usage/.test(h))) throw new Error("Go usage header without quota rows");
+if (plain.heads.some((h) => /(Go|Plan) usage/.test(h))) throw new Error("Plan usage header without quota rows");
 const go = await usageHeaders([
   {{ key: "opencode", turns: 2, untokened_turns: 2, input: null, cache_read: null, output: null, thinking: null, dollars: null, quota_dollars: 0.004, unknown_turns: 0 }},
 ]);
-if (!go.heads.some((h) => h === "Go usage")) throw new Error("Go usage header missing: " + go.heads);
+if (!go.heads.some((h) => h === "Plan usage")) throw new Error("Plan usage header missing: " + go.heads);
 if (!go.cells.includes("not reported")) throw new Error("tokens should read not reported: " + go.cells);
 if (!go.cells.includes("$0.0040 Go")) throw new Error("Go cell missing: " + go.cells);
 """
@@ -7251,6 +7251,143 @@ if (!go.cells.includes("$0.0040 Go")) throw new Error("Go cell missing: " + go.c
         "opencode removes tools by group. List all of Edit, Write, MultiEdit and NotebookEdit or none, "
         "and whole MCP servers as mcp__<server>. Read also allows MCP resource reads."
     ) in bp
+
+
+def test_on032_codex_gui():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    uris = {name: (GUI_DIR / "js" / f"{name}.js").as_uri() for name in ("store", "composer", "usage")}
+    script = """
+class El {
+  constructor(tag) {
+    this.nodeType = 1; this.tagName = tag.toUpperCase(); this.children = [];
+    this.dataset = {}; this.style = {}; this.hidden = false; this._text = ""; this.className = "";
+    this.classList = { add() {}, remove() {}, toggle() {}, contains() { return false; } };
+  }
+  set textContent(v) { this._text = String(v ?? ""); if (this._text === "") this.children = []; }
+  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
+  appendChild(c) { this.children.push(c); return c; }
+  setAttribute() {}
+  addEventListener() {}
+  walk(fn) { fn(this); for (const c of this.children) c.walk(fn); }
+}
+globalThis.localStorage = { getItem() { return null; }, setItem() {} };
+globalThis.document = { documentElement: { dataset: {} }, createElement: (tag) => new El(tag) };
+const { store, setUsageSummary } = await import(STORE);
+const { formatStatuslineSegments } = await import(COMPOSER);
+const { initUsage } = await import(USAGE);
+const same = (got, want, what) => {
+  if (got !== want) throw new Error(`${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+};
+
+const win = (label, minutes, left, resets) => ({ label, minutes, left_percent: left, resets_at: resets });
+const limits = (h5, wk, source = "live") => ({
+  source, as_of: 1797970000, windows: [win("5h", 300, h5, 1797975640), win("wk", 10080, wk, 1798419165)],
+});
+const seg = (codex) => {
+  const month_by_harness = { claude: { dollars: 1, unknown_turns: 0, turns: 1 } };
+  month_by_harness.opencode = { quota_dollars: 0.4, unknown_turns: 0, turns: 1 };
+  if (codex) month_by_harness.codex = codex;
+  setUsageSummary({ today: {}, month: {}, month_by_harness });
+  const segs = formatStatuslineSegments({ folder: "C:/x", harness: "claude", usageSummary: store.usageSummary });
+  const i = segs.findIndex((s) => s.kind === "month-codex");
+  if (codex) same(segs[i - 1].kind, "month-opencode", "segment order");
+  return segs[i];
+};
+const known = { quota_dollars: 38.3, unknown_turns: 0, turns: 9 };
+
+let s = seg({ ...known, limits: limits(89, 85) });
+same(s.text, "codex: 5h 89% left · wk 85% left · ~$38.30", "text");
+same(s.tone, "ok", "tone");
+if (!s.title.includes("at OpenAI's list prices; not billed per turn")) throw new Error("title: " + s.title);
+const when = new Date(1797975640 * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+if (!s.title.includes(`5h resets ${when}`)) throw new Error("no reset time: " + s.title);
+if (/last known/i.test(s.title)) throw new Error("live limits called old: " + s.title);
+
+s = seg({ ...known, limits: limits(89, 85, "log") });
+if (!/Last known limits, as of /.test(s.title)) throw new Error("log limits not marked: " + s.title);
+
+same(seg({ ...known, limits: limits(30, 85) }).tone, "warn", "30 left, 5h");
+same(seg({ ...known, limits: limits(85, 30) }).tone, "warn", "30 left, week");
+same(seg({ ...known, limits: limits(31, 31) }).tone, "ok", "31 left");
+same(seg({ ...known, limits: limits(85, 10) }).tone, "crit", "10 left, week");
+same(seg({ ...known, limits: limits(10, 30) }).tone, "crit", "10 left, 5h");
+
+s = seg({ ...known, limits: limits(null, 85) });
+same(s.text, "codex: 5h — · wk 85% left · ~$38.30", "expired window");
+same(s.tone, "ok", "expired tone");
+s = seg({ ...known, limits: null });
+same(s.text, "codex: ~$38.30", "no limits");
+same(s.tone, "", "no limits tone");
+s = seg({ quota_dollars: null, unknown_turns: 2, turns: 2, limits: limits(89, 85) });
+same(s.text, "codex: 5h 89% left · wk 85% left · — +2?", "unknown cost");
+same(s.tone, "warn", "unknown cost tone");
+same(seg({ quota_dollars: null, unknown_turns: 0, turns: 0, limits: null }).text, "codex: ~$0.00", "no turns");
+same(seg(null), undefined, "no codex");
+if ("codex" in store.usageSummary.month_by_harness) throw new Error("store invented a codex key");
+
+async function usage(rows) {
+  const el = new El("div");
+  await initUsage(el, { ws: { call: async (_op, p) => ({ rows: p?.group_by === "harness" ? rows : [{ ...rows[0], key: "m" }] }) } }).refresh();
+  const out = { heads: [], cells: [], subtitle: "" };
+  el.walk((n) => {
+    if (n.tagName === "TH" && !n.hidden) out.heads.push(n.textContent);
+    if (n.tagName === "TD") out.cells.push(n.textContent);
+    if (n.className === "usage-subtitle") out.subtitle = n.textContent;
+  });
+  return out;
+}
+const row = { key: "codex", turns: 2, input: 5, cache_read: 0, output: 3, thinking: 0, dollars: null, quota_dollars: 1.02, unknown_turns: 0 };
+let u = await usage([row]);
+if (!u.heads.includes("Plan usage")) throw new Error("heads: " + u.heads);
+if (!u.cells.includes("~$1.02")) throw new Error("codex cell: " + u.cells);
+if (!u.cells.includes("$1.02")) throw new Error("model cell: " + u.cells);
+if (!/Codex/.test(u.subtitle)) throw new Error("subtitle: " + u.subtitle);
+u = await usage([{ ...row, key: "claude", dollars: 1, quota_dollars: null }]);
+if (/Codex/.test(u.subtitle)) throw new Error("subtitle names Codex without rows: " + u.subtitle);
+"""
+    for name, uri in uris.items():
+        script = script.replace(f"import({name.upper()})", f"import({json.dumps(uri)})")
+    proc = subprocess.run(
+        [node, "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=15
+    )
+    assert proc.returncode == 0, f"node codex GUI check failed:\n{proc.stdout}\n{proc.stderr}"
+
+    themes = (GUI_DIR / "themes.css").read_text(encoding="utf-8")
+    assert themes.count("--harness-codex:") == themes.count("--harness-agy:") == 6
+    assert themes.count("--harness-codex-soft:") == 6
+    assert ".harness-pill.codex" in (GUI_DIR / "style.css").read_text(encoding="utf-8")
+
+
+def test_on032_usage_changed_frame_reaches_the_app():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    script = """
+let sock;
+globalThis.WebSocket = class {
+  constructor() { sock = this; this.readyState = 1; this.listeners = {}; }
+  addEventListener(t, fn) { this.listeners[t] = fn; }
+  send() {}
+  close() {}
+};
+globalThis.location = new URL("http://127.0.0.1:1/?token=t");
+globalThis.window = globalThis;
+const { connect } = await import(WS);
+let calls = 0;
+const no = () => { throw new Error("wrong handler"); };
+connect(no, no, no, no, no, no, () => { calls += 1; });
+await new Promise((r) => setTimeout(r, 20));
+const event = { data: JSON.stringify({ type: "usage_changed" }) };
+(sock.onmessage || sock.listeners.message).call(sock, event);
+if (calls !== 1) throw new Error("usage_changed ignored");
+process.exit(0);
+""".replace("import(WS)", f"import({json.dumps((GUI_DIR / 'js' / 'ws.js').as_uri())})")
+    proc = subprocess.run(
+        [node, "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=15
+    )
+    assert proc.returncode == 0, f"{proc.stdout}\n{proc.stderr}"
 
 
 def test_app_js_sets_boot_result_in_both_branches():

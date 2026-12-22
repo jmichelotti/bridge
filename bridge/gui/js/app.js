@@ -928,6 +928,9 @@ export async function boot() {
     },
     (harness, options) => {
       setHarnessOptions(harness, options);
+    },
+    () => {
+      scheduleUsageSummaryRefresh();
     }
   );
 

@@ -50,6 +50,48 @@ function readImageAsBase64(file) {
   });
 }
 
+function formatClock(seconds) {
+  return new Date(seconds * 1000).toLocaleString([], {
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+// Codex: what is left of each limit window, then this month's list-price estimate.
+function codexSegment(codex) {
+  const windows = codex.limits?.windows || [];
+  const unknown = codex.unknown_turns;
+  const parts = windows.map((w) =>
+    w.left_percent == null ? `${w.label} —` : `${w.label} ${w.left_percent}% left`
+  );
+  const cost =
+    codex.quota_dollars == null && codex.turns > 0 ? "—" : `~${formatDollars(codex.quota_dollars ?? 0)}`;
+  parts.push(`${cost}${unknown > 0 ? ` +${unknown}?` : ""}`);
+
+  const notes = windows
+    .filter((w) => w.resets_at != null)
+    .map((w) =>
+      w.left_percent == null
+        ? `${w.label} reset ${formatClock(w.resets_at)}, not read since`
+        : `${w.label} resets ${formatClock(w.resets_at)}`
+    );
+  if (windows.length > 0 && codex.limits.source === "log") {
+    notes.push(`Last known limits, as of ${formatClock(codex.limits.as_of)}`);
+  }
+  notes.push(
+    "Dollars: Codex use on this PC this month at OpenAI's list prices; not billed per turn on a ChatGPT plan"
+  );
+  if (unknown > 0) notes.push(`${unknown} unknown-cost turn${unknown === 1 ? "" : "s"} excluded`);
+
+  const left = windows.map((w) => w.left_percent).filter((p) => p != null);
+  const lowest = left.length > 0 ? Math.min(...left) : null;
+  let tone = lowest == null ? "" : "ok";
+  if (lowest != null && lowest <= 10) tone = "crit";
+  else if (unknown > 0 || (lowest != null && lowest <= 30)) tone = "warn";
+  return { kind: "month-codex", text: `codex: ${parts.join(" · ")}`, title: notes.join(" · "), tone };
+}
+
 export function formatStatuslineSegments({
   folder = "",
   gitBranch = null,
@@ -262,6 +304,11 @@ export function formatStatuslineSegments({
           "OpenCode Go usage this month at opencode's list prices, counted against your Go limits; not billed per turn",
         tone: oUnk > 0 ? "warn" : "",
       });
+    }
+
+    const codex = byHarness.codex;
+    if (codex && typeof codex === "object") {
+      segs.push(codexSegment(codex));
     }
   } else {
     const month = usageSummary?.month || { dollars: null, unknown_turns: 0, turns: 0 };

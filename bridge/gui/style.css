@@ -990,6 +990,11 @@ body.sidebar-resizing {
   background: var(--harness-agy-soft);
 }
 
+.harness-pill.codex {
+  color: var(--harness-codex);
+  background: var(--harness-codex-soft);
+}
+
 .harness-pill.fake {
   color: var(--accent);
   background: var(--accent-soft);
