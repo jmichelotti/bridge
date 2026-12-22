@@ -1,4 +1,4 @@
-"""How much Codex allowance is left (ON-032).
+"""How much of the Codex allowance is used (ON-032, ON-034).
 
 Asks ``codex app-server`` for ``account/rateLimits/read``, an account lookup that runs no model
 turn. The same figures also appear in Codex's session logs, in a slightly different shape.
@@ -52,7 +52,7 @@ def normalize_limits(raw: dict[str, Any], *, source: str, as_of: float) -> dict[
             {
                 "label": _label(int(minutes)),
                 "minutes": int(minutes),
-                "left_percent": max(0, min(100, round(100 - used))),
+                "used_percent": max(0, min(100, round(used))),
                 "resets_at": _number(window.get("resetsAt", window.get("resets_at"))),
             }
         )
@@ -65,7 +65,7 @@ def normalize_limits(raw: dict[str, Any], *, source: str, as_of: float) -> dict[
 def expire_windows(limits: dict[str, Any], now: float) -> dict[str, Any]:
     """A copy in which a window that has reset since the reading has no known percentage."""
     windows = [
-        {**w, "left_percent": None} if w["resets_at"] is not None and w["resets_at"] <= now else dict(w)
+        {**w, "used_percent": None} if w["resets_at"] is not None and w["resets_at"] <= now else dict(w)
         for w in limits["windows"]
     ]
     return {**limits, "windows": windows}

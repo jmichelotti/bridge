@@ -24,8 +24,8 @@ def raw(used):
     return {"primary": {"used_percent": used, "window_minutes": 300, "resets_at": 9_000}}
 
 
-def live(left, as_of):
-    window = {"label": "5h", "minutes": 300, "left_percent": left, "resets_at": 9_000.0}
+def live(used, as_of):
+    window = {"label": "5h", "minutes": 300, "used_percent": used, "resets_at": 9_000.0}
     return {"source": "live", "as_of": as_of, "windows": [window]}
 
 
@@ -50,7 +50,7 @@ def tracker(importer):
 
 def shown(t, now=1_000):
     limits = t.limits(now)
-    return limits and (limits["source"], limits["as_of"], limits["windows"][0]["left_percent"])
+    return limits and (limits["source"], limits["as_of"], limits["windows"][0]["used_percent"])
 
 
 def test_import_reports_change():
@@ -80,7 +80,7 @@ def test_failed_lookup_falls_back_to_the_newest_reading(lookup):
     assert asyncio.run(t.refresh_limits()) is True
     assert shown(t) == ("log", 500.0, 89)
     importer.latest_limits, importer.latest_limits_at = raw(20), 700.0
-    assert shown(t) == ("log", 700.0, 80)
+    assert shown(t) == ("log", 700.0, 20)
 
 
 def test_expired_window_is_unknown(lookup):

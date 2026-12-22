@@ -1107,7 +1107,7 @@ function expireCodexLimits() {
   if (!codex?.limits) return;
   const now = Date.now() / 1000;
   const windows = codex.limits.windows.map((w) =>
-    w.resets_at != null && w.resets_at <= now ? { ...w, left_percent: null } : w
+    w.resets_at != null && w.resets_at <= now ? { ...w, used_percent: null } : w
   );
   codex.limits = { ...codex.limits, windows };
   const next = Math.min(...windows.map((w) => w.resets_at).filter((t) => t != null && t > now));

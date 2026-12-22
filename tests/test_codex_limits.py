@@ -1,4 +1,4 @@
-"""Codex's remaining limits (ON-032). A stand-in script plays `codex app-server`."""
+"""Codex's usage limits (ON-032). A stand-in script plays `codex app-server`."""
 from __future__ import annotations
 
 import asyncio
@@ -65,11 +65,11 @@ def server(tmp_path):
 
 
 def summary(limits):
-    return [(w["label"], w["minutes"], w["left_percent"], w["resets_at"]) for w in limits["windows"]]
+    return [(w["label"], w["minutes"], w["used_percent"], w["resets_at"]) for w in limits["windows"]]
 
 
 def test_both_shapes_normalize_alike():
-    expected = [("5h", 300, 89, 5_000.0), ("7d", 10080, 85, 9_000.0)]
+    expected = [("5h", 300, 11, 5_000.0), ("7d", 10080, 15, 9_000.0)]
     live = normalize_limits(LIVE, source="live", as_of=1.0)
     logged = normalize_limits(LOGGED, source="log", as_of=2.0)
     assert summary(live) == summary(logged) == expected
@@ -90,9 +90,9 @@ def test_windows_sorted_by_length():
     assert [w["label"] for w in normalize_limits(raw, source="live", as_of=0)["windows"]] == ["5h", "7d"]
 
 
-def test_left_percent_is_clamped():
+def test_used_percent_is_clamped():
     raw = {"primary": {"usedPercent": 104, "windowDurationMins": 300, "resetsAt": 1}}
-    assert normalize_limits(raw, source="live", as_of=0)["windows"][0]["left_percent"] == 0
+    assert normalize_limits(raw, source="live", as_of=0)["windows"][0]["used_percent"] == 100
 
 
 @pytest.mark.parametrize("raw", [{}, {"primary": None, "secondary": None}, {"primary": {"usedPercent": "x"}}])
@@ -103,14 +103,14 @@ def test_no_usable_window_gives_none(raw):
 def test_passed_reset_has_no_percent():
     limits = normalize_limits(LIVE, source="log", as_of=1.0)
     later = expire_windows(limits, 5_000)
-    assert [w["left_percent"] for w in later["windows"]] == [None, 85]
-    assert [w["left_percent"] for w in limits["windows"]] == [89, 85]
+    assert [w["used_percent"] for w in later["windows"]] == [None, 15]
+    assert [w["used_percent"] for w in limits["windows"]] == [11, 15]
 
 
 def test_live_lookup_sends_only_the_allowed_methods(server):
     before = time.time()
     limits = asyncio.run(read_live_limits(server("ok")))
-    assert summary(limits) == [("5h", 300, 89, 5_000.0), ("7d", 10080, 85, 9_000.0)]
+    assert summary(limits) == [("5h", 300, 11, 5_000.0), ("7d", 10080, 15, 9_000.0)]
     assert limits["source"] == "live"
     assert before <= limits["as_of"] <= time.time()
     assert server.record.read_text(encoding="utf-8").split() == [
@@ -163,7 +163,7 @@ def test_lookup_through_a_cmd_shim_ends(server, tmp_path, mode):
         return await asyncio.wait_for(read_live_limits([str(shim)], timeout=2.0), 15)
 
     if mode == "ok":
-        assert summary(asyncio.run(lookup()))[0][2] == 89
+        assert summary(asyncio.run(lookup()))[0][2] == 11
         return
     with pytest.raises(CodexLimitsError):
         asyncio.run(lookup())

@@ -7281,7 +7281,7 @@ const same = (got, want, what) => {
   if (got !== want) throw new Error(`${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
 };
 
-const win = (label, minutes, left, resets) => ({ label, minutes, left_percent: left, resets_at: resets });
+const win = (label, minutes, used, resets) => ({ label, minutes, used_percent: used, resets_at: resets });
 const soon = Math.floor(Date.now() / 1000) + 3600;
 const limits = (h5, wk, source = "live") => ({
   source, as_of: soon - 7200, windows: [win("5h", 300, h5, soon), win("7d", 10080, wk, soon + 86400)],
@@ -7298,31 +7298,31 @@ const seg = (codex) => {
 };
 const known = { quota_dollars: 38.3, unknown_turns: 0, turns: 9 };
 
-let s = seg({ ...known, limits: limits(89, 85) });
-same(s.text, "codex: 5h 89% left · 7d 85% left · ~$38.30", "text");
+let s = seg({ ...known, limits: limits(11, 15) });
+same(s.text, "codex: 5h 11% used · 7d 15% used · ~$38.30", "text");
 same(s.tone, "ok", "tone");
 if (!s.title.includes("at OpenAI's list prices; not billed per turn")) throw new Error("title: " + s.title);
 const when = new Date(soon * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 if (!s.title.includes(`5h resets ${when}`)) throw new Error("no reset time: " + s.title);
 if (/last known/i.test(s.title)) throw new Error("live limits called old: " + s.title);
 
-s = seg({ ...known, limits: limits(89, 85, "log") });
+s = seg({ ...known, limits: limits(11, 15, "log") });
 if (!/Last known limits, as of /.test(s.title)) throw new Error("log limits not marked: " + s.title);
 
-same(seg({ ...known, limits: limits(30, 85) }).tone, "warn", "30 left, 5h");
-same(seg({ ...known, limits: limits(85, 30) }).tone, "warn", "30 left, week");
-same(seg({ ...known, limits: limits(31, 31) }).tone, "ok", "31 left");
-same(seg({ ...known, limits: limits(85, 10) }).tone, "crit", "10 left, week");
-same(seg({ ...known, limits: limits(10, 30) }).tone, "crit", "10 left, 5h");
+same(seg({ ...known, limits: limits(70, 15) }).tone, "warn", "70 used, 5h");
+same(seg({ ...known, limits: limits(15, 70) }).tone, "warn", "70 used, week");
+same(seg({ ...known, limits: limits(69, 69) }).tone, "ok", "69 used");
+same(seg({ ...known, limits: limits(15, 90) }).tone, "crit", "90 used, week");
+same(seg({ ...known, limits: limits(90, 70) }).tone, "crit", "90 used, 5h");
 
-s = seg({ ...known, limits: limits(null, 85) });
-same(s.text, "codex: 5h — · 7d 85% left · ~$38.30", "expired window");
+s = seg({ ...known, limits: limits(null, 15) });
+same(s.text, "codex: 5h — · 7d 15% used · ~$38.30", "expired window");
 same(s.tone, "ok", "expired tone");
 s = seg({ ...known, limits: null });
 same(s.text, "codex: ~$38.30", "no limits");
 same(s.tone, "", "no limits tone");
-s = seg({ quota_dollars: null, unknown_turns: 2, turns: 2, limits: limits(89, 85) });
-same(s.text, "codex: 5h 89% left · 7d 85% left · — +2?", "unknown cost");
+s = seg({ quota_dollars: null, unknown_turns: 2, turns: 2, limits: limits(11, 15) });
+same(s.text, "codex: 5h 11% used · 7d 15% used · — +2?", "unknown cost");
 same(s.tone, "warn", "unknown cost tone");
 same(seg({ quota_dollars: null, unknown_turns: 0, turns: 0, limits: null }).text, "codex: ~$0.00", "no turns");
 same(seg(null), undefined, "no codex");
@@ -7331,13 +7331,13 @@ if ("codex" in store.usageSummary.month_by_harness) throw new Error("store inven
 // A limit that resets while the window is open: the old figure must go without a new summary.
 const shown = () => formatStatuslineSegments({ harness: "claude", usageSummary: store.usageSummary })
   .find((x) => x.kind === "month-codex").text;
-const brief = limits(3, 85);
+const brief = limits(97, 15);
 brief.windows[0].resets_at = Date.now() / 1000 + 0.5;
-same(seg({ ...known, limits: brief }).text, "codex: 5h 3% left · 7d 85% left · ~$38.30", "before the reset");
+same(seg({ ...known, limits: brief }).text, "codex: 5h 97% used · 7d 15% used · ~$38.30", "before the reset");
 let redraws = 0;
 subscribe(() => { redraws += 1; });
 await new Promise((r) => setTimeout(r, 900));
-same(shown(), "codex: 5h — · 7d 85% left · ~$38.30", "after the reset");
+same(shown(), "codex: 5h — · 7d 15% used · ~$38.30", "after the reset");
 same(redraws, 1, "redraws at the reset");
 
 async function usage(rows) {

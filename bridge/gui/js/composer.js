@@ -58,38 +58,52 @@ function formatClock(seconds) {
   });
 }
 
-// Codex: what is left of each limit window, then this month's list-price estimate.
-function codexSegment(codex) {
-  const windows = codex.limits?.windows || [];
-  const unknown = codex.unknown_turns;
+// Plan limits (Claude, Codex): percent used of each window, reset times for the tooltip, and a tone.
+function describeLimits(limits) {
+  const windows = limits?.windows || [];
   const parts = windows.map((w) =>
-    w.left_percent == null ? `${w.label} —` : `${w.label} ${w.left_percent}% left`
+    w.used_percent == null ? `${w.label} —` : `${w.label} ${w.used_percent}% used`
   );
-  const cost =
-    codex.quota_dollars == null && codex.turns > 0 ? "—" : `~${formatDollars(codex.quota_dollars ?? 0)}`;
-  parts.push(`${cost}${unknown > 0 ? ` +${unknown}?` : ""}`);
-
   const notes = windows
     .filter((w) => w.resets_at != null)
     .map((w) =>
-      w.left_percent == null
+      w.used_percent == null
         ? `${w.label} reset ${formatClock(w.resets_at)}, not read since`
         : `${w.label} resets ${formatClock(w.resets_at)}`
     );
-  if (windows.length > 0 && codex.limits.source === "log") {
-    notes.push(`Last known limits, as of ${formatClock(codex.limits.as_of)}`);
+  if (windows.length > 0 && limits.source === "log") {
+    notes.push(`Last known limits, as of ${formatClock(limits.as_of)}`);
   }
+  const used = windows.map((w) => w.used_percent).filter((p) => p != null);
+  const highest = used.length > 0 ? Math.max(...used) : null;
+  let tone = "";
+  if (highest != null) tone = highest >= 90 ? "crit" : highest >= 70 ? "warn" : "ok";
+  return { parts, notes, tone };
+}
+
+const TONES = ["", "ok", "warn", "crit"];
+
+function strongerTone(a, b) {
+  return TONES.indexOf(a) >= TONES.indexOf(b) ? a : b;
+}
+
+// Codex: what is used of each limit window, then this month's list-price estimate.
+function codexSegment(codex) {
+  const { parts, notes, tone } = describeLimits(codex.limits);
+  const unknown = codex.unknown_turns;
+  const cost =
+    codex.quota_dollars == null && codex.turns > 0 ? "—" : `~${formatDollars(codex.quota_dollars ?? 0)}`;
+  parts.push(`${cost}${unknown > 0 ? ` +${unknown}?` : ""}`);
   notes.push(
     "Dollars: Codex use on this PC this month at OpenAI's list prices; not billed per turn on a ChatGPT plan"
   );
   if (unknown > 0) notes.push(`${unknown} unknown-cost turn${unknown === 1 ? "" : "s"} excluded`);
-
-  const left = windows.map((w) => w.left_percent).filter((p) => p != null);
-  const lowest = left.length > 0 ? Math.min(...left) : null;
-  let tone = lowest == null ? "" : "ok";
-  if (lowest != null && lowest <= 10) tone = "crit";
-  else if (unknown > 0 || (lowest != null && lowest <= 30)) tone = "warn";
-  return { kind: "month-codex", text: `codex: ${parts.join(" · ")}`, title: notes.join(" · "), tone };
+  return {
+    kind: "month-codex",
+    text: `codex: ${parts.join(" · ")}`,
+    title: notes.join(" · "),
+    tone: unknown > 0 ? strongerTone(tone, "warn") : tone,
+  };
 }
 
 export function formatStatuslineSegments({
