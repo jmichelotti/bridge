@@ -1097,27 +1097,30 @@ export function setTodaySpendLabel(label) {
   notify();
 }
 
-let codexExpiryTimer = null;
+let limitsExpiryTimer = null;
 
-// Blank a Codex limit once it has reset (its new value is not known until the next reading),
+// Blank a Claude or Codex limit once it has reset (its new value is not known until the next reading),
 // and wake up at the next reset so an idle window does not keep showing the old figure.
-function expireCodexLimits() {
-  clearTimeout(codexExpiryTimer);
-  const codex = store.usageSummary.month_by_harness?.codex;
-  if (!codex?.limits) return;
+function expireLimits() {
+  clearTimeout(limitsExpiryTimer);
   const now = Date.now() / 1000;
-  const windows = codex.limits.windows.map((w) =>
-    w.resets_at != null && w.resets_at <= now ? { ...w, used_percent: null } : w
-  );
-  codex.limits = { ...codex.limits, windows };
-  const next = Math.min(...windows.map((w) => w.resets_at).filter((t) => t != null && t > now));
+  let next = Infinity;
+  for (const harness of ["claude", "codex"]) {
+    const month = store.usageSummary.month_by_harness?.[harness];
+    if (!month?.limits) continue;
+    const windows = month.limits.windows.map((w) =>
+      w.resets_at != null && w.resets_at <= now ? { ...w, used_percent: null } : w
+    );
+    month.limits = { ...month.limits, windows };
+    next = Math.min(next, ...windows.map((w) => w.resets_at).filter((t) => t != null && t > now));
+  }
   if (!Number.isFinite(next)) return;
   const delay = Math.min((next - now) * 1000 + 50, 2 ** 31 - 1);
-  codexExpiryTimer = setTimeout(() => {
-    expireCodexLimits();
+  limitsExpiryTimer = setTimeout(() => {
+    expireLimits();
     notify();
   }, delay);
-  codexExpiryTimer.unref?.(); // Node only (tests): do not keep the process alive
+  limitsExpiryTimer.unref?.(); // Node only (tests): do not keep the process alive
 }
 
 export function setUsageSummary(summary) {
@@ -1146,6 +1149,7 @@ export function setUsageSummary(summary) {
         external_dollars: rawClaude ? safeDollar(rawClaude.external_dollars) : null,
         external_unknown_turns: Number(rawClaude?.external_unknown_turns) || 0,
         external_turns: Number(rawClaude?.external_turns) || 0,
+        limits: Array.isArray(rawClaude?.limits?.windows) ? rawClaude.limits : null,
       },
     };
     if (rawAgy && typeof rawAgy === "object") {
@@ -1179,7 +1183,7 @@ export function setUsageSummary(summary) {
     month_by_harness: monthByHarness,
     monthly_spend_cap: cap,
   };
-  expireCodexLimits();
+  expireLimits();
 
   if (today.turns === 0 || (today.dollars == null && today.unknown_turns === 0)) {
     // No turns, or only subscription (Go) turns: no money was spent today.

@@ -117,8 +117,8 @@ def test_streaming_turn(app, run):
     run(scenario())
 
 
-def test_codex_statusline_segment(app, run):
-    """ON-032: the Codex limits and estimate show, and the statusline stays in its pane."""
+def test_plan_limits_statusline_segments(app, run):
+    """ON-032, ON-034: the Claude and Codex limits show, and the statusline stays in its pane."""
 
     async def scenario():
         await app.eval(
@@ -131,7 +131,10 @@ def test_codex_statusline_segment(app, run):
               setUsageSummary({
                 today: {}, month: {},
                 month_by_harness: {
-                  claude: { dollars: 205.37, unknown_turns: 0, turns: 128 },
+                  claude: {
+                    dollars: 205.37, unknown_turns: 0, turns: 128,
+                    limits: { source: "live", as_of: 0, windows },
+                  },
                   opencode: { quota_dollars: 0.42, unknown_turns: 0, turns: 3 },
                   codex: {
                     quota_dollars: 38.3, unknown_turns: 0, turns: 26,
@@ -145,6 +148,9 @@ def test_codex_statusline_segment(app, run):
         text = json.dumps("codex: 5h 11% used · 7d 15% used · ~$38.30")
         await app.wait_until(
             f"document.querySelector({json.dumps(STATUSLINE)}).innerText.includes({text})"
+        )
+        assert "claude: 5h 11% used · 7d 15% used · $205.37" in await app.eval(
+            f"document.querySelector({json.dumps(STATUSLINE)}).innerText"
         )
         line, pane = await app.box(STATUSLINE), await app.box(".pane.focused")
         assert line["x"] >= pane["x"]

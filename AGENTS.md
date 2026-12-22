@@ -21,6 +21,9 @@ reads it through `CLAUDE.md`; agy and others read it directly).
 - Codex usage tracking (ON-032): design `docs/superpowers/specs/2026-12-22-bridge-codex-usage-design.md`,
   plan `docs/superpowers/plans/2026-12-22-bridge-codex-usage.md`. Usage and limits only; Bridge does
   not run Codex sessions. `tools/backfill_codex.py` imports logs Codex has already compressed.
+- Claude plan limits (ON-034): design `docs/superpowers/specs/2026-12-22-bridge-claude-limits-design.md`,
+  plan `docs/superpowers/plans/2026-12-22-bridge-claude-limits.md`. `bridge/claude_limits.py` asks
+  Claude Code for `get_usage` over a short SDK connection; it must never send a prompt.
 - Future stages (Stage 3 live `agy-workers` / round-table view, Stage 4 cross-harness subagents,
   terminal session resume, rich usage charts, and plan-to-session linking) are outlined under
   "Later" / "Seams Left Clean" in the design docs; write a new spec and plan before implementing a

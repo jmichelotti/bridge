@@ -7253,7 +7253,7 @@ if (!go.cells.includes("$0.0040 Go")) throw new Error("Go cell missing: " + go.c
     ) in bp
 
 
-def test_on032_codex_gui():
+def test_on032_on034_plan_limits_gui():
     node = shutil.which("node")
     if not node:
         pytest.skip("node not installed")
@@ -7328,6 +7328,39 @@ same(seg({ quota_dollars: null, unknown_turns: 0, turns: 0, limits: null }).text
 same(seg(null), undefined, "no codex");
 if ("codex" in store.usageSummary.month_by_harness) throw new Error("store invented a codex key");
 
+// Claude: percent used before the dollars; the stronger of the limits' and the spend's tone wins.
+const claudeSeg = (claude, cap = null) => {
+  setUsageSummary({
+    today: {}, month: {}, monthly_spend_cap: cap,
+    month_by_harness: { claude: { dollars: 1, unknown_turns: 0, turns: 1, ...claude } },
+  });
+  return formatStatuslineSegments({ harness: "claude", usageSummary: store.usageSummary })
+    .find((x) => x.kind === "month-claude");
+};
+s = claudeSeg({ limits: limits(34, 43) });
+same(s.text, "claude: 5h 34% used · 7d 43% used · $1.00", "claude text");
+same(s.tone, "ok", "claude tone");
+if (!s.title.includes(`5h resets ${when}`) || !s.title.includes("Claude month-to-date: $1.00")) {
+  throw new Error("claude title: " + s.title);
+}
+s = claudeSeg({ dollars: 80, limits: limits(34, 43) }, 100);
+same(s.text, "claude: 5h 34% used · 7d 43% used · $80.00/100 (80%)", "claude cap text");
+same(s.tone, "warn", "amber cap kept");
+same(claudeSeg({ dollars: 80, limits: limits(34, 90) }, 100).tone, "crit", "red limit beats amber cap");
+same(claudeSeg({ dollars: 95, limits: limits(70, 43) }, 100).tone, "crit", "red cap beats amber limit");
+same(claudeSeg({ limits: limits(70, 43) }).tone, "warn", "70 used, claude");
+s = claudeSeg({ dollars: null, unknown_turns: 2, limits: limits(34, 43) });
+same(s.text, "claude: 5h 34% used · 7d 43% used · — +2?", "claude unknown cost");
+same(s.tone, "warn", "claude unknown cost tone");
+if (!/Last known limits, as of /.test(claudeSeg({ limits: limits(34, 43, "log") }).title)) {
+  throw new Error("old claude limits not marked");
+}
+for (const none of [null, undefined, "x"]) {
+  s = claudeSeg({ limits: none });
+  same(s.text, "claude: $1.00", "claude without limits");
+  same(s.tone, "", "claude without limits tone");
+}
+
 // A limit that resets while the window is open: the old figure must go without a new summary.
 const shown = () => formatStatuslineSegments({ harness: "claude", usageSummary: store.usageSummary })
   .find((x) => x.kind === "month-codex").text;
@@ -7339,6 +7372,13 @@ subscribe(() => { redraws += 1; });
 await new Promise((r) => setTimeout(r, 900));
 same(shown(), "codex: 5h — · 7d 15% used · ~$38.30", "after the reset");
 same(redraws, 1, "redraws at the reset");
+const both = limits(97, 43);
+both.windows[0].resets_at = Date.now() / 1000 + 0.3;
+claudeSeg({ limits: both }); redraws = 0;
+await new Promise((r) => setTimeout(r, 600));
+same(formatStatuslineSegments({ harness: "claude", usageSummary: store.usageSummary })
+  .find((x) => x.kind === "month-claude").text, "claude: 5h — · 7d 43% used · $1.00", "claude after the reset");
+same(redraws, 1, "redraws at claude's reset");
 
 async function usage(rows) {
   const el = new El("div");

@@ -81,6 +81,18 @@ function describeLimits(limits) {
   return { parts, notes, tone };
 }
 
+// Claude: the limits go in front of the month's spend; the stronger of the two tones shows.
+function withLimits(seg, limits) {
+  const { parts, notes, tone } = describeLimits(limits);
+  if (parts.length === 0) return seg;
+  return {
+    ...seg,
+    text: seg.text.replace("claude: ", () => `claude: ${parts.join(" · ")} · `),
+    title: [...notes, seg.title].join(" · "),
+    tone: strongerTone(tone, seg.tone),
+  };
+}
+
 const TONES = ["", "ok", "warn", "crit"];
 
 function strongerTone(a, b) {
@@ -273,6 +285,8 @@ export function formatStatuslineSegments({
         tone: "",
       });
     }
+
+    segs.push(withLimits(segs.pop(), claude.limits));
 
     // Absent when agy is not on this machine and has no turns this month.
     const agy = byHarness.agy;
