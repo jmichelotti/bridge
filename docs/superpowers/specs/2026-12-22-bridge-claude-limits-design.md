@@ -42,7 +42,7 @@ that costs a model turn, runs the operator's hooks, or delays the statusline.
 ## Design
 
 `bridge/claude_limits.py` does the lookup and keeps the last reading in the same shape as the Codex
-limits. The connection uses no settings sources, no tools and no MCP servers, and the same cleaned
-environment as Bridge's Claude sessions. The limits shape changes from `left_percent` to
+limits. The connection uses no settings sources, no tools and no MCP servers. An API key or an outer
+Claude session's variables are blanked for that process only, never in Bridge's own environment. The limits shape changes from `left_percent` to
 `used_percent` everywhere. If a Claude update removes the request, the lookup fails, the log gets one
 warning, and the statusline falls back as above.

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,7 +17,6 @@ from typing import Any
 
 from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
 
-from bridge.adapters.claude import _ENV_LOCK, _restore_env, _scrubbed_env_pop
 from bridge.codex_limits import expire_windows
 
 logger = logging.getLogger(__name__)
@@ -62,6 +62,20 @@ def normalize_claude_limits(reply: dict[str, Any], *, as_of: float) -> dict[str,
     return {"source": "live", "as_of": as_of, "windows": windows}
 
 
+def _blanked_env() -> dict[str, str]:
+    """Blank an outer Claude session's variables and any API key, for the lookup's process only.
+
+    Bridge's own environment is left alone: other work reads it while a lookup runs.
+    """
+    keep = {"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_ENTRYPOINT"}  # the second is set by the SDK
+    return {
+        key: ""
+        for key in os.environ
+        if key.upper() not in keep
+        and (key.upper().startswith("CLAUDE") or key.upper() == "ANTHROPIC_API_KEY")
+    }
+
+
 async def _ask(cli_path: str, cwd: Path) -> dict[str, Any]:
     client = ClaudeSDKClient(
         options=ClaudeAgentOptions(
@@ -71,15 +85,11 @@ async def _ask(cli_path: str, cwd: Path) -> dict[str, Any]:
             setting_sources=[],
             tools=[],
             strict_mcp_config=True,
+            env=_blanked_env(),
         )
     )
     try:
-        async with _ENV_LOCK:
-            saved_env = _scrubbed_env_pop()
-            try:
-                await client.connect()
-            finally:
-                _restore_env(saved_env)
+        await client.connect()
         return await client._query._send_control_request({"subtype": "get_usage"})  # type: ignore[union-attr]
     finally:
         await client.disconnect()

@@ -129,14 +129,31 @@ def test_lookup_failure_raises_and_disconnects(client, tmp_path, mode):
     assert client.calls[-1] == "disconnect"
 
 
-def test_lookup_restores_the_environment(client, tmp_path, monkeypatch):
+def test_lookup_cleans_only_its_own_environment(client, tmp_path, monkeypatch):
+    """Bridge's environment and its session lock stay free while a lookup runs."""
     import os
 
+    from bridge.adapters.claude import _ENV_LOCK
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
     monkeypatch.setenv("CLAUDE_CODE_TEST_MARK", "1")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     client.mode = "hang"
-    with pytest.raises(ClaudeLimitsError):
-        asyncio.run(read_claude_limits("claude.exe", tmp_path, timeout=0.2))
-    assert os.environ["CLAUDE_CODE_TEST_MARK"] == "1"
+
+    async def run():
+        lookup = asyncio.create_task(read_claude_limits("claude.exe", tmp_path, timeout=0.3))
+        await asyncio.sleep(0.05)
+        assert client.calls == ["connect"]
+        assert (os.environ["ANTHROPIC_API_KEY"], os.environ["CLAUDE_CODE_TEST_MARK"]) == ("key", "1")
+        assert not _ENV_LOCK.locked()
+        with pytest.raises(ClaudeLimitsError):
+            await lookup
+
+    asyncio.run(run())
+    env = client.options.env
+    assert (env["ANTHROPIC_API_KEY"], env["CLAUDE_CODE_TEST_MARK"]) == ("", "")
+    # The month's dollars are read from this folder too; the SDK sets its own entrypoint.
+    assert "CLAUDE_CONFIG_DIR" not in env and "CLAUDE_CODE_ENTRYPOINT" not in env
 
 
 @pytest.fixture

@@ -663,7 +663,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 
 ### ON-034 — Show Claude's 5h and 7d usage limits in the statusline
 - **Captured:** 2026-12-22
-- **Status:** `open`
+- **Status:** `done`
 - **Operator (verbatim):**
   > # Need to add Claude 5hr and 7day Usage Limit to statusline in Bridge
   >
@@ -673,3 +673,6 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 - **Agent notes:**
   - Checked 2026-12-22 (Claude Code 2.1.356, claude-agent-sdk 0.2.193): a `get_usage` control request, sent on an SDK connection with no prompt and `setting_sources=[]`, answers in about 1 s with `rate_limits.five_hour` and `rate_limits.seven_day` (`utilization` as percent used, `resets_at` as an ISO time). The SDK has no public method for it. The `rate_limit_event` messages in our recorded turns carry no percentages for these windows.
   - Spec: `docs/superpowers/specs/2026-12-22-bridge-claude-limits-design.md`. Plan: `docs/superpowers/plans/2026-12-22-bridge-claude-limits.md`.
+  - Implemented on the local branch `2026-12-22-bridge-claude-limits` (`bridge/claude_limits.py`): `claude: 5h 34% used · 7d 43% used · $…`, looked up every 5 minutes while a window is open. Codex now shows percent used too. Amber from 70% used, red from 90%.
+  - Verified 2026-12-22 (Windows 10): the whole suite with the two known hangs deselected, `-m e2e`, and live lookups against the real Claude without a model turn. A fresh review led to one fix: a lookup no longer touches Bridge's own environment.
+  - Known limit: the request is undocumented; if a Claude update drops it, the last reading is marked old and after a restart only the dollars show.

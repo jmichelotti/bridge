@@ -48,7 +48,7 @@
 
 - [x] **Step 1:** Write failing tests: both windows normalized with epoch reset times; one window only; bad values; not available gives None; the lookup (stand-in client) sends only `get_usage`, uses the constrained options and always disconnects, also on error and timeout; a failed lookup keeps the reading marked `log`; change is reported once; the server puts limits in the summary, asks only with a window connected, and answers the summary while a lookup hangs.
 - [x] **Step 2:** Run them; they fail on the missing module.
-- [x] **Step 3:** Implement. The connection starts under the Claude adapter's `_ENV_LOCK` with its environment scrub.
+- [x] **Step 3:** Implement. API key and `CLAUDE*` variables are blanked through the SDK's `env` option (changed after review: the adapter's `_ENV_LOCK` scrub touched Bridge's own environment).
 - [x] **Step 4:** Run them; they pass. Commit.
 
 ### Task 3: Show them in the statusline
