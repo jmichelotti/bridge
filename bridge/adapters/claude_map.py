@@ -73,6 +73,8 @@ _IGNORED_SYSTEM_SUBTYPES = frozenset(
         "vcs_state_changed",
         "session_metadata",
         "code_change_published",
+        # The denied tool's own failed result already carries the same text.
+        "permission_denied",
     }
 )
 
@@ -94,6 +96,8 @@ class MapState:
     prev_total_cost: float = 0.0
     prev_model_usage: dict[str, dict[str, Any]] = field(default_factory=dict)
     server_info: dict[str, Any] | None = None
+    # Latest `commands_changed` list; None until the CLI sends one.
+    live_commands: list[Any] | None = None
     current_options: dict[str, str] = field(default_factory=dict)
     last_model: str = ""
     session_id: str | None = None
@@ -663,6 +667,25 @@ def _map_system(
             opts = options_from_server_info(state.server_info or {}, state.current_options)
             return [Event("options", {"options": opts}, turn_id=turn_id)]
         return []
+
+    if subtype == "commands_changed":
+        cmds = data.get("commands")
+        info = state.server_info or {}
+        if not isinstance(cmds, list) or cmds == info.get("commands"):
+            return []
+        state.live_commands = cmds
+        state.server_info = {**info, "commands": cmds}
+        listed = commands_from_server_info(state.server_info, state.terminal_slash_commands)
+        return [Event("commands", {"commands": listed}, turn_id=turn_id)]
+
+    if subtype == "session_title_changed":
+        title = data.get("title")
+        sid = data.get("session_id")
+        if not isinstance(title, str) or not title.strip():
+            return []
+        if sid and state.session_id and sid != state.session_id:
+            return []  # a late frame for the conversation before /clear
+        return [Event("title", {"title": " ".join(title.split())}, turn_id=turn_id)]
 
     if subtype == "session_state_changed":
         st_val = data.get("state")

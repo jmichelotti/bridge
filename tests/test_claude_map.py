@@ -990,6 +990,126 @@ def test_session_metadata_and_code_change_published_produce_no_error():
     assert unknown_events[0].kind == "error"
 
 
+def test_session_title_changed_becomes_a_title_event():
+    """ON-028: a session_title_changed frame renames the session instead of showing an error."""
+    from claude_agent_sdk import SystemMessage
+
+    payload = {
+        "type": "system",
+        "subtype": "session_title_changed",
+        "title": "#1 restore-canary",
+        "uuid": "8d3a73dd-fd02-43f9-b496-85d8f0364ef0",
+        "session_id": "sid-1",
+        "written_at": "2026-12-21T20:54:01.947Z",
+    }
+    for msg in (payload, SystemMessage(subtype="session_title_changed", data=payload)):
+        events = map_message(msg, "t1", MapState(session_id="sid-1"))
+        assert [(e.kind, e.data) for e in events] == [("title", {"title": "#1 restore-canary"})]
+
+    # A late frame for the conversation before /clear, and a blank title, change nothing
+    assert map_message(payload, "t1", MapState(session_id="sid-2")) == []
+    assert map_message({**payload, "title": "  "}, "t1", MapState(session_id="sid-1")) == []
+
+
+def test_commands_changed_refreshes_the_command_list():
+    """ON-028: a commands_changed frame replaces the slash-command list."""
+    original = {"models": [{"value": "opus"}], "commands": [{"name": "old", "description": "Old"}]}
+    state = MapState(server_info=original, terminal_slash_commands=["doctor"])
+    payload = {
+        "type": "system",
+        "subtype": "commands_changed",
+        "commands": [
+            {"name": "fleet", "description": "Fleet skill", "argumentHint": "[x]", "source": "user"},
+            {"name": "doctor", "description": "Terminal only", "argumentHint": ""},
+        ],
+    }
+    events = map_message(payload, None, state)
+    assert [(e.kind, e.data) for e in events] == [
+        ("commands", {"commands": [{"name": "fleet", "description": "Fleet skill", "hint": "[x]"}]})
+    ]
+    assert state.server_info["models"] == original["models"]
+    assert original["commands"] == [{"name": "old", "description": "Old"}]  # the SDK's own dict
+
+    # The same list again, or a malformed one, adds nothing to the log
+    assert map_message(payload, None, state) == []
+    assert map_message({**payload, "commands": None}, None, state) == []
+
+
+def test_permission_denied_system_message_produces_no_error():
+    """ON-028: the failed tool result already shows the denial, so its notice is ignored."""
+    payload = {
+        "type": "system",
+        "subtype": "permission_denied",
+        "tool_name": "Bash",
+        "tool_use_id": "toolu_1",
+        "decision_reason_type": "safetyCheck",
+        "message": "Permission for this command was denied.",
+    }
+    assert map_message(payload, "t1", MapState()) == []
+
+
+def test_live_session_keeps_changed_commands_and_title_after_slash_turn(tmp_path: Path):
+    """ON-028: get_server_info() is frozen at connect, so a slash turn must not restore its list."""
+    async def run():
+        client = _StubClaudeClient([])
+        mgr, created, _turns = _make_stub_claude_manager(tmp_path, client)
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        session = await mgr.create(repo, "claude", {})
+        try:
+            client.push(
+                {
+                    "type": "system",
+                    "subtype": "commands_changed",
+                    "commands": [{"name": "fresh", "description": "New", "argumentHint": ""}],
+                }
+            )
+            client.push(
+                {
+                    "type": "system",
+                    "subtype": "session_title_changed",
+                    "title": "Named by Claude",
+                    "session_id": "sid-bg",
+                }
+            )
+            for _ in range(50):
+                if session.title == "Named by Claude":
+                    break
+                await asyncio.sleep(0.01)
+            assert session.title == "Named by Claude"
+            assert session.title_custom is False
+            assert created[0]._last_emitted_title == "Named by Claude"
+
+            await session.send(session.incarnation, [{"type": "text", "text": "/context"}])
+            client.push(
+                {
+                    "type": "result",
+                    "subtype": "success",
+                    "is_error": False,
+                    "session_id": "sid-bg",
+                    "model_usage_since_last_result": {},
+                    "total_cost_usd": 0.0,
+                }
+            )
+            for _ in range(50):
+                if session.state == "idle":
+                    break
+                await asyncio.sleep(0.01)
+            assert session.state == "idle"
+
+            recs = session.log.read()
+            assert [r for r in recs if r["kind"] == "error"] == []
+            names = [
+                [c["name"] for c in r["data"]["commands"]] for r in recs if r["kind"] == "commands"
+            ]
+            assert names[-1] == ["fresh"]
+            assert len(names) >= 3  # opening list, the change, the slash-turn refresh
+        finally:
+            await mgr.stop_all()
+
+    asyncio.run(run())
+
+
 def _make_stub_claude_manager(tmp_path: Path, client: _StubClaudeClient):
     from bridge.adapter import Capabilities
     from bridge.adapters.claude import ClaudeAdapterSession

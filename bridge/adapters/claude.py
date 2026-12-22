@@ -420,6 +420,9 @@ class ClaudeAdapterSession:
             try:
                 info = await self._client.get_server_info()
                 if isinstance(info, dict):
+                    # The SDK answers with its connect-time copy, so keep any newer commands.
+                    if self._state.live_commands is not None:
+                        info = {**info, "commands": self._state.live_commands}
                     self._state.server_info = info
             except Exception:
                 pass
@@ -569,6 +572,8 @@ class ClaudeAdapterSession:
                             await self._emit_locked(ev)
                 else:
                     for ev in events:
+                        if ev.kind == "title":
+                            self._last_emitted_title = ev.data["title"]
                         await self._emit_locked(ev)
 
                     if not self._has_active_background_work():

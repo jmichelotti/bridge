@@ -56,6 +56,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-025](#on-025--let-agents-launch-and-drive-the-real-bridge-app-in-a-sandbox-for-testing) | 2026-12-21 | `done` | Let agents launch and drive the real Bridge app in a sandbox for testing |
 | [ON-026](#on-026--new-claude-models-missing-from-the-model-dropdown) | 2026-12-21 | `done` | New Claude models missing from the model dropdown |
 | [ON-027](#on-027--left-sidebar-spinner-races-while-a-session-is-working) | 2026-12-22 | `done` | Left sidebar spinner races while a session is working |
+| [ON-028](#on-028--unrecognised-claude-session_title_changed-and-commands_changed-and-webfetch-refused) | 2026-12-22 | `done` | Handle Claude `session_title_changed` / `commands_changed` frames; WebFetch refused |
 | [ON-029](#on-029--left-sidebar-spinner-frozen-after-the-on-027-fix) | 2026-12-22 | `done` | Left sidebar spinner frozen after the ON-027 fix |
 | [ON-030](#on-030--all-working-spinners-turn-at-the-calm-pace) | 2026-12-22 | `done` | All working spinners turn at the calm pace |
 
@@ -510,6 +511,78 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Cause: with Windows animation effects turned off, the page gets `prefers-reduced-motion: reduce`. The global reduced-motion rule in `bridge/gui/style.css` cut every animation to 0.01 ms but left `infinite` loops running, so the sidebar ring (and the pane's working sweep) raced. The chat and pane-header spinners had their own overrides and held still.
   - Fixed in the commit "Stop spinners racing when Windows animations are off (ON-027)": the rule now also runs each animation once, so these indicators hold still. With Windows animation effects on, nothing changes (one turn per 0.9 s).
   - Covered by `test_reduced_motion_leaves_no_racing_animation` in `tests/e2e/test_scenarios.py`, seen failing before the fix.
+
+### ON-028 — Unrecognised Claude `session_title_changed` and `commands_changed`, and WebFetch refused
+- **Captured:** 2026-12-22
+- **Status:** `done`
+- **Operator (verbatim; two private values elided for this public repo, full text in the gitignored `attachments/local-ON-028-verbatim.md`):**
+  > # Fix Claude Unrecognized Error
+  >
+  > First One:
+  > Error
+  > Unrecognised Claude system message subtype: 'session_title_changed'
+  > Raw payload
+  > {
+  >   "type": "system",
+  >   "subtype": "session_title_changed",
+  >   "title": "#1 restore-canary",
+  >   "uuid": "8d3a73dd-fd02-43f9-b496-85d8f0364ef0",
+  >   "session_id": "1d3ac9b6-c0aa-410d-8194-3dda24b230d4",
+  >   "written_at": "2026-12-21T20:54:01.947Z"
+  > }
+  >
+  >
+  > Second One:
+  > Error
+  > Unrecognised Claude system message subtype: 'commands_changed'
+  > Raw payload
+  > {
+  >   "type": "system",
+  >   "subtype": "commands_changed",
+  >   "commands": [ … private list, see the local attachment … ],
+  >   "uuid": "7ff1f59a-4c2e-4326-a839-d904527f3dac",
+  >   "session_id": "60cbc400-5218-46a0-9832-0a1ad8d74d65",
+  >   "written_at": "2026-12-21T23:12:03.124Z"
+  > }
+  >
+  >
+  > Third One:
+  > Error
+  > Unrecognised Claude system message subtype: 'session_title_changed'
+  > Raw payload
+  > {
+  >   "type": "system",
+  >   "subtype": "session_title_changed",
+  >   "title": "#1 restore-canary",
+  >   "uuid": "d75007a5-bdcf-4b47-8726-d74a4bbb9ea4",
+  >   "session_id": "1d3ac9b6-c0aa-410d-8194-3dda24b230d4",
+  >   "written_at": "2026-12-22T13:52:04.401Z"
+  > }
+  >
+  >
+  > Fourth One, Claude can't use WebFetch:
+  > <tool_use_error>Error: No such tool available: WebFetch. WebFetch is not available directly in this context — use the Agent tool with subagent_type: "web-fetch" to read web pages instead.</tool_use_error>
+  > WebFetch isn't available in this session, so I'll pull the raw docs with curl and read only the parts I need.
+  >
+  >
+  > Fifth One:
+  > Error
+  > Unrecognised Claude system message subtype: 'session_title_changed'
+  > Raw payload
+  > {
+  >   "type": "system",
+  >   "subtype": "session_title_changed",
+  >   "title": "#464 … private title, see the local attachment …",
+  >   "uuid": "a6fd8d6a-c97a-4601-ab62-8c975a2291a4",
+  >   "session_id": "c14eeda7-3b43-4460-a686-3146bae35f65",
+  >   "written_at": "2026-12-22T21:03:53.287Z"
+  > }
+- **Agent notes:**
+  - Cause: newer Claude CLI builds send system frames that `_map_system` in `bridge/adapters/claude_map.py` did not know, and unknown subtypes show an error card on purpose. Sessions themselves were not harmed.
+  - `session_title_changed` now updates the session title at once (a manual rename in Bridge still wins; a late frame for the conversation before `/clear` is dropped). `commands_changed` now refreshes the slash-command list, and the list survives a slash turn, where the SDK's `get_server_info()` still answers with its connect-time copy.
+  - The session logs also held two cards for `permission_denied` (the CLI's own safety check refusing a command). The tool card already shows the same denial as its failed result, so the extra notice is ignored.
+  - WebFetch: not a Bridge fault, no change made. The CLI now keeps WebFetch out of the main conversation and gives it to a built-in `web-fetch` subagent. Local transcripts show the same split in terminal sessions (2.1.347 to 2.1.353) and in Bridge sessions (2.1.354), and the subagent's fetches work in Bridge. In the reported case Claude called the old tool name, was told to use the agent, and chose curl instead.
+  - Verified by four tests in `tests/test_claude_map.py` (seen failing first) and by replaying the ten such error payloads in the local session logs through the new mapping: none gives an error.
 
 ### ON-029 — Left sidebar spinner frozen after the ON-027 fix
 - **Captured:** 2026-12-22
