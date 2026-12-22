@@ -577,11 +577,14 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   >   "session_id": "c14eeda7-3b43-4460-a686-3146bae35f65",
   >   "written_at": "2026-12-22T21:03:53.287Z"
   > }
+- **Operator (verbatim, 2026-12-22 follow-up):**
+  > add the line in the global claude.md to use the web-fetch agent, not curl when WebFetch fails because I'm starting to run more and more of my sessions in my Bridge app. Then do we need to ucp or cleanup or anything or just end this session here?
 - **Agent notes:**
   - Cause: newer Claude CLI builds send system frames that `_map_system` in `bridge/adapters/claude_map.py` did not know, and unknown subtypes show an error card on purpose. Sessions themselves were not harmed.
   - `session_title_changed` now updates the session title at once (a manual rename in Bridge still wins; a late frame for the conversation before `/clear` is dropped). `commands_changed` now refreshes the slash-command list, and the list survives a slash turn, where the SDK's `get_server_info()` still answers with its connect-time copy.
   - The session logs also held two cards for `permission_denied` (the CLI's own safety check refusing a command). The tool card already shows the same denial as its failed result, so the extra notice is ignored.
   - WebFetch: not a Bridge fault, no change made. The CLI now keeps WebFetch out of the main conversation and gives it to a built-in `web-fetch` subagent. Local transcripts show the same split in terminal sessions (2.1.347 to 2.1.353) and in Bridge sessions (2.1.354), and the subagent's fetches work in Bridge. In the reported case Claude called the old tool name, was told to use the agent, and chose curl instead.
+  - 2026-12-22 follow-up: added a "Reading web pages" rule to the operator's global `CLAUDE.md` (outside this repo): use the `web-fetch` agent, not curl, when WebFetch is refused.
   - Verified by four tests in `tests/test_claude_map.py` (seen failing first) and by replaying the ten such error payloads in the local session logs through the new mapping: none gives an error.
 
 ### ON-029 — Left sidebar spinner frozen after the ON-027 fix
