@@ -660,3 +660,16 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - The operator had asked what `wk` in the Codex statusline segment meant; it was easy to misread.
   - Done in the commit "Label the weekly Codex limit 7d instead of wk (ON-033)": the special case in `bridge/codex_limits.py` is gone, so the weekly window is named like every other one. The ON-032 plan keeps the old label as history.
   - The four affected tests in `tests/test_codex_limits.py` were seen failing first; the Codex limits, GUI layout and `-m e2e` tests pass.
+
+### ON-034 — Show Claude's 5h and 7d usage limits in the statusline
+- **Captured:** 2026-12-22
+- **Status:** `open`
+- **Operator (verbatim):**
+  > # Need to add Claude 5hr and 7day Usage Limit to statusline in Bridge
+  >
+  > Currently I just see the total claude $ cost for the month based on all the tokens used, I want to add a 5h and 7d limit display so I can see that in Bridge as well
+- **Operator (verbatim, 2026-12-22 follow-up):**
+  > I would actually rather have it show how much I've currently used instead of how much is left, so instead of showing 66% left we would show 34% used. Can we do that for claude and the codex usage % next?
+- **Agent notes:**
+  - Checked 2026-12-22 (Claude Code 2.1.356, claude-agent-sdk 0.2.193): a `get_usage` control request, sent on an SDK connection with no prompt and `setting_sources=[]`, answers in about 1 s with `rate_limits.five_hour` and `rate_limits.seven_day` (`utilization` as percent used, `resets_at` as an ISO time). The SDK has no public method for it. The `rate_limit_event` messages in our recorded turns carry no percentages for these windows.
+  - Spec: `docs/superpowers/specs/2026-12-22-bridge-claude-limits-design.md`. Plan: `docs/superpowers/plans/2026-12-22-bridge-claude-limits.md`.
