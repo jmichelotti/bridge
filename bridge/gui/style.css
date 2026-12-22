@@ -7173,26 +7173,23 @@ details.thinking-block summary:hover {
     transition: none !important;
   }
 
-  /* The sidebar's working rings keep turning, a little slower than usual:
-     a still ring reads as a hung session (ON-029). */
+  /* Working spinners keep turning, a little slower than usual: a still ring
+     reads as a hung session (ON-029, ON-030). */
   .session-row[data-state="working"] .state-icon,
   .session-row[data-state="starting"] .state-icon,
   .folder-rollup-working,
-  .sidebar-reopen-working {
+  .sidebar-reopen-working,
+  .ws-zoom-tab[data-state="working"] .ws-zoom-dot,
+  .ws-zoom-tab[data-state="starting"] .ws-zoom-dot,
+  .chat-activity-spinner,
+  .pane-working-spinner {
     animation-duration: 1.2s !important;
     animation-iteration-count: infinite !important;
   }
 
   .bp-avatar.is-active .bp-avatar-ring {
-    animation: none !important;
-    opacity: 1;
-    transform: none;
-    border-color: var(--bp-ink, var(--bp-color, var(--accent)));
-    box-shadow: 0 0 0 2px var(--bp-color-soft, var(--accent-soft));
-  }
-
-  .bp-avatar.is-active .bp-avatar-ring::before {
-    opacity: 0;
+    animation-duration: 1.35s !important;
+    animation-iteration-count: infinite !important;
   }
 
   .bp-avatar.is-active .bp-avatar-core {
@@ -7209,11 +7206,5 @@ details.thinking-block summary:hover {
   .chat-activity-scan {
     animation: none !important;
     background: var(--working);
-  }
-
-  .chat-activity-spinner,
-  .pane-working-spinner {
-    animation: none !important;
-    border-color: var(--working);
   }
 }

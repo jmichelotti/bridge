@@ -57,6 +57,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-026](#on-026--new-claude-models-missing-from-the-model-dropdown) | 2026-12-21 | `done` | New Claude models missing from the model dropdown |
 | [ON-027](#on-027--left-sidebar-spinner-races-while-a-session-is-working) | 2026-12-22 | `done` | Left sidebar spinner races while a session is working |
 | [ON-029](#on-029--left-sidebar-spinner-frozen-after-the-on-027-fix) | 2026-12-22 | `done` | Left sidebar spinner frozen after the ON-027 fix |
+| [ON-030](#on-030--all-working-spinners-turn-at-the-calm-pace) | 2026-12-22 | `done` | All working spinners turn at the calm pace |
 
 ---
 
@@ -523,3 +524,13 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Cause: the ON-027 fix made every animation run once for 0.01 ms when Windows animation effects are off (they are off on this machine), so the sidebar ring stopped completely.
   - Fixed in the commit "Keep the sidebar spinner turning at a calm pace (ON-029)": in reduced-motion mode the sidebar's working rings (session row, folder, and the button that reopens a hidden sidebar) make one turn per 1.2 s. With Windows animation effects on they still take 0.9 s. The pane-header and chat spinners still hold still in reduced-motion mode.
   - Covered by `test_reduced_motion_keeps_sidebar_spinner_calm` in `tests/e2e/test_scenarios.py`, seen failing before the fix; it also samples the ring's angle while a reply streams.
+
+### ON-030 — All working spinners turn at the calm pace
+- **Captured:** 2026-12-22
+- **Status:** `done`
+- **Operator (verbatim):**
+  > Yes, I want all spinners to have the slower, normal pace when something is actually working so I get at least a little visual indication. Then are we good to end this session or any ucp or cleanup needed?
+- **Agent notes:**
+  - Follows ON-029, which covered only the sidebar. In the commit "Keep every working spinner turning at a calm pace (ON-030)", the chat spinner, the pane-header spinner and the zoom-tab dot also make one turn per 1.2 s when Windows animation effects are off, and the ring around a running agent's avatar keeps its usual 1.35 s. This replaces the ON-029 note that the chat and pane-header spinners hold still.
+  - The sweeping bars and pulsing dots are not spinners and still hold still in that mode.
+  - Covered by `test_reduced_motion_keeps_working_spinners_calm` in `tests/e2e/test_scenarios.py` (renamed from the ON-029 test), seen failing before the fix.

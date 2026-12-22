@@ -117,9 +117,9 @@ def test_streaming_turn(app, run):
     run(scenario())
 
 
-def test_reduced_motion_keeps_sidebar_spinner_calm(app, run):
-    """With Windows animation effects off, the sidebar's working ring must keep
-    turning at a calm pace: not race (ON-027), not freeze (ON-029)."""
+def test_reduced_motion_keeps_working_spinners_calm(app, run):
+    """With Windows animation effects off, every working spinner must keep
+    turning at a calm pace: not race (ON-027), not freeze (ON-029, ON-030)."""
 
     async def scenario():
         await app.cdp.call(
@@ -136,29 +136,48 @@ def test_reduced_motion_keeps_sidebar_spinner_calm(app, run):
                 ".filter(a => a.effect.getTiming().iterations === Infinity"
                 " && a.effect.getTiming().duration < 100)"
                 ".map(a => a.effect.target.className + ' ' + a.animationName); "
-                "const probe = c => { const e = document.createElement('span'); e.className = c; "
-                "document.body.append(e); const s = getComputedStyle(e); "
-                "const r = [s.animationName, s.animationDuration, s.animationIterationCount]; "
-                "e.remove(); return r; }; "
-                "const s = getComputedStyle(i); "
-                "return { row: [s.animationName, s.animationDuration, s.animationIterationCount], "
-                "folder: probe('folder-rollup-working'), reopen: probe('sidebar-reopen-working'), "
+                "const read = e => { const s = getComputedStyle(e); "
+                "return [s.animationName, s.animationDuration, s.animationIterationCount]; }; "
+                "const probe = (html, sel) => { const e = document.createElement('div'); "
+                "e.innerHTML = html; document.body.append(e); "
+                "const r = read(e.querySelector(sel)); e.remove(); return r; }; "
+                "return { row: read(i), "
+                "folder: probe('<i class=folder-rollup-working></i>', 'i'), "
+                "reopen: probe('<i class=sidebar-reopen-working></i>', 'i'), "
+                "zoom: probe('<b class=ws-zoom-tab data-state=working>"
+                "<i class=ws-zoom-dot></i></b>', 'i'), "
+                "avatar: probe('<b class=\"bp-avatar is-active\">"
+                "<i class=bp-avatar-ring></i></b>', 'i'), "
                 "racing }; })()",
                 timeout=5.0,
             )
             calm = ["spin", "1.2s", "infinite"]
-            assert found == {"row": calm, "folder": calm, "reopen": calm, "racing": []}
+            assert found == {
+                "row": calm,
+                "folder": calm,
+                "reopen": calm,
+                "zoom": calm,
+                "avatar": ["bp-orbit-spin", "1.35s", "infinite"],
+                "racing": [],
+            }
 
-            # It really turns on screen, including while the reply streams in.
-            angles = set()
+            # They really turn on screen, including while the reply streams in.
+            live = [icon, ".pane.focused .chat-activity-spinner",
+                    ".pane.focused .pane-working-spinner"]
+            await app.wait_until(
+                f"{json.dumps(live)}.every(s => document.querySelector(s))", timeout=5.0
+            )
+            samples = []
             for _ in range(6):
-                angles.add(
+                samples.append(
                     await app.eval(
-                        f"getComputedStyle(document.querySelector({json.dumps(icon)})).transform"
+                        f"{json.dumps(live)}.map(s => "
+                        "getComputedStyle(document.querySelector(s)).transform)"
                     )
                 )
                 await asyncio.sleep(0.1)
-            assert len(angles) >= 4, angles
+            for selector, angles in zip(live, zip(*samples)):
+                assert len(set(angles)) >= 4, (selector, angles)
             assert await app.wait_turn_done(tid) == "normal"
         finally:
             await app.cdp.call("Emulation.setEmulatedMedia", {"features": []})
