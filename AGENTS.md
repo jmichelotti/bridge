@@ -58,6 +58,10 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   against `opencode acp` in a scratch folder outside this repo need no yes; anything long or
   multi-turn-heavy needs the operator's yes first. Unit tests never call opencode; use the
   recorded fixtures under `tests/fixtures/opencode/`.
+- Codex is not a harness. Where `codex` is on PATH, Bridge may read its session logs
+  (`~/.codex/sessions/`) read-only and run `codex app-server` for `account/rateLimits/read` only.
+  It never starts a Codex thread or turn and never writes to Codex's folder. Unit tests never run
+  codex or read the real `~/.codex` (`tests/conftest.py` isolates `BRIDGE_CODEX_DIR`).
 - "Cost unknown" is stored as unknown, never as zero.
 - The default "bridge" theme is original work: no Star Wars (or other film or game) names,
   logos, fonts, sounds or artwork.

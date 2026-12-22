@@ -14,6 +14,7 @@ from bridge.app import (
     _has_console,
     close_stderr_log,
     resolve_adapters,
+    resolve_codex_tracker,
     setup_stderr_log,
 )
 from bridge.ledger import Ledger
@@ -409,3 +410,13 @@ def test_resolve_adapters_fake_ignores_opencode():
         fake=True, which=lambda _n: r"C:\bin\opencode.exe"
     )
     assert list(adapters) == ["fake"] and unavailable == {}
+
+
+def test_codex_tracker_only_when_on_path(tmp_path):
+    ledger = Ledger(tmp_path / "ledger.sqlite", PRICES)
+    found = {"codex": r"C:\bin\codex.exe"}.get
+    assert resolve_codex_tracker(ledger, fake=True, which=found) is None
+    assert resolve_codex_tracker(ledger, fake=False, which=lambda _name: None) is None
+    tracker = resolve_codex_tracker(ledger, fake=False, which=found)
+    assert tracker is not None
+    assert tracker.argv == [r"C:\bin\codex.exe", "app-server"]

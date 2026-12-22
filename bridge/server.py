@@ -26,6 +26,7 @@ from bridge.blueprints import (
     blueprint_to_summary,
 )
 from bridge.claude_spend import ClaudeSpendCache, claude_config_dir
+from bridge.codex_tracker import CodexTracker
 from bridge.eventlog import GapError
 from bridge.ledger import Ledger
 from bridge.manager import Manager
@@ -37,6 +38,9 @@ logger = logging.getLogger(__name__)
 
 # How often to look for a replaced harness CLI (a file stat, not a CLI call).
 OPTIONS_CHECK_SECONDS = 60.0
+# How often to look for new Codex logs, and to ask Codex for its limits.
+CODEX_IMPORT_SECONDS = 60.0
+CODEX_LIMITS_SECONDS = 300.0
 
 _SAFE_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -190,6 +194,7 @@ def build_app(
     *,
     claude_dir: Path | None = None,
     backlog: BacklogStore | None = None,
+    codex: CodexTracker | None = None,
 ) -> web.Application:
     app = web.Application(client_max_size=64 * 1024 * 1024)
     gui_root = Path(gui_dir).resolve()
@@ -248,11 +253,14 @@ def build_app(
     def _schedule_backlog_changed() -> None:
         asyncio.create_task(_push_backlog_changed())
 
+    window_connected = asyncio.Event()
+
     async def handle_ws(request: web.Request) -> web.WebSocketResponse:
         _check_token(request, token)
         ws = web.WebSocketResponse(max_msg_size=64 * 1024 * 1024)
         await ws.prepare(request)
         hooks.sockets.add(ws)
+        window_connected.set()
         hooks._locks[ws] = asyncio.Lock()
         subs: dict[str, asyncio.Task[None]] = {}
 
@@ -413,7 +421,7 @@ def build_app(
             if op == "usage":
                 since = float(msg.get("since", 0.0))
                 group_by = str(msg["group_by"])
-                quota = "opencode" in manager.adapters
+                quota = "opencode" in manager.adapters or codex is not None
                 return {"rows": ledger.totals(since, group_by, with_quota=quota)}, None
 
             if op == "usage_summary":
@@ -471,17 +479,25 @@ def build_app(
                     "external_turns": int(ext_claude["turns"]),
                 }
                 agy_month = ledger.range_totals(month_ts, harness="agy")
-                quota = "opencode" in manager.adapters
+                quota = "opencode" in manager.adapters or codex is not None
                 month_by_harness: dict[str, Any] = {
                     "claude": claude_month,
                 }
                 # Without agy on this machine, leave it out unless it has spend to show.
                 if "agy" in manager.adapters or agy_month["turns"]:
                     month_by_harness["agy"] = agy_month
-                if quota:
+                if "opencode" in manager.adapters:
                     month_by_harness["opencode"] = ledger.range_totals(
                         month_ts, harness="opencode", with_quota=True
                     )
+                if codex is not None:
+                    codex_month = ledger.range_totals(month_ts, harness="codex", with_quota=True)
+                    month_by_harness["codex"] = {
+                        "quota_dollars": codex_month["quota_dollars"],
+                        "unknown_turns": codex_month["unknown_turns"],
+                        "turns": codex_month["turns"],
+                        "limits": codex.limits(time.time()),
+                    }
 
                 return {
                     "today": ledger.range_totals(today_ts, with_quota=quota),
@@ -888,7 +904,47 @@ def build_app(
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
 
+    async def _push_usage_changed() -> None:
+        for sock in list(hooks.sockets):
+            try:
+                await _send_json_locked(hooks, sock, {"type": "usage_changed"})
+            except Exception:
+                pass
+
+    async def _watch_codex(_app: web.Application) -> AsyncIterator[None]:
+        assert codex is not None
+
+        async def _import_loop() -> None:
+            while True:
+                try:
+                    if await codex.import_logs():
+                        await _push_usage_changed()
+                except Exception:
+                    logger.exception("Importing Codex logs failed")
+                await asyncio.sleep(CODEX_IMPORT_SECONDS)
+
+        async def _limits_loop() -> None:
+            while True:
+                await window_connected.wait()
+                if not hooks.sockets:
+                    window_connected.clear()
+                    continue
+                try:
+                    if await codex.refresh_limits():
+                        await _push_usage_changed()
+                except Exception:
+                    logger.exception("Reading Codex limits failed")
+                await asyncio.sleep(CODEX_LIMITS_SECONDS)
+
+        tasks = [asyncio.create_task(_import_loop()), asyncio.create_task(_limits_loop())]
+        yield
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
     app.cleanup_ctx.append(_watch_options)
+    if codex is not None:
+        app.cleanup_ctx.append(_watch_codex)
     app.on_shutdown.append(_close_sockets)
     app.router.add_get("/ws", handle_ws)
     app.router.add_post("/upload", handle_upload)

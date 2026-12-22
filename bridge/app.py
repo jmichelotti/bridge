@@ -29,6 +29,8 @@ from bridge.adapters.claude import ClaudeAdapter
 from bridge.adapters.fake import FakeAdapter
 from bridge.adapters.opencode import OpencodeAdapter
 from bridge.adapters.opencode_config import resolve_opencode_argv
+from bridge.codex_tracker import CodexTracker
+from bridge.codex_usage import CodexImporter
 from bridge.flash import find_window, flash_window, is_foreground
 from bridge.jobobject import assign_kill_on_close_job
 from bridge.ledger import Ledger
@@ -441,6 +443,19 @@ def resolve_adapters(
     return adapters, unavailable
 
 
+def resolve_codex_tracker(
+    ledger: Ledger,
+    *,
+    fake: bool,
+    which: Callable[[str], str | None] = shutil.which,
+) -> CodexTracker | None:
+    """Track Codex usage only where codex is installed. Codex is not a harness."""
+    codex_path = None if fake else which("codex")
+    if not codex_path:
+        return None
+    return CodexTracker(CodexImporter(ledger), [codex_path, "app-server"])
+
+
 class _JsApi:
     def __init__(self, data_dir: Path | None = None) -> None:
         self._window: webview.Window | None = None
@@ -658,7 +673,15 @@ def main(argv: list[str] | None = None) -> int:
                 ledger = Ledger(data_path / "ledger.sqlite", prices_path)
                 manager = make_manager(data_path, adapters, ledger, hooks)
                 await manager.recover_after_restart()
-                app = build_app(manager, ledger, hooks, token, gui_dir, data_path)
+                app = build_app(
+                    manager,
+                    ledger,
+                    hooks,
+                    token,
+                    gui_dir,
+                    data_path,
+                    codex=resolve_codex_tracker(ledger, fake=args.fake),
+                )
                 runner, port = await serve(app, hooks, port=0)
                 state["manager"] = manager
                 state["runner"] = runner

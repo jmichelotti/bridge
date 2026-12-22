@@ -1374,3 +1374,157 @@ def test_cli_update_pushes_new_harness_options_to_an_open_window(tmp_path, monke
         await manager.stop_all()
 
     asyncio.run(run())
+
+
+class _StubCodexTracker:
+    """Plays CodexTracker for the server; codex itself is never run."""
+
+    def __init__(self, *, limits=None, imports=(), hang_limits=False):
+        self._limits = limits
+        self._imports = list(imports)
+        self._hang = hang_limits
+        self.import_calls = 0
+        self.limit_calls = 0
+
+    async def import_logs(self) -> bool:
+        self.import_calls += 1
+        result = self._imports.pop(0) if self._imports else False
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    async def refresh_limits(self) -> bool:
+        self.limit_calls += 1
+        if self._hang:
+            await asyncio.Event().wait()
+        return False
+
+    def limits(self, now):
+        return self._limits
+
+
+def _codex_app(tmp_path, tracker):
+    from datetime import datetime
+
+    data_dir = tmp_path / "app"
+    gui_dir = tmp_path / "gui"
+    gui_dir.mkdir(parents=True)
+    (gui_dir / "index.html").write_text("<html></html>", encoding="utf-8")
+    hooks = Hooks()
+    ledger = Ledger(data_dir / "ledger.sqlite", PRICES)
+    now = datetime.now().timestamp()
+    ledger.record(
+        "s-claude", str(tmp_path), "claude", "high",
+        {"model": "claude-opus-5-6", "input": 10, "output": 5, "dollars": 1.25, "dollars_source": "reported"},
+        now,
+    )
+    ledger.import_turns(
+        [
+            {
+                "import_key": "codex:s:t1", "ts": now, "session_id": "s", "folder": str(tmp_path),
+                "harness": "codex", "model": "gpt-6.3-astra", "effort": "medium", "input": 100,
+                "output": 20, "cache_read": 300, "cache_write": 0, "thinking": 5, "dollars": 1.02,
+                "dollars_source": "subscription", "harness_session_id": "s",
+            }
+        ]
+    )
+    manager = make_manager(data_dir, {"claude": FakeAdapter(name="claude")}, ledger, hooks)
+    app = build_app(manager, ledger, hooks, "secret-token", gui_dir, data_dir, codex=tracker)
+    return app, manager
+
+
+def test_usage_summary_includes_codex(tmp_path):
+    limits = {"source": "live", "as_of": 1.0, "windows": []}
+
+    async def run():
+        app, manager = _codex_app(tmp_path, _StubCodexTracker(limits=limits))
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                reply, _ = await _ws_call(ws, "usage_summary", "1")
+                res = reply["result"]
+                codex = res["month_by_harness"]["codex"]
+                assert codex["quota_dollars"] == pytest.approx(1.02)
+                assert (codex["turns"], codex["unknown_turns"]) == (1, 0)
+                assert codex["limits"] == limits
+                assert res["month"]["dollars"] == pytest.approx(1.25)
+                assert res["today"]["dollars"] == pytest.approx(1.25)
+                reply, _ = await _ws_call(ws, "usage", "2", since=0.0, group_by="harness")
+                rows = {r["key"]: r for r in reply["result"]["rows"]}
+                assert rows["codex"]["quota_dollars"] == pytest.approx(1.02)
+                assert rows["codex"]["dollars"] is None
+                reply, _ = await _ws_call(ws, "harnesses", "3")
+                assert "codex" not in reply["result"]["harnesses"]
+                assert "codex" not in reply["result"]["unavailable"]
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_usage_summary_does_not_wait_for_limits(tmp_path):
+    async def run():
+        tracker = _StubCodexTracker(hang_limits=True)
+        app, manager = _codex_app(tmp_path, tracker)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                await _wait_for(lambda: tracker.limit_calls == 1)
+                reply, _ = await asyncio.wait_for(_ws_call(ws, "usage_summary", "1"), 2)
+                assert reply["result"]["month_by_harness"]["codex"]["limits"] is None
+        await manager.stop_all()
+
+    asyncio.run(asyncio.wait_for(run(), 15))
+
+
+async def _wait_for(pred, timeout: float = 3.0) -> None:
+    deadline = asyncio.get_running_loop().time() + timeout
+    while not pred():
+        assert asyncio.get_running_loop().time() < deadline, "condition not met"
+        await asyncio.sleep(0.01)
+
+
+def test_usage_changed_pushed_after_import(tmp_path, monkeypatch):
+    monkeypatch.setattr("bridge.server.CODEX_IMPORT_SECONDS", 0.2)
+
+    async def run():
+        app, manager = _codex_app(tmp_path, _StubCodexTracker(imports=[False, False, True]))
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                frames = await _recv_until(
+                    ws, lambda fs: any(f.get("type") == "usage_changed" for f in fs)
+                )
+                assert {"type": "usage_changed"} in frames
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_limits_lookup_only_with_a_window_connected(tmp_path, monkeypatch):
+    monkeypatch.setattr("bridge.server.CODEX_LIMITS_SECONDS", 0.05)
+
+    async def run():
+        tracker = _StubCodexTracker()
+        app, manager = _codex_app(tmp_path, tracker)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            await asyncio.sleep(0.2)
+            assert tracker.limit_calls == 0
+            async with client.ws_connect("/ws?token=secret-token"):
+                await _wait_for(lambda: tracker.limit_calls >= 2)
+            await asyncio.sleep(0.2)
+            settled = tracker.limit_calls
+            await asyncio.sleep(0.2)
+            assert tracker.limit_calls == settled
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_tracker_failure_keeps_the_loop_running(tmp_path, monkeypatch):
+    monkeypatch.setattr("bridge.server.CODEX_IMPORT_SECONDS", 0.02)
+
+    async def run():
+        tracker = _StubCodexTracker(imports=[RuntimeError("bad log folder")])
+        app, manager = _codex_app(tmp_path, tracker)
+        async with test_utils.TestClient(test_utils.TestServer(app)):
+            await _wait_for(lambda: tracker.import_calls >= 3)
+        await manager.stop_all()
+
+    asyncio.run(run())

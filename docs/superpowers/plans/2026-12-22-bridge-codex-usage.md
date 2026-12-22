@@ -122,7 +122,7 @@ assert cost("gpt-6.3-astra", 10, 20, 0, 0) is None  # cached above input: corrup
   - Frame `{"type": "usage_changed"}`, sent when either method returns true
   - Constants in `server.py`: `CODEX_IMPORT_SECONDS = 60.0`, `CODEX_LIMITS_SECONDS = 300.0`
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - `test_usage_summary_includes_codex`: an imported 1.02 row gives `quota_dollars` 1.02; `month.dollars` and `today.dollars` stay what they were without it.
   - `test_usage_summary_does_not_wait_for_limits`: `refresh_limits` never finishes; the reply arrives within 2 s.
   - `test_usage_changed_pushed_after_import`
@@ -130,9 +130,9 @@ assert cost("gpt-6.3-astra", 10, 20, 0, 0) is None  # cached above input: corrup
   - `test_tracker_failure_keeps_the_loop_running`: `import_logs` raises once and is called again.
   - In `tests/test_app.py`, `test_codex_tracker_only_when_on_path`: none with `fake=True`, none when `which("codex")` is None, one otherwise.
   - Keep `test_replies_identical_without_opencode` unchanged.
-- [ ] **Step 2: Run** `uv run pytest tests/test_server.py tests/test_app.py -q`. Expected: the new tests fail.
-- [ ] **Step 3: Implement.** Follow `_watch_options` for start-up and clean shutdown, with separate loops so a slow lookup never delays imports. Quota columns are on when opencode or a tracker is present. `app.py` gets `resolve_codex_tracker(ledger, *, fake, which=shutil.which) -> CodexTracker | None`, called in `_boot`. Codex is not a harness and never appears in the `harnesses` reply.
-- [ ] **Step 4: Add to AGENTS.md** under "Rules that always apply":
+- [x] **Step 2: Run** `uv run pytest tests/test_server.py tests/test_app.py -q`. Expected: the new tests fail.
+- [x] **Step 3: Implement.** Follow `_watch_options` for start-up and clean shutdown, with separate loops so a slow lookup never delays imports. Quota columns are on when opencode or a tracker is present. `app.py` gets `resolve_codex_tracker(ledger, *, fake, which=shutil.which) -> CodexTracker | None`, called in `_boot`. Codex is not a harness and never appears in the `harnesses` reply.
+- [x] **Step 4: Add to AGENTS.md** under "Rules that always apply":
 
 ```markdown
 - Codex is not a harness. Where `codex` is on PATH, Bridge may read its session logs
@@ -141,8 +141,8 @@ assert cost("gpt-6.3-astra", 10, 20, 0, 0) is None  # cached above input: corrup
   codex or read the real `~/.codex` (`tests/conftest.py` isolates `BRIDGE_CODEX_DIR`).
 ```
 
-- [ ] **Step 5: Run** the Step 2 command. Expected: all pass.
-- [ ] **Step 6: Commit** "Serve Codex usage and limits (ON-032)".
+- [x] **Step 5: Run** the Step 2 command. Expected: all pass.
+- [x] **Step 6: Commit** "Serve Codex usage and limits (ON-032)".
 
 ### Task 4: Statusline and Usage tab
 
