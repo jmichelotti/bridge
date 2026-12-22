@@ -1474,6 +1474,33 @@ def test_usage_summary_does_not_wait_for_limits(tmp_path):
     asyncio.run(asyncio.wait_for(run(), 15))
 
 
+def test_unpriced_codex_turn_is_not_unknown_money(tmp_path):
+    from datetime import datetime
+
+    async def run():
+        app, manager = _codex_app(tmp_path, _StubCodexTracker())
+        Ledger(tmp_path / "app" / "ledger.sqlite", PRICES).import_turns(
+            [
+                {
+                    "import_key": "codex:s:t2", "ts": datetime.now().timestamp(), "session_id": "s",
+                    "folder": "f", "harness": "codex", "model": "gpt-9-mystery", "effort": None,
+                    "input": 1, "output": 1, "cache_read": 0, "cache_write": 0, "thinking": 0,
+                    "dollars": None, "dollars_source": "unknown", "harness_session_id": "s",
+                }
+            ]
+        )
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                reply, _ = await _ws_call(ws, "usage_summary", "1")
+                res = reply["result"]
+                assert res["today"]["unknown_turns"] == 0
+                assert res["month"]["unknown_turns"] == 0
+                assert res["month_by_harness"]["codex"]["unknown_turns"] == 1
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
 async def _wait_for(pred, timeout: float = 3.0) -> None:
     deadline = asyncio.get_running_loop().time() + timeout
     while not pred():

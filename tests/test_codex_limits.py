@@ -150,3 +150,29 @@ def test_error_reply_raises(server, mode):
 def test_missing_program_raises(tmp_path):
     with pytest.raises(CodexLimitsError):
         asyncio.run(read_live_limits([str(tmp_path / "nope.exe")]))
+
+
+@pytest.mark.parametrize("mode", ["ok", "hang"])
+def test_lookup_through_a_cmd_shim_ends(server, tmp_path, mode):
+    """An npm install puts codex.cmd on PATH: killing the shim alone leaves the real server."""
+    direct = server(mode)
+    shim = tmp_path / "codex.cmd"
+    shim.write_text("@echo off\r\n" + " ".join(f'"{a}"' for a in direct) + "\r\n", encoding="utf-8")
+
+    async def lookup():
+        return await asyncio.wait_for(read_live_limits([str(shim)], timeout=2.0), 15)
+
+    if mode == "ok":
+        assert summary(asyncio.run(lookup()))[0][2] == 89
+        return
+    with pytest.raises(CodexLimitsError):
+        asyncio.run(lookup())
+    import ctypes
+
+    pid = int((tmp_path / "methods.txt.pid").read_text())
+    handle = ctypes.windll.kernel32.OpenProcess(0x00100000, False, pid)
+    if handle:
+        try:
+            assert ctypes.windll.kernel32.WaitForSingleObject(handle, 2_000) == 0
+        finally:
+            ctypes.windll.kernel32.CloseHandle(handle)

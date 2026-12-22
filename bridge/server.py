@@ -490,6 +490,8 @@ def build_app(
                     month_by_harness["opencode"] = ledger.range_totals(
                         month_ts, harness="opencode", with_quota=True
                     )
+                today = ledger.range_totals(today_ts, with_quota=quota)
+                month = ledger.range_totals(month_ts, with_quota=quota)
                 if codex is not None:
                     codex_month = ledger.range_totals(month_ts, harness="codex", with_quota=True)
                     month_by_harness["codex"] = {
@@ -498,10 +500,14 @@ def build_app(
                         "turns": codex_month["turns"],
                         "limits": codex.limits(time.time()),
                     }
+                    # Codex is plan usage: an unpriced turn is not unknown money.
+                    codex_today = ledger.range_totals(today_ts, harness="codex")
+                    today["unknown_turns"] -= codex_today["unknown_turns"]
+                    month["unknown_turns"] -= codex_month["unknown_turns"]
 
                 return {
-                    "today": ledger.range_totals(today_ts, with_quota=quota),
-                    "month": ledger.range_totals(month_ts, with_quota=quota),
+                    "today": today,
+                    "month": month,
                     "month_by_harness": month_by_harness,
                     "monthly_spend_cap": settings.get("monthly_spend_cap"),
                 }, None

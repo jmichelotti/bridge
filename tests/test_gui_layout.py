@@ -7274,7 +7274,7 @@ class El {
 }
 globalThis.localStorage = { getItem() { return null; }, setItem() {} };
 globalThis.document = { documentElement: { dataset: {} }, createElement: (tag) => new El(tag) };
-const { store, setUsageSummary } = await import(STORE);
+const { store, setUsageSummary, subscribe } = await import(STORE);
 const { formatStatuslineSegments } = await import(COMPOSER);
 const { initUsage } = await import(USAGE);
 const same = (got, want, what) => {
@@ -7282,8 +7282,9 @@ const same = (got, want, what) => {
 };
 
 const win = (label, minutes, left, resets) => ({ label, minutes, left_percent: left, resets_at: resets });
+const soon = Math.floor(Date.now() / 1000) + 3600;
 const limits = (h5, wk, source = "live") => ({
-  source, as_of: 1797970000, windows: [win("5h", 300, h5, 1797975640), win("wk", 10080, wk, 1798419165)],
+  source, as_of: soon - 7200, windows: [win("5h", 300, h5, soon), win("wk", 10080, wk, soon + 86400)],
 });
 const seg = (codex) => {
   const month_by_harness = { claude: { dollars: 1, unknown_turns: 0, turns: 1 } };
@@ -7301,7 +7302,7 @@ let s = seg({ ...known, limits: limits(89, 85) });
 same(s.text, "codex: 5h 89% left · wk 85% left · ~$38.30", "text");
 same(s.tone, "ok", "tone");
 if (!s.title.includes("at OpenAI's list prices; not billed per turn")) throw new Error("title: " + s.title);
-const when = new Date(1797975640 * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+const when = new Date(soon * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 if (!s.title.includes(`5h resets ${when}`)) throw new Error("no reset time: " + s.title);
 if (/last known/i.test(s.title)) throw new Error("live limits called old: " + s.title);
 
@@ -7327,10 +7328,22 @@ same(seg({ quota_dollars: null, unknown_turns: 0, turns: 0, limits: null }).text
 same(seg(null), undefined, "no codex");
 if ("codex" in store.usageSummary.month_by_harness) throw new Error("store invented a codex key");
 
+// A limit that resets while the window is open: the old figure must go without a new summary.
+const shown = () => formatStatuslineSegments({ harness: "claude", usageSummary: store.usageSummary })
+  .find((x) => x.kind === "month-codex").text;
+const brief = limits(3, 85);
+brief.windows[0].resets_at = Date.now() / 1000 + 0.5;
+same(seg({ ...known, limits: brief }).text, "codex: 5h 3% left · wk 85% left · ~$38.30", "before the reset");
+let redraws = 0;
+subscribe(() => { redraws += 1; });
+await new Promise((r) => setTimeout(r, 900));
+same(shown(), "codex: 5h — · wk 85% left · ~$38.30", "after the reset");
+same(redraws, 1, "redraws at the reset");
+
 async function usage(rows) {
   const el = new El("div");
   await initUsage(el, { ws: { call: async (_op, p) => ({ rows: p?.group_by === "harness" ? rows : [{ ...rows[0], key: "m" }] }) } }).refresh();
-  const out = { heads: [], cells: [], subtitle: "" };
+  const out = { heads: [], cells: [], subtitle: "", all: el.textContent };
   el.walk((n) => {
     if (n.tagName === "TH" && !n.hidden) out.heads.push(n.textContent);
     if (n.tagName === "TD") out.cells.push(n.textContent);
@@ -7344,6 +7357,8 @@ if (!u.heads.includes("Plan usage")) throw new Error("heads: " + u.heads);
 if (!u.cells.includes("~$1.02")) throw new Error("codex cell: " + u.cells);
 if (!u.cells.includes("$1.02")) throw new Error("model cell: " + u.cells);
 if (!/Codex/.test(u.subtitle)) throw new Error("subtitle: " + u.subtitle);
+u = await usage([{ ...row, unknown_turns: 1 }, { ...row, key: "claude", dollars: 1, quota_dollars: null }]);
+if (/turn unknown cost/.test(u.all)) throw new Error("unpriced Codex turn shown as unknown spend");
 u = await usage([{ ...row, key: "claude", dollars: 1, quota_dollars: null }]);
 if (/Codex/.test(u.subtitle)) throw new Error("subtitle names Codex without rows: " + u.subtitle);
 """

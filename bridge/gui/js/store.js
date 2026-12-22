@@ -1097,6 +1097,29 @@ export function setTodaySpendLabel(label) {
   notify();
 }
 
+let codexExpiryTimer = null;
+
+// Blank a Codex limit once it has reset (its new value is not known until the next reading),
+// and wake up at the next reset so an idle window does not keep showing the old figure.
+function expireCodexLimits() {
+  clearTimeout(codexExpiryTimer);
+  const codex = store.usageSummary.month_by_harness?.codex;
+  if (!codex?.limits) return;
+  const now = Date.now() / 1000;
+  const windows = codex.limits.windows.map((w) =>
+    w.resets_at != null && w.resets_at <= now ? { ...w, left_percent: null } : w
+  );
+  codex.limits = { ...codex.limits, windows };
+  const next = Math.min(...windows.map((w) => w.resets_at).filter((t) => t != null && t > now));
+  if (!Number.isFinite(next)) return;
+  const delay = Math.min((next - now) * 1000 + 50, 2 ** 31 - 1);
+  codexExpiryTimer = setTimeout(() => {
+    expireCodexLimits();
+    notify();
+  }, delay);
+  codexExpiryTimer.unref?.(); // Node only (tests): do not keep the process alive
+}
+
 export function setUsageSummary(summary) {
   if (!summary || typeof summary !== "object") return;
   const safeDollar = (v) => {
@@ -1156,6 +1179,7 @@ export function setUsageSummary(summary) {
     month_by_harness: monthByHarness,
     monthly_spend_cap: cap,
   };
+  expireCodexLimits();
 
   if (today.turns === 0 || (today.dollars == null && today.unknown_turns === 0)) {
     // No turns, or only subscription (Go) turns: no money was spent today.

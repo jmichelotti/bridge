@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import os
 import subprocess
 import time
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 STREAM_LIMIT = 4 * 1024 * 1024
 _NAMED_WINDOWS = {10080: "wk"}
@@ -102,6 +105,35 @@ async def _ask(proc: asyncio.subprocess.Process) -> dict[str, Any]:
     return await reply(1)
 
 
+async def _end(proc: asyncio.subprocess.Process) -> None:
+    """Let the server leave on end of input, else end its whole process tree.
+
+    An npm install runs codex behind a ``.cmd`` shim. Killing only the shim leaves the real server
+    holding the pipes, and ``proc.wait()`` would then never return.
+    """
+    if proc.stdin is not None:
+        proc.stdin.close()
+    try:
+        await asyncio.wait_for(proc.wait(), 2.0)
+        return
+    except TimeoutError:
+        pass
+    if os.name == "nt":
+        killer = await asyncio.create_subprocess_exec(
+            "taskkill", "/T", "/F", "/PID", str(proc.pid),
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        await killer.wait()
+    else:
+        proc.kill()
+    try:
+        await asyncio.wait_for(proc.wait(), 5.0)
+    except TimeoutError:
+        logger.warning("codex app-server (pid %s) did not end", proc.pid)
+
+
 async def read_live_limits(argv: list[str], *, timeout: float = 20.0) -> dict[str, Any]:
     """Run ``argv`` (``codex app-server``) once and return the normalized limits."""
     try:
@@ -122,11 +154,7 @@ async def read_live_limits(argv: list[str], *, timeout: float = 20.0) -> dict[st
     except (OSError, ValueError) as exc:
         raise CodexLimitsError(f"could not talk to codex: {exc}") from exc
     finally:
-        try:
-            proc.kill()
-        except ProcessLookupError:
-            pass
-        await proc.wait()
+        await _end(proc)
 
     raw = result.get("rateLimits")
     limits = (
