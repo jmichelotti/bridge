@@ -7284,7 +7284,7 @@ const same = (got, want, what) => {
 const win = (label, minutes, left, resets) => ({ label, minutes, left_percent: left, resets_at: resets });
 const soon = Math.floor(Date.now() / 1000) + 3600;
 const limits = (h5, wk, source = "live") => ({
-  source, as_of: soon - 7200, windows: [win("5h", 300, h5, soon), win("wk", 10080, wk, soon + 86400)],
+  source, as_of: soon - 7200, windows: [win("5h", 300, h5, soon), win("7d", 10080, wk, soon + 86400)],
 });
 const seg = (codex) => {
   const month_by_harness = { claude: { dollars: 1, unknown_turns: 0, turns: 1 } };
@@ -7299,7 +7299,7 @@ const seg = (codex) => {
 const known = { quota_dollars: 38.3, unknown_turns: 0, turns: 9 };
 
 let s = seg({ ...known, limits: limits(89, 85) });
-same(s.text, "codex: 5h 89% left · wk 85% left · ~$38.30", "text");
+same(s.text, "codex: 5h 89% left · 7d 85% left · ~$38.30", "text");
 same(s.tone, "ok", "tone");
 if (!s.title.includes("at OpenAI's list prices; not billed per turn")) throw new Error("title: " + s.title);
 const when = new Date(soon * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
@@ -7316,13 +7316,13 @@ same(seg({ ...known, limits: limits(85, 10) }).tone, "crit", "10 left, week");
 same(seg({ ...known, limits: limits(10, 30) }).tone, "crit", "10 left, 5h");
 
 s = seg({ ...known, limits: limits(null, 85) });
-same(s.text, "codex: 5h — · wk 85% left · ~$38.30", "expired window");
+same(s.text, "codex: 5h — · 7d 85% left · ~$38.30", "expired window");
 same(s.tone, "ok", "expired tone");
 s = seg({ ...known, limits: null });
 same(s.text, "codex: ~$38.30", "no limits");
 same(s.tone, "", "no limits tone");
 s = seg({ quota_dollars: null, unknown_turns: 2, turns: 2, limits: limits(89, 85) });
-same(s.text, "codex: 5h 89% left · wk 85% left · — +2?", "unknown cost");
+same(s.text, "codex: 5h 89% left · 7d 85% left · — +2?", "unknown cost");
 same(s.tone, "warn", "unknown cost tone");
 same(seg({ quota_dollars: null, unknown_turns: 0, turns: 0, limits: null }).text, "codex: ~$0.00", "no turns");
 same(seg(null), undefined, "no codex");
@@ -7333,11 +7333,11 @@ const shown = () => formatStatuslineSegments({ harness: "claude", usageSummary: 
   .find((x) => x.kind === "month-codex").text;
 const brief = limits(3, 85);
 brief.windows[0].resets_at = Date.now() / 1000 + 0.5;
-same(seg({ ...known, limits: brief }).text, "codex: 5h 3% left · wk 85% left · ~$38.30", "before the reset");
+same(seg({ ...known, limits: brief }).text, "codex: 5h 3% left · 7d 85% left · ~$38.30", "before the reset");
 let redraws = 0;
 subscribe(() => { redraws += 1; });
 await new Promise((r) => setTimeout(r, 900));
-same(shown(), "codex: 5h — · wk 85% left · ~$38.30", "after the reset");
+same(shown(), "codex: 5h — · 7d 85% left · ~$38.30", "after the reset");
 same(redraws, 1, "redraws at the reset");
 
 async function usage(rows) {

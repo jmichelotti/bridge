@@ -60,6 +60,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-029](#on-029--left-sidebar-spinner-frozen-after-the-on-027-fix) | 2026-12-22 | `done` | Left sidebar spinner frozen after the ON-027 fix |
 | [ON-030](#on-030--all-working-spinners-turn-at-the-calm-pace) | 2026-12-22 | `done` | All working spinners turn at the calm pace |
 | [ON-031](#on-031--hide-agy-in-the-statusline-when-agy-is-not-installed) | 2026-12-22 | `done` | Hide agy in the statusline when agy is not installed |
+| [ON-032](#on-032--track-round-table-claude--codex-usage-and-add-codex-to-the-statusline) | 2026-12-22 | `done` | Track round table (Claude + Codex) usage, and add Codex to the statusline |
+| [ON-033](#on-033--label-the-weekly-codex-limit-7d-instead-of-wk) | 2026-12-22 | `done` | Label the weekly Codex limit `7d` instead of `wk` |
 
 ---
 
@@ -648,3 +650,13 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Verified 2026-12-22 (Windows 10): 592 passed with the two known hangs deselected; `-m e2e` 10 passed; the live limits lookup answered against the real Codex without a model turn.
   - A fresh review of the branch led to three fixes, each with a test seen failing first: the limits lookup hung behind an npm `codex.cmd`; an open window kept the old percentage after a reset; unpriced Codex turns counted as unknown money.
   - Left for later: the month scan of Claude transcripts takes about 7 s on this machine and can now also run about once a minute while Codex is working (it runs in the background; caching it per file would fix it); an empty limits record in the logs can hide an older usable one while the live lookup is failing; a session copied with `codex fork` has not been checked for double counting; `test_child_exit_mid_turn_emits_error_and_failed` (opencode) failed once under heavy parallel load and passes otherwise.
+
+### ON-033 — Label the weekly Codex limit 7d instead of wk
+- **Captured:** 2026-12-22
+- **Status:** `done`
+- **Operator (verbatim):**
+  > change it to 7d instead of wk and commit and push and are we good to end this session here when you are done?
+- **Agent notes:**
+  - The operator had asked what `wk` in the Codex statusline segment meant; it was easy to misread.
+  - Done in the commit "Label the weekly Codex limit 7d instead of wk (ON-033)": the special case in `bridge/codex_limits.py` is gone, so the weekly window is named like every other one. The ON-032 plan keeps the old label as history.
+  - The four affected tests in `tests/test_codex_limits.py` were seen failing first; the Codex limits, GUI layout and `-m e2e` tests pass.

@@ -126,7 +126,7 @@ def test_codex_statusline_segment(app, run):
               const { setUsageSummary } = await import(new URL("js/store.js", document.baseURI).href);
               const windows = [
                 { label: "5h", minutes: 300, left_percent: 89, resets_at: 4102444800 },
-                { label: "wk", minutes: 10080, left_percent: 85, resets_at: 4102444800 },
+                { label: "7d", minutes: 10080, left_percent: 85, resets_at: 4102444800 },
               ];
               setUsageSummary({
                 today: {}, month: {},
@@ -142,7 +142,7 @@ def test_codex_statusline_segment(app, run):
               return true;
             })()"""
         )
-        text = json.dumps("codex: 5h 89% left · wk 85% left · ~$38.30")
+        text = json.dumps("codex: 5h 89% left · 7d 85% left · ~$38.30")
         await app.wait_until(
             f"document.querySelector({json.dumps(STATUSLINE)}).innerText.includes({text})"
         )

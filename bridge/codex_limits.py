@@ -17,7 +17,6 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 STREAM_LIMIT = 4 * 1024 * 1024
-_NAMED_WINDOWS = {10080: "wk"}
 
 
 class CodexLimitsError(Exception):
@@ -31,8 +30,6 @@ def _number(value: Any) -> float | None:
 
 
 def _label(minutes: int) -> str:
-    if minutes in _NAMED_WINDOWS:
-        return _NAMED_WINDOWS[minutes]
     if minutes % 1440 == 0:
         return f"{minutes // 1440}d"
     if minutes % 60 == 0:

@@ -34,7 +34,7 @@ statusline to be right for that work, and to see how much Codex allowance is lef
   `codex`, by model and by folder, without changing how round tables are run.
 - Codex dollars are list-price estimates marked as plan usage. They never enter Known Spend, the
   today label or the monthly cap.
-- The statusline shows `codex: 5h 89% left · wk 85% left · ~$38.30`, reset times on hover, amber at
+- The statusline shows `codex: 5h 89% left · 7d 85% left · ~$38.30`, reset times on hover, amber at
   30% left or less and red at 10% or less.
 - December's compressed logs are imported once.
 - The terminal part of a Claude session that Bridge also ran counts in Claude's month.

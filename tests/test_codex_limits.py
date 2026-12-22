@@ -69,7 +69,7 @@ def summary(limits):
 
 
 def test_both_shapes_normalize_alike():
-    expected = [("5h", 300, 89, 5_000.0), ("wk", 10080, 85, 9_000.0)]
+    expected = [("5h", 300, 89, 5_000.0), ("7d", 10080, 85, 9_000.0)]
     live = normalize_limits(LIVE, source="live", as_of=1.0)
     logged = normalize_limits(LOGGED, source="log", as_of=2.0)
     assert summary(live) == summary(logged) == expected
@@ -78,7 +78,7 @@ def test_both_shapes_normalize_alike():
 
 
 @pytest.mark.parametrize(
-    "minutes,label", [(300, "5h"), (10080, "wk"), (1440, "1d"), (90, "90m"), (43200, "30d")]
+    "minutes,label", [(300, "5h"), (10080, "7d"), (1440, "1d"), (90, "90m"), (43200, "30d")]
 )
 def test_window_labels(minutes, label):
     raw = {"primary": {"usedPercent": 1, "windowDurationMins": minutes, "resetsAt": 1}, "secondary": None}
@@ -87,7 +87,7 @@ def test_window_labels(minutes, label):
 
 def test_windows_sorted_by_length():
     raw = {"primary": LIVE["secondary"], "secondary": LIVE["primary"]}
-    assert [w["label"] for w in normalize_limits(raw, source="live", as_of=0)["windows"]] == ["5h", "wk"]
+    assert [w["label"] for w in normalize_limits(raw, source="live", as_of=0)["windows"]] == ["5h", "7d"]
 
 
 def test_left_percent_is_clamped():
@@ -110,7 +110,7 @@ def test_passed_reset_has_no_percent():
 def test_live_lookup_sends_only_the_allowed_methods(server):
     before = time.time()
     limits = asyncio.run(read_live_limits(server("ok")))
-    assert summary(limits) == [("5h", 300, 89, 5_000.0), ("wk", 10080, 85, 9_000.0)]
+    assert summary(limits) == [("5h", 300, 89, 5_000.0), ("7d", 10080, 85, 9_000.0)]
     assert limits["source"] == "live"
     assert before <= limits["as_of"] <= time.time()
     assert server.record.read_text(encoding="utf-8").split() == [
