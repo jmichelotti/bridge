@@ -14,6 +14,23 @@ _MONEY_SUM = "SUM(CASE WHEN dollars_source != 'subscription' THEN dollars END)"
 _QUOTA_SUM = "SUM(CASE WHEN dollars_source = 'subscription' THEN dollars END)"
 _UNTOKENED_SUM = "COALESCE(SUM(CASE WHEN input_tokens IS NULL THEN 1 ELSE 0 END), 0)"
 
+_IMPORT_COLUMNS = (
+    "ts",
+    "session_id",
+    "folder",
+    "harness",
+    "model",
+    "effort",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "thinking_tokens",
+    "dollars",
+    "dollars_source",
+    "harness_session_id",
+)
+
 
 def _safe_dollars(raw: Any) -> float | None:
     if raw is None or isinstance(raw, bool):
@@ -97,7 +114,8 @@ class Ledger:
                     thinking_tokens INTEGER,
                     dollars REAL,
                     dollars_source TEXT NOT NULL,
-                    harness_session_id TEXT
+                    harness_session_id TEXT,
+                    import_key TEXT
                 )
                 """
             )
@@ -107,6 +125,11 @@ class Ledger:
             }
             if "harness_session_id" not in cols:
                 conn.execute("ALTER TABLE turns ADD COLUMN harness_session_id TEXT")
+            if "import_key" not in cols:
+                conn.execute("ALTER TABLE turns ADD COLUMN import_key TEXT")
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_turns_import_key ON turns (import_key)"
+            )
             conn.execute("CREATE INDEX IF NOT EXISTS idx_turns_ts ON turns (ts)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_turns_session ON turns (session_id)")
             conn.commit()
@@ -226,6 +249,49 @@ class Ledger:
             conn.commit()
         finally:
             conn.close()
+
+    def import_turns(self, rows: list[dict[str, Any]]) -> int:
+        """Add or update turns read from another tool's logs, keyed by ``import_key``.
+
+        Returns how many rows were added or changed, so a repeat import returns 0.
+        """
+        if not rows:
+            return 0
+        updates = ", ".join(f"{col} = excluded.{col}" for col in _IMPORT_COLUMNS)
+        differs = " OR ".join(f"turns.{col} IS NOT excluded.{col}" for col in _IMPORT_COLUMNS)
+        query = f"""
+            INSERT INTO turns (import_key, {", ".join(_IMPORT_COLUMNS)})
+            VALUES (?{", ?" * len(_IMPORT_COLUMNS)})
+            ON CONFLICT (import_key) DO UPDATE SET {updates} WHERE {differs}
+        """
+        changed = 0
+        conn = self._connect()
+        try:
+            for row in rows:
+                dollars = _safe_dollars(row["dollars"])
+                source = "unknown" if dollars is None else str(row["dollars_source"])
+                values = (
+                    str(row["import_key"]),
+                    float(row["ts"]),
+                    str(row["session_id"]),
+                    str(row["folder"]),
+                    str(row["harness"]),
+                    str(row["model"]),
+                    row["effort"],
+                    row["input"],
+                    row["output"],
+                    row["cache_read"],
+                    row["cache_write"],
+                    row["thinking"],
+                    dollars,
+                    source,
+                    row["harness_session_id"],
+                )
+                changed += conn.execute(query, values).rowcount
+            conn.commit()
+        finally:
+            conn.close()
+        return changed
 
     def totals(
         self, since_ts: float, group_by: str, *, with_quota: bool = False

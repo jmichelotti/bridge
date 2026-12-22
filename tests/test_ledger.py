@@ -1,3 +1,4 @@
+import sqlite3
 from datetime import datetime
 from pathlib import Path
 
@@ -490,3 +491,73 @@ def test_without_quota_keys_unchanged(tmp_path):
             "key", "input", "output", "cache_read", "cache_write",
             "thinking", "dollars", "unknown_turns", "turns",
         }
+
+
+def _imported_row(**over):
+    row = {
+        "import_key": "codex:s:t1",
+        "ts": 1000.0,
+        "session_id": "s",
+        "folder": r"C:\dev\example",
+        "harness": "codex",
+        "model": "gpt-6.3-astra",
+        "effort": "medium",
+        "input": 100,
+        "output": 20,
+        "cache_read": 300,
+        "cache_write": 0,
+        "thinking": 5,
+        "dollars": 1.02,
+        "dollars_source": "subscription",
+        "harness_session_id": "s",
+    }
+    row.update(over)
+    return row
+
+
+def test_import_turns_is_idempotent_and_updates(tmp_path):
+    ledger = Ledger(tmp_path / "ledger.sqlite", PRICES)
+    assert ledger.import_turns([_imported_row()]) == 1
+    assert ledger.import_turns([_imported_row()]) == 0
+    assert ledger.import_turns([_imported_row(output=50)]) == 1
+    rows = ledger.totals(0, "harness")
+    assert len(rows) == 1
+    assert rows[0]["turns"] == 1
+    assert rows[0]["output"] == 50
+
+
+def test_import_key_added_to_an_existing_ledger(tmp_path):
+    path = tmp_path / "ledger.sqlite"
+    conn = sqlite3.connect(path)
+    conn.execute(
+        """
+        CREATE TABLE turns (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, session_id TEXT NOT NULL,
+            folder TEXT NOT NULL, harness TEXT NOT NULL, model TEXT NOT NULL, effort TEXT,
+            input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER,
+            cache_write_tokens INTEGER, thinking_tokens INTEGER, dollars REAL,
+            dollars_source TEXT NOT NULL, harness_session_id TEXT
+        )
+        """
+    )
+    conn.execute(
+        "INSERT INTO turns (ts, session_id, folder, harness, model, dollars, dollars_source)"
+        " VALUES (1.0, 'old', 'f', 'claude', 'm', 0.5, 'reported')"
+    )
+    conn.commit()
+    conn.close()
+
+    ledger = Ledger(path, PRICES)
+    assert ledger.import_turns([_imported_row()]) == 1
+    rows = {r["key"]: r for r in ledger.totals(0, "harness")}
+    assert rows["claude"]["dollars"] == pytest.approx(0.5)
+    assert rows["codex"]["turns"] == 1
+
+
+def test_imported_subscription_is_not_money(tmp_path):
+    ledger = Ledger(tmp_path / "ledger.sqlite", PRICES)
+    ledger.import_turns([_imported_row()])
+    totals = ledger.range_totals(0, with_quota=True)
+    assert totals["dollars"] is None
+    assert totals["quota_dollars"] == pytest.approx(1.02)
+    assert totals["unknown_turns"] == 0

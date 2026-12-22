@@ -46,12 +46,12 @@
   - `parse_log(path: Path) -> ParsedLog`
   - `class CodexImporter(ledger: Ledger, home: Path | None = None)` with `scan(*, since_ts: float = 0.0, include_compressed: bool = False) -> int` and attributes `latest_limits: dict | None`, `latest_limits_at: float | None` (raw `rate_limits` from the newest event seen)
 
-- [ ] **Step 1: Isolate tests.** In the autouse fixture in `tests/conftest.py`, also set `BRIDGE_CODEX_DIR` to `tmp_path / "_isolated_codex"`.
-- [ ] **Step 2: Write failing ledger tests** in `tests/test_ledger.py`:
+- [x] **Step 1: Isolate tests.** In the autouse fixture in `tests/conftest.py`, also set `BRIDGE_CODEX_DIR` to `tmp_path / "_isolated_codex"`.
+- [x] **Step 2: Write failing ledger tests** in `tests/test_ledger.py`:
   - `test_import_turns_is_idempotent_and_updates`: importing a row returns 1, the same row again returns 0, the row with `output` changed returns 1; the table holds one row with the new value.
   - `test_import_key_added_to_an_existing_ledger`: open a database made with the current `turns` table and one row; the old row survives and `import_turns` works.
   - `test_imported_subscription_is_not_money`: a `subscription` row of 1.02 gives `range_totals(0, with_quota=True)` with `dollars is None` and `quota_dollars == 1.02`.
-- [ ] **Step 3: Write failing parser tests** in `tests/test_codex_usage.py`. A helper writes logs line by line in the real shape: `session_meta` (`payload.id`, `payload.cwd`), `turn_context` (`payload.turn_id`, `model`, `effort`), and `event_msg` with `payload.type == "token_count"`, `info.total_token_usage`, `info.last_token_usage`, `rate_limits`.
+- [x] **Step 3: Write failing parser tests** in `tests/test_codex_usage.py`. A helper writes logs line by line in the real shape: `session_meta` (`payload.id`, `payload.cwd`), `turn_context` (`payload.turn_id`, `model`, `effort`), and `event_msg` with `payload.type == "token_count"`, `info.total_token_usage`, `info.last_token_usage`, `rate_limits`.
   - `test_request_cost`, for `(input, cached, cache_write, output)`:
 
 ```python
@@ -75,11 +75,11 @@ assert cost("gpt-6.3-astra", 10, 20, 0, 0) is None  # cached above input: corrup
   - `test_bad_log_does_not_stop_the_others`: a file of non-JSON, one whose `info` is a list, and one good file; the good one is imported.
   - `test_missing_home_returns_zero`
   - `test_latest_limits_come_from_the_newest_event`
-- [ ] **Step 4: Run** `uv run pytest tests/test_ledger.py tests/test_codex_usage.py -q`. Expected: the new tests fail, the existing ledger tests pass.
-- [ ] **Step 5: Implement the ledger part.** Nullable column `import_key TEXT`, added the way `harness_session_id` is, with a unique index. `import_turns` upserts on `import_key` in one transaction and counts only rows whose values changed. Pass dollars through `_safe_dollars`. `record` is unchanged.
-- [ ] **Step 6: Implement `bridge/codex_usage.py`** with the spec's price table, matching model names exactly. A row's `ts` is its turn's first counted event; `session_id` and `harness_session_id` are both the Codex session id. `scan` globs `sessions/**/rollout-*.jsonl`, adds `.jsonl.zst` only when `include_compressed`, remembers `(size, mtime_ns)` per file, and drops rows older than `since_ts`. A failed file is logged once per change.
-- [ ] **Step 7: Run** the Step 4 command. Expected: all pass.
-- [ ] **Step 8: Commit** "Read Codex session logs into the ledger (ON-032)".
+- [x] **Step 4: Run** `uv run pytest tests/test_ledger.py tests/test_codex_usage.py -q`. Expected: the new tests fail, the existing ledger tests pass.
+- [x] **Step 5: Implement the ledger part.** Nullable column `import_key TEXT`, added the way `harness_session_id` is, with a unique index. `import_turns` upserts on `import_key` in one transaction and counts only rows whose values changed. Pass dollars through `_safe_dollars`. `record` is unchanged.
+- [x] **Step 6: Implement `bridge/codex_usage.py`** with the spec's price table, matching model names exactly. A row's `ts` is its turn's first counted event; `session_id` and `harness_session_id` are both the Codex session id. `scan` globs `sessions/**/rollout-*.jsonl`, adds `.jsonl.zst` only when `include_compressed`, remembers `(size, mtime_ns)` per file, and drops rows older than `since_ts`. A failed file is logged once per change.
+- [x] **Step 7: Run** the Step 4 command. Expected: all pass.
+- [x] **Step 8: Commit** "Read Codex session logs into the ledger (ON-032)".
 
 ### Task 2: Codex limits
 
