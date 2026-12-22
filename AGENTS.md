@@ -18,6 +18,9 @@ reads it through `CLAUDE.md`; agy and others read it directly).
 - opencode harness (ON-024): design `docs/superpowers/specs/2026-12-20-bridge-opencode-design.md`,
   plan `docs/superpowers/plans/2026-12-20-bridge-opencode.md`. opencode is optional: Bridge
   registers it only on a machine where `opencode` is on PATH and otherwise hides it entirely.
+- Codex usage tracking (ON-032): design `docs/superpowers/specs/2026-12-22-bridge-codex-usage-design.md`,
+  plan `docs/superpowers/plans/2026-12-22-bridge-codex-usage.md`. Usage and limits only; Bridge does
+  not run Codex sessions. `tools/backfill_codex.py` imports logs Codex has already compressed.
 - Future stages (Stage 3 live `agy-workers` / round-table view, Stage 4 cross-harness subagents,
   terminal session resume, rich usage charts, and plan-to-session linking) are outlined under
   "Later" / "Seams Left Clean" in the design docs; write a new spec and plan before implementing a

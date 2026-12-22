@@ -199,12 +199,12 @@ assert cost("gpt-6.3-astra", 10, 20, 0, 0) is None  # cached above input: corrup
 - Consumes: `CodexImporter.scan(since_ts=..., include_compressed=True)`.
 - Produces: `python tools/backfill_codex.py [--since YYYY-MM-DD] [--data-dir PATH] [--dry-run]`. `--since` defaults to the first of this month, local time. It prints rows, tokens and dollars. `--dry-run` works on a temporary copy of the ledger.
 
-- [ ] **Step 1: Write a failing test,** `test_backfill_reads_compressed_logs`: run the tool in a subprocess under Python 3.14 against a temp Codex home and data folder with one `.zst` log, twice; one row both times. Skip when no Python 3.14 is found.
-- [ ] **Step 2: Implement.** The tool adds the repo root to `sys.path` and exits with a clear message when `compression.zstd` is missing.
-- [ ] **Step 3: Run the test.** Expected: pass.
-- [ ] **Step 4: Dry run on the real logs:** `uv run --no-project --python 3.14 python tools/backfill_codex.py --dry-run`. Expected: about $38 plus any use since 2026-12-22 13:30, and the round table's two turns totalling 493,492 tokens and about $1.02. If not, stop and find out why.
-- [ ] **Step 5: Copy `ledger.sqlite`** to `ledger.sqlite.before-codex` beside it using SQLite's backup API, then run without `--dry-run`. Run it a second time. Expected: 0 rows changed.
-- [ ] **Step 6: Live check:** `read_live_limits` once against the real Codex (no model turn), compared with the newest log's figures.
-- [ ] **Step 7: Run everything:** `uv run pytest -q` with the two deselects, then `uv run pytest -m e2e -q`. Expected: all pass.
-- [ ] **Step 8: Close out.** Record results under ON-032's Agent notes and mark it `done`. Add this spec and plan to "Where things are" in AGENTS.md. Commit "Backfill Codex usage and close ON-032".
-- [ ] **Step 9: Report** to the operator: results as run, anything skipped, and that Bridge needs a restart to pick up the change. Do not push.
+- [x] **Step 1: Write a failing test,** `test_backfill_reads_compressed_logs`: run the tool in a subprocess under Python 3.14 against a temp Codex home and data folder with one `.zst` log, twice; one row both times. Skip when no Python 3.14 is found.
+- [x] **Step 2: Implement.** The tool adds the repo root to `sys.path` and exits with a clear message when `compression.zstd` is missing.
+- [x] **Step 3: Run the test.** Expected: pass.
+- [x] **Step 4: Dry run on the real logs:** `uv run --no-project --python 3.14 python tools/backfill_codex.py --dry-run`. Expected: about $38 plus any use since 2026-12-22 13:30, and the round table's two turns totalling 493,492 tokens and about $1.02. If not, stop and find out why.
+- [x] **Step 5: Copy `ledger.sqlite`** to `ledger.sqlite.before-codex` beside it using SQLite's backup API, then run without `--dry-run`. Run it a second time. Expected: 0 rows changed.
+- [x] **Step 6: Live check:** `read_live_limits` once against the real Codex (no model turn), compared with the newest log's figures.
+- [x] **Step 7: Run everything:** `uv run pytest -q` with the two deselects, then `uv run pytest -m e2e -q`. Expected: all pass.
+- [x] **Step 8: Close out.** Record results under ON-032's Agent notes and mark it `done`. Add this spec and plan to "Where things are" in AGENTS.md. Commit "Backfill Codex usage and close ON-032".
+- [x] **Step 9: Report** to the operator: results as run, anything skipped, and that Bridge needs a restart to pick up the change. Do not push.

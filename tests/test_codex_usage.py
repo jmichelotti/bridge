@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -11,6 +14,7 @@ from bridge.codex_usage import CodexImporter, parse_log, request_cost
 from bridge.ledger import Ledger
 
 PRICES = Path(__file__).resolve().parent.parent / "bridge" / "prices.json"
+TOOL = PRICES.parent.parent / "tools" / "backfill_codex.py"
 SESSION = "00000000-0000-7000-8000-000000000001"
 TOKEN_KEYS = ("input", "cache_read", "cache_write", "output", "thinking")
 
@@ -232,3 +236,43 @@ def test_latest_limits_come_from_the_newest_event(home, ledger):
     importer.scan()
     assert importer.latest_limits == {"primary": {"used_percent": 11.0}}
     assert importer.latest_limits_at > parse_log(older.path).limits_at
+
+
+def _python_with_zstd() -> str:
+    uv = shutil.which("uv")
+    if not uv:
+        pytest.skip("uv not found")
+    found = subprocess.run(
+        [uv, "python", "find", "--no-project", "3.14"], capture_output=True, text=True, timeout=30
+    )
+    if found.returncode != 0:
+        pytest.skip("Python 3.14 not installed")
+    return found.stdout.strip()
+
+
+def test_backfill_reads_compressed_logs(home, tmp_path):
+    python = _python_with_zstd()
+    log = Log(home)
+    log.turn("t1")
+    log.tokens(1_000, 0, 0, 100)
+    squeeze = (
+        "import pathlib, sys; from compression import zstd; p = pathlib.Path(sys.argv[1]); "
+        "pathlib.Path(sys.argv[1] + '.zst').write_bytes(zstd.compress(p.read_bytes())); p.unlink()"
+    )
+    subprocess.run([python, "-c", squeeze, str(log.path)], check=True, timeout=30)
+    data = tmp_path / "data"
+    data.mkdir()
+
+    def backfill(*extra):
+        env = {**os.environ, "BRIDGE_CODEX_DIR": str(home)}
+        args = [python, str(TOOL), "--since", "2026-12-01", "--data-dir", str(data), *extra]
+        done = subprocess.run(args, capture_output=True, text=True, env=env, timeout=60)
+        assert done.returncode == 0, done.stderr
+        return done.stdout
+
+    assert "1 turn added or changed" in backfill("--dry-run")
+    assert not (data / "ledger.sqlite").exists()
+    assert "1 turn added or changed" in backfill()
+    assert "0 turns added or changed" in backfill()
+    row = codex_row(Ledger(data / "ledger.sqlite", PRICES))
+    assert (row["turns"], row["input"], row["output"]) == (1, 1_000, 100)

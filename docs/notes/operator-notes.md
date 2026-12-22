@@ -627,7 +627,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 
 ### ON-032 — Track round table (Claude + Codex) usage, and add Codex to the statusline
 - **Captured:** 2026-12-22
-- **Status:** `open`
+- **Status:** `done`
 - **Operator (verbatim):**
   > # Confirm Round Table Usage is Tracked
   >
@@ -641,3 +641,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Codex reports tokens and the percentage used of its 5-hour and weekly limits, but returned no cost for this account.
   - Also found: the terminal part of a Claude session that Bridge also ran is left out of the month figure.
   - Spec: `docs/superpowers/specs/2026-12-22-bridge-codex-usage-design.md`. Plan: `docs/superpowers/plans/2026-12-22-bridge-codex-usage.md`.
+  - Implemented on the local branch `2026-12-22-bridge-codex-usage`. Bridge imports Codex's own session logs every 60 s (`codex_usage.py`), asks Codex for its limits every 5 minutes while a window is open (`codex_limits.py`), and shows `codex: 5h 89% left · wk 85% left · ~$38.30` in the statusline. Codex has its own rows in the Usage tab, under the renamed "Plan usage" column, and never counts as Known Spend. None of this appears on a machine without `codex`.
+  - The month figure for Claude now includes the terminal part of a session that Bridge also ran.
+  - Backfill: `tools/backfill_codex.py` added December's 60 Codex turns (16,581,381 tokens, $38.30 at list price); a second run changed nothing and the other rows were unchanged. The ledger from before is kept as `ledger.sqlite.before-codex` in Bridge's data folder. The design round table shows as 2 turns, 493,492 tokens, $1.02.
+  - Known limits: only GPT 6.3 Astra and GPT 6 Astra have prices, other Codex models show as unknown cost; if Bridge stays closed for about a week, rerun the backfill tool, because Codex compresses older logs.
+  - Verified 2026-12-22 (Windows 10): 589 passed with the two known hangs deselected; `-m e2e` 10 passed; the live limits lookup answered against the real Codex without a model turn.
