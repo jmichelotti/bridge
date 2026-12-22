@@ -55,6 +55,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-024](#on-024--add-opencode-as-a-harness-without-affecting-the-work-setup) | 2026-12-20 | `done` | Add opencode as a harness on the personal machine without affecting the work setup |
 | [ON-025](#on-025--let-agents-launch-and-drive-the-real-bridge-app-in-a-sandbox-for-testing) | 2026-12-21 | `done` | Let agents launch and drive the real Bridge app in a sandbox for testing |
 | [ON-026](#on-026--new-claude-models-missing-from-the-model-dropdown) | 2026-12-21 | `done` | New Claude models missing from the model dropdown |
+| [ON-027](#on-027--left-sidebar-spinner-races-while-a-session-is-working) | 2026-12-22 | `done` | Left sidebar spinner races while a session is working |
 
 ---
 
@@ -497,3 +498,13 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Implemented in the commit "Refresh Claude models after a CLI update and price 5.6 (ON-026)". `ClaudeAdapter.options_signature()` identifies the installed CLI build by file size and time; the server compares it with the build the cached list came from at start and every 60 s, probes once (no turn is sent) when it changed, keeps the last-used choices as defaults, and pushes the new list to open windows (`harness_options` frame). A session still running on the replaced CLI no longer overwrites the newer list. A failed probe waits for the next CLI change or a Bridge restart; "Refresh options" still works.
   - `CLAUDE_PRICES` had no 5.6 rows, so Opus 5.6 used the older generic Opus rates and Sonnet 5.6 cache reads the Sonnet 5 rate; both now have their own rows.
   - Verified 2026-12-21 (Windows 10): 531 passed with the two known hangs deselected; `-m e2e` 8 passed; in a scratch server with a stand-in CLI, an open page's model picker changed after the simulated update without a click or reload. Not run against a real `claude` update.
+
+### ON-027 — Left sidebar spinner races while a session is working
+- **Captured:** 2026-12-22
+- **Status:** `done`
+- **Operator (verbatim):**
+  > Spinner in the leftsidebar is Crazy Fast When a Session is working
+- **Agent notes:**
+  - Cause: with Windows animation effects turned off, the page gets `prefers-reduced-motion: reduce`. The global reduced-motion rule in `bridge/gui/style.css` cut every animation to 0.01 ms but left `infinite` loops running, so the sidebar ring (and the pane's working sweep) raced. The chat and pane-header spinners had their own overrides and held still.
+  - Fixed in the commit "Stop spinners racing when Windows animations are off (ON-027)": the rule now also runs each animation once, so these indicators hold still. With Windows animation effects on, nothing changes (one turn per 0.9 s).
+  - Covered by `test_reduced_motion_leaves_no_racing_animation` in `tests/e2e/test_scenarios.py`, seen failing before the fix.

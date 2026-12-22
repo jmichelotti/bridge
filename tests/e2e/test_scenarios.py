@@ -117,6 +117,36 @@ def test_streaming_turn(app, run):
     run(scenario())
 
 
+def test_reduced_motion_leaves_no_racing_animation(app, run):
+    """With Windows animation effects off, the working spinners must hold
+    still, not loop at a near-zero duration (ON-027)."""
+
+    async def scenario():
+        await app.cdp.call(
+            "Emulation.setEmulatedMedia",
+            {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]},
+        )
+        try:
+            sid, tid = await app.send("long", folder=app.paths.work)
+            icon = f"#session-list .session-row[data-session={json.dumps(sid)}] .state-icon"
+            found = await app.wait_until(
+                f"(() => {{ const i = document.querySelector({json.dumps(icon)}); "
+                "if (!i || i.closest('.session-row').dataset.state !== 'working') return null; "
+                "const racing = document.getAnimations()"
+                ".filter(a => a.effect.getTiming().iterations === Infinity"
+                " && a.effect.getTiming().duration < 100)"
+                ".map(a => a.effect.target.className + ' ' + a.animationName); "
+                "return { count: getComputedStyle(i).animationIterationCount, racing }; })()",
+                timeout=5.0,
+            )
+            assert found == {"count": "1", "racing": []}
+            assert await app.wait_turn_done(tid) == "normal"
+        finally:
+            await app.cdp.call("Emulation.setEmulatedMedia", {"features": []})
+
+    run(scenario())
+
+
 def test_fast_turn(app, run):
     async def scenario():
         sid, tid = await app.send("hi", folder=app.paths.work)

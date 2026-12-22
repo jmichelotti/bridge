@@ -7168,6 +7168,8 @@ details.thinking-block summary:hover {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
+    /* Run once: an infinite loop this short races instead of holding still. */
+    animation-iteration-count: 1 !important;
     transition: none !important;
   }
 
