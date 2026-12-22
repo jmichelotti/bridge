@@ -180,14 +180,14 @@ assert cost("gpt-6.3-astra", 10, 20, 0, 0) is None  # cached above input: corrup
 
 **Interfaces:** no signature changes.
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - `test_terminal_part_of_a_bridge_session_counts`: an excluded session with one `sdk-py` and one `cli` record; only the `cli` record is counted.
   - `test_excluded_record_without_entrypoint_stays_excluded`
   - `test_terminal_part_in_subagent_file_counts`: the same rule for `<session>/subagents/agent-x.jsonl`.
-- [ ] **Step 2: Run** `uv run pytest tests/test_claude_spend.py -q`. Expected: the first and third fail.
-- [ ] **Step 3: Implement.** Stop skipping excluded files by name. For an excluded session, count a record only when `entrypoint` is a non-empty string other than `sdk-py`. Skip lines containing `"entrypoint":"sdk-py"` before parsing them in files named after an excluded session, because these files can be tens of MB.
-- [ ] **Step 4: Run** the Step 2 command and `uv run pytest tests/test_server.py -q`. Expected: all pass.
-- [ ] **Step 5: Commit** "Count terminal turns of sessions Bridge also ran (ON-032)".
+- [x] **Step 2: Run** `uv run pytest tests/test_claude_spend.py -q`. Expected: the first and third fail.
+- [x] **Step 3: Implement.** Stop skipping excluded files by name. For an excluded session, count a record only when `entrypoint` is a non-empty string other than `sdk-py`. Skip lines containing `"entrypoint":"sdk-py"` before parsing them in files named after an excluded session, because these files can be tens of MB.
+- [x] **Step 4: Run** the Step 2 command and `uv run pytest tests/test_server.py -q`. Expected: all pass.
+- [x] **Step 5: Commit** "Count terminal turns of sessions Bridge also ran (ON-032)".
 
 ### Task 6: Backfill, live check and close-out
 

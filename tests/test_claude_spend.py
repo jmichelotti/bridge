@@ -344,3 +344,56 @@ def test_record_cost_and_scan_reject_corrupt_nonfinite_and_absurd_tokens(tmp_pat
 def test_record_cost_prices_the_5_6_models(model: str, dollars: float) -> None:
     usage = {"input_tokens": 1_000_000, "output_tokens": 100_000, "cache_read_input_tokens": 1_000_000}
     assert record_cost(usage, model) == pytest.approx(dollars)
+
+
+def _entry(session: str, mid: str, entrypoint: str | None, tokens: int = 1_000_000) -> dict:
+    rec = {
+        "type": "assistant",
+        "sessionId": session,
+        "timestamp": "2026-12-10T12:00:00Z",
+        "requestId": f"r-{mid}",
+        "message": {
+            "id": mid,
+            "model": "claude-opus-5-6",
+            "usage": {"input_tokens": tokens, "output_tokens": 0},
+        },
+    }
+    if entrypoint is not None:
+        rec["entrypoint"] = entrypoint
+    return rec
+
+
+def _spend(root: Path) -> dict:
+    return compute_claude_month_spend(
+        root,
+        now=datetime(2026, 12, 15, tzinfo=timezone.utc),
+        exclude_session_ids={"shared"},
+    )
+
+
+def test_terminal_part_of_a_bridge_session_counts(tmp_path: Path) -> None:
+    _write_jsonl(
+        tmp_path / "projects" / "p" / "shared.jsonl",
+        [_entry("shared", "m1", "sdk-py", 5_000_000), _entry("shared", "m2", "cli")],
+    )
+    result = _spend(tmp_path)
+    assert result["dollars"] == pytest.approx(4.0)  # 1M input at $4; Bridge's $20 stays out
+    assert result["turns"] == 1
+
+
+def test_excluded_record_without_entrypoint_stays_excluded(tmp_path: Path) -> None:
+    _write_jsonl(
+        tmp_path / "projects" / "p" / "shared.jsonl",
+        [_entry("shared", "m1", None), _entry("shared", "m2", "")],
+    )
+    assert _spend(tmp_path) == {"dollars": None, "unknown_turns": 0, "turns": 0}
+
+
+def test_terminal_part_in_subagent_file_counts(tmp_path: Path) -> None:
+    _write_jsonl(
+        tmp_path / "projects" / "p" / "shared" / "subagents" / "agent-x.jsonl",
+        [_entry("shared", "m1", "sdk-py", 5_000_000), _entry("shared", "m2", "cli")],
+    )
+    result = _spend(tmp_path)
+    assert result["dollars"] == pytest.approx(4.0)
+    assert result["turns"] == 1

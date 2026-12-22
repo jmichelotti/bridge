@@ -12,6 +12,10 @@ from typing import Any
 
 MAX_FIELD_TOKENS = 1_000_000_000
 
+# How Claude Code marks records written by a Bridge session (claude-agent-sdk).
+BRIDGE_ENTRYPOINT = "sdk-py"
+_BRIDGE_RECORD = f'"entrypoint":"{BRIDGE_ENTRYPOINT}"'
+
 # USD per 1,000,000 tokens. First substring match wins (matches Claude Code statusline rates).
 CLAUDE_PRICES: tuple[tuple[str, dict[str, Any]], ...] = (
     ("fable-5-2", {"in": 8.0, "out": 40.0, "read": 0.20}),
@@ -169,8 +173,9 @@ def compute_claude_month_spend(
 ) -> dict[str, Any]:
     """Scan local Claude Code transcripts for the current UTC month (read-only).
 
-    Excludes any session in ``exclude_session_ids`` (already recorded in Bridge's
-    ledger.sqlite) and preserves unknown-model turns in ``unknown_turns`` instead
+    In a session listed in ``exclude_session_ids`` (already recorded in Bridge's
+    ledger.sqlite), counts only the records written outside Bridge, such as a terminal
+    that continued it. Preserves unknown-model turns in ``unknown_turns`` instead
     of folding them into ``$0.00``.
     """
     root = Path(claude_dir) if claude_dir is not None else claude_config_dir()
@@ -195,8 +200,7 @@ def compute_claude_month_spend(
     unknown_turns = 0
 
     for path in projects_dir.rglob("*.jsonl"):
-        if path.stem in excluded:
-            continue
+        in_ledger = path.stem in excluded
         try:
             if path.stat().st_mtime < month_start_ts:
                 continue
@@ -209,6 +213,9 @@ def compute_claude_month_spend(
                     stripped = line.strip()
                     if not stripped:
                         continue
+                    # These files can be tens of MB, nearly all of it Bridge's own records.
+                    if in_ledger and _BRIDGE_RECORD in stripped:
+                        continue
                     try:
                         rec = json.loads(stripped)
                     except Exception:
@@ -216,8 +223,14 @@ def compute_claude_month_spend(
                     if not isinstance(rec, dict) or rec.get("type") != "assistant":
                         continue
                     sid = rec.get("sessionId")
-                    if isinstance(sid, str) and sid in excluded:
-                        continue
+                    if in_ledger or (isinstance(sid, str) and sid in excluded):
+                        entrypoint = rec.get("entrypoint")
+                        if (
+                            not isinstance(entrypoint, str)
+                            or not entrypoint
+                            or entrypoint == BRIDGE_ENTRYPOINT
+                        ):
+                            continue
                     if _parse_ts_month_utc(rec.get("timestamp")) != month_str:
                         continue
                     msg = rec.get("message")
