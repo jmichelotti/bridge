@@ -7173,6 +7173,13 @@ if (segs.some((s) => /opencode/i.test(s.text + " " + s.title))) throw new Error(
 if ("opencode" in store.usageSummary.month_by_harness) throw new Error("store invented an opencode key");
 if (!store.usageSummary.month_by_harness.claude || !store.usageSummary.month_by_harness.agy) throw new Error("claude/agy dropped");
 
+// ON-031: agy installed but unused keeps its zero segment; no agy bucket means no agy segment.
+if (segs.find((s) => s.kind === "month-agy")?.text !== "agy: ~$0.00") throw new Error("agy segment lost");
+segs = statusline({{ ...base, month_by_harness: {{ claude: base.month_by_harness.claude }} }});
+if ("agy" in store.usageSummary.month_by_harness) throw new Error("store invented an agy key");
+if (segs.some((s) => /agy/i.test(s.text + " " + s.title))) throw new Error("agy leaked into statusline");
+if (!segs.some((s) => s.kind === "month-claude")) throw new Error("claude segment lost");
+
 // With opencode: the Go segment.
 segs = statusline({{ ...base, month_by_harness: {{ ...base.month_by_harness, opencode: {{ quota_dollars: 0.42, unknown_turns: 1, turns: 3 }} }} }});
 const oc = segs.find((s) => s.kind === "month-opencode");

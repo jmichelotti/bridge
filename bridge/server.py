@@ -474,8 +474,10 @@ def build_app(
                 quota = "opencode" in manager.adapters
                 month_by_harness: dict[str, Any] = {
                     "claude": claude_month,
-                    "agy": agy_month,
                 }
+                # Without agy on this machine, leave it out unless it has spend to show.
+                if "agy" in manager.adapters or agy_month["turns"]:
+                    month_by_harness["agy"] = agy_month
                 if quota:
                     month_by_harness["opencode"] = ledger.range_totals(
                         month_ts, harness="opencode", with_quota=True

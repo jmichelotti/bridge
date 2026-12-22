@@ -192,7 +192,8 @@ the last 7 days, and the last 30 days. In the **bottom statusline**, monthly spe
 **Claude** (combining Bridge's `ledger.sqlite` Claude totals with a strictly read-only,
 session-deduplicated scan of local Claude Code transcripts under `~/.claude/projects/**/*.jsonl`,
 against your optional `monthly_spend_cap`) and **`agy`** (estimated monthly spend from Bridge's
-`ledger.sqlite`, prefixed with `~`).
+`ledger.sqlite`, prefixed with `~`). The `agy` figure is left out on a machine where `agy` is not on
+PATH and has no turns this month.
 
 - **Claude Code** turns in Bridge store exact per-turn token counts and dollar deltas reported by
   Claude Code; external local Claude transcripts are estimated read-only from token counts.

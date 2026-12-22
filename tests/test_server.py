@@ -1186,6 +1186,54 @@ def test_replies_identical_without_opencode(tmp_path):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize(
+    ("harnesses", "agy_turns", "expect_agy"),
+    [
+        (("claude", "opencode"), 0, False),  # agy not installed, never used: hidden
+        (("claude", "opencode"), 1, True),  # agy gone from PATH mid-month: spend stays visible
+        (("claude", "agy"), 0, True),  # agy installed, no turns yet this month
+    ],
+)
+def test_usage_summary_hides_agy_only_when_missing_and_unused(
+    tmp_path, harnesses, agy_turns, expect_agy
+):
+    """ON-031: no agy bucket on a machine without agy, unless agy has turns this month."""
+    import time
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        data_dir = tmp_path / "app"
+        gui_dir = _opencode_gui(tmp_path)
+        hooks = Hooks()
+        ledger = Ledger(data_dir / "ledger.sqlite", PRICES)
+        for _ in range(agy_turns):
+            ledger.record(
+                "s-agy", str(repo), "agy", "low",
+                {"model": "mystery-agy", "input": 1, "output": 1, "dollars": None,
+                 "dollars_source": "unknown"},
+                time.time(),
+            )
+        manager = make_manager(
+            data_dir, {name: FakeAdapter(name=name) for name in harnesses}, ledger, hooks
+        )
+        app = build_app(
+            manager, ledger, hooks, "secret-token", gui_dir, data_dir,
+            claude_dir=tmp_path / "claude_home",
+        )
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                r_s, _ = await _ws_call(ws, "usage_summary", "1")
+                by_harness = r_s["result"]["month_by_harness"]
+                assert "claude" in by_harness
+                assert ("agy" in by_harness) is expect_agy
+                if expect_agy:
+                    assert by_harness["agy"]["turns"] == agy_turns
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
 def test_usage_summary_with_opencode_has_quota(tmp_path):
     import time
 

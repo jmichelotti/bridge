@@ -1124,8 +1124,10 @@ export function setUsageSummary(summary) {
         external_unknown_turns: Number(rawClaude?.external_unknown_turns) || 0,
         external_turns: Number(rawClaude?.external_turns) || 0,
       },
-      agy: norm(rawAgy),
     };
+    if (rawAgy && typeof rawAgy === "object") {
+      monthByHarness.agy = norm(rawAgy);
+    }
     const rawOpencode = summary.month_by_harness.opencode;
     if (rawOpencode && typeof rawOpencode === "object") {
       monthByHarness.opencode = {

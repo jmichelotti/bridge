@@ -59,6 +59,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-028](#on-028--unrecognised-claude-session_title_changed-and-commands_changed-and-webfetch-refused) | 2026-12-22 | `done` | Handle Claude `session_title_changed` / `commands_changed` frames; WebFetch refused |
 | [ON-029](#on-029--left-sidebar-spinner-frozen-after-the-on-027-fix) | 2026-12-22 | `done` | Left sidebar spinner frozen after the ON-027 fix |
 | [ON-030](#on-030--all-working-spinners-turn-at-the-calm-pace) | 2026-12-22 | `done` | All working spinners turn at the calm pace |
+| [ON-031](#on-031--hide-agy-in-the-statusline-when-agy-is-not-installed) | 2026-12-22 | `done` | Hide agy in the statusline when agy is not installed |
 
 ---
 
@@ -610,3 +611,16 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Follows ON-029, which covered only the sidebar. In the commit "Keep every working spinner turning at a calm pace (ON-030)", the chat spinner, the pane-header spinner and the zoom-tab dot also make one turn per 1.2 s when Windows animation effects are off, and the ring around a running agent's avatar keeps its usual 1.35 s. This replaces the ON-029 note that the chat and pane-header spinners hold still.
   - The sweeping bars and pulsing dots are not spinners and still hold still in that mode.
   - Covered by `test_reduced_motion_keeps_working_spinners_calm` in `tests/e2e/test_scenarios.py` (renamed from the ON-029 test), seen failing before the fix.
+
+### ON-031 — Hide agy in the statusline when agy is not installed
+- **Captured:** 2026-12-22
+- **Status:** `done`
+- **Operator (verbatim):**
+  > # Remove agy from statusline on my personal since I don't have agy
+  >
+  > Need to make sure that it doesn't mess up my work version of Bridge where all I have is claude code and agy
+- **Agent notes:**
+  - Fixed in the commit "Hide agy in the statusline when agy is not installed (ON-031)". The server leaves `agy` out of `month_by_harness` when `agy` is not on PATH and has no turns this month, and the statusline shows no agy figure when it is left out. There is no setting to change.
+  - With `agy` on PATH (the work machine) the reply and the statusline are unchanged, including `agy: ~$0.00` before the first turn of a month. If `agy` drops off PATH mid-month, its spend stays visible.
+  - The harness picker still lists "Antigravity (agy) (unavailable)" on a machine without agy; not part of this request.
+  - Covered by `test_usage_summary_hides_agy_only_when_missing_and_unused` in `tests/test_server.py` and `test_on024_opencode_gui_only_when_registered` in `tests/test_gui_layout.py`, both seen failing first. `test_replies_identical_without_opencode` still pins the claude + agy reply.

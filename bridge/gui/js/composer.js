@@ -218,32 +218,35 @@ export function formatStatuslineSegments({
       });
     }
 
-    const agy = byHarness.agy || { dollars: null, unknown_turns: 0, turns: 0 };
-    const aUnk = Number(agy.unknown_turns) || 0;
-    const aUnkSuffix = aUnk > 0 ? ` +${aUnk}?` : "";
-    const aUnkNote = aUnk > 0 ? ` (${aUnk} unknown-cost turn${aUnk === 1 ? "" : "s"} excluded)` : "";
-    if (agy.dollars != null) {
-      const aBase = formatDollars(agy.dollars);
-      segs.push({
-        kind: "month-agy",
-        text: `agy: ~${aBase}${aUnkSuffix}`,
-        title: `agy month-to-date (estimated from list prices): ${aBase}${aUnkNote}`,
-        tone: aUnk > 0 ? "warn" : "",
-      });
-    } else if (aUnk > 0) {
-      segs.push({
-        kind: "month-agy",
-        text: `agy: —${aUnkSuffix}`,
-        title: `agy month-to-date: ${aUnk} turn${aUnk === 1 ? "" : "s"} with unknown cost`,
-        tone: "warn",
-      });
-    } else {
-      segs.push({
-        kind: "month-agy",
-        text: "agy: ~$0.00",
-        title: "agy month-to-date (estimated from list prices)",
-        tone: "",
-      });
+    // Absent when agy is not on this machine and has no turns this month.
+    const agy = byHarness.agy;
+    if (agy && typeof agy === "object") {
+      const aUnk = Number(agy.unknown_turns) || 0;
+      const aUnkSuffix = aUnk > 0 ? ` +${aUnk}?` : "";
+      const aUnkNote = aUnk > 0 ? ` (${aUnk} unknown-cost turn${aUnk === 1 ? "" : "s"} excluded)` : "";
+      if (agy.dollars != null) {
+        const aBase = formatDollars(agy.dollars);
+        segs.push({
+          kind: "month-agy",
+          text: `agy: ~${aBase}${aUnkSuffix}`,
+          title: `agy month-to-date (estimated from list prices): ${aBase}${aUnkNote}`,
+          tone: aUnk > 0 ? "warn" : "",
+        });
+      } else if (aUnk > 0) {
+        segs.push({
+          kind: "month-agy",
+          text: `agy: —${aUnkSuffix}`,
+          title: `agy month-to-date: ${aUnk} turn${aUnk === 1 ? "" : "s"} with unknown cost`,
+          tone: "warn",
+        });
+      } else {
+        segs.push({
+          kind: "month-agy",
+          text: "agy: ~$0.00",
+          title: "agy month-to-date (estimated from list prices)",
+          tone: "",
+        });
+      }
     }
 
     const oc = byHarness.opencode;
