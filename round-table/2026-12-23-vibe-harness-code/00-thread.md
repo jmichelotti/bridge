@@ -11,7 +11,7 @@ lease_acquired: 2026-12-23T07:23:10-08:00
 lease_expires: 2026-12-24T07:30:00-08:00
 integration_owner: claude-coordinator
 round_cap: 6
-current_stage: "02"
+current_stage: "04"
 retrofitted: false
 dispatch: driven
 commit_note: the operator approved two round tables, committed locally (ON-037, 2026-12-23); nothing is pushed
@@ -55,48 +55,64 @@ stages:
       - {participant: codex-a, at: "2026-12-23T07:23:10-08:00", kind: initial}
     released: [02-review-codex-a.md]
     independence: sequential
+  - stage: "03"
+    role: synthesis
+    expected: [claude-coordinator]
+    deadline: null
+    dispatches: []
+    released: [03-synthesis-claude-coordinator.md]
+    independence: null
+  - stage: "04"
+    role: review
+    label: challenge
+    expected: [codex-a]
+    deadline: 2026-12-24T06:00:00-08:00
+    dispatches:
+      - {participant: codex-a, at: "2026-12-23T07:40:23-08:00", kind: initial}
+    released: []
+    independence: sequential
 
 objections:
   - id: codex-a/O1
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: accepted and fixed at 2798c52, awaiting 04
   - id: codex-a/O2
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: accepted and fixed at 2798c52, awaiting 04
   - id: codex-a/O3
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: accepted and fixed at 2798c52, awaiting 04
   - id: codex-a/O4
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: accepted and fixed at 2798c52, awaiting 04
   - id: codex-a/O5
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: accepted and fixed at 2798c52, awaiting 04
   - id: codex-a/O6
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: accepted and fixed at 2798c52, awaiting 04
   - id: codex-a/O7
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: accepted and fixed at 2798c52, awaiting 04
   - id: codex-a/O8
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: accepted and fixed at 2798c52, awaiting 04
 round_extensions: []
 escalations: []
 rulings: []

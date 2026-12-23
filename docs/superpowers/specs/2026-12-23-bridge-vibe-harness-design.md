@@ -277,7 +277,7 @@ method per session. `turn/retrying` is not shown.
   - WebSearch and WebFetch both or neither → Vibe's web tools and its web search connector. Neither → connectors off.
   - `mcp__<server>__<tool>` → exactly that tool. `mcp__<server>` or `mcp__<server>__*` → that server's tools. Vibe only sees `<server>_<tool>`, so a server called `files` with a tool `two_peek` and
     one called `files_two` with `peek` look the same. When the name of another server, not itself fully listed, makes an entry ambiguous in this way, the open is refused. That is checked against the operator's
-    config, and again against the servers the open session reports. So does an entry that would also match one of Vibe's own tools: a server `write` with a tool `file` is `write_file`. A server Vibe does not have is refused. No MCP entry → MCP off.
+    config, and again against the servers the open session reports. An entry that would also match one of Vibe's own tools is refused too: a server `write` with a tool `file` is `write_file`. A server Vibe does not have is refused. No MCP entry → MCP off.
   - The list binds subagents too.
   - Any other name is refused.
 - Without `Skill` no skill is offered, and the model cannot read one. A skill the operator types is still run by Vibe.
