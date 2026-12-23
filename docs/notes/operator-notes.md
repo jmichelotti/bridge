@@ -868,6 +868,14 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > I would basically want to see what agents are actively working in what folders and possibly have some kind of visual indicator or animation or something that indicates when a session needs me to answer something or is done and waiting for the next message, etc. But I'm also thinking of this as an overall visual display for the Bridge app so when I'm running a round table with claude code and codex for example I can see them working together and passing back and forth the round table might just be a specific version of this happening or if I for example tell claude to have GLM 5.3 do the research on this task through Vibe then I would see how claude is now delegating to GLM. 
   >
   > Basically just a visual overview of what is currently happening in the Bridge app is what I have in my head. Like translating what is happening in Bride to a visual display format. I've seen some "factory" looking 2D/3D "worlds" that gave me inspiration for our Star Wars "Starship Bridge" design inspiration
+- **Operator (verbatim, 2026-12-23; answer to the choice of mockups, to "when you ask for a model in your own words, how long does that count?", and to "should the first version include web research?"):**
+  > actually it's fine I get the idea without needing the full animation. 
+  >
+  > I'm good to start with the combined deck of your ship with Astra's robots but I want to make sure that we leave room for customizability in the future if I want a different asset instead of the robots or if I want to get a better Star Wars ship background. I could also potentially provide some pretty high fidelity top down 2d assets, I just downloaded an absolute ton of assets that I had previously bought from an artist for a different project I was working on a year or two ago. You can inspect all of them as necessary for inspiration for a new generation of mockups if needed. I can also try to get assets for the agent avatars too so they aren't the boring generic robots
+  >
+  > When I ask for a model in my own words it should count for the rest of the chat
+  >
+  > The first version should include web research
 - **Operator (verbatim, earlier text of the same request, 2026-12-06; the task's title, its description, then two comments):**
   > Look into getting github repo set up for specific logic to have claude code be main orchestrator for other services like Codex, OpenCode, Mistral, local ai through our llm tool, etc.
   >

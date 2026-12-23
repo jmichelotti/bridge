@@ -1,6 +1,7 @@
 # Bridge: models calling each other, and a live view of it (ON-039)
 
-Date: 2026-12-23. Status: **draft 4**, after all three review rounds of `round-table/2026-12-23-helpers-and-live-view-design/`; the changes after the third were not reviewed again. Not approved; nothing is built.
+Date: 2026-12-23. Status: **for the operator's approval.** It went through three review rounds with GPT 6.3 Astra (`round-table/2026-12-23-helpers-and-live-view-design/`). What changed after the third (codex-a's own
+wording for O4, O11 and O13, the operator's decisions, looks, and drawing without the graphics chip) was not reviewed again. Nothing is built.
 It follows the Stage 1 design's adapter boundary and uses the seams the Stage 2 design left for Stages 3 and 4. It covers both.
 
 ## Intent
@@ -26,6 +27,10 @@ Bridge heavy again (ON-035).
    time, and then it is allowed for the rest of the chat.
 3. The display is an overview of the whole app, not only of helpers: every running chat is an agent, in the section of its folder. Round tables are one
    case of agents passing work. The inspiration is "factory" worlds and a starship's bridge.
+4. To start with, it looks like the combined mockup: the design session's deck with a robot crew after codex-a's. It must be possible to swap the look later: other figures than the robots, another ship, and pictures seen from
+   above that the operator owns.
+5. A request in their own words counts for the rest of the chat.
+6. The first version includes web research.
 
 The rest of this document is the coordinator's proposal.
 
@@ -69,14 +74,18 @@ Claude Code 2.1.356 (SDK 0.2.193), codex-cli 0.179.0, opencode 1.19.5, vibe 3.1.
 - **What there is to show already.** Of 32 saved sessions, 15 have agents working for agents: 88 subagent calls and 39 round-table turns. 19 of those
   turns ran as background commands, whose tool step ends at once, so Bridge calls the chat done while the reviewer works. Claude Code reports the
   start and end of a background command with the id of the step that started it, and the end names the file with its output.
-- **3D in Bridge's window** runs on the real graphics chip, also over Remote Desktop. The graphics process ends when Remote Desktop connects or
-  disconnects (9 of 11 recorded exits were within 13 s of that), and a WebGL view must then be rebuilt.
+- **3D in Bridge's window** runs on the real graphics chip, also over Remote Desktop, as long as the window is fresh. The graphics process ends when Remote Desktop connects or disconnects (9 of 11 recorded exits
+  were within 13 s of that). **After a few such exits Chromium stops using the chip until the window is closed:** three in a row in a test, six in one morning in the operator's own Bridge, which was in this state on 2026-12-23, like
+  their browser. There is then no 3D at all, and everything else is drawn by the processor.
+- **One switch prevents it.** With `--disable-gpu-process-crash-limit` the chip stayed in use after six exits in a row. 3D was refused for two minutes each time and then worked again by itself, and the 2D deck cost 21 and 34 then.
 - **Cost of drawing the mockups,** in percent of one core for all WebView2 processes (Bridge alone: 4 to 7). Hidden: 0 to 3. Measured on a hidden desktop, so what
   Remote Desktop adds for a visible window is not known.
 
   | | calm | something is being passed |
   |---|---|---|
-  | Combined deck 2D | 5 | 14 |
+  | **Combined deck 2D (chosen)** | 5 | 14 |
+  | the same without the graphics chip | 72 | 105 |
+  | the same deck with the operator's own pictures | 10 | 14 |
   | Combined deck 3D, light and full | 29 and 43 | 60 and 57 |
   | Deck 2D | 20 | 32 |
   | Deck 3D, light and full | 29 and 45 | 55 and 61 |
@@ -145,8 +154,7 @@ Bridge decides it from what you sent, and does not rely on what the lead claims.
 2. **An earlier yes** on a card, for that harness and model, and for the same thing: reading the folder or searching the web.
 3. **Otherwise a card** in the lead's chat: which model, through what, the brief, what it may look in, and that this goes to that company. Allow or Deny, with a note.
 
-A yes on a card lasts for the rest of the chat, also after a resume, until `/clear` or until you take it back. **Open, for the operator:** does a request in words last as long? The coordinator proposes yes, as the
-operator said of a prompt at the start of a session. codex-a would let it count for that one question, unless it says otherwise ("for this session"). The newest wins: "stop asking GLM" brings the card back, and so does **Ask me first** on the
+Both kinds of yes last for the rest of the chat, also after a resume, until `/clear` or until you take it back. The newest wins: "stop asking GLM" brings the card back, and so does **Ask me first** on the
 helper's card. When Bridge is not sure, it asks. The sentences below, and more from the operator's own notes, are its test:
 
 | You wrote | |
@@ -340,18 +348,38 @@ The deck is a starship's command deck, an original design: a raised walkway down
 | subagent | a small instrument at the lead's console, with a count when there are several |
 | round table | a round table between the two sides, with the round on it. The side whose turn it is is lit |
 | you | on the walkway |
-| working | its back is turned to you, the screen moves, it types |
-| needs you | it turns round and raises a hand. Amber: a triangle, a beacon, the area's edge, and arrows from the console to you |
-| done | it turns round. Green with a tick |
-| something passed | a capsule in the sender's colour travels to the receiver, named "Hand-over", "Report" or "Round-table turn". Its first line then stays between the two until the next one |
+| working | its back is turned to you, the screens move, it types |
+| needs you | it turns round and raises a hand. Amber: the area's edge, and a dashed line from the console to you |
+| done | it turns round. Green |
+| something passed | a capsule in the sender's colour travels to the receiver, named "Hand-over", "Report" or "Round-table turn". The name then stays between the two until the next one |
 
-So a face means that somebody has something for you. Each state also has its own word and shape, not only a colour.
-
-An alternative for 2D, seen from an angle: floating platforms joined to **your desk**, where a crate lies for every card that is open. The operator chooses from rendered mockups
-(`mockups/2026-12-23-deck/`), among them codex-a's own proposal and a combination of the two.
+So a face means that somebody has something for you. Each state also has its own word, not only a colour. `mockups/2026-12-23-deck/combined-deck-2d.html` is the model for it.
 
 **More or fewer.** With one chat, one lit area. Areas grow with the number of agents. From 7 folders or 13 agents, plates shrink to one line, and only agents that need you or
-are passing something keep a full one. Nothing is dropped: the counts at the top always include everyone.
+are passing something keep a full one. Nothing is dropped: whoever finds no place gets a plate in a strip along the lower edge, and the counts at the top always include everyone.
+
+**Without the graphics chip** (Bridge asks once, when the view opens) the deck stands still. It is redrawn only when something changes: no typing, no moving screens, and a passed message shows as its name between the two. This
+keeps it cheap in a window that has lost the chip.
+
+### Looks
+
+What the deck looks like is kept apart from what it says. A *look* is a folder with one description file (`look.json`) and pictures. It holds no code.
+
+| A look decides | Bridge always draws itself |
+|---|---|
+| the ship: a picture, or the built-in drawing | who is there, in which folder, and in which state |
+| the places on it: areas with their seats, which way a seat faces its console, where plates go, the round table, you | the plates with title, model and state word |
+| the figures: a picture for each harness, if wanted for a model, and for you; if wanted another one for a state | the ring in the harness's colour, the light in the state's colour, the line to you |
+| how large a figure is, and how much the ship is darkened | what is being passed, the counts and the list |
+
+- So a look can never hide that somebody needs you, and a broken or missing file only means that Bridge shows its built-in look and says why.
+- A figure is one picture seen from above, with its front facing down. Bridge turns it: towards the console while it works, towards you when it has something for you. A figure seen from the front, like the robots, has two pictures instead:
+  back and face.
+- The built-in look is original work and part of the repository. **Your own looks live in Bridge's data folder** (`%LOCALAPPDATA%\Bridge\looks\<name>\`), so bought or borrowed art never gets into the public repository. A setting chooses one.
+- With a picture, the places are fixed. When there are more folders than areas, or more agents than seats, the strip at the lower edge takes the rest.
+- **Tried** in a private mockup with a ship and five figures the operator owns: everything about the look came from one 30-line description file and six pictures (`mockups/2026-12-23-deck/look-deck-2d.html` and `look/look.json`,
+  without the pictures).
+- 3D looks come with 3D: the same file can then name models for the ship and the figures. Until a look has them, 3D shows the built-in deck.
 
 ## Part C: 3D
 
@@ -364,11 +392,13 @@ The same deck, feed, places and rules, drawn with three.js. The toggle has three
 | 3D full | the work laptop (RTX 4090) | shadows, glow, lights from the screens, full resolution |
 
 - **The camera stands still** in both.
-- **Budget on the personal PC (Iris Xe), in percent of one core:** 2D 10% when calm and 20% while something is passed; 3D 20% and 40%; nothing when nothing moves, or when the view is hidden or closed. The
-  combined 2D mockup meets it. **The 3D ones do not yet** (table above); codex-a's simpler scene shows that it is possible. A script measures it, with a visible window over Remote Desktop too, and a version that misses it is not released.
+- **Budget on the personal PC (Iris Xe), in percent of one core:** 2D 10% when calm and 20% while something is passed; 3D 20% and 40%; 5% without the graphics chip; nothing when nothing moves, or when the view is hidden or closed. The
+  combined 2D mockup meets the first. **The 3D ones do not yet** (table above); codex-a's simpler scene shows that it is possible. A script measures it, with a visible window over Remote Desktop too, and a version that misses it is not released.
 - Frames: 12 a second when calm, 30 while something is passed, none when nothing moves.
-- **Losing the graphics process:** the view shows 2D at once and says so. A button goes back to 3D, which is then built again from the feed. The same happens when more than half of the frames
-  come late for ten seconds, measured against the rate the view asked for.
+- **Keeping the graphics chip:** Bridge starts its window with the switch above. This also helps the rest of Bridge, so it can come before the deck. It is a switch meant for tests: with it Chromium would restart a graphics process that
+  dies again and again, for ever. So Bridge counts the exits it already logs, and after ten within ten minutes the next start of the window goes without the switch.
+- **Losing the graphics process:** the view shows 2D at once and says so. A button goes back to 3D, which is then built again from the feed; if 3D is refused, it says "try again in two minutes". The same happens when more than half
+  of the frames come late for ten seconds, measured against the rate the view asked for.
 - Windows' "animation effects off" keeps calm motion, as the operator asked for the spinners (ON-030).
 - **three.js** (r188, MIT) would be one bundled file, loaded only when 3D is first switched on: about 430 KB compressed, 2.2 MB on disk. It needs the operator's yes.
 - Everything is drawn in code. No film or game names, designs, fonts or sounds.
@@ -380,13 +410,16 @@ The same deck, feed, places and rules, drawn with three.js. The toggle has three
 > - Bridge gives a harness session one tool server of its own (helpers, ON-039), only through that session's launch parameters, never through a config file. It answers the harness's permission request for its
 >   own tools itself. A helper starts only when the operator asked for it in their own words in that chat or allowed it on a card. A helper that reads files has no web access, and one with web access sees no files.
 >   Bridge refuses whatever else a helper asks permission for, except the web searches of a web helper on Vibe. This is not auto-approve: it is one answer per request, and no other session gets it.
+> - Pictures and models that are not original work go only into Bridge's data folder, as a look of the operator's own, never into the repository.
 
 ## Order
 
 1. **Ask:** the first step of part A. Claude Code asks; models on Vibe and opencode answer.
-2. **See:** the feed and the 2D view, including subagents and round tables. This does not depend on step 1.
+2. **See:** the feed and the 2D view, including subagents and round tables, with the built-in look and looks of your own. This does not depend on step 1.
 3. **Work:** the later step of part A, and the other harnesses as leads and helpers.
 4. **3D.**
+
+The switch that keeps the graphics chip is a small change of its own and can come at any time.
 
 Steps 2 and 3 can change places. Each gets its own plan.
 
@@ -408,4 +441,5 @@ Steps 2 and 3 can change places. Each gets its own plan.
 - **A helper sends what it reads to its provider,** as opening that chat by hand does. A web helper's searches can carry parts of its brief to the search service, but nothing else of yours.
 - **Weak leads** may write poor briefs or trust a false report. Only GLM 5.3 was tried on that.
 - **GLM on Vibe cannot search a folder by content.** Its lead has to name the files. DeepSeek on opencode can search.
+- **A look with fixed places** reads well with a few agents and gets crowded with many. The built-in look has no such limit.
 - **MCP support changes** with each harness's updates. A chat whose tool server does not connect works as today, without helpers.

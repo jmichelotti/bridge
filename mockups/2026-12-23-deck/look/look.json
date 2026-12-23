@@ -1,0 +1,30 @@
+{
+  "name": "Example: a ship from above",
+  "picture": "ship.jpg",
+  "size": [1764, 1293],
+  "dim": 0.42,
+  "crew_size": 128,
+  "crew": {"claude": "claude.png", "codex": "codex.png", "opencode": "opencode.png", "vibe": "vibe.png", "you": "you.png"},
+  "crew_faces": "down",
+  "areas": [
+    {"name": [132, 321], "box": [117, 348, 950, 573], "seats": [
+      {"at": [638, 476], "works": "up", "plate": [638, 300]},
+      {"at": [338, 476], "works": "up", "plate": [338, 300]},
+      {"at": [788, 476], "works": "up", "plate": [957, 300]}
+    ]},
+    {"name": [1054, 378], "box": [1040, 33, 1710, 273], "seats": [
+      {"at": [1186, 216], "works": "up", "plate": [1186, 315]},
+      {"at": [1546, 216], "works": "up", "plate": [1546, 315]}
+    ]},
+    {"name": [132, 975], "box": [117, 723, 950, 945], "seats": [
+      {"at": [488, 820], "works": "down", "plate": [620, 1002]},
+      {"at": [788, 820], "works": "down", "plate": [852, 1002]}
+    ]},
+    {"name": [1054, 912], "box": [1040, 1023, 1722, 1263], "seats": [
+      {"at": [1186, 1076], "works": "down", "plate": [1186, 970]},
+      {"at": [1546, 1076], "works": "down", "plate": [1546, 970]}
+    ]}
+  ],
+  "table": {"at": [1324, 648], "seats": [{"at": [1144, 648], "works": "right", "plate": [1144, 756]}, {"at": [1504, 648], "works": "left", "plate": [1504, 756]}]},
+  "you": {"at": [582, 648], "faces": "left", "plate": [777, 648]}
+}

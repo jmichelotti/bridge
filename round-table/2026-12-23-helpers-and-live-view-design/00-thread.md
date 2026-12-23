@@ -3,8 +3,8 @@ schema: rt/1
 thread: 2026-12-23-helpers-and-live-view-design
 topic: Pressure-test the design for models calling each other as helpers in Bridge and for the live view of it, 2D and 3D (ON-039), before anything is built
 opened: 2026-12-23
-state: needs-operator
-resolution: pending
+state: closed
+resolution: accepted
 coordinator: claude-coordinator
 coordinator_backup: null
 lease_acquired: 2026-12-23T12:19:18-08:00
@@ -106,12 +106,12 @@ objections:
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: sustained in 06, for the operator to decide: does a request in words last for the chat (coordinator) or for that one question (codex-a)
+    disposition: operator's ruling: a request in words counts for the rest of the chat; the rest as accepted in 05
   - id: codex-a/O4
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: sustained in 06; codex-a's words taken into draft 4 (nothing executable before the start, then the check), not reviewed again
+    disposition: codex-a's words taken into the design under the operator's ruling
   - id: codex-a/O5
     class: safety
     raised_in: 02-review-codex-a.md
@@ -146,7 +146,7 @@ objections:
     class: safety
     raised_in: 04-review-codex-a.md
     risk_residual: false
-    disposition: sustained in 06; codex-a's words taken into draft 4 (a yes covers folder or web, the web needs its own word, searches only), not reviewed again
+    disposition: codex-a's words taken into the design under the operator's ruling; web research is in the first version, by searching only
   - id: codex-a/O12
     class: safety
     raised_in: 04-review-codex-a.md
@@ -156,16 +156,23 @@ objections:
     class: safety
     raised_in: 06-review-codex-a.md
     risk_residual: false
-    disposition: codex-a's fix taken into draft 4 (reports are found only since the last /clear, several are listed), not reviewed again
+    disposition: codex-a's fix taken into the design under the operator's ruling
 round_extensions: []
 escalations:
   - at: "2026-12-23T13:10:05-08:00"
     transition: T8
     reason: stage 06 released with O3, O4 and O11 sustained and O13 new; the third and last review round and the round cap are reached
     awaiting: the operator's ruling on O3, on whether web research is in the first step, and on taking codex-a's words for O4, O11 and O13
-rulings: []
+rulings:
+  - at: "2026-12-23T13:45:20-08:00"
+    transition: T14 to distilling, then T11 to closed
+    ruling: the operator saw the open points and that the fixes for O4, O11 and O13 were taken in without another review. They ruled that a request in their own words counts for the rest of the chat, that the first
+      version includes web research, and that the combined deck is the look to start with, with room to swap the look later (ON-039, their words in docs/notes/operator-notes.md)
 deferred: []
-distilled_to: []
+distilled_to:
+  - decision: O1 to O13, the operator's rulings and the chosen look
+    doc: docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md
+    commit: the commit that closes this thread
 ```
 
 ## Notes
