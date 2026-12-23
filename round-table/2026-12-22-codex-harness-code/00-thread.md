@@ -3,8 +3,8 @@ schema: rt/1
 thread: 2026-12-22-codex-harness-code
 topic: Review the finished code that runs Codex sessions in Bridge (ON-036) for defects before the operator tries it
 opened: 2026-12-22
-state: collecting
-resolution: null
+state: closed
+resolution: accepted
 coordinator: claude-coordinator
 coordinator_backup: null
 lease_acquired: 2026-12-22T23:00:00-08:00
@@ -69,7 +69,7 @@ stages:
     deadline: 2026-12-23T07:00:00-08:00
     dispatches:
       - {participant: codex-a, at: "2026-12-22T23:30:00-08:00", kind: initial}
-    released: []
+    released: [04-review-codex-a.md]
     independence: sequential
 
 objections:
@@ -77,52 +77,72 @@ objections:
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: fixed in 7e60ef0, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O2
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: fixed in 7e60ef0, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O3
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: fixed in 7e60ef0, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O4
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: fixed in 7e60ef0, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O5
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: fixed in 7e60ef0, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O6
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: fixed in 7e60ef0, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O7
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: fixed in 7e60ef0, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O8
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: fixed in 7e60ef0, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O9
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: fixed in 7e60ef0, awaiting 04
+    disposition: resolved in 04
+  - id: codex-a/O10
+    class: safety
+    raised_in: 04-review-codex-a.md
+    risk_residual: false
+    disposition: codex-a's fix accepted in full under the standing ruling (4c730db)
+  - id: codex-a/O11
+    class: factual
+    raised_in: 04-review-codex-a.md
+    risk_residual: false
+    disposition: codex-a's fix accepted in full under the standing ruling (4c730db)
 round_extensions: []
-escalations: []
-rulings: []
+escalations:
+  - at: "2026-12-22T23:55:00-08:00"
+    transition: T8
+    reason: stage 04 released with codex-a/O10 (safety) and codex-a/O11 (factual) newly sustained
+    awaiting: covered by the standing ruling
+rulings:
+  - at: "2026-12-23T00:00:00-08:00"
+    transition: T14 to distilling, then T11 to closed
+    ruling: under the operator's standing ruling (take the safer option and list it for the operator), the coordinator made codex-a's stated fixes for O10 and O11, each with a test seen failing first; codex-a has not re-checked these two
 deferred: []
-distilled_to: []
+distilled_to:
+  - decision: O1 to O11 fixes
+    doc: bridge/adapters/codex.py, bridge/adapters/codex_map.py, bridge/manager.py and their tests
+    commit: 4c730db
 ```
 
 ## Notes
