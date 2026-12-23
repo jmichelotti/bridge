@@ -1,6 +1,6 @@
 # Bridge: Mistral Vibe as a harness (ON-037)
 
-Date: 2026-12-23. Status: **approved in outline** by the operator in chat on 2026-12-23 (six approvals, see
+Date: 2026-12-23. Status: **built** on 2026-12-23, not merged. Approved in outline by the operator in chat on that day (six approvals, see
 ON-037), reviewed in the round table `round-table/2026-12-23-vibe-harness-design/` (gpt-6.3-astra,
 medium) before building. It follows the Codex design (`2026-12-22-bridge-codex-harness-design.md`), whose
 live acceptance table is what "parity" means here.
@@ -314,7 +314,8 @@ AGENTS.md gets the text the operator approved (ON-037).
 ## Live acceptance (2026-12-23, vibe 3.1.0, Windows 10 Pro 19045)
 
 Real Vibe in scratch git repos, `glm-5-3` at `low` unless said otherwise. "Window" means the real Bridge window through
-`bridge.testkit`; the rest drove the adapter directly.
+`bridge.testkit`; the rest drove the adapter directly. The window checks of pickers, edits, cards, a question, a model change, usage, Interrupt, Stop, resume and restart were run
+again at the end with the operator's real Vibe setup; everything else used throwaway Vibe homes.
 
 | Check | Result |
 |---|---|
@@ -332,6 +333,7 @@ Real Vibe in scratch git repos, `glm-5-3` at `low` unless said otherwise. "Windo
 | Tool-limited session: an edit is refused without a card | pass |
 | A file tool set to `never` stays off in Accept edits. Writing to `.vibe/`, `.vibe./` and `.agents/` asks there. A repo with `AGENTS.md` and only `.vibe/hooks.toml` is not trusted | pass |
 | Usage: one row per turn, an interrupted or stopped one with an unknown cost | pass, window |
+| A folder given by its Windows short name, with a space and `ü` | pass |
 | `config.toml` and `trusted_folders.toml` unchanged by every run; no Vibe or command process left after closing | pass |
 | `vibe-app-server` off PATH: no "vibe" in the window, the harness list, the figures or the log | pass, window |
 

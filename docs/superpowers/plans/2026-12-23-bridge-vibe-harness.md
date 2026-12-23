@@ -1,6 +1,6 @@
 # Mistral Vibe as a harness: implementation plan (ON-037)
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Mistral Vibe sessions in Bridge, at parity with Claude Code, opencode and Codex, on machines that have `vibe-app-server`.
 
@@ -126,11 +126,11 @@ process is created; an exception from it ends the process and fails `start()`.
 
 ### Task 7: Live acceptance through the real window
 
-- [ ] The Codex design's acceptance table and the operator's seven questions, first in throwaway homes, then through `bridge.testkit` with the real `~/.vibe`. Record versions and results in the
+- [x] The Codex design's acceptance table and the operator's seven questions, first in throwaway homes, then through `bridge.testkit` with the real `~/.vibe`. Record versions and results in the
   spec. Fix what fails, test-first. Hash `config.toml` and `trusted_folders.toml` before and after.
 
 ### Task 8: Documents and review
 
-- [ ] AGENTS.md rule and pointers, spike notes, ON-037's agent notes, memory.
-- [ ] Second round table with gpt-6.3-astra (medium) on the finished diff, and a fresh reviewer.
-- [ ] Whole suite, `-m e2e`, final commit. Nothing is merged or pushed.
+- [x] AGENTS.md rule and pointers, spike notes, ON-037's agent notes, memory.
+- [x] Second round table with gpt-6.3-astra (medium) on the finished diff, and a fresh reviewer.
+- [x] Whole suite, `-m e2e`, final commit. Nothing is merged or pushed.
