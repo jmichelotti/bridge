@@ -7418,8 +7418,8 @@ details.thinking-block summary:hover {
 .helper-row[data-state="failed"] .helper-row-state { color: var(--warn); }
 
 /* "Waiting for DeepSeek V4.1 Flash" needs the whole line. */
-.session-row.waits-for-helper .session-last-active { display: none; }
-.session-row.waits-for-helper .state-badge {
+.session-row.waits-for-others .session-last-active { display: none; }
+.session-row.waits-for-others .state-badge {
   overflow: hidden;
   text-overflow: ellipsis;
   flex-shrink: 1;

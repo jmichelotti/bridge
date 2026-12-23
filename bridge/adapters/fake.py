@@ -226,6 +226,8 @@ class FakeAdapterSession:
             await self._run_edit(turn_id)
         elif text == "long":
             await self._run_long(turn_id)
+        elif text.startswith("background"):
+            await self._run_background(turn_id, done=text == "background done")
         elif text == "crash":
             await self._run_crash(turn_id)
         elif text == "unknown":
@@ -444,6 +446,16 @@ class FakeAdapterSession:
             Event("text", {"text": "Updated `sample.py`.", "message_id": msg_id}, turn_id=turn_id)
         )
         await self._emit(self._usage_event(turn_id))
+        await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
+
+    async def _run_background(self, turn_id: str, *, done: bool) -> None:
+        """A command that goes on after the turn, until "background done"."""
+        task = {"task_id": "b1", "tool_id": "bg-1", "what": "command"}
+        if done:
+            await self._emit(Event("task_ended", {**task, "status": "completed", "summary": "done", "report": "", "output_file": ""}, turn_id=turn_id))
+        else:
+            await self._emit(Event("task_started", {**task, "description": "Run the tests", "background": True, "command": "pytest -q"}, turn_id=turn_id))
+        await self._emit(Event("text", {"text": "It has ended." if done else "It runs in the background.", "message_id": f"m-{turn_id}"}, turn_id=turn_id))
         await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
 
     async def _run_long(self, turn_id: str) -> None:

@@ -36,6 +36,9 @@ KINDS: frozenset[str] = frozenset(
         "history_cleared",
         "state",
         "error",
+        # Work that goes on beside the turn: a command or subagent in the background (ON-039).
+        "task_started",
+        "task_ended",
         # A question to another model, in the log of the chat that asked (ON-039).
         "helper_call",
         "helper_report",

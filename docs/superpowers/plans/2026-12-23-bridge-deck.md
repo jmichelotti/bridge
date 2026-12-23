@@ -56,14 +56,14 @@
 
 **Interfaces, produced:**
 - Event kinds `task_started` `{task_id, tool_id, what: "command"|"agent", description, background: bool}` and `task_ended` `{task_id, tool_id, what, status: "completed"|"failed"|"stopped"|"unknown", summary, report, output_file}`. One of each per task: `task_ended` comes from `task_notification`, or, when a task vanishes from `background_tasks_changed` without one, with the status of its last `task_updated`, else `unknown`.
-- `Session.background: dict[str, dict]` (task id -> the start's data plus `ts` and, for a command, `command`), cleared when the session stops, starts or its harness process ends. `summary["background"]`: `{"count": n, "what": "the reviewer"|"a command"|"2 commands"|…}` or `None`.
+- `Session.background: dict[str, dict]` (task id -> the start's data plus `ts` and, for a command, `command`), cleared when the session stops, starts or its harness process ends. `summary["background"]`: what `waits_for` says, "" for nothing.
 - `background.waits_for(tasks: Iterable[dict], now: float) -> str`: "" when there is nothing to wait for. Counts what runs in the background, but not a command that is made to stay (`http.server`, `serve`, `server`, `watch`, `--reload`, `runserver`, `uvicorn`, `vite`, `nodemon`, `tail -f`, `npm start`, `npm run dev`) and none older than 60 minutes. Names: a round-table driver is "the reviewer", an agent "a subagent"; several of one sort "2 commands"; mixed "3 tasks".
 
-- [ ] **Step 1:** `test_background_tasks_from_a_recorded_turn` (map the fixture): starts and ends in order, each once, with the tool ids of the steps, the failing command as `failed`, the subagent's `report` "20". `test_a_task_that_vanishes_ends_as_unknown`, `test_a_task_updated_only_ends_with_its_status`. In `tests/test_background.py` a table for `waits_for`, a dev server and a 61-minute-old command among it.
-- [ ] **Step 2:** they fail. **Step 3:** implement the mapping and `waits_for`.
-- [ ] **Step 4:** `tests/test_session.py`: `test_background_work_shows_in_the_summary`: a started command after `turn_done` -> state stays `idle`, `background == {"count": 1, "what": "a command"}`, the window is told; ended -> `None`; stop clears it. Fails, then implement.
-- [ ] **Step 5:** the sidebar's badge of an idle chat says "Waiting for a command" while `background` is set. e2e `test_background_badge` with a fake message "background" (the fake adapter starts one task and ends it on "background done"). The chat view ignores the two kinds.
-- [ ] **Step 6:** run `tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py`, the e2e test; commit "Show what a chat still runs in the background (ON-039)".
+- [x] **Step 1:** `test_background_tasks_from_a_recorded_turn` (map the fixture): starts and ends in order, each once, with the tool ids of the steps, the failing command as `failed`, the subagent's `report` "20". `test_a_task_that_vanishes_ends_as_unknown`, `test_a_task_updated_only_ends_with_its_status`. In `tests/test_background.py` a table for `waits_for`, a dev server and a 61-minute-old command among it.
+- [x] **Step 2:** they fail. **Step 3:** implement the mapping and `waits_for`.
+- [x] **Step 4:** `tests/test_session.py`: `test_background_work_shows_in_the_summary`: a started command after `turn_done` -> state stays `idle`, `background == "a command"`, the window is told; ended -> ""; stop clears it. Fails, then implement.
+- [x] **Step 5:** the sidebar's badge of an idle chat says "Waiting for a command" while `background` is set. e2e `test_background_badge` with a fake message "background" (the fake adapter starts one task and ends it on "background done"). The chat view ignores the two kinds.
+- [x] **Step 6:** run `tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py`, the e2e test; commit "Show what a chat still runs in the background (ON-039)".
 
 ### Task 2: The feed
 

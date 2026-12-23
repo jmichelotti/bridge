@@ -5,6 +5,7 @@ import copy
 import json
 import logging
 import shutil
+import time
 import uuid
 from collections.abc import Callable
 from functools import partial
@@ -13,6 +14,7 @@ from typing import Any
 
 from bridge import rules as rules_mod
 from bridge.adapter import Adapter, ToolServer
+from bridge.background import waits_for
 from bridge.blueprints import (
     BlueprintError,
     BlueprintStore,
@@ -472,6 +474,7 @@ class Manager:
                 "parent_session_id": s.parent_session_id,
                 "relation": s.relation,
                 "helper": copy.deepcopy(s.helper),
+                "background": waits_for(s.background.values(), time.time()),
                 "blueprint": copy.deepcopy(s.blueprint) if isinstance(s.blueprint, dict) else None,
                 "approval": s.approval,
                 "app_rules": caps.app_rules if caps is not None else False,

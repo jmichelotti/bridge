@@ -68,7 +68,6 @@ _IGNORED_SYSTEM_SUBTYPES = frozenset(
         "hook_progress",
         "thinking_tokens",
         "compact_boundary",
-        "background_tasks_changed",
         "task_progress",
         "permission_check_status",
         "vcs_state_changed",
@@ -115,6 +114,8 @@ class MapState:
     pending_history_clear: str | None = None
     session_state: str | None = None
     inflight_tasks: set[str] = field(default_factory=set)
+    open_tasks: dict[str, dict[str, Any]] = field(default_factory=dict)  # task id -> its `task_started`
+    task_statuses: dict[str, str] = field(default_factory=dict)
 
 
 def normalise_tool(name: str, tool_input: dict[str, Any]) -> dict[str, Any]:
@@ -715,13 +716,19 @@ def _map_system(
             and task_type in DEFERRING_TASK_TYPES
         ):
             state.inflight_tasks.add(task_id)
-        return []
+        return _task_started(data, turn_id, state)
 
     if subtype == "task_notification":
         task_id = data.get("task_id")
         if isinstance(task_id, str) and task_id:
             state.inflight_tasks.discard(task_id)
-        return []
+        return _task_ended(str(task_id), data, turn_id, state)
+
+    if subtype == "background_tasks_changed":
+        # Not every task that ends says so itself. This list is what still runs.
+        running = {str(t.get("task_id")) for t in data.get("tasks") or [] if isinstance(t, dict)}
+        gone = [task_id for task_id, task in state.open_tasks.items() if task["background"] and task_id not in running]
+        return [event for task_id in gone for event in _task_ended(task_id, {}, turn_id, state)]
 
     if subtype == "task_updated":
         task_id = data.get("task_id")
@@ -733,6 +740,7 @@ def _map_system(
             and status in TERMINAL_TASK_STATUSES
         ):
             state.inflight_tasks.discard(task_id)
+            state.task_statuses[task_id] = status
         return []
 
     if subtype in _IGNORED_SYSTEM_SUBTYPES:
@@ -757,6 +765,43 @@ def _map_system(
             turn_id=turn_id,
         )
     ]
+
+
+def _task_started(data: dict[str, Any], turn_id: str | None, state: MapState) -> list[Event]:
+    task_id, tool_id = data.get("task_id"), str(data.get("tool_use_id") or "")
+    if not isinstance(task_id, str) or not task_id or task_id in state.open_tasks:
+        return []
+    command = data.get("task_type") == "local_bash"
+    task = {
+        "task_id": task_id,
+        "tool_id": tool_id,
+        "what": "command" if command else "agent",
+        "description": str(data.get("description") or "")[:500],
+        "background": bool(data.get("is_backgrounded", True)),
+    }
+    if command:
+        task["command"] = str((state.tool_inputs.get(tool_id) or {}).get("command") or "")[:2000]
+    state.open_tasks[task_id] = task
+    return [Event("task_started", dict(task), turn_id=turn_id)]
+
+
+def _task_ended(task_id: str, data: dict[str, Any], turn_id: str | None, state: MapState) -> list[Event]:
+    """The end of a task, once, with as much as Claude Code said about it."""
+    task, last = state.open_tasks.pop(task_id, None), state.task_statuses.pop(task_id, "")
+    if task is None:
+        return []
+    status = str(data.get("status") or last)
+    handed = data.get("handback_report")
+    ended = {
+        "task_id": task_id,
+        "tool_id": task["tool_id"],
+        "what": task["what"],
+        "status": {"killed": "stopped"}.get(status, status) if status in TERMINAL_TASK_STATUSES else "unknown",
+        "summary": str(data.get("summary") or "")[:1000],
+        "report": str(handed.get("text") or "")[:6000] if isinstance(handed, dict) else "",
+        "output_file": str(data.get("output_file") or ""),
+    }
+    return [Event("task_ended", ended, turn_id=turn_id)]
 
 
 def _safe_dollars(raw: Any) -> float | None:

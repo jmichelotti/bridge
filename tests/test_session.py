@@ -1249,3 +1249,31 @@ def test_note_takes_only_helper_records(tmp_path):
         await _with_turn(tmp_path, body)
 
     asyncio.run(run())
+
+
+def test_background_work_shows_in_the_summary(tmp_path):
+    async def run():
+        async def body(mgr, session, fake):
+            fake.release.set()
+            await _wait_for(lambda: session.state == "idle")
+
+            def shown():
+                return next(s["background"] for s in mgr.summaries() if s["session_id"] == session.session_id)
+
+            assert shown() == ""
+            await session.send(session.incarnation, _tb("background"))
+            await _wait_for(lambda: session.state == "idle" and session.background)
+            assert shown() == "a command"
+            assert [r["kind"] for r in session.log.read() if r["kind"].startswith("task_")] == ["task_started"]
+            await session.send(session.incarnation, _tb("background done"))
+            await _wait_for(lambda: session.state == "idle" and not session.background)
+            assert shown() == ""
+
+            await session.send(session.incarnation, _tb("background"))
+            await _wait_for(lambda: session.state == "idle" and session.background)
+            await session.stop()
+            assert shown() == ""  # it went with the harness
+
+        await _with_turn(tmp_path, body)
+
+    asyncio.run(run())

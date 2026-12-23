@@ -145,6 +145,7 @@ function stateBadgeText(summary) {
     case "starting":
       return "Starting";
     case "idle":
+      if (summary.background) return `Waiting for ${summary.background}`;
       return summary.unseen_done ? "Done · New" : "Done";
     case "failed":
       return "Failed";
@@ -586,7 +587,7 @@ export function initSessions(actions) {
       "session-row" +
       (paneTags.length > 0 ? " in-pane" : "") +
       (bp ? " has-blueprint" : "") +
-      (waitingLabel(summary) ? " waits-for-helper" : "") +
+      (waitingLabel(summary) || (summary.state === "idle" && summary.background) ? " waits-for-others" : "") +
       (compactNeeds ? " needs-strip-row" : "");
     row.dataset.session = sid;
     row.dataset.state = summary.state;
@@ -1119,6 +1120,7 @@ export function initSessions(actions) {
         s.last_active_at ?? null,
         s.created_at ?? null,
         s.helper ? [s.helper.lead, s.helper.open] : null,
+        s.background || "",
         s.blueprint
           ? [
               s.blueprint.id,

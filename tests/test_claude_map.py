@@ -1608,3 +1608,50 @@ def test_claude_options_signature_follows_the_npm_package_behind_a_shim(tmp_path
     first = adapter.options_signature()
     pkg.write_text('{"version": "2.1.10"}', encoding="utf-8")
     assert adapter.options_signature() != first
+
+
+# ---- background work (ON-039) ----
+
+
+def _mapped(messages, state=None):
+    state = state or MapState()
+    return [e for m in messages for e in map_message({"type": "system", **m}, "turn-1", state) if e.kind.startswith("task_")]
+
+
+def test_background_tasks_from_a_recorded_turn():
+    """Claude Code 2.1.356: a command that ends well, one that fails, and a subagent, all three in the background."""
+    path = Path(__file__).parent / "fixtures" / "claude" / "background_tasks.jsonl"
+    raw = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    state = MapState()
+    state.tool_inputs["toolu_01SemMcUoUhHwFtoabATneqx"] = {"command": "sleep 5; echo all good"}
+    events = _mapped(raw, state)
+    assert [(e.kind, e.data["what"], e.data.get("status")) for e in events] == [
+        ("task_started", "command", None), ("task_started", "command", None), ("task_started", "agent", None),
+        ("task_ended", "agent", "completed"), ("task_ended", "command", "completed"), ("task_ended", "command", "failed"),
+    ]
+    first, _, agent, agent_end, good, bad = [e.data for e in events]
+    assert first == {
+        "task_id": "bsfodfisx", "tool_id": "toolu_01SemMcUoUhHwFtoabATneqx", "what": "command",
+        "description": "Sleep 5 seconds then print success message", "background": True, "command": "sleep 5; echo all good",
+    }
+    assert (agent["tool_id"], agent["description"]) == ("toolu_01VeXSE3C4h7tKVc2UBZayHu", "Count the files")
+    assert (agent_end["tool_id"], agent_end["report"]) == (agent["tool_id"], "20")
+    assert good["tool_id"] == first["tool_id"] and good["output_file"].endswith("bsfodfisx.output") and good["report"] == ""
+    assert bad["summary"].endswith("failed with exit code 3")
+
+
+def _start(task_id="a", task_type="local_bash"):
+    return {"subtype": "task_started", "task_id": task_id, "tool_use_id": f"tool-{task_id}", "description": "d", "is_backgrounded": True, "task_type": task_type}
+
+
+def test_a_task_that_vanishes_ends_as_unknown():
+    events = _mapped([_start("a"), _start("b"), {"subtype": "background_tasks_changed", "tasks": [{"task_id": "b"}]}, {"subtype": "background_tasks_changed", "tasks": []}])
+    assert [(e.data["task_id"], e.data.get("status")) for e in events] == [("a", None), ("b", None), ("a", "unknown"), ("b", "unknown")]
+
+
+def test_a_task_updated_only_ends_with_its_status():
+    events = _mapped([
+        _start("a"), {"subtype": "task_updated", "task_id": "a", "patch": {"status": "killed"}}, {"subtype": "background_tasks_changed", "tasks": []},
+        {"subtype": "background_tasks_changed", "tasks": []}, {"subtype": "task_notification", "task_id": "a", "status": "stopped"},
+    ])
+    assert [(e.kind, e.data.get("status")) for e in events] == [("task_started", None), ("task_ended", "stopped")]  # once

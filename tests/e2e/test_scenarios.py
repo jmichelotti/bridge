@@ -526,6 +526,22 @@ def test_restart_shows_history(app, run):
     run(scenario())
 
 
+def test_background_badge(app, run):
+    """ON-039: a chat whose turn is over but whose command still runs is waiting, not done."""
+
+    async def scenario():
+        sid, tid = await app.send("background", folder=app.paths.work)
+        assert await app.wait_turn_done(tid) == "normal"
+        await _open_folder(app, sid)
+        await _says(app, _badge(sid), "Waiting for a command")
+        await _wait_chat(app, sid, "It runs in the background.")
+        _, tid = await app.send("background done")
+        assert await app.wait_turn_done(tid) == "normal"
+        await _says(app, _badge(sid), "Done")
+
+    run(scenario())
+
+
 # ---- helpers (ON-039): helpers.js (the card in the chat), cards.js (Bridge's own card), sessions.js (rows under the lead) ----
 
 

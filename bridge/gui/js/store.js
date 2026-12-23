@@ -658,6 +658,8 @@ export function applyRecord(session, record) {
     if (record.seq <= log.lastSeq) return;
     log.lastSeq = record.seq;
   }
+  // Work in the background shows in the sidebar and on the deck, not in the chat.
+  if (record.kind === "task_started" || record.kind === "task_ended") return;
 
   const kind = record.kind;
   const data = record.data || {};

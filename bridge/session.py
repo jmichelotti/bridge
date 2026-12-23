@@ -186,6 +186,7 @@ class Session:
         self._send_queued_after_interrupt_turn_id: str | None = None
         self._activity: dict[str, Any] | None = None
         self._last_activity_push: float = 0.0
+        self.background: dict[str, dict[str, Any]] = {}  # commands and subagents that go on beside the turn, by task id
 
     @property
     def turn_id(self) -> str | None:
@@ -323,6 +324,8 @@ class Session:
         )
         if new_state not in {"working", "starting"}:
             self._emit_activity(None)
+        if new_state in {"starting", "stopped", "failed"}:
+            self.background.clear()  # it ends with the harness
         if new_state == "idle" and prev in {"working", "waiting"}:
             self.unseen_done = True
         if new_state == "waiting" and prev != "waiting":
@@ -433,6 +436,16 @@ class Session:
 
         if event.kind == "usage":
             self._on_turn(self, record["data"])
+            return
+
+        if event.kind == "task_started":
+            self.background[str(event.data["task_id"])] = {**event.data, "ts": record["ts"]}
+            self._on_change()
+            return
+
+        if event.kind == "task_ended":
+            self.background.pop(str(event.data["task_id"]), None)
+            self._on_change()
             return
 
         if event.kind == "turn_done":
