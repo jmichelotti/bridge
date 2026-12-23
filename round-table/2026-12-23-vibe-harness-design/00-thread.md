@@ -3,8 +3,8 @@ schema: rt/1
 thread: 2026-12-23-vibe-harness-design
 topic: Pressure-test the design for running Mistral Vibe sessions in Bridge through vibe-app-server (ON-037) before it is built
 opened: 2026-12-23
-state: collecting
-resolution: null
+state: closed
+resolution: accepted
 coordinator: claude-coordinator
 coordinator_backup: null
 lease_acquired: 2026-12-23T06:40:48-08:00
@@ -69,7 +69,7 @@ stages:
     deadline: 2026-12-24T06:00:00-08:00
     dispatches:
       - {participant: codex-a, at: "2026-12-23T06:46:27-08:00", kind: initial}
-    released: []
+    released: [04-review-codex-a.md]
     independence: sequential
 
 objections:
@@ -77,57 +77,67 @@ objections:
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O2
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, awaiting 04
+    disposition: codex-a's fix accepted in full under the standing ruling
   - id: codex-a/O3
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O4
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O5
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O6
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O7
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, awaiting 04
+    disposition: codex-a's fix accepted in full under the standing ruling
   - id: codex-a/O8
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O9
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, awaiting 04
+    disposition: codex-a's fix accepted in full under the standing ruling
   - id: codex-a/O10
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, awaiting 04
+    disposition: resolved in 04
 round_extensions: []
-escalations: []
-rulings: []
+escalations:
+  - at: "2026-12-23T06:48:42-08:00"
+    transition: T8
+    reason: stage 04 released with codex-a/O2, O7 and O9 (all safety) sustained
+    awaiting: covered by the standing ruling
+rulings:
+  - at: "2026-12-23T06:48:42-08:00"
+    transition: T14 to distilling, then T11 to closed
+    ruling: under the operator's standing ruling (take the safer option and list it for the operator), the coordinator accepted codex-a's stated fixes for O2, O7 (background processes stay off) and O9 (ambiguous names are refused); all three are listed for the operator in ON-037
 deferred: []
-distilled_to: []
+distilled_to:
+  - decision: O1 to O10 dispositions and the O2, O7 and O9 fixes
+    doc: docs/superpowers/specs/2026-12-23-bridge-vibe-harness-design.md
+    commit: the commit that closes this thread
 ```
 
 ## Notes

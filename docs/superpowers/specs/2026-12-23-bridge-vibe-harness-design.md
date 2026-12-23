@@ -1,7 +1,7 @@
 # Bridge: Mistral Vibe as a harness (ON-037)
 
 Date: 2026-12-23. Status: **approved in outline** by the operator in chat on 2026-12-23 (six approvals, see
-ON-037), to be reviewed in the round table `round-table/2026-12-23-vibe-harness-design/` (gpt-6.3-astra,
+ON-037), reviewed in the round table `round-table/2026-12-23-vibe-harness-design/` (gpt-6.3-astra,
 medium) before building. It follows the Codex design (`2026-12-22-bridge-codex-harness-design.md`), whose
 live acceptance table is what "parity" means here.
 
@@ -148,7 +148,8 @@ Set for every session, on top of Bridge's own environment:
 | `VIBE_ENABLE_AUTO_APPROVE`, `VIBE_BYPASS_TOOL_PERMISSIONS` | `false` |
 | `VIBE_TOOLS` | for each shell tool (`bash`, `git_bash`, `powershell`): permission `ask` and the operator's own allowlist without `ssh`. For `write_file` and `edit`: permission `ask`, which the Accept edits mode lifts. A tool the operator set to `never` stays `never` |
 | `VIBE_AGENT_PATHS` | the operator's own list, if set, plus Bridge's folder of mode files |
-| `VIBE_ENABLE_SUBAGENTS`, `..._BACKGROUND_PROCESSES`, `..._CONNECTORS`, `..._MCP` | `false` where a blueprint's tool list requires it |
+| `VIBE_ENABLE_BACKGROUND_PROCESSES` | `false`, always. Interrupt cannot tell a background server's processes from the interrupted command's in every case, so the operator decides whether to have them (round table O7) |
+| `VIBE_ENABLE_SUBAGENTS`, `..._CONNECTORS`, `..._MCP` | `false` where a blueprint's tool list requires it |
 
 So a tool set to `always` in the operator's or a repo's Vibe settings still asks in Bridge. The allowlist is read from the operator's `config.toml`. If that file exists but cannot be read, the open is refused. If it sets no
 allowlist, `VIBE_TOOLS` carries none, and Vibe's own default applies, which has no `ssh`.
@@ -190,9 +191,9 @@ At open Bridge asks `workspace/trust/status`:
 3. New: `session/start` with folder, mode, trust, tool limits, model, effort, `sessionOnly: true`. `cron` is always switched off, so
    a chat never wakes up and spends the allowance by itself.
 4. Resume, in this order:
-   1. `session/read` of the saved session. If its last turn did not complete, it may still be running as far as Vibe knows, so **settle it first**:
-      `session/resume` with a tool list that allows nothing, interrupt the turn at once, wait up to 10 s for its end, `session/stop`. A notice says the
-      unfinished turn was not continued.
+   1. `session/read` of the saved session. If its last turn did not complete, it may still be running as far as Vibe knows, so **settle it first**, in a
+      process of its own with subagents, background processes, connectors and MCP all switched off: `session/resume` with a tool list that allows nothing, interrupt the turn at once, wait up to
+      10 s for its end, then close that process. A notice says the unfinished turn was not continued. Vibe may make a model call before the interrupt reaches it, so a little of the allowance can go.
    2. `session/resume` with the real tool limits. If it does not come back idle, the open is refused.
    3. `session/agent/update` to the wanted mode, then `config/model/write` for the model and effort. Until then the saved mode is in force, but an idle
       session does nothing.
@@ -261,10 +262,10 @@ method per session. `turn/retrying` is not shown.
     `ask_user_question`; Skill → `skill`; Task or Agent → subagents on, otherwise off.
   - MultiEdit and NotebookEdit need Edit in the list. `Grep`, `Glob` and `LS` need Bash, because Vibe searches through its shell.
   - WebSearch and WebFetch both or neither → Vibe's web tools and its web search connector. Neither → connectors off.
-  - `mcp__<server>__<tool>` → exactly that tool. `mcp__<server>` or `mcp__<server>__*` → that server's tools, with a pattern that leaves out every other configured
-    server whose name starts the same way. A server Vibe does not have is refused. No MCP entry → MCP off.
+  - `mcp__<server>__<tool>` → exactly that tool. `mcp__<server>` or `mcp__<server>__*` → that server's tools. Vibe only sees `<server>_<tool>`, so a server called `files` with a tool `two_peek` and
+    one called `files_two` with `peek` look the same. When the name of another server, not itself fully listed, makes an entry ambiguous in this way, the open is refused. That is checked against the operator's
+    config, and again against the servers the open session reports. A server Vibe does not have is refused. No MCP entry → MCP off.
   - The list binds subagents too.
-  - No Bash → background processes off.
   - Any other name is refused.
 - Without `Skill` no skill is offered, and the model cannot read one. A skill the operator types is still run by Vibe.
 - A `tools` value given at launch can only narrow a blueprint's list, as on Codex.
@@ -297,7 +298,7 @@ AGENTS.md gets the text the operator approved (ON-037).
 
 ## Not included
 
-Picking up sessions started in a terminal, steering a running turn, forking, rewind, voice, scheduled prompts, Smart Approve,
+Vibe's background processes, picking up sessions started in a terminal, steering a running turn, forking, rewind, voice, scheduled prompts, Smart Approve,
 Vibe's own worktrees and projects, connector sign-in, and importing the cost of Vibe use outside Bridge.
 
 ## Testing
