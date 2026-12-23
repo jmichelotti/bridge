@@ -509,6 +509,9 @@ def test_waits_and_goes_on(tmp_path, monkeypatch):
 
         w.lead._append(Event("history_cleared", {"how": "compact"}))
         assert (await w.ask(tool="helper_result", helper=number))[0].endswith("slow answer")
+        # After /compact, Claude asked for helper "2". It is told what there is, instead of only that it was wrong.
+        text, is_error = await w.ask(tool="helper_result", helper="2")
+        assert text.startswith("No helper has the number '2' in this chat. These were asked:") and number in text and not is_error
         w.lead._append(Event("history_cleared", {"how": "clear"}))
         assert "No helper" in (await w.ask(tool="helper_result", helper=number))[0]
         assert "No helper" in (await w.ask(tool="helper_result"))[0]

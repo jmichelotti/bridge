@@ -1,6 +1,8 @@
 """Did the operator ask for this model in their own words? (ON-039)"""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from bridge.helper_words import HARNESS_WORDS, Wanted, asked_for
@@ -91,3 +93,224 @@ def test_near_twins_are_told_apart(text, asked):
         if asked_for([text], Wanted(HARNESS_WORDS["opencode"], label, False, tuple(x for x in labels if x != label)))[0]
     }
     assert got == asked
+
+
+# The models of the operator's PC on 2026-12-23, as Vibe 3.1.0 and opencode 1.19.5 call them.
+VIBE_LIST = ("GLM-5.3 (Mistral Hosted)", "Mistral Medium 3.5")
+OPENCODE_LIST = tuple(
+    f"OpenCode Go/{name}"
+    for name in (
+        "Beam Contributor", "Claude Haiku 5.5", "DeepSeek V4 Pro", "DeepSeek V4.1 Flash 1214", "DeepSeek V4.1 Flash 1214 Fast", "GLM-5.3", "GLM-5.3 Fast", "GLM-5.3-Flash", "GLM-5.4",
+        "GPT-5.6 Luna", "GPT-6 Luna", "Gemini 4 Argon", "Grok 4.7", "Hy4", "Hy4 flash", "Iceman Contributor Free", "Kimi K3", "Kimi K3.1 Pro", "Kimi K3.1 Pro Fast", "Kimi K3.2 Flash",
+        "LongCat-2.5", "MiMo-V2.6-Flash", "MiMo-V2.6-Pro", "MiniMax M3.1 Flash", "MiniMax M4", "MiniMax-M3", "Muse Ember 1.1", "Qwen3.7 Plus", "Qwen3.8 Flash", "Qwen3.8 Max", "Qwen4 Max",
+        "Step 5", "SubQ Savant 1.4", "SubQ Savant 1.4 Free", "SubQ Savant 1.5",
+    )
+)
+REAL = [("vibe", label) for label in VIBE_LIST] + [("opencode", label) for label in OPENCODE_LIST]
+
+
+def _allowed_by(text: str, web: bool = False) -> set[str]:
+    """Every real model that this message lets a chat ask without a card."""
+    labels = [label for _harness, label in REAL]
+    return {
+        f"{harness}: {label.rsplit('/', 1)[-1]}"
+        for harness, label in REAL
+        if asked_for([text], Wanted(HARNESS_WORDS[harness], label, web, tuple(x for x in labels if x != label)))[0]
+    }
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "use the hosted runner for CI",
+        "have the hosted version checked again",
+        "use step 5 of the plan",
+        "let the last step run again",
+        "Use Step 5 of the plan and then commit",
+        "have the contributor sign it",
+        "let the beam fade out",
+        "use the ember colour for the button, and tell me about the muse",
+        "get the free plan's limits",
+        "use a flash message, have the pro version hidden, and run it in fast mode",
+        "use Mistral's OCR for this",
+    ],
+)
+def test_ordinary_words_that_are_in_a_models_name_ask_for_nothing(text):
+    assert _allowed_by(text) == set()
+
+
+@pytest.mark.parametrize(
+    ("text", "asked"),
+    [
+        ("ask Kimi K3 what it thinks", {"opencode: Kimi K3"}),
+        ("ask Kimi K3.1 Pro what it thinks", {"opencode: Kimi K3.1 Pro"}),
+        ("ask MiniMax M3 what it thinks", {"opencode: MiniMax-M3"}),
+        ("ask MiniMax M4 what it thinks", {"opencode: MiniMax M4"}),
+        ("ask Qwen3.8 Max what it thinks", {"opencode: Qwen3.8 Max"}),
+        ("ask GPT 6 Luna what it thinks", {"opencode: GPT-6 Luna"}),
+        ("ask gpt-5.6-luna what it thinks", {"opencode: GPT-5.6 Luna"}),
+        ("ask Muse Ember 1.1 what it thinks", {"opencode: Muse Ember 1.1"}),
+        ("ask SubQ Savant 1.5 what it thinks", {"opencode: SubQ Savant 1.5"}),
+        ("ask GLM 5.3 what it thinks", {"vibe: GLM-5.3 (Mistral Hosted)", "opencode: GLM-5.3"}),
+        ("ask GLM 5.3 through Vibe what it thinks", {"vibe: GLM-5.3 (Mistral Hosted)"}),
+        ("ask GLM 5.3 through opencode what it thinks", {"opencode: GLM-5.3"}),
+    ],
+)
+def test_the_real_models_are_told_apart(text, asked):
+    assert _allowed_by(text) == asked
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ask GLM 5.3 through Vibe and DeepSeek V4.1 Flash to review my uncommitted changes",
+        "ask GLM 5.3 through Vibe with low and DeepSeek V4.1 Flash to review my uncommitted changes",
+        "ask GLM 5.3 medium through Vibe and DeepSeek V4.1 Flash high through opencode to review this",
+        "ask GLM 5.3 through Vibe with low effort and also DeepSeek V4.1 Flash with high effort to review this",
+        "use both GLM 5.3 through Vibe at low effort and DeepSeek V4.1 Flash through opencode at max effort for this",
+    ],
+)
+def test_two_models_in_one_request(text):
+    """The route and the effort of the first model are the first one's. (Live, 2026-12-23: DeepSeek got a card.)"""
+    assert _allowed_by(text) == {"vibe: GLM-5.3 (Mistral Hosted)", "opencode: DeepSeek V4.1 Flash 1214"}
+
+
+def test_a_route_before_the_model_is_its_route():
+    assert _allowed_by("Through Vibe, ask GLM 5.3 what it thinks") == {"vibe: GLM-5.3 (Mistral Hosted)"}
+    assert _allowed_by("get through Vibe GLM 5.3's opinion on this") == {"vibe: GLM-5.3 (Mistral Hosted)"}
+
+
+VIBE_GLM, FLASH, KIMI = "vibe: GLM-5.3 (Mistral Hosted)", "opencode: DeepSeek V4.1 Flash 1214", "opencode: Kimi K3"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # said no
+        "Don't ask GLM 5.3 or DeepSeek V4.1 Flash about this",
+        "Never use GLM 5.3 and DeepSeek V4.1 Flash for this",
+        "Please don't have GLM 5.3 through Vibe or DeepSeek V4.1 Flash touch the tests",
+        "ask neither GLM 5.3 nor DeepSeek V4.1 Flash",
+        "I don't want GLM 5.3 to touch this",
+        "I don't want you to ask GLM 5.3",
+        "You don't have to ask GLM 5.3",
+        "no need to ask GLM 5.3",
+        # tells what was or what is
+        "I didn't ask GLM 5.3 to change files",
+        "Why did you ask GLM 5.3 through Vibe",
+        "Every time you ask GLM 5.3 it fails",
+        "if you ask GLM 5.3 through Vibe it says the key is wrong",
+        "You have GLM 5.3 available through Vibe",
+        "my scripts run GLM 5.3 through Vibe every night",
+        "Chats use GLM 5.3 a lot",
+        "In this repo the scripts use GLM 5.3 through Vibe",
+        "The plan says to ask GLM 5.3",
+        "The button lets you ask GLM 5.3",
+        # the operator does it
+        "let me ask GLM 5.3 myself",
+        "let me try GLM 5.3 in the terminal first",
+        "I will ask GLM 5.3 myself",
+        # talks about the words
+        "Write a test where two chats ask GLM 5.3 at once",
+        "Add a button to ask GLM 5.3",
+        "The user typed ask GLM 5.3 and nothing happened",
+        "The last message was: ask GLM 5.3 about it",
+        # a harness's name in something else
+        "use vibe-app-server for the test",
+        "use codex.py as the template",
+        "use Vibe's fixture here",
+        "use vibe coding for the first draft",
+    ],
+)
+def test_no_request(text):
+    assert _allowed_by(text) == set()
+
+
+@pytest.mark.parametrize(
+    ("text", "asked"),
+    [
+        ("please ask GLM 5.3 through Vibe", {VIBE_GLM}),
+        ("yes ask GLM 5.3 through Vibe", {VIBE_GLM}),
+        ("Let's ask GLM 5.3 through Vibe", {VIBE_GLM}),
+        ("For the review use GLM 5.3 through Vibe", {VIBE_GLM}),
+        ("Next: ask GLM 5.3 through Vibe what it thinks", {VIBE_GLM}),
+        ("Fix the parser and ask DeepSeek V4.1 Flash to look at it", {FLASH}),
+        ("I want you to use DeepSeek V4.1 Flash through opencode to do all the work in this session", {FLASH}),
+        ("use DeepSeek V4.1 Flash max through opencode for it", {FLASH}),
+        ("Can you have GLM 5.3 through Vibe and DeepSeek V4.1 Flash look at this?", {VIBE_GLM, FLASH}),
+        ("ask GLM 5.3 medium through Vibe, DeepSeek V4.1 Flash and Kimi K3 what they think", {VIBE_GLM, FLASH, KIMI}),
+        ("ask Vibe to check the next step", {VIBE_GLM, "vibe: Mistral Medium 3.5"}),
+    ],
+)
+def test_requests_in_other_words(text, asked):
+    assert _allowed_by(text) == asked
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I want GLM 5.3 through Vibe in the list of models",
+        "I want DeepSeek V4.1 Flash to be the default",
+        "I need DeepSeek V4.1 Flash in the model list",
+        "I need GLM 5.3 working again",
+        "I like GLM 5.3 a lot",
+        "Give GLM 5.3 a label in the picker",
+        "give GLM 5.3 a bigger context window",
+        "ship GLM 5.3 support in the next release",
+        "pass GLM 5.3 as the model name in the test",
+        "route GLM 5.3 errors into the log",
+        "Use GLM 5.3 for this?",
+        "Later I want you to ask GLM 5.3 about this, but not yet.",
+        "Ask GLM 5.3 tomorrow, not now",
+        "Let users pick the effort for GLM 5.3 in the composer",
+        "Have the tests cover GLM 5.3",
+        "Use the same icon for GLM 5.3",
+        "Try the new label with GLM 5.3",
+        "Tell the user that GLM 5.3 is offline",
+        "Get the token count of GLM 5.3 into the ledger",
+        "Run the adapter tests with GLM 5.3",
+        "ask GLM 5.3 to compare itself with DeepSeek V4.1 Pro",
+    ],
+)
+def test_no_request_with_words_that_also_ask(text):
+    assert FLASH not in _allowed_by(text) and (VIBE_GLM not in _allowed_by(text) or text.startswith("ask GLM"))
+
+
+@pytest.mark.parametrize(
+    ("text", "asked"),
+    [
+        ("Pass this error to DeepSeek V4.1 Flash and ask why it happens.", {FLASH}),
+        ("Forward this to GLM 5.3 through Vibe now.", {VIBE_GLM}),
+        ("Check with GLM 5.3 through Vibe whether the second regex is redundant.", {VIBE_GLM}),
+        ("See what DeepSeek V4.1 Flash thinks about renaming the endpoint.", {FLASH}),
+        ("I need GLM 5.3 through Vibe to weigh in on this before we merge", {VIBE_GLM}),
+        ("I'd like DeepSeek V4.1 Flash's take on this API design", {FLASH}),
+        ("Send DeepSeek V4.1 Flash the stack trace and ask where it would set a breakpoint.", {FLASH}),
+        ("Quick one — ask DeepSeek V4.1 Flash if there's a shorter way to write this query?", {FLASH}),
+        ("Get a verdict from DeepSeek V4.1 Flash on whether we should drop the old column.", {FLASH}),
+        ("ask DeepSeek V4.1 Flash what it would do about the race condition", {FLASH}),
+        ("Get DeepSeek V4.1 Flash's take on this refactor before I commit.", {FLASH}),
+        ("Put this question to DeepSeek V4.1 Flash", {FLASH}),
+        ("Ask DeepSeek V4.1 Flash now, not later, whether this leaks", {FLASH}),
+        ("Route this through DeepSeek V4.1 Flash", {FLASH}),
+        ("Get me a second review of the settings screen from DeepSeek V4.1 Flash before I commit anything", {FLASH}),
+        ("Run this past DeepSeek V4.1 Flash", {FLASH}),
+        ("One more thing: ask DeepSeek V4.1 Flash if my types are sound.", {FLASH}),
+        ("Let me hear what DeepSeek V4.1 Flash thinks about the retry logic.", {FLASH}),
+    ],
+)
+def test_other_asking_words(text, asked):
+    assert _allowed_by(text) == asked
+
+
+def _written_by_others(kind: str) -> list[str]:
+    lines = (Path(__file__).parent / "fixtures" / "helper_words" / "written_by_others.txt").read_text(encoding="utf-8").splitlines()
+    return [line[3:] for line in lines if line.startswith(f"{kind}: ")]
+
+
+def test_sentences_written_by_others():
+    """Not one that only mentions a model may count. Requests that are missed cost a card each, so most of them should count."""
+    assert [text for text in _written_by_others("B") if _allowed_by(text)] == []
+    requests = _written_by_others("A")
+    missed = [text for text in requests if not _allowed_by(text)]
+    assert len(requests) == 239 and len(missed) <= 60, "\n".join(missed)

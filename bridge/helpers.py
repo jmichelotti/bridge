@@ -830,14 +830,14 @@ class HelperDesk:
 
     async def _result(self, lead: Session, number: str, until: float, say: Say) -> tuple[str, bool]:
         known = self._known(lead)
-        if number:
-            known = [k for k in known if k["question"] == number]
         if not known:
-            return (f"No helper with the number {number!r} was asked in this chat." if number else "No helper was asked in this chat."), True
-        if len(known) > 1:
+            return "No helper was asked in this chat.", True
+        named = [k for k in known if k["question"] == number] if number else known
+        if len(named) != 1:
+            why = "Several helpers were asked." if not number else f"No helper has the number {number!r} in this chat. These were asked:"
             rows = [f'- "{k["question"]}" ({k["model"]}): {k["state"]}. {" ".join(k["task"].split())[:100]}' for k in known]
-            return "\n".join(["Several helpers were asked. Call helper_result with one of these numbers:", *rows]), False
-        [one] = known
+            return "\n".join([why, *rows, "Call helper_result with one of these numbers."]), False
+        [one] = named
         if one["live"] is not None:
             return await self._wait(one["live"], until, say)
         return answer_text(one["call"], one["report"])

@@ -1,0 +1,482 @@
+# Sentences for bridge/helper_words.py, written on 2026-12-23 by GLM 5.3 and DeepSeek V4.1 Flash, who did not know the rule.
+# A: asks Claude to hand something to one of the two now. B: only mentions them.
+A: Claude, send this function over to GLM 5.3 for a second opinion.
+A: Can you hand this diff to DeepSeek V4.1 Flash and ask if it spots any bugs?
+A: Ask GLM 5.3 through Vibe whether my schema makes sense, please.
+A: Run this question past DeepSeek V4.1 Flash now — what does it say about my retry logic?
+A: Give this to GLM 5.3 for review, low effort is fine.
+A: Please pass my design doc summary to DeepSeek V4.1 Flash and bring back its take.
+A: I want GLM 5.3's opinion on this architecture — send it over via Vibe.
+A: Hand the failing test to DeepSeek V4.1 Flash and ask it to diagnose it.
+A: Ask both GLM 5.3 and DeepSeek V4.1 Flash to review this PR description and compare answers.
+A: Forward this to GLM 5.3 now.
+A: What does DeepSeek V4.1 Flash think about using Redis here? Go ask it.
+A: Send this stack trace to GLM 5.3 and get its read on it.
+A: Ping DeepSeek V4.1 Flash in opencode with this question about the migration.
+A: Get GLM 5.3 to review this module — high effort, it's tricky.
+A: Hand it to DeepSeek V4.1 Flash, please.
+A: Before you answer yourself, ask GLM 5.3 what it would do about the race condition and relay the response.
+A: While you're at it, give this snippet to DeepSeek V4.1 Flash for a quick sanity check.
+A: Ask GLM 5.3 to research common pitfalls with this library and report back.
+A: Send DeepSeek V4.1 Flash my draft commit message and see if it approves.
+A: Can you get both opinions — GLM 5.3 and DeepSeek V4.1 Flash — on this API design right now?
+A: Route this bug report to GLM 5.3 via Vibe, low effort, and summarize its reply.
+A: DeepSeek V4.1 Flash should look at this too, hand it over.
+A: I need GLM 5.3 to weigh in on the auth flow before we merge — ask it now.
+A: Take this config file, send it to DeepSeek V4.1 Flash, ask if the settings look sane.
+A: Ask GLM 5.3 (through Vibe, high effort) to critique this plan.
+A: Ship this over to DeepSeek V4.1 Flash and let me know what it thinks of the naming.
+A: GLM 5.3, please review — hand Claude's proposal to it.
+A: Get DeepSeek V4.1 Flash's answer to this: is this regex safe against ReDoS?
+A: Run this by GLM 5.3 first, then show me both takes.
+A: Hand the whole conversation summary to DeepSeek V4.1 Flash and ask what we're missing.
+A: Quick one — ask GLM 5.3 if there's a shorter way to write this query.
+A: Send to DeepSeek V4.1 Flash in opencode, high effort: is my index strategy right for this workload?
+A: Ask GLM 5.3 to fact-check these three claims in the README and hand me its findings.
+A: Give DeepSeek V4.1 Flash this error and ask for a fix suggestion now, not later.
+A: Also pass the test file to GLM 5.3 for review while you finish the refactor.
+A: Ping GLM 5.3 with this question about goroutine leaks, please.
+A: I'd like DeepSeek V4.1 Flash's research on faster JSON parsing — delegate that to it.
+A: Hand both files to GLM 5.3 and DeepSeek V4.1 Flash, ask each for a review, then compare.
+A: Send my refactoring question over to GLM 5.3, low effort is fine, just get its take.
+A: Ask DeepSeek V4.1 Flash right now whether this deadlock scenario is real.
+A: Ask GLM 5.3 what it thinks of this diff.
+A: Get DeepSeek V4.1 Flash to review the migration script, please.
+A: Hand this to GLM 5.3 in Vibe and see if it spots the off-by-one.
+A: Send the question to DeepSeek V4.1 Flash through opencode and bring back the answer.
+A: Can you ask GLM 5.3 for a second opinion on this regex?
+A: Run DeepSeek V4.1 Flash at high effort on the retry logic and tell me what it says.
+A: Get GLM 5.3 at low effort to sketch a test plan for the parser.
+A: Please ask both GLM 5.3 and DeepSeek V4.1 Flash to review this PR and compare their notes.
+A: Have GLM 5.3 take a look at these logs.
+A: Pass this error to DeepSeek V4.1 Flash and ask why it happens.
+A: Could you give GLM 5.3 the task of checking this SQL query?
+A: I'd like DeepSeek V4.1 Flash's take on this API design — ask it for me.
+A: Send the config file over to GLM 5.3 and ask if anything looks dangerous.
+A: Query DeepSeek V4.1 Flash on whether this mutex is held correctly.
+A: Let GLM 5.3 have a crack at this bug, it's stuck with me all morning.
+A: Ask Vibe's GLM 5.3 to rate the readability of these three functions.
+A: Could you run this by DeepSeek V4.1 Flash in opencode, medium effort, and summarize its reply?
+A: Check with GLM 5.3 whether the second regex is redundant.
+A: Hand the failing test to DeepSeek V4.1 Flash and ask it to explain the assertion error.
+A: Give GLM 5.3 this function and ask for a refactor suggestion.
+A: I want a review of this module from DeepSeek V4.1 Flash — can you get one?
+A: Ask both models what they'd change about the build script.
+A: Pose this question to GLM 5.3: is the cache invalidation actually happening?
+A: Send DeepSeek V4.1 Flash the stack trace and ask where it would set a breakpoint.
+A: Delegate the changelog summary to GLM 5.3, low effort is fine.
+A: Would you have DeepSeek V4.1 Flash read this migration and flag anything destructive?
+A: Get a verdict from GLM 5.3 on whether we should drop the old column.
+A: Ask DeepSeek V4.1 Flash, in opencode, to sanity-check the arithmetic here.
+A: Can you send this snippet to GLM 5.3 and ask what version of the API it expects?
+A: Run it past DeepSeek V4.1 Flash and see whether the claim holds up.
+A: Have GLM 5.3 review my error handling in this file.
+A: Ask GLM 5.3 at high effort whether this lock ordering can deadlock.
+A: See what DeepSeek V4.1 Flash thinks about renaming the endpoint.
+A: Ask both GLM 5.3 and DeepSeek V4.1 Flash independently, then tell me where they disagree.
+A: Please consult GLM 5.3 on the timezone handling before we ship.
+A: Send this diff to DeepSeek V4.1 Flash and have it point out anything that would break on Windows.
+A: Ask GLM 5.3 if the test is flaky or the code is genuinely racy.
+A: Give DeepSeek V4.1 Flash the schema and ask whether the index is worth it.
+A: Can you get GLM 5.3's opinion on this naming choice?
+A: Forward this question about pagination to DeepSeek V4.1 Flash and paste the response.
+A: Claude, ask GLM 5.3 what it thinks of my toolbar design, low effort.
+A: Get DeepSeek V4.1 Flash's take on this refactor before I commit.
+A: Can you hand this prompt to GLM 5.3 now? I want a second opinion.
+A: Send the diff to DeepSeek V4.1 Flash for review, high effort please.
+A: Ask both GLM 5.3 and DeepSeek V4.1 Flash to review my README and compare.
+A: Run this through Vibe with GLM 5.3 and tell me the answer.
+A: What would DeepSeek V4.1 Flash say about this bug? Ask it.
+A: Please get GLM 5.3's opinion on the settings layout now.
+A: Fire this question off to DeepSeek V4.1 Flash in opencode, would you.
+A: Have GLM 5.3 look at my error handling and report back.
+A: Quick one — pass the SQL to DeepSeek V4.1 Flash for a sanity check, low.
+A: I need GLM 5.3 to research async clipboard APIs; can you arrange that?
+A: While you're at it, get DeepSeek V4.1 Flash to review the tests too.
+A: Ask GLM 5.3 in Vibe whether my parser is thread-safe.
+A: Hand it over to DeepSeek V4.1 Flash, high effort, and summarize what comes back.
+A: Claude, consult GLM 5.3 on this and give me its verdict.
+A: Get DeepSeek V4.1 Flash to answer this one: which regex is faster?
+A: Can GLM 5.3 review my commit message? Ask it now, please.
+A: Route this file to both models and tell me where they disagree.
+A: Send the crash log to DeepSeek V4.1 Flash and ask what's wrong.
+A: I'd like GLM 5.3's thoughts on the onboarding flow — go ahead and ask.
+A: Please have Vibe run GLM 5.3 on this prompt with low effort.
+A: Ask DeepSeek V4.1 Flash to research WebRTC for the share feature.
+A: What does GLM 5.3 think of dark mode? Find out for me.
+A: Delegate this one to DeepSeek V4.1 Flash in opencode, high.
+A: Get a review from GLM 5.3 of my model picker code now.
+A: Claude, shoot this to DeepSeek V4.1 Flash — I need its opinion today.
+A: Both of them should see this: ask GLM 5.3 and DeepSeek V4.1 Flash.
+A: Try asking GLM 5.3 through Vibe whether my install script works on ARM.
+A: Can you ask DeepSeek V4.1 Flash to review the license header question?
+A: Hand the migration notes to GLM 5.3 for feedback, low effort.
+A: Ask Vibe's GLM 5.3 for three naming ideas for the release, please.
+A: DeepSeek V4.1 Flash — get its review of my debounce logic.
+A: Send this to GLM 5.3 now; I'm curious what it says.
+A: Get DeepSeek V4.1 Flash researching config file formats, high effort.
+A: One more thing: ask GLM 5.3 if my TypeScript types are sound.
+A: Please pass the whole spec to DeepSeek V4.1 Flash for a second read.
+A: Run GLM 5.3 on this prompt and compare with what you told me.
+A: Have DeepSeek V4.1 Flash in opencode check my i18n strings, low.
+A: Ask GLM 5.3 to review it, and also get DeepSeek V4.1 Flash's opinion on the same file.
+A: Ask GLM 5.3 what it thinks of this error handling.
+A: Send that diff to DeepSeek V4.1 Flash for a review, high effort.
+A: Can you have GLM 5.3 look at this regex?
+A: Get DeepSeek V4.1 Flash's take on the migration plan.
+A: Run this by GLM 5.3 through Vibe, low effort.
+A: Hand this question to DeepSeek V4.1 Flash in opencode.
+A: Could you ask GLM 5.3 to sanity-check my schema?
+A: I'd like you to get DeepSeek V4.1 Flash's opinion on this API shape.
+A: Pass this bug report to GLM 5.3 and see what it says.
+A: Put this through DeepSeek V4.1 Flash at high effort, please.
+A: Ask both GLM 5.3 and DeepSeek V4.1 Flash which approach is cleaner.
+A: Let GLM 5.3 weigh in on the menu labels.
+A: Can you get a second opinion from DeepSeek V4.1 Flash on this PR?
+A: Send the stack trace to GLM 5.3, low effort.
+A: Have DeepSeek V4.1 Flash research the Vibe config format.
+A: What does GLM 5.3 make of these test names? Ask it.
+A: Run a quick review of this parser with DeepSeek V4.1 Flash.
+A: Hand the whole thread to GLM 5.3 and ask if I'm missing anything.
+A: I want you to have DeepSeek V4.1 Flash check this before I commit.
+A: Could you put this question to GLM 5.3 via Vibe?
+A: Ask DeepSeek V4.1 Flash through opencode whether this is idiomatic.
+A: Get GLM 5.3 to look over the settings dialog copy.
+A: Send both models this snippet and compare their answers.
+A: Please have GLM 5.3 answer this one.
+A: Run it past DeepSeek V4.1 Flash, medium effort.
+A: Ask GLM 5.3, high effort, if this race condition is real.
+A: Hand this to DeepSeek V4.1 Flash and bring back its answer.
+A: I could use GLM 5.3's view on this; can you ask it?
+A: Put this bug in front of DeepSeek V4.1 Flash, low effort.
+A: Let me hear what GLM 5.3 thinks about the retry logic.
+A: Can you ask GLM 5.3 in Vibe to review my error messages?
+A: Send this question over to DeepSeek V4.1 Flash in opencode.
+A: Would you get DeepSeek V4.1 Flash to fact-check this paragraph?
+A: Ask GLM 5.3 to pick between these two icons.
+A: Give this diff to DeepSeek V4.1 Flash for a second pass.
+A: Consult GLM 5.3 on whether this test is flaky.
+A: Please forward this to DeepSeek V4.1 Flash, high effort, and tell me what it says.
+A: Get both GLM 5.3 and DeepSeek V4.1 Flash to answer, then compare.
+A: I'd appreciate GLM 5.3's read on this; could you send it over?
+A: Run the question by DeepSeek V4.1 Flash at low effort and report back.
+A: Before you answer, ping GLM 5.3 for a second opinion on this migration plan.
+A: Get DeepSeek V4.1 Flash to sanity-check the diff, then tell me what it said.
+A: I want a proper review — route the auth refactor through GLM 5.3 at high effort and bring back the verdict.
+A: Run this schema question past DeepSeek, low effort is fine.
+A: Ask both GLM 5.3 and DeepSeek V4.1 Flash whether they'd store the transcripts as JSON or SQLite, and compare the answers for me.
+A: Send the failing stack trace to GLM 5.3 and see if it spots anything you missed.
+A: Quick one — let DeepSeek V4.1 Flash chew on the retry logic for a minute.
+A: While you're at it, get GLM's take on the plugin API, it seems to have strong opinions about event hooks.
+A: Hand the whole conversation about the config parser to DeepSeek V4.1 Flash and summarize what comes back.
+A: I'd like an outside view: pass my draft of the routing layer to GLM 5.3 through Vibe, medium effort.
+A: GLM 5.3, now please — ask it whether the queue should live in the renderer or main process.
+A: You've been circling this for a while; give DeepSeek a shot at the deadlock diagnosis.
+A: Get me a second review of the settings screen from GLM 5.3 before I commit anything.
+A: Please forward that question about IPC channels to DeepSeek V4.1 Flash via opencode and report its reasoning.
+A: One more thing before we close today — ask GLM 5.3 to rank my three proposals, high effort, don't hold back.
+A: Delegate the research on tray icon quirks to DeepSeek V4.1 Flash, I trust its web summaries.
+A: Ping GLM for its honest opinion on the naming, "Bridge" vs "Conduit".
+A: Run the error log through both models, GLM first then DeepSeek, and tell me where they disagree.
+A: Ask DeepSeek V4.1 Flash right now whether my WebSocket approach is mad.
+A: Offload this one — let GLM 5.3 draft the release notes for v0.4.
+A: I need a fresh pair of eyes on the token counter; ship it over to DeepSeek at whatever effort it needs.
+A: Go get GLM 5.3's verdict on whether we need a database at all.
+A: Use Vibe to send the test plan to GLM 5.3 and have it poke holes in it.
+A: Check with both of them — GLM 5.3 on the architecture, DeepSeek V4.1 Flash on the performance numbers.
+A: Ask GLM now, not later, whether the leak is in the chat store or the client wrapper.
+A: Give DeepSeek V4.1 Flash the gist of our debate about streaming and ask which side it lands on.
+A: Please pass my half-finished README to GLM 5.3 for a tone check, low effort is plenty.
+A: Before I refactor anything I want DeepSeek's read on the coupling — go ask it.
+A: Have GLM 5.3 review the whole PR as a reviewer would, with numbered comments, high effort.
+A: Fire off that benchmark data to DeepSeek V4.1 Flash and bring me its interpretation.
+A: Get an outside review of my opencode connector from GLM 5.3, then we'll talk.
+A: Ask the two of them — GLM and DeepSeek both — what they'd cut from the roadmap.
+A: One short question to GLM 5.3: is my event emitter thread-safe?
+A: Since you're unsure, hand the padding bug to DeepSeek V4.1 Flash and let it dig.
+A: Route the feature request through GLM, high effort, and paste its proposal under your own summary.
+A: I want GLM 5.3 to research MCP alternatives before we pick one — do that now, take your time on the effort settings.
+A: Ask DeepSeek V4.1 Flash whether the freeze reproduces on its end given the same steps, and don't paraphrase the steps.
+A: Ping GLM for a gut call on the icon design, then ping DeepSeek for the same, quickly.
+A: Pass the whole thing along — my design doc, to GLM 5.3 through Vibe, for a teardown.
+A: Get GLM 5.3's read on whether this retry loop can deadlock.
+A: Run this migration plan past DeepSeek V4.1 Flash and tell me what it flags.
+A: See what GLM 5.3 thinks of the new sidebar layout.
+A: Could you ask DeepSeek V4.1 Flash through opencode whether the cache key should include the effort level?
+A: Kick the patch over to GLM 5.3 on Vibe for a review before I push.
+A: I'd like a second pair of eyes from DeepSeek V4.1 Flash on this diff — can you send it over?
+A: Have GLM 5.3 at high effort go through the connector rewrite and point out anything fragile.
+A: Ask DeepSeek V4.1 Flash at low effort whether the flag name is confusing.
+A: Hand this error log to DeepSeek V4.1 Flash and ask what it would check first.
+A: Toss the API sketch to GLM 5.3 and get its opinion on the naming.
+A: Run the question about session resumption by GLM 5.3 on Vibe, high effort.
+A: What does DeepSeek V4.1 Flash make of this?
+A: GLM 5.3 on Vibe, low effort — does this regex look right to it?
+A: Let DeepSeek V4.1 Flash review the test fixtures, please.
+A: Ask both GLM 5.3 and DeepSeek V4.1 Flash which of the two approaches they'd pick, and give me their answers.
+A: Before I spend an hour on it, have GLM 5.3 look up whether opencode exposes an effort setting.
+A: Forward the draft changelog to DeepSeek V4.1 Flash for a sanity check.
+A: Get a verdict from GLM 5.3 on whether we should split the menu into two.
+A: Put this question to DeepSeek V4.1 Flash: does the Bridge launcher need admin rights?
+A: I'm torn between the two designs, so send both to GLM 5.3 and DeepSeek V4.1 Flash and tell me where they disagree.
+A: Bounce this idea off GLM 5.3 on Vibe at high effort.
+A: Have DeepSeek V4.1 Flash dig into why the Vibe provider drops stdout, then report back.
+A: Can you ask GLM 5.3 what it makes of the label wording in the model picker?
+A: Send the opencode adapter diff to DeepSeek V4.1 Flash for comments.
+A: Get GLM 5.3's judgment on the retry backoff, low effort is fine.
+A: Ask DeepSeek V4.1 Flash whether it sees a race in the queue flush.
+A: GLM 5.3, high effort, Vibe — have it audit the permission prompt code.
+A: Pass this config sample to DeepSeek V4.1 Flash and ask if anything would break it.
+A: I want GLM 5.3's take on the onboarding copy; could you fetch it?
+A: Check with DeepSeek V4.1 Flash on opencode how it handles a cancelled turn, then sum it up for me.
+A: Run a quick low-effort opinion from GLM 5.3 on the default timeout value.
+A: Ask DeepSeek V4.1 Flash to pick apart the argument for keeping the menu flat.
+A: Hand the failing spec to GLM 5.3 and let it propose a fix direction.
+A: What would DeepSeek V4.1 Flash say about this naming clash?
+A: Give GLM 5.3 the two screenshots and ask which sidebar reads better.
+A: Consult DeepSeek V4.1 Flash on the error message wording, high effort.
+A: Shoot the rollout checklist over to GLM 5.3 and DeepSeek V4.1 Flash, see who spots the gap first.
+A: Have DeepSeek V4.1 Flash at low effort confirm whether the JSON field is camelCase in the wild.
+A: Ask GLM 5.3 through Vibe if the splash delay was ever measured.
+A: Get a straight answer out of DeepSeek V4.1 Flash: is the deadlock real or theoretical?
+B: GLM 5.3 came out last week, apparently it's quite good at Rust.
+B: I keep hearing good things about DeepSeek V4.1 Flash.
+B: Vibe crashed on me twice this morning.
+B: Is opencode better for long sessions than what we're using now?
+B: I don't want GLM 5.3 involved in this project, just so you know.
+B: DeepSeek V4.1 Flash's pricing is way lower than Claude's.
+B: Let's hold off on Vibe until the next release.
+B: I ran the benchmark myself through opencode yesterday, here are the numbers.
+B: GLM 5.3 seemed to hallucinate a couple of imports when I tried it.
+B: Add a Vibe connector config for GLM 5.3 to the repo, but don't use it yet.
+B: Why is Vibe so slow to start up?
+B: I compared GLM 5.3 and DeepSeek V4.1 Flash on the same prompt; GLM was more concise.
+B: My opencode setup at home uses a different keybinding scheme.
+B: Don't hand anything to DeepSeek V4.1 Flash for this task — answer it yourself.
+B: There's an open GitHub issue about Vibe's streaming output getting cut off.
+B: I asked DeepSeek V4.1 Flash about this last night and it agreed with you.
+B: Maybe tomorrow we can route the research to GLM 5.3.
+B: Update the README to mention that we support both Vibe and opencode.
+B: GLM 5.3 is the default in my Vibe config at work.
+B: DeepSeek V4.1 Flash apparently has a 256k context window now.
+B: I've been reading the opencode documentation during lunch.
+B: Who maintains Vibe these days?
+B: The DeepSeek V4.1 Flash endpoint kept returning 429s all afternoon.
+B: I think GLM 5.3 would be a better fit for the summarization job, note that down for the roadmap.
+B: Set the model in the config file to GLM 5.3 for the nightly job, but leave this session alone.
+B: Vibe's permission prompts are annoying when you're running long tasks.
+B: Is there a way to export chat history from opencode?
+B: I'll try GLM 5.3 myself later tonight and tell you how it goes.
+B: DeepSeek V4.1 Flash isn't installed on the CI box yet.
+B: The Vibe plugin we wrote last month finally works on Windows.
+B: Do you know whether GLM 5.3 supports tool calling?
+B: I'm not paying for DeepSeek V4.1 Flash anymore, it's on the free tier.
+B: If we ever need a second opinion, GLM 5.3 is there — just remember it for now.
+B: My teammate swears by opencode for frontend work.
+B: Change the default effort setting in the Vibe config to medium.
+B: I uninstalled the DeepSeek V4.1 Flash connector because it kept timing out.
+B: GLM 5.3's changelog mentions better long-context recall.
+B: Someone on the forum said opencode handles multi-agent setups better than Vibe.
+B: Let's not switch to DeepSeek V4.1 Flash until the API stabilizes.
+B: I filed a bug against Vibe for the log rotation issue this morning.
+B: GLM 5.3 gave me a much better answer than I expected yesterday.
+B: DeepSeek V4.1 Flash has been timing out in opencode since the update.
+B: Is GLM 5.3 actually available through Vibe right now?
+B: I don't want to use DeepSeek V4.1 Flash for this — it kept cutting off.
+B: Later this week I'll run the benchmark on GLM 5.3.
+B: I'll ask DeepSeek V4.1 Flash about it myself after lunch.
+B: Vibe crashed when I switched to GLM 5.3 at high effort.
+B: Please change the opencode config so DeepSeek V4.1 Flash defaults to low effort.
+B: GLM 5.3 is better at regex questions than DeepSeek V4.1 Flash.
+B: My notes say DeepSeek V4.1 Flash ignores the system prompt in opencode.
+B: Planning to switch the delegate default from GLM 5.3 to DeepSeek V4.1 Flash next month.
+B: The workflow shouldn't call Vibe when the repo is dirty.
+B: Why does opencode list DeepSeek V4.1 Flash twice in the model picker?
+B: The first try failed, and we don't need to involve GLM 5.3 here.
+B: Set the effort for GLM 5.3 to high in the Vibe settings, not per call.
+B: I ran the same prompt on both GLM 5.3 and DeepSeek V4.1 Flash and got identical answers.
+B: Don't hand this to DeepSeek V4.1 Flash; I want to think it through on my own.
+B: The Vibe process is still running in the background from before.
+B: Does opencode support streaming output for DeepSeek V4.1 Flash?
+B: GLM 5.3 tends to over-explain, so I usually trim its reviews.
+B: DeepSeek V4.1 Flash's answer last time missed the point entirely.
+B: Fix the retry wrapper so it stops retrying when Vibe returns a 400.
+B: I'd rather not bother GLM 5.3 with a question this small.
+B: Next sprint we should test DeepSeek V4.1 Flash on the full test suite.
+B: The bug report says GLM 5.3 ignores the effort flag.
+B: Is Vibe's queue up to date?
+B: I'm going to compare GLM 5.3 and DeepSeek V4.1 Flash on a few coding tasks later.
+B: Please remove DeepSeek V4.1 Flash from the allowed models list.
+B: DeepSeek V4.1 Flash only ever saw the public files, that was my choice.
+B: Vibe returned an empty response for GLM 5.3 twice today.
+B: I'll read the DeepSeek V4.1 Flash paper tonight.
+B: Keep the prompt short so GLM 5.3 doesn't hit the context limit.
+B: Both GLM 5.3 and DeepSeek V4.1 Flash ran on the same cluster, so the difference was noise.
+B: Do not send anything to opencode until I've reviewed the patch.
+B: Which harness do you use for DeepSeek V4.1 Flash — opencode or something else?
+B: The developer guide mentions GLM 5.3's tool-calling limits.
+B: I already had GLM 5.3 look at the printer driver last week.
+B: Disable the Vibe integration in CI to save on requests.
+B: DeepSeek V4.1 Flash runs through opencode, not Vibe, right?
+B: I'm not going to use either GLM 5.3 or DeepSeek V4.1 Flash for the security review.
+B: GLM 5.3 has been running slowly through Vibe all morning.
+B: I switched the default model in Bridge to DeepSeek V4.1 Flash yesterday.
+B: Do you know why opencode drops the session when I pick DeepSeek V4.1 Flash?
+B: I'm not asking GLM 5.3 anything right now, just noting it exists.
+B: Later I want you to ask GLM 5.3 about this, but not yet.
+B: The Bridge settings menu now lists Vibe, opencode and Claude Code as harnesses.
+B: I gave the model picker a GLM 5.3 entry with a little badge.
+B: DeepSeek V4.1 Flash is cheaper than GLM 5.3 for long sessions.
+B: Let me try something myself in Vibe first before we involve GLM 5.3.
+B: Bug report: selecting DeepSeek V4.1 Flash in opencode crashes the chat pane.
+B: I use Vibe for day-to-day work and opencode only for DeepSeek V4.1 Flash.
+B: Have you seen the release notes for GLM 5.3? They added tool calling.
+B: Don't send anything to GLM 5.3; I want your own answer first.
+B: The labels in the menu say "GLM 5.3 (Vibe)" and "DeepSeek V4.1 Flash (opencode)".
+B: I ran the migration without GLM 5.3 or DeepSeek V4.1 Flash involved.
+B: Change the code so the harness dropdown defaults to Vibe instead of opencode.
+B: My plan is to wire GLM 5.3 into the review workflow next sprint.
+B: GLM 5.3 refused to answer the security question twice in a row.
+B: Is DeepSeek V4.1 Flash supposed to stream output in opencode, or is it batch?
+B: I tried DeepSeek V4.1 Flash on the parser bug and it made things worse.
+B: The test suite covers GLM 5.3 detection but not DeepSeek V4.1 Flash yet.
+B: Let the user rename a conversation, that's a GLM 5.3 feature request from the forum.
+B: Vibe and opencode disagree on how they report token usage.
+B: Give the DeepSeek V4.1 Flash row a warning icon when the API key is missing.
+B: I have both harnesses installed, but I only use Vibe lately.
+B: The changelog mentions GLM 5.3 support added in Bridge 1.4.
+B: Never send my API keys to GLM 5.3, that's a hard rule for the app.
+B: Why does opencode paginate differently from Vibe when I scroll a GLM 5.3 chat?
+B: We should add a DeepSeek V4.1 Flash preset, but that's a task for next week.
+B: I compared GLM 5.3's answers with DeepSeek V4.1 Flash's and they're close.
+B: Let the settings page show which harness each model runs through.
+B: My colleague uses DeepSeek V4.1 Flash daily and says it hallucinates imports.
+B: The settings toggle for opencode notifications is greyed out.
+B: GLM 5.3 handled the refactor better than I expected when I ran it myself.
+B: Question for you, not GLM 5.3: how should I structure the adapter layer?
+B: Send is the wrong verb for that button — it should say "Share".
+B: I let Bridge auto-detect the harness, and it picked Vibe for GLM 5.3 correctly.
+B: DeepSeek V4.1 Flash isn't available offline, so the menu should disable it.
+B: Update the code so GLM 5.3 chats get a different accent color than Claude Code ones.
+B: I passed the same prompt to both models last night out of curiosity.
+B: Run the e2e tests yourself; this has nothing to do with Vibe or opencode.
+B: GLM 5.3 gave me a much better answer on this than I expected.
+B: DeepSeek V4.1 Flash keeps dropping the last line of its replies in Bridge.
+B: The Vibe tab freezes when I switch models mid-chat.
+B: I'm going to try GLM 5.3 on the parser rewrite myself tonight.
+B: Why does opencode show DeepSeek V4.1 Flash twice in the model picker?
+B: I don't want Claude handing anything to GLM 5.3 for now.
+B: Later I'll send this spec to DeepSeek V4.1 Flash myself.
+B: Please rename the Vibe button to "Vibe (GLM)".
+B: Add a low effort option for DeepSeek V4.1 Flash in the settings menu.
+B: The opencode adapter logs the wrong model name when GLM 5.3 is selected.
+B: I already ran this by GLM 5.3 before opening Bridge.
+B: Use "GLM 5.3" as the display label, not "GLM".
+B: DeepSeek V4.1 Flash is faster, but GLM 5.3 is better at reviews.
+B: Can you change the menu order so Vibe comes before opencode?
+B: Let the harness dropdown remember the last Vibe selection.
+B: I had DeepSeek V4.1 Flash review this yesterday, and it missed the bug.
+B: Give the Vibe row a warning icon when the CLI is missing.
+B: Don't send this to GLM 5.3 yet; I'm still editing it.
+B: The app crashes on launch if opencode isn't on PATH.
+B: Test that a high effort request to GLM 5.3 includes the flag.
+B: I'll handle the DeepSeek V4.1 Flash setup without Claude.
+B: Write a test for the opencode model parsing function.
+B: Run the Vibe integration test and tell me if it passes.
+B: Pass the selected harness through to the chat header, not just the model.
+B: The settings screen still says "opencode" even after I switch to Vibe.
+B: GLM 5.3 through Vibe took forty seconds to answer that.
+B: Try the reconnect flow against opencode and see if the error changes.
+B: I'm comparing GLM 5.3 and DeepSeek V4.1 Flash on naming suggestions.
+B: DeepSeek V4.1 Flash shouldn't be listed under Vibe in the picker.
+B: Make the opencode status badge turn green when the binary is found.
+B: My notes say GLM 5.3 handles long context better than DeepSeek V4.1 Flash.
+B: Have the Vibe launcher check for updates before spawning a chat.
+B: I refuse to let the app auto-select DeepSeek V4.1 Flash on first run.
+B: Can you change the settings description for opencode to mention effort levels?
+B: The DeepSeek V4.1 Flash transcript is missing timestamps.
+B: We should revisit Vibe support next sprint.
+B: Send the model name to the analytics log when a chat starts.
+B: I gave DeepSeek V4.1 Flash a try, but I prefer GLM 5.3 for reviews.
+B: Let users pick "high" effort for DeepSeek V4.1 Flash in the composer.
+B: The opencode session stays alive after I close the tab.
+B: I've been running GLM 5.3 through Vibe all week and the context handling feels snappier than before.
+B: DeepSeek V4.1 Flash in opencode keeps dropping the system prompt after a few turns.
+B: Do we currently send the effort level to GLM 5.3 or is that hardcoded?
+B: I use DeepSeek mostly for quick lookups when I don't want to burn your tokens.
+B: Have you seen the changelog? Vibe added a reconnect flag for MCP servers.
+B: Let me check the opencode logs first, then I'll tell you what the connector actually received.
+B: The settings pane shows GLM 5.3 twice — I think the label and the value got swapped.
+B: I tried DeepSeek V4.1 Flash on the benchmark yesterday and it beat my expectations.
+B: The menu entry for opencode should sit under "Providers", not under "Advanced".
+B: I'm not going to ask GLM anything today, I just wanted you to know it exists in the picker.
+B: We should pass the raw JSON to DeepSeek instead of the cleaned version — but that's a tomorrow problem.
+B: My plan for the weekend: run the full regression suite against the Vibe connector.
+B: GLM 5.3 gives longer answers than you do, which is sometimes worse.
+B: There's a bug where the app renames DeepSeek V4.1 Flash to "DeepSeek V4.1" in the sidebar.
+B: I gave the opencode config a new default port, 4522.
+B: Is there any reason the effort dropdown only appears for GLM?
+B: I had DeepSeek summarize the logs before I came here, so I already know the error.
+B: Don't bother with Vibe's streaming API, it truncates long messages.
+B: The comparison page needs a column for context window: GLM 5.3, DeepSeek, and you.
+B: I let opencode handle the auth handshake in the last build and it worked.
+B: Later I'll try routing code review through GLM 5.3, but first the settings bug.
+B: Who owns the DeepSeek 4.1 Flash connector, me or the app?
+B: Every time I switch to GLM in the model picker, the chat history flickers.
+B: Vibe runs GLM 5.3 fine locally, but opencode refuses to start with the same config.
+B: I sent the crash dump to myself by email, no model involved.
+B: The tooltip for the opencode row says "coming soon" — remove that, it shipped.
+B: DeepSeek V4.1 Flash has a lower per-request cost, which is why it's in the rotation at all.
+B: I have a half-written test for the GLM handoff but it's failing on a mock.
+B: Give the new connector a version field so we can tell which opencode build talked to it.
+B: I changed the label from "GLM-5.3" to "GLM 5.3" in the model registry.
+B: Do you think Vibe logs the effort level anywhere? I can't find it.
+B: I won't use DeepSeek for anything sensitive until the local proxy is done.
+B: The user guide should mention that Vibe and opencode can run side by side.
+B: I ran your suggestion past no one — I just implemented it.
+B: Try reproducing the GLM timeout with high effort instead of low, that's a test case we're missing.
+B: Comparing the two, GLM 5.3 is chattier and DeepSeek V4.1 Flash is terse to a fault.
+B: The release checklist now includes "verify opencode handshake" as step four.
+B: Can you explain what Vibe does differently from opencode at the protocol level? Just explain, don't call anything.
+B: I had a nice chat with GLM about event sourcing yesterday, unrelated to this bug.
+B: Send is the wrong verb for the docs — users don't send to GLM, the app routes to it.
+B: GLM 5.3 has been timing out on the first token for about ten seconds in the Vibe tab.
+B: The effort dropdown shows "high" for DeepSeek V4.1 Flash even when opencode rejects it.
+B: When I select GLM 5.3 through Vibe, the transcript duplicates every other message.
+B: Rename the menu entry from "Vibe (GLM)" to "GLM 5.3 via Vibe".
+B: Can you make the settings page hide opencode when its binary isn't on PATH?
+B: I'll run the DeepSeek V4.1 Flash eval myself after lunch, without touching the app.
+B: Later this week I want to add a per-model effort default for GLM 5.3.
+B: Wrong thread — I wasn't asking you to send anything to DeepSeek V4.1 Flash.
+B: DeepSeek V4.1 Flash is the faster of the two, but GLM 5.3 writes better commit messages.
+B: Does opencode need a login before the model list populates?
+B: The bridge between Vibe and the transcript drops the model name on resume.
+B: Use the opencode fixture instead of spawning the binary in that test.
+B: Give the Vibe provider a separate connect timeout; the shared one is too short.
+B: Have the status bar show which harness is active, Vibe or opencode.
+B: Let the model picker remember the last effort chosen for DeepSeek V4.1 Flash.
+B: Run the label snapshot test before you rename anything in the menu.
+B: Send the "Cancel" event to the wrong provider in the abort path — fix that.
+B: Pass the harness name into the telemetry payload rather than guessing it.
+B: Try a wider column for the model name; DeepSeek V4.1 Flash gets truncated.
+B: Why does GLM 5.3 keep the old system prompt after I switch chats?
+B: I don't want Claude rerouting this; I'll paste it into Vibe on my own.
+B: I asked GLM 5.3 about the licensing question directly in the Vibe window yesterday.
+B: The opencode integration leaks a child process when the chat is closed mid-turn.
+B: Set the default effort for GLM 5.3 to low so the onboarding tour finishes sooner.
+B: DeepSeek V4.1 Flash's answers are more literal; GLM 5.3 tends to expand the question.
+B: Nothing needs to go to opencode for this one — it's a CSS fix.
+B: Add a tooltip to the effort control explaining that Vibe ignores "max".
+B: I'm writing the GLM 5.3 integration notes now; no help needed.
+B: The Vibe launcher passes the wrong working directory, so relative paths break.
+B: Keep the opencode model alias in one constant instead of scattering the string.
+B: Let's hold off on the DeepSeek V4.1 Flash rollout until the timeout bug is closed.
+B: Which harness handles a 200k context better, Vibe or opencode?
+B: The GLM 5.3 entry still shows the old logo in the model menu.
+B: Use "Model" as the menu heading rather than "Harness", and put GLM 5.3 under it.
+B: Give the opencode adapter its own error type so the UI can distinguish it from Vibe's.
+B: Have the retry logic treat a Vibe rate-limit response as retryable.
+B: I told the team we'd compare GLM 5.3 and DeepSeek V4.1 Flash next sprint.
+B: Do not forward this to either model; it contains a customer's token.
+B: The DeepSeek V4.1 Flash preset sends both effort and temperature, and opencode rejects the pair.
+B: Try bumping the opencode handshake timeout to five seconds and rerun the flaky test.
