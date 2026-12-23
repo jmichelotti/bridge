@@ -61,6 +61,9 @@ Claude Code 2.1.356 (SDK 0.2.193), codex-cli 0.179.0, opencode 1.19.5, vibe 3.1.
   | Web only: the local file | no tool. It tried a `file://` address, and opencode refused that | refused without a card |
   | Time, cost | 7 s, $0.004 | 21 s, $0.016 |
 
+- **Searching without opening pages is enough for research.** Asked to compare three PDF libraries by newest release, licence and form filling, with nothing but web search, both gave the same comparison and advice, with sources, releases of the same week, and what they were
+  not sure of. DeepSeek: 6 searches, 15 s, $0.006. GLM: 11 searches, 26 s, $0.039, and a card for each search.
+
 - **The limits can be checked before anything is sent.** opencode takes "deny everything, then allow these", and `opencode debug agent` then lists exactly the allowed tools as on, in 1.7 s and without a model.
   Vibe reports a session's real tools and its number of hooks in `runtime/read`.
 - **A mode by itself is not enough.** opencode's `plan` lets any shell command run without asking. A Claude Code session limited to three reading tools still
@@ -144,8 +147,8 @@ not have, returns the valid names and starts nothing. Bridge never picks a stand
 Bridge never starts a helper you did not ask for or allow. The rule is the same for questions, because a helper that only reads still sends what it reads to another company.
 Bridge decides it from what you sent, and does not rely on what the lead claims.
 
-1. **Your words.** A sentence of yours counts when it hands something to the model: a word like "ask", "use", "have", "let", "get", "tell" or "give" stands before the model's name, or before its harness's
-   ("ask Codex", "through Vibe"). Naming a model is not enough. The hand-over shows the sentence: *Allowed because you wrote: "…"*. Bridge asks instead when
+1. **Your words.** A sentence of yours counts when it hands something to the model: a word like "ask", "use", "have", "let", "get", "tell" or "give" stands shortly before the model's name. If only the harness is named, it must stand right before
+   that ("ask Codex") or before "through", "via" or "from" ("get a second opinion through Vibe"), because this project's own chats talk about harnesses all day. Naming one is not enough. The hand-over shows the sentence: *Allowed because you wrote: "…"*. Bridge asks instead when
    - that part of the sentence refuses ("not", "don't", "never", "without", "instead of", "stop"),
    - it is a question to the lead or an example ("should", "could", "for example"),
    - it says to wait for you ("after I approve", "ask me first"),
@@ -155,7 +158,7 @@ Bridge decides it from what you sent, and does not rely on what the lead claims.
 3. **Otherwise a card** in the lead's chat: which model, through what, the brief, what it may look in, and that this goes to that company. Allow or Deny, with a note.
 
 Both kinds of yes last for the rest of the chat, also after a resume, until `/clear` or until you take it back. The newest wins: "stop asking GLM" brings the card back, and so does **Ask me first** on the
-helper's card. When Bridge is not sure, it asks. The sentences below, and more from the operator's own notes, are its test:
+helper's card. When Bridge is not sure, it asks. The rule was tried on 42 made-up sentences and on all 395 sentences of the operator in `docs/notes/`: of those it took two as a request, and both were one. Some of its tests:
 
 | You wrote | |
 |---|---|
@@ -194,7 +197,7 @@ the hand-over shows. So nothing it finds can make it send your files anywhere.
 
 - **A closed list.** Everything not in the table is off: writing, commands, tool servers, subagents, skills, and tools a later version may add. Files outside the folder and `.env` files are refused.
 - **It searches, but opens no pages.** Both searches run at the provider and bring back text from the pages. Opening a page would happen on this PC, and it is not known that either harness stops a page from redirecting to an address
-  on this PC or the local network. Whether searching alone is good enough for research is checked before it is used every day.
+  on this PC or the local network.
 - **Checked twice.** Before the harness is started, Bridge looks for hooks and plugins that would run in it, in the folder and in the harness's own settings, and refuses if there are any. Before the brief is sent, it asks the harness which
   tools the open session really has. One too many, a hook, another model than asked for, or no clear answer: nothing is sent, and the call says why. The same goes for a resume.
 - **Fixed.** Mode, model and effort of a helper cannot be changed, also when you open its chat later.
