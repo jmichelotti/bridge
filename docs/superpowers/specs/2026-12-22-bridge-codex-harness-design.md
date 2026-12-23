@@ -1,8 +1,8 @@
 # Bridge: Codex as a harness (ON-036)
 
 Date: 2026-12-22. Status: **approved** by the operator in chat on 2026-12-22 (design outline, rule
-change, round tables and live checks; see ON-036), to be reviewed in a round table with
-gpt-6.3-astra (medium) before building. It follows the Stage 1 design's adapter boundary and the
+change, round tables and live checks; see ON-036), reviewed in the round table
+`round-table/2026-12-22-codex-harness-design/` (gpt-6.3-astra, medium) before building. It follows the Stage 1 design's adapter boundary and the
 opencode design (`2026-12-20-bridge-opencode-design.md`), and replaces "Codex is not a harness" in
 the Codex usage design (`2026-12-22-bridge-codex-usage-design.md`).
 
@@ -203,8 +203,9 @@ the open's error.
   working under a new turn id, as for Claude. This needs one change in `session.py`: a session waiting
   only on a message-answered card can also go back to working.
 - While a subagent is still running, the Bridge turn stays open after `turn/completed`, so its cards
-  always have a turn to belong to. It ends when the last one finishes, or on Interrupt, which stops the
-  subagents too.
+  always have a turn to belong to. It ends when the last one finishes.
+- Interrupt also stops every running subagent, by its own thread and turn id, because the parent may have
+  no turn left to interrupt. If one does not stop within 10 s, the session ends with an error card.
 - `interrupt` calls `turn/interrupt`. If Codex's turn id is not known yet, it waits up to 10 s for it.
 - Process exit during a turn gives an error card and a failed turn, as for opencode.
 
@@ -264,6 +265,7 @@ the open's error.
 - `append_system_prompt` → `developerInstructions` on `thread/start`. It adds to Codex's own prompt.
 - `tools` is an allowlist in Claude's names. Codex cannot switch off its shell or patch tool, so:
   - no `Bash` → refused: Codex reads and searches through its shell, so it cannot run without it;
+  - no `Read` → refused: Codex's image viewer cannot be switched off;
   - none of Edit, Write, MultiEdit, NotebookEdit → the session is pinned to `readOnly`, and Bridge
     declines every file change request itself. Choosing a mode that writes is refused. An operator
     can still allow a single command that writes, as with Claude's Bash. Requests for extra
@@ -276,6 +278,8 @@ the open's error.
   - image generation off, always, because Claude has no name for it;
   - `Read` (which covers viewing an image), `Grep`, `Glob`, `LS`, `TodoWrite` and `AskUserQuestion` need
     nothing; any other name is refused.
+- A `tools` value given at launch can only narrow a blueprint's list on Codex. An empty or wider one is
+  refused.
 - A refusal names the item and what to list instead. The blueprint editor shows a hint when Codex is
   the chosen harness.
 
@@ -326,7 +330,7 @@ Picking up sessions started in a terminal, steering a running turn, forking, voi
   message ever carries a `sandbox` other than `read-only`, `permissions`, `never`, full access or a
   standing permission, activity before the mode is confirmed, approvals, a withdrawal handled before its
   request, interrupt before and during a turn, a queued message sent as a turn ends, subagent requests
-  after the parent's turn completes, plan approval and its failure, exit mid-turn, and close ending the
+  after the parent's turn completes, interrupting one with a message queued and its card open, plan approval and its failure, exit mid-turn, and close ending the
   process tree.
 - **Isolation tests:** replies without `codex` equal today's.
 - **Usage tests:** a Codex turn in Bridge makes exactly one ledger row.
