@@ -993,6 +993,11 @@ body.sidebar-resizing {
   background: var(--harness-codex-soft);
 }
 
+.harness-pill.vibe {
+  color: var(--harness-vibe);
+  background: var(--harness-vibe-soft);
+}
+
 .harness-pill.fake {
   color: var(--accent);
   background: var(--accent-soft);

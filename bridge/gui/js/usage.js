@@ -30,11 +30,13 @@ const SUBTITLE =
 const CODEX_NOTE =
   " Codex rows cover every Codex session on this PC; their plan usage is a list-price estimate, not a bill.";
 
+const VIBE_NOTE = " Mistral Vibe's plan usage is a list-price estimate, not a bill.";
+
 // Only the harness table knows whose plan an amount belongs to.
 function formatPlanUsage(row, byHarness) {
   if (row.quota_dollars == null) return "—";
   const amount = formatDollars(row.quota_dollars);
-  if (byHarness && row.key === "codex") return `~${amount}`;
+  if (byHarness && (row.key === "codex" || row.key === "vibe")) return `~${amount}`;
   if (byHarness && row.key === "opencode") return `${amount} Go`;
   return amount;
 }
@@ -273,8 +275,8 @@ export function initUsage(usageEl, ctx) {
       totalCache += Number(r.cache_read) || 0;
       totalOutput += Number(r.output) || 0;
       totalThinking += Number(r.thinking) || 0;
-      // Codex is plan usage: its unpriced turns show on its own row, not as unknown spend.
-      if (r.key !== "codex") totalUnknown += Number(r.unknown_turns) || 0;
+      // Codex and Vibe are plan usage: their unpriced turns show on their own rows, not as unknown spend.
+      if (r.key !== "codex" && r.key !== "vibe") totalUnknown += Number(r.unknown_turns) || 0;
       if (r.dollars != null) {
         knownDollars += Number(r.dollars);
         hasAnyKnownDollars = true;
@@ -331,8 +333,8 @@ export function initUsage(usageEl, ctx) {
       ]);
       if (seq !== refreshSeq) return;
       renderKpis(byHarness.rows || []);
-      const hasCodex = (byHarness.rows || []).some((r) => r.key === "codex");
-      subtitle.textContent = hasCodex ? SUBTITLE + CODEX_NOTE : SUBTITLE;
+      const has = (key) => (byHarness.rows || []).some((r) => r.key === key);
+      subtitle.textContent = SUBTITLE + (has("codex") ? CODEX_NOTE : "") + (has("vibe") ? VIBE_NOTE : "");
       fillTable(tbodyHarness, byHarness.rows || [], true);
       fillTable(tbodyModel, byModel.rows || [], false);
       fillTable(tbodyFolder, byFolder.rows || [], false);

@@ -75,6 +75,8 @@
   --harness-agy-soft:    rgba(201, 210, 223, 0.14);
   --harness-codex:       #7FD1AE;
   --harness-codex-soft:  rgba(127, 209, 174, 0.14);
+  --harness-vibe:        #F08CB8;
+  --harness-vibe-soft:   rgba(240, 140, 184, 0.14);
 
   --card-perm:           #FF8A1F;
   --card-perm-soft:      rgba(255, 138, 31, 0.11);
@@ -206,6 +208,8 @@
   --harness-agy-soft:    rgba(121, 184, 255, 0.15);
   --harness-codex:       #5EEAD4;
   --harness-codex-soft:  rgba(94, 234, 212, 0.15);
+  --harness-vibe:        #FF8FC0;
+  --harness-vibe-soft:   rgba(255, 143, 192, 0.15);
 
   --card-perm:           #FFB347;
   --card-perm-soft:      rgba(255, 179, 71, 0.10);
@@ -331,6 +335,8 @@
   --harness-agy-soft:    rgba(24, 86, 196, 0.11);
   --harness-codex:       #0F766E;
   --harness-codex-soft:  rgba(15, 118, 110, 0.11);
+  --harness-vibe:        #B0307A;
+  --harness-vibe-soft:   rgba(176, 48, 122, 0.11);
 
   --card-perm:           #C85A00;
   --card-perm-soft:      rgba(200, 90, 0, 0.08);
@@ -456,6 +462,8 @@
   --harness-agy-soft:    rgba(31, 95, 120, 0.12);
   --harness-codex:       #3F6B2A;
   --harness-codex-soft:  rgba(63, 107, 42, 0.12);
+  --harness-vibe:        #A12E6B;
+  --harness-vibe-soft:   rgba(161, 46, 107, 0.12);
 
   --card-perm:           #B85600;
   --card-perm-soft:      rgba(184, 86, 0, 0.09);
@@ -581,6 +589,8 @@
   --harness-agy-soft:    rgba(94, 196, 255, 0.15);
   --harness-codex:       #B6F09C;
   --harness-codex-soft:  rgba(182, 240, 156, 0.15);
+  --harness-vibe:        #FF8AD1;
+  --harness-vibe-soft:   rgba(255, 138, 209, 0.15);
 
   --card-perm:           #FFB347;
   --card-perm-soft:      rgba(255, 179, 71, 0.12);
@@ -711,6 +721,8 @@
   --harness-agy-soft:    rgba(204, 121, 167, 0.22);
   --harness-codex:       #56B4E9;
   --harness-codex-soft:  rgba(86, 180, 233, 0.20);
+  --harness-vibe:        #00C08B;
+  --harness-vibe-soft:   rgba(0, 192, 139, 0.20);
 
   --card-perm:           #FFE04A;
   --card-perm-soft:      rgba(255, 224, 74, 0.16);

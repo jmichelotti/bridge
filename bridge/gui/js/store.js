@@ -1047,7 +1047,11 @@ export function normalizeModeForHarness(harness, mode) {
   const h = String(harness || "").trim().toLowerCase();
   const m = String(mode || "").trim();
   if (!m) return "";
-  // Codex's own modes elsewhere: the nearest one that is no looser.
+  if (h === "vibe") {
+    if (m === "plan") return "read-only"; // it has no plan mode
+    return m === "ask" || m === "read-only" ? m : "accept-edits";
+  }
+  // Codex's and Vibe's own modes elsewhere: the nearest one that is no looser.
   if (h !== "codex" && m === "read-only") return "plan";
   if ((h === "claude" || h === "agy") && (m === "ask" || m === "auto-review")) return "default";
   if (h === "claude") {
@@ -1103,13 +1107,13 @@ export function setTodaySpendLabel(label) {
 
 let limitsExpiryTimer = null;
 
-// Blank a Claude or Codex limit once it has reset (its new value is not known until the next reading),
+// Blank a plan limit once it has reset (its new value is not known until the next reading),
 // and wake up at the next reset so an idle window does not keep showing the old figure.
 function expireLimits() {
   clearTimeout(limitsExpiryTimer);
   const now = Date.now() / 1000;
   let next = Infinity;
-  for (const harness of ["claude", "codex"]) {
+  for (const harness of ["claude", "codex", "vibe"]) {
     const month = store.usageSummary.month_by_harness?.[harness];
     if (!month?.limits) continue;
     const windows = month.limits.windows.map((w) =>
@@ -1167,13 +1171,14 @@ export function setUsageSummary(summary) {
         turns: Number(rawOpencode.turns) || 0,
       };
     }
-    const rawCodex = summary.month_by_harness.codex;
-    if (rawCodex && typeof rawCodex === "object") {
-      monthByHarness.codex = {
-        quota_dollars: safeDollar(rawCodex.quota_dollars),
-        unknown_turns: Number(rawCodex.unknown_turns) || 0,
-        turns: Number(rawCodex.turns) || 0,
-        limits: Array.isArray(rawCodex.limits?.windows) ? rawCodex.limits : null,
+    for (const harness of ["codex", "vibe"]) {
+      const raw = summary.month_by_harness[harness];
+      if (!raw || typeof raw !== "object") continue;
+      monthByHarness[harness] = {
+        quota_dollars: safeDollar(raw.quota_dollars),
+        unknown_turns: Number(raw.unknown_turns) || 0,
+        turns: Number(raw.turns) || 0,
+        limits: Array.isArray(raw.limits?.windows) ? raw.limits : null,
       };
     }
   }

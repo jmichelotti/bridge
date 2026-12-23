@@ -7634,6 +7634,102 @@ same(card({ tool }).find("perm-reason"), null, "no reason");
         assert mode in editor
 
 
+def test_on037_vibe_gui():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    uris = {name: (GUI_DIR / "js" / f"{name}.js").as_uri() for name in ("store", "composer", "usage")}
+    script = """
+class El {
+  constructor(tag) {
+    this.nodeType = 1; this.tagName = tag.toUpperCase(); this.children = []; this.className = "";
+    this.dataset = {}; this.style = {}; this.hidden = false; this._text = "";
+    this.classList = { add() {}, remove() {}, toggle() {}, contains() { return false; } };
+  }
+  set textContent(v) { this._text = String(v ?? ""); this.children = []; }
+  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
+  appendChild(c) { this.children.push(c); return c; }
+  setAttribute() {}
+  addEventListener() {}
+  walk(fn) { fn(this); for (const c of this.children) c.walk(fn); }
+}
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+globalThis.document = { documentElement: { dataset: {} }, createElement: (tag) => new El(tag) };
+const { store, setUsageSummary, normalizeModeForHarness } = await import(STORE);
+const { formatStatuslineSegments } = await import(COMPOSER);
+const { initUsage } = await import(USAGE);
+const same = (got, want, what) => { if (got !== want) throw new Error(`${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); };
+
+const reset = Math.floor(Date.now() / 1000) + 9 * 86400;
+const limits = (used, resets_at = reset) => ({ source: "live", as_of: 1, windows: [{ label: "month", minutes: 43200, used_percent: used, resets_at }] });
+const all = (vibe) => {
+  const month_by_harness = { claude: { dollars: 1, unknown_turns: 0, turns: 1 }, codex: { quota_dollars: 2, unknown_turns: 0, turns: 1, limits: null } };
+  if (vibe) month_by_harness.vibe = vibe;
+  setUsageSummary({ today: {}, month: {}, month_by_harness });
+  return formatStatuslineSegments({ folder: "C:/x", harness: "claude", usageSummary: store.usageSummary });
+};
+const seg = (vibe) => all(vibe).find((s) => s.kind === "month-vibe");
+const known = { quota_dollars: 0.15, unknown_turns: 0, turns: 3 };
+let s = seg({ ...known, limits: limits(5) });
+same(s.text, "vibe: month 5% used · ~$0.15", "text");
+same(s.tone, "ok", "tone");
+// More than a week away, a weekday alone would name the wrong day.
+const when = new Date(reset * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+if (!s.title.includes(`month resets ${when}`)) throw new Error("title: " + s.title);
+if (!s.title.includes("all Vibe use on your account") || !s.title.includes("Bridge's own Vibe turns")) throw new Error("title: " + s.title);
+same(seg({ ...known, limits: limits(70) }).tone, "warn", "70 used");
+same(seg({ ...known, limits: limits(90) }).tone, "crit", "90 used");
+same(seg({ ...known, limits: limits(5, Date.now() / 1000 - 5) }).text, "vibe: month — · ~$0.15", "the month is over");
+same(seg({ ...known, limits: null }).text, "vibe: ~$0.15", "no reading");
+same(seg({ quota_dollars: null, unknown_turns: 2, turns: 2, limits: limits(5) }).text, "vibe: month 5% used · — +2?", "unknown is never zero");
+same(all({ ...known, limits: null }).findIndex((x) => x.kind === "month-vibe"), all(null).findIndex((x) => x.kind === "month-codex") + 1, "order");
+if (all(null).some((x) => /vibe|mistral/i.test(x.text + x.title))) throw new Error("vibe named where it is not installed");
+if ("vibe" in store.usageSummary.month_by_harness) throw new Error("store invented a vibe key");
+
+const session = (extra) => formatStatuslineSegments({ folder: "C:/x", harness: "vibe", isDraft: false, ...extra }).find((x) => x.kind === "session");
+same(session({ sessionQuotaDollars: 0.04 }).text, "session: ~$0.04 plan", "session");
+if (/OpenAI|Codex/.test(session({ sessionQuotaDollars: 0.04 }).title)) throw new Error("another harness's title");
+same(session({ sessionQuotaDollars: 0.04, sessionUnknownTurns: 1 }).text, "session: ~$0.04 plan +1?", "unknown turns");
+same(session({ sessionUnknownTurns: 2 }).text, "session: — +2?", "all unknown");
+same(session({}).text, "session: ~$0.00 plan", "nothing yet");
+
+const modes = { default: "accept-edits", auto: "accept-edits", acceptEdits: "accept-edits", "auto-review": "accept-edits", plan: "read-only", ask: "ask", "read-only": "read-only", "accept-edits": "accept-edits" };
+for (const [from, to] of Object.entries(modes)) same(normalizeModeForHarness("vibe", from), to, from);
+same(normalizeModeForHarness("claude", "accept-edits"), "acceptEdits", "and back");
+same(normalizeModeForHarness("codex", "accept-edits"), "default", "and to Codex");
+
+async function usage(rows) {
+  const el = new El("div");
+  await initUsage(el, { ws: { call: async () => ({ rows }) } }).refresh();
+  const out = { cells: [], subtitle: "", all: el.textContent };
+  el.walk((n) => { if (n.tagName === "TD") out.cells.push(n.textContent); if (n.className === "usage-subtitle") out.subtitle = n.textContent; });
+  return out;
+}
+const row = { key: "vibe", turns: 2, input: 5, cache_read: 0, output: 3, thinking: 0, dollars: null, quota_dollars: 1.02, unknown_turns: 1 };
+let u = await usage([row]);
+if (!u.cells.includes("~$1.02")) throw new Error("cell: " + u.cells);
+if (!/Vibe/.test(u.subtitle) || /Codex/.test(u.subtitle)) throw new Error("subtitle: " + u.subtitle);
+if (/turn unknown cost/.test(u.all)) throw new Error("an unpriced Vibe turn shown as unknown spend");
+u = await usage([{ ...row, key: "claude", dollars: 1, quota_dollars: null, unknown_turns: 0 }]);
+if (/Vibe/.test(u.subtitle)) throw new Error("subtitle names Vibe without rows");
+"""
+    for name, uri in uris.items():
+        script = script.replace(f"import({name.upper()})", f"import({json.dumps(uri)})")
+    proc = subprocess.run(
+        [node, "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=15
+    )
+    assert proc.returncode == 0, f"node vibe GUI check failed:\n{proc.stdout}\n{proc.stderr}"
+
+    for name in ("header.js", "sessions.js"):
+        text = (GUI_DIR / "js" / name).read_text(encoding="utf-8")
+        assert 'vibe: "Mistral Vibe"' in text, name
+        assert 'harness === "vibe"' in text, name
+    assert "Vibe searches through its shell" in (GUI_DIR / "js" / "blueprints.js").read_text(encoding="utf-8")
+    themes = (GUI_DIR / "themes.css").read_text(encoding="utf-8")
+    assert themes.count("--harness-vibe:") == themes.count("--harness-vibe-soft:") == 6
+    assert ".harness-pill.vibe" in (GUI_DIR / "style.css").read_text(encoding="utf-8")
+
+
 def test_on036_plain_windows_path_links_open_as_files():
     """Codex links files as [a.py:2](C:/r/a.py:2); they must be links, not raw text."""
     node = shutil.which("node")

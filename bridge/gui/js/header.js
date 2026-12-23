@@ -23,6 +23,7 @@ const HARNESS_LABELS = {
   agy: "Antigravity (agy)",
   opencode: "OpenCode",
   codex: "Codex",
+  vibe: "Mistral Vibe",
   fake: "Fake adapter",
 };
 
@@ -32,7 +33,7 @@ function needsDraftProbe(harness) {
   const info = store.harnesses[harness];
   if (!info) return false;
   if (info.options == null) return true;
-  if (harness === "agy" || harness === "claude" || harness === "opencode" || harness === "codex") {
+  if (harness === "agy" || harness === "claude" || harness === "opencode" || harness === "codex" || harness === "vibe") {
     const effort = Array.isArray(info.options)
       ? info.options.find((o) => o.name === "effort")
       : null;

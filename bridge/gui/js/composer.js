@@ -51,14 +51,16 @@ function readImageAsBase64(file) {
 }
 
 function formatClock(seconds) {
+  // A weekday says enough within a week; after that it would name the wrong one.
+  const near = Math.abs(seconds * 1000 - Date.now()) < 7 * 86400 * 1000;
   return new Date(seconds * 1000).toLocaleString([], {
-    weekday: "short",
+    ...(near ? { weekday: "short" } : { month: "short", day: "numeric" }),
     hour: "numeric",
     minute: "2-digit",
   });
 }
 
-// Plan limits (Claude, Codex): percent used of each window, reset times for the tooltip, and a tone.
+// Plan limits (Claude, Codex, Vibe): percent used of each window, reset times for the tooltip, and a tone.
 function describeLimits(limits) {
   const windows = limits?.windows || [];
   const parts = windows.map((w) =>
@@ -99,20 +101,28 @@ function strongerTone(a, b) {
   return TONES.indexOf(a) >= TONES.indexOf(b) ? a : b;
 }
 
-// Codex: what is used of each limit window, then this month's list-price estimate.
-function codexSegment(codex) {
-  const { parts, notes, tone } = describeLimits(codex.limits);
-  const unknown = codex.unknown_turns;
+const PLAN_MONTH_NOTES = {
+  codex: "Dollars: Codex use on this PC this month at OpenAI's list prices; not billed per turn on a ChatGPT plan",
+  vibe: "Percent: all Vibe use on your account. Dollars: Bridge's own Vibe turns this month at Mistral's list prices, counted against your plan",
+};
+const PLAN_SESSION_NOTES = {
+  codex:
+    "This session at OpenAI's list prices, subagents included, counted against your Codex limits; not billed per turn",
+  vibe: "This session at Mistral's list prices, subagents included, counted against your plan's monthly allowance",
+};
+
+// Codex and Vibe: what is used of each limit window, then this month's list-price estimate.
+function planSegment(harness, month) {
+  const { parts, notes, tone } = describeLimits(month.limits);
+  const unknown = month.unknown_turns;
   const cost =
-    codex.quota_dollars == null && codex.turns > 0 ? "—" : `~${formatDollars(codex.quota_dollars ?? 0)}`;
+    month.quota_dollars == null && month.turns > 0 ? "—" : `~${formatDollars(month.quota_dollars ?? 0)}`;
   parts.push(`${cost}${unknown > 0 ? ` +${unknown}?` : ""}`);
-  notes.push(
-    "Dollars: Codex use on this PC this month at OpenAI's list prices; not billed per turn on a ChatGPT plan"
-  );
+  notes.push(PLAN_MONTH_NOTES[harness]);
   if (unknown > 0) notes.push(`${unknown} unknown-cost turn${unknown === 1 ? "" : "s"} excluded`);
   return {
-    kind: "month-codex",
-    text: `codex: ${parts.join(" · ")}`,
+    kind: `month-${harness}`,
+    text: `${harness}: ${parts.join(" · ")}`,
     title: notes.join(" · "),
     tone: unknown > 0 ? strongerTone(tone, "warn") : tone,
   };
@@ -200,15 +210,14 @@ export function formatStatuslineSegments({
           "OpenCode Go usage this session at opencode's list prices, counted against your Go limits; not billed per turn",
         tone: sUnk > 0 ? "warn" : "",
       });
-    } else if (harness === "codex" && (sessionQuotaDollars != null || sUnk === 0)) {
+    } else if (harness in PLAN_SESSION_NOTES && (sessionQuotaDollars != null || sUnk === 0)) {
       segs.push({
         kind: "session",
-        // A turn has run but its cost has not come in from Codex's log: unknown, not zero.
+        // A turn has run but its cost has not come in: unknown, not zero.
         text: `session: ${
           sessionQuotaDollars == null && context ? "—" : `~${formatDollars(sessionQuotaDollars ?? 0)}`
         } plan${sUnkSuffix}`,
-        title:
-          "This session at OpenAI's list prices, subagents included, counted against your Codex limits; not billed per turn",
+        title: PLAN_SESSION_NOTES[harness],
         tone: sUnk > 0 ? "warn" : "",
       });
     } else if (sessionDollars != null) {
@@ -345,9 +354,9 @@ export function formatStatuslineSegments({
       });
     }
 
-    const codex = byHarness.codex;
-    if (codex && typeof codex === "object") {
-      segs.push(codexSegment(codex));
+    for (const name of Object.keys(PLAN_MONTH_NOTES)) {
+      const onPlan = byHarness[name];
+      if (onPlan && typeof onPlan === "object") segs.push(planSegment(name, onPlan));
     }
   } else {
     const month = usageSummary?.month || { dollars: null, unknown_turns: 0, turns: 0 };

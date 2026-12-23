@@ -122,7 +122,7 @@ process is created; an exception from it ends the process and fails `start()`.
 
 - Label `vibe: "Mistral Vibe"`; the effort-probe check covers it; `normalizeModeForHarness`; `vibe: month 5% used · ~$0.15`; `session: ~$0.04 plan`; usage table; blueprint hint; a colour per theme.
 
-- [ ] Failing tests, implement, pass, `-m e2e`, commit.
+- [x] Failing tests, implement, pass, `-m e2e`, commit.
 
 ### Task 7: Live acceptance through the real window
 

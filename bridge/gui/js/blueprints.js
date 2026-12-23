@@ -1675,6 +1675,8 @@ export function initBlueprints(viewEl, actions) {
           "opencode removes tools by group. List all of Edit, Write, MultiEdit and NotebookEdit or none, and whole MCP servers as mcp__<server>. Read also allows MCP resource reads.",
         codex:
           "Codex needs Read and Bash. List all of Edit, Write, MultiEdit and NotebookEdit, or none to keep the session read-only. List WebSearch and WebFetch together, and whole MCP servers as mcp__<server>. Skill allows your own skills; plugins and apps stay off.",
+        vibe:
+          "Vibe searches through its shell, so Grep, Glob and LS need Bash. List WebSearch and WebFetch together. An MCP server is mcp__<server>, one of its tools mcp__<server>__<tool>. A tool that is not listed is refused when Vibe tries it.",
       };
       function syncToolsHint() {
         toolsHint.textContent = TOOLS_HINTS[draft.harness] || "";
@@ -1765,20 +1767,23 @@ export function initBlueprints(viewEl, actions) {
           const sel = document.createElement("select");
           sel.id = id;
           sel.disabled = isRepo;
-          const codexModes = [
-            ["ask", "Ask first"],
-            ["read-only", "Read-only"],
-            ["auto-review", "Auto-review"],
-          ];
+          const ownModes = [
+            ["ask", "Ask first", ["codex", "vibe"]],
+            ["read-only", "Read-only", ["codex", "vibe"]],
+            ["auto-review", "Auto-review", ["codex"]],
+          ].flatMap(([v, lbl, owners]) => {
+            const here = owners.filter((h) => store.harnesses?.[h]);
+            if (here.length === 0 && draft.mode !== v) return [];
+            const names = (here.length ? here : ["codex"]).map((h) => (h === "vibe" ? "Vibe" : "Codex"));
+            return [[v, `${lbl} (${names.join(", ")})`]];
+          });
           for (const [v, lbl] of [
             ["", "Any"],
             ["default", "Default"],
             ["acceptEdits", "Accept edits"],
             ["auto", "Auto"],
             ["plan", "Plan"],
-            ...codexModes.map(([v, lbl]) => [v, `${lbl} (Codex)`]).filter(
-              ([v]) => store.harnesses?.codex || draft.mode === v
-            ),
+            ...ownModes,
           ]) {
             addSelectOpt(sel, v, lbl, draft.mode === v);
           }
