@@ -60,6 +60,11 @@
       <section id="agents-shelf" class="agents-shelf" aria-label="Agents shelf"></section>
 
       <div class="sidebar-footer">
+        <button id="btn-nav-deck" class="nav-btn" type="button" title="Everybody at work, folder by folder">
+          <span>Deck</span>
+          <span class="nav-btn-meta" id="sidebar-deck-meta">0</span>
+        </button>
+
         <button id="btn-nav-backlog" class="nav-btn" type="button" title="Per-project backlog &amp; tasklist (Ctrl+Shift+B)">
           <span>Backlog</span>
           <span class="nav-btn-meta" id="sidebar-backlog-meta">0</span>
@@ -113,6 +118,7 @@
     <!-- Right Main Area: Workspace Panes OR Backlog View OR Blueprints Library OR Usage View -->
     <main id="main-area">
       <div id="workspace-view" aria-label="Session panes"></div>
+      <section id="deck-view" hidden aria-label="Deck"></section>
       <section id="backlog-view" hidden aria-label="Project Backlog"></section>
       <section id="blueprints-view" hidden aria-label="Agent Blueprints"></section>
       <section id="usage-view" hidden aria-label="Usage"></section>

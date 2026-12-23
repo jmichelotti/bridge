@@ -43,6 +43,7 @@ import { mountChat } from "./chat.js";
 import { mountComposer, mountDraftComposer } from "./composer.js";
 import { mountHeader, mountDraftHeader } from "./header.js";
 import { initUsage } from "./usage.js";
+import { initDeck } from "./deck.js";
 import { initSettings } from "./settings.js";
 import { initBacklog } from "./backlog.js";
 import { initBlueprints } from "./blueprints.js";
@@ -74,6 +75,9 @@ export async function boot() {
   const connBanner = document.getElementById("conn-banner");
   const workspaceView = document.getElementById("workspace-view");
   const backlogView = document.getElementById("backlog-view");
+  const deckView = document.getElementById("deck-view");
+  const btnNavDeck = document.getElementById("btn-nav-deck");
+  const sidebarDeckMeta = document.getElementById("sidebar-deck-meta");
   const blueprintsView = document.getElementById("blueprints-view");
   const usageView = document.getElementById("usage-view");
   const btnNavBacklog = document.getElementById("btn-nav-backlog");
@@ -165,6 +169,7 @@ export async function boot() {
   let blueprintsCtrl = null;
   let handoffCtrl = null;
   let usageCtrl = null;
+  let deckCtrl = null;
   let settingsCtrl = null;
   let streamedUpdate = false; // true while a streamed record is being applied
   let lastSyncedBpFolderKey = null;
@@ -207,6 +212,12 @@ export async function boot() {
     if (backlogView) backlogView.hidden = store.view !== "backlog";
     if (blueprintsView) blueprintsView.hidden = store.view !== "blueprints";
     usageView.hidden = store.view !== "usage";
+    deckView.hidden = store.view !== "deck";
+    btnNavDeck.classList.toggle("active", store.view === "deck");
+    let atWork = 0;
+    for (const s of store.sessions.values()) if (["working", "waiting", "starting"].includes(s.state)) atWork += 1;
+    sidebarDeckMeta.textContent = atWork === 0 ? "" : `${atWork} at work`;
+    if (deckCtrl) store.view === "deck" ? deckCtrl.show() : deckCtrl.hide();
     if (btnNavBacklog) btnNavBacklog.classList.toggle("active", store.view === "backlog");
     if (btnNavBlueprints) btnNavBlueprints.classList.toggle("active", store.view === "blueprints");
     btnNavUsage.classList.toggle("active", store.view === "usage");
@@ -944,6 +955,9 @@ export async function boot() {
     },
     () => {
       scheduleUsageSummaryRefresh();
+    },
+    (msg) => {
+      if (deckCtrl) deckCtrl.frame(msg);
     }
   );
 
@@ -955,6 +969,7 @@ export async function boot() {
       }
       scheduleUsageSummaryRefresh();
       scheduleBacklogRefresh();
+      if (deckCtrl) deckCtrl.again();
     }
   });
 
@@ -973,7 +988,17 @@ export async function boot() {
   }
   handoffCtrl = initHandoff(actions);
   usageCtrl = initUsage(usageView, actions);
+  deckCtrl = initDeck(deckView, actions);
   settingsCtrl = initSettings(actions);
+
+  btnNavDeck.addEventListener("click", () => {
+    if (store.view === "deck") {
+      actions.showWorkspace();
+    } else {
+      flushBacklogIfActive();
+      setView("deck");
+    }
+  });
 
   // Backlog view toggle
   if (btnNavBacklog) {
@@ -1073,7 +1098,7 @@ export async function boot() {
 
   // Expose minimal debug/extension hook for Tasks 12 & 13 and the test driver;
   // `boot` is added once the initial load settles.
-  window.__bridge = { actions, store, panesCtrl, backlogCtrl, blueprintsCtrl, handoffCtrl, setUsageController(c) { usageCtrl = c; } };
+  window.__bridge = { actions, store, deckCtrl, panesCtrl, backlogCtrl, blueprintsCtrl, handoffCtrl, setUsageController(c) { usageCtrl = c; } };
 
   // Initial state load
   try {

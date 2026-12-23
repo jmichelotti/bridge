@@ -109,9 +109,9 @@
 - Each seat is a `button.deck-seat[data-agent]` with title, model, state word and what it is doing; a click opens the chat (a helper's own chat, a subagent's or reviewer's lead). Its label for screen readers has all of it.
 - Sidebar: a button "Deck" above "Backlog" with the number of agents at work.
 
-- [ ] **Step 1:** Node test `test_deck_layout`: 1 chat; 3 folders with the example of the design; 9 folders and 20 agents (nobody missing: seats + strip + counted subagents = all, no two seats overlap, all inside the picture); a lead in another folder; 0 agents.
-- [ ] **Step 2:** e2e `tests/e2e/test_deck.py`: `test_deck_shows_a_working_chat_and_its_helper`; `test_deck_needs_you_and_the_count_jumps_there`; `test_deck_click_opens_the_chat`; `test_deck_text_is_text`; `test_deck_after_a_reload_and_a_gap` (drop a frame on purpose); `test_deck_done_stays_bright_while_only_the_deck_is_looked_at`.
-- [ ] **Step 3:** they fail. **Step 4:** implement without any canvas drawing. **Step 5:** pass, with `-m e2e` as a whole; commit "Add the Deck, in words (ON-039)".
+- [x] **Step 1:** Node test `test_deck_layout`: 1 chat; 3 folders with the example of the design; 9 folders and 20 agents (nobody missing: seats + strip + counted subagents = all, no two seats overlap, all inside the picture); a lead in another folder; 0 agents.
+- [x] **Step 2:** e2e `tests/e2e/test_deck.py`: `test_deck_shows_a_working_chat_and_its_helper`; `test_deck_needs_you_and_the_count_jumps_there`; `test_deck_click_opens_the_chat`; `test_deck_text_is_text`; `test_deck_after_a_reload_and_a_gap` (drop a frame on purpose); `test_deck_done_stays_bright_while_only_the_deck_is_looked_at`.
+- [x] **Step 3:** they fail. **Step 4:** implement without any canvas drawing. **Step 5:** pass, with `-m e2e` as a whole; commit "Add the Deck, in words (ON-039)".
 
 ### Task 5: The picture
 

@@ -1106,7 +1106,7 @@ export function setTheme(name) {
 
 export function setView(view) {
   const next =
-    view === "usage" || view === "blueprints" || view === "backlog" ? view : "workspace";
+    view === "usage" || view === "blueprints" || view === "backlog" || view === "deck" ? view : "workspace";
   if (store.view === next) return;
   store.view = next;
   notify();

@@ -7425,3 +7425,205 @@ details.thinking-block summary:hover {
   flex-shrink: 1;
   min-width: 0;
 }
+
+/* ---- The Deck (ON-039): a dark ship in every theme, so it has colours of its own ---- */
+#deck-view {
+  --deck-text: #eceff4;
+  --deck-soft: #c5ccd6;
+  --deck-muted: #98a1ae;
+  --deck-line: rgba(214, 220, 230, 0.14);
+  --deck-needs: #ff8a1f;
+  --deck-done: #4ade80;
+  --deck-work: #8fd8ff;
+  --deck-wait: #b9c4ff;
+  --deck-failed: #ff7b72;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  container-type: inline-size;
+  background: #05070a;
+  color: var(--deck-text);
+  border: var(--border-w) solid var(--hairline);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+}
+
+#deck-view[hidden],
+#deck-view [hidden] { display: none; }
+
+#deck-view button { font: inherit; color: inherit; cursor: pointer; }
+
+#deck-view button:focus-visible { outline: 2px solid var(--deck-work); outline-offset: 1px; }
+
+.by-claude { --by: #e5905c; }
+.by-codex { --by: #7fd1ae; }
+.by-opencode { --by: #7da7ff; }
+.by-vibe { --by: #f08cb8; }
+.by-agy { --by: #c9d2df; }
+.by-you { --by: #ffb04d; }
+.by-other { --by: #dde3ea; }
+
+.deck-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--deck-line);
+  background: #090b0e;
+}
+
+.deck-title { margin: 0; font-size: 14px; font-weight: 600; }
+
+.deck-counts { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.deck-count {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--deck-soft);
+}
+
+.deck-count:hover:not(:disabled) { background: rgba(214, 220, 230, 0.09); }
+.deck-count:disabled { cursor: default; }
+.deck-count strong { color: var(--deck-text); font-weight: 600; }
+.deck-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--dot, #cfd7e2); }
+.deck-count[data-count="working"] { --dot: var(--deck-work); }
+.deck-count[data-count="waiting"] { --dot: var(--deck-wait); }
+.deck-count[data-count="done"] { --dot: var(--deck-done); }
+.deck-count[data-count="failed"] { --dot: var(--deck-failed); }
+.deck-count[data-count="needs_you"],
+.deck-count[data-count="needs_you"]:hover:not(:disabled) { background: var(--deck-needs); color: #140800; font-weight: 600; }
+.deck-count[data-count="needs_you"] strong { color: inherit; }
+.deck-count[data-count="needs_you"] .deck-dot { display: none; }
+
+.deck-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 286px;
+}
+
+.deck-stage { position: relative; overflow: hidden; min-width: 0; min-height: 0; }
+
+.deck-areas { pointer-events: none; }
+
+.deck-area {
+  position: absolute;
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.deck-area-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+.deck-area small { font-size: 12px; color: var(--deck-muted); flex-shrink: 0; }
+.deck-stage[data-compact="true"] .deck-area-name { font-size: 13px; }
+
+.deck-seat {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+}
+
+.deck-plate {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px 9px 4px;
+  border: 1px solid rgba(214, 220, 230, 0.2);
+  border-radius: 5px;
+  background: rgba(8, 10, 13, 0.84);
+  line-height: 1.35;
+  text-align: center;
+}
+
+.deck-seat:hover .deck-plate,
+.deck-chip:hover { border-color: rgba(214, 220, 230, 0.55); background: rgba(24, 29, 36, 0.94); }
+
+.deck-plate-top { display: flex; align-items: baseline; justify-content: center; gap: 7px; min-width: 0; }
+
+.deck-name { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.deck-seat:not([data-kind="chat"]) .deck-name,
+.deck-chip:not([data-kind="chat"]) .deck-name { color: var(--by); }
+
+.deck-word { flex-shrink: 0; font-size: 11.5px; font-weight: 600; color: var(--deck-muted); white-space: nowrap; }
+[data-state="working"] .deck-word { color: var(--deck-work); }
+[data-state="waiting"] .deck-word { color: var(--deck-wait); }
+[data-state="failed"] .deck-word { color: var(--deck-failed); }
+[data-state="done"] .deck-word { color: var(--deck-done); }
+[data-state="needs_you"] .deck-word,
+[data-state="done"][data-fresh="true"] .deck-word { padding: 0 6px; border-radius: 3px; background: var(--deck-done); color: #07130c; }
+[data-state="needs_you"] .deck-word { background: var(--deck-needs); color: #140800; }
+[data-state="needs_you"] .deck-plate { border-color: var(--deck-needs); }
+[data-state="done"][data-fresh="true"] .deck-plate { border-color: rgba(74, 222, 128, 0.55); }
+[data-state="failed"] .deck-plate { border-color: rgba(255, 123, 114, 0.6); }
+
+.deck-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--deck-soft); }
+[data-state="needs_you"] .deck-doing { color: #ffb04d; }
+.deck-model { color: var(--by); font-weight: 600; }
+.deck-model:not(:empty)::after,
+.deck-crew:not(:empty)::after { content: " · "; color: var(--deck-muted); font-weight: 400; }
+.deck-crew { color: var(--deck-muted); }
+
+/* Many agents: one line each. Who needs you, and the one under the mouse, keep the whole plate, over the picture. */
+.deck-stage[data-compact="true"] .deck-line { display: none; }
+.deck-stage[data-compact="true"] .deck-plate { padding: 1px 7px 2px; }
+.deck-stage[data-compact="true"] .deck-seat[data-state="needs_you"] .deck-line,
+.deck-stage[data-compact="true"] .deck-seat:hover .deck-line,
+.deck-stage[data-compact="true"] .deck-seat:focus-visible .deck-line { display: block; }
+.deck-stage[data-compact="true"] .deck-seat:hover { z-index: 2; }
+
+.deck-strip {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  overflow-x: auto;
+  background: rgba(9, 11, 14, 0.92);
+  border-top: 1px solid var(--deck-line);
+}
+
+.deck-chip { flex: 0 0 auto; max-width: 230px; padding: 0; border: 1px solid rgba(214, 220, 230, 0.2); border-radius: 5px; background: rgba(8, 10, 13, 0.84); }
+.deck-chip .deck-plate { border: 0; background: none; padding: 2px 8px; }
+.deck-chip .deck-line { display: none; }
+.deck-chip[data-state="needs_you"] { border-color: var(--deck-needs); }
+
+.deck-empty { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 20px; text-align: center; color: var(--deck-muted); pointer-events: none; }
+
+.deck-side { min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--deck-line); background: #0b0d11; }
+.deck-side h2 { margin: 0; padding: 13px 16px 7px; font-size: 12.5px; font-weight: 600; color: var(--deck-muted); }
+.deck-messages { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 12px; }
+.deck-messages[data-empty="true"]::before { content: "Nothing yet. Hand-overs, reports and questions to you show up here."; display: block; padding: 4px 8px; color: var(--deck-muted); font-size: 12.5px; }
+
+.deck-msg { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 8px; border: 0; border-bottom: 1px solid var(--deck-line); border-radius: 0; background: transparent; text-align: left; font-size: 12.5px; }
+.deck-msg:hover { background: rgba(214, 220, 230, 0.06); }
+.deck-msg-who { display: flex; flex-wrap: wrap; gap: 0 6px; font-weight: 600; }
+.deck-msg-who > span { color: var(--by); overflow-wrap: anywhere; }
+.deck-msg-who em { font-style: normal; font-weight: 400; color: var(--deck-muted); }
+.deck-msg-text { color: var(--deck-soft); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.deck-msg-foot { font-size: 11.5px; color: var(--deck-muted); }
+.deck-msg[data-kind="ask"] .deck-msg-foot { color: var(--deck-needs); }
+
+@container (max-width: 900px) {
+  .deck-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 150px; }
+  .deck-side { border-left: 0; border-top: 1px solid var(--deck-line); }
+}

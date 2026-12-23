@@ -24,7 +24,8 @@ export function connect(
   onActivity,
   onBacklogChanged,
   onHarnessOptions,
-  onUsageChanged
+  onUsageChanged,
+  onDeck
 ) {
   const token = getToken();
   const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -179,6 +180,15 @@ export function connect(
       if (msg.type === "harness_options" && msg.harness && Array.isArray(msg.options)) {
         if (typeof onHarnessOptions === "function") {
           onHarnessOptions(msg.harness, msg.options);
+        }
+        return;
+      }
+
+      if (msg.type === "deck") {
+        try {
+          if (onDeck) onDeck(msg);
+        } catch (err) {
+          console.error("Error handling a change on the deck", err);
         }
         return;
       }
