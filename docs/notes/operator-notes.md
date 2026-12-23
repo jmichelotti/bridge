@@ -62,7 +62,9 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-031](#on-031--hide-agy-in-the-statusline-when-agy-is-not-installed) | 2026-12-22 | `done` | Hide agy in the statusline when agy is not installed |
 | [ON-032](#on-032--track-round-table-claude--codex-usage-and-add-codex-to-the-statusline) | 2026-12-22 | `done` | Track round table (Claude + Codex) usage, and add Codex to the statusline |
 | [ON-033](#on-033--label-the-weekly-codex-limit-7d-instead-of-wk) | 2026-12-22 | `done` | Label the weekly Codex limit `7d` instead of `wk` |
+| [ON-034](#on-034--show-claudes-5h-and-7d-usage-limits-in-the-statusline) | 2026-12-22 | `done` | Show Claude's 5h and 7d usage limits in the statusline |
 | [ON-035](#on-035--bridge-uses-too-much-cpu-and-ram) | 2026-12-22 | `done` | Bridge uses too much CPU and RAM |
+| [ON-036](#on-036--add-codex-to-bridge-as-a-harness) | 2026-12-22 | `in-progress` | Add Codex to Bridge as a harness, at parity with Claude Code and opencode |
 
 ---
 
@@ -721,3 +723,23 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Covered by `test_long_chat_skips_offscreen_layout_and_keeps_scroll` and `test_streaming_redraws_are_paced` (e2e), `test_always_visible_panels_have_no_backdrop_blur` and `test_render_scheduler_paces_streamed_updates_only`, each seen failing first. Suite: 619 passed with the two known hangs deselected; `-m e2e` 12 passed.
   - For test authors: `innerText` (so the testkit's `text()` too) leaves out records whose layout is skipped. Selecting, copying and finding text still include them.
   - Not changed: splitting a pane re-wraps a chat and leaves it above its bottom, in the old page too.
+
+### ON-036 — Add Codex to Bridge as a harness
+- **Captured:** 2026-12-22
+- **Status:** `in-progress`
+- **Operator (verbatim):**
+  > # Add Codex to Bridge
+  >
+  > Need to have full codex parity with claude code and opencode where I can select the codex harness and select the model and use it in any folder that I need
+  >
+  > I'm hoping you can work on this overnight, possibly even in round tables with gpt 6.3 astra medium, to have as much done as possible by the time I wake up tomorrow
+  >
+  > You can do any investigation to start and I can pre-approve anything that will unblock you from continuing to work overnight on this
+- **Operator (verbatim, 2026-12-22 follow-up; answers to the four numbered approvals quoted under Agent notes):**
+  > 1. yes, write the design, have gpt 6.3 astra (medium) review it as you said above, and build it overnight without stopping for me to review but make sure to continuously test and fix as you are building
+  > 2. Yes, we are adding codex to be at parity with claude code and opencode in Bridge
+  > 3. Yes, approved
+  > 4. Yes, approved you can run codex tests as much as needed to get it working by the time I wake up tomorrow morning
+- **Agent notes:**
+  - The four approvals asked for: (1) build the design without stopping for the operator to review the design, plan or milestones; (2) replace the `AGENTS.md` rule "Codex is not a harness" with "Bridge may run Codex sessions through `codex app-server` only, never edits Codex's config, login or rules files, and never offers full access. Small live checks in a scratch folder need no yes. Unit tests never run Codex."; (3) two round tables with GPT-6.3-Astra medium, moving through the turns without a nudge and committing the threads locally; (4) small live Codex turns in scratch folders.
+  - Also told to the operator before approval: nothing is merged or pushed; where the agent and GPT still disagree, or a test contradicts the design, take the safer option or leave that part out and list it; stop using Codex at 35% of the weekly limit.
