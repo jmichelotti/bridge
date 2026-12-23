@@ -46,6 +46,7 @@ cards = iter(range(1, 1000))
 answers = {}
 answered = threading.Condition()
 lock = threading.Lock()
+store_lock = threading.Lock()  # a turn's thread and the message loop both save
 
 ALLOWED = {
     "initialize": {"clientInfo", "capabilities"}, "initialized": set(), "config/read": {"sessionId", "cwd"}, "workspace/trust/status": {"cwd"},
@@ -63,11 +64,14 @@ def send(obj):
 def rec(obj):
     with lock, open(LOG, "a", encoding="utf-8") as fh: fh.write(json.dumps({"pid": os.getpid(), **obj}) + "\n")
 def store(**changes):
-    try: data = json.load(open(STORE, encoding="utf-8"))
-    except OSError: data = {}
-    if changes:
-        data.update(changes); json.dump(data, open(STORE, "w", encoding="utf-8"))
-    return data
+    with store_lock:
+        try:
+            with open(STORE, encoding="utf-8") as fh: data = json.load(fh)
+        except OSError: data = {}
+        if changes:
+            data.update(changes)
+            with open(STORE, "w", encoding="utf-8") as fh: json.dump(data, fh)
+        return data
 def note(method, **params): send({"jsonrpc": "2.0", "method": method, "params": {"sessionId": SID, **params}})
 def reply(msg, result): send({"jsonrpc": "2.0", "id": msg["id"], "result": result})
 def error(msg, code, text): send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": code, "message": text, "data": None}})
@@ -1093,6 +1097,7 @@ def PLAY(text, tid):
     folder = os.path.dirname(text)
     if text.endswith("first"): run_command(text); done("interrupted"); return  # Vibe's own doing, not the operator's
     run_command(os.path.join(folder, "server"))
+    time.sleep(0.1)  # the clock the command's start is read from moves in steps of 16 ms
     entry("sh", "effect", state={"status": "running"}, detail={"toolName": "file_system.bash", "kind": "shell", "input": {"command": "x"}})
     run_command(text)
 """
