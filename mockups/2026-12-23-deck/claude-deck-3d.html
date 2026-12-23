@@ -162,7 +162,7 @@ for (const a of S.agents) {
   u.plate = makePlate(a, true); main.append(u.plate.el); crew[a.id] = u;
 }
 // You: a lit platform on the walkway, and a figure with its back to the camera
-const you = person(0xe8ecf2); you.g.position.copy(YOU); scene.add(you.g); you.arms.forEach((a, i) => a.rotation.set(0.5, 0, (i ? -1 : 1) * 0.28));
+const you = person(0xe8ecf2); you.g.position.copy(YOU); scene.add(you.g); you.arms.forEach((a, i) => a.rotation.set(-0.5, 0, (i ? -1 : 1) * 0.28));
 const ringMat = new THREE.MeshBasicMaterial({ color: ICE }), ring = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.05, 8, 48), ringMat); ring.rotation.x = Math.PI / 2; ring.position.copy(YOU).setY(0.05); scene.add(ring);
 const youPool = glow(ICE, 6, 0.32); youPool.position.copy(YOU).setY(0.03); scene.add(youPool); const youShade = shade(2.2, 0.7); youShade.position.copy(YOU).setY(0.04); scene.add(youShade);
 
@@ -219,7 +219,7 @@ function draw(dt, time) {
     tint.set(col); u.lamp.color.copy(tint); u.scrMat.color.copy(tint).multiplyScalar(busy ? 1 : need ? 0.75 + pulse * 0.4 : 0.8); u.pool.material.color.copy(tint); u.pool.material.opacity = busy ? 0.42 : need ? 0.5 + pulse * 0.35 : 0.42; u.light?.color.copy(tint);
     if (busy) u.screen.offset.y = (time * 0.05 + u.seed) % 1;
     const want = busy ? 0 : sx * Math.PI * 0.5; u.turn += (want - u.turn) * Math.min(1, dt * 3 || 1); u.man.g.rotation.y = u.turn;
-    const k = Math.sin(time * 5 + u.seed) * 0.07; u.man.arms.forEach((m, i) => { const s = i ? 1 : -1; if (busy) m.rotation.set(-1.22 + k * s, 0, -s * 0.16); else if (need && i === 1) m.rotation.set(0, 0, 2.55 + Math.sin(time * 2.6) * 0.22); else m.rotation.set(0.42, 0, s * -0.3); });
+    const k = Math.sin(time * 5 + u.seed) * 0.07; u.man.arms.forEach((m, i) => { const s = i ? 1 : -1; if (busy) m.rotation.set(1.2 + k * s, 0, -s * 0.14); else if (need && i === 1) m.rotation.set(0, 0, 2.55 + Math.sin(time * 2.6) * 0.22); else m.rotation.set(-0.42, 0, s * -0.3); });
     u.man.g.position.y = busy ? Math.sin(time * 1.4 + u.seed) * 0.015 : 0; u.beacon.visible = need; u.beam.rotation.y = time * 2.1;
     u.plate.set(a); put(u.plate.el, tmp.copy(at[a.id].p).add(V(0, 0, 1.75)), "-50%", "0");
   }
