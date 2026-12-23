@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 import uuid
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo
+import aiohttp
+
+from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo, ToolServer
 from bridge.events import Event
 
 _DEFAULT_COMMANDS: list[dict[str, str]] = [
@@ -64,7 +67,9 @@ class FakeAdapterSession:
         resume_id: str | None,
         emit: Emit,
         script: dict[str, list[Event | Callable[..., Any]]] | None,
+        tool_server: ToolServer | None = None,
     ) -> None:
+        self._tool_server = tool_server
         self.folder = folder
         self.harness_session_id = resume_id or f"fake-{uuid.uuid4().hex[:8]}"
         self.opened_options: dict[str, str] = dict(options)
@@ -207,7 +212,9 @@ class FakeAdapterSession:
             await self._run_script(self._script[text], turn_id)
             return
 
-        if text == "perm":
+        if self._tool_server is not None and text.startswith(("ask fake", "helper ")):
+            await self._run_ask(self._tool_server, text, turn_id)
+        elif text == "perm":
             await self._run_perm(turn_id, outside_sandbox=False, command="git push origin main", tool_name="Bash")
         elif text == "sandbox":
             await self._run_perm(turn_id, outside_sandbox=True, command="git tag v1", tool_name="run_command")
@@ -238,6 +245,39 @@ class FakeAdapterSession:
             await self._emit(self._usage_event(turn_id))
             await self._emit(Event("context", {"used": 12400, "size": 200000}, turn_id=turn_id))
             await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
+
+    async def _run_ask(self, server: ToolServer, text: str, turn_id: str) -> None:
+        """Ask another fake chat, as Claude would (ON-039): "ask fake-1 <task>", or "helper <task>", which needs a card."""
+        words = text.split(None, 2 if text.startswith("ask") else 1)
+        args = {"task": words[-1], "look_in": "web" if "research" in text else "folder", "model": "fake-1"}
+        tool_id = f"tool-{uuid.uuid4().hex[:8]}"
+        await self._emit(Event("tool_started", {"tool_id": tool_id, "name": "Helper", "title": "Ask fake-1", "shape": "other", "input": args}, turn_id=turn_id))
+        call = asyncio.create_task(self._call_tool(server, args, tool_id))
+        stop = asyncio.create_task(self._interrupted.wait())
+        try:
+            await asyncio.wait({call, stop}, return_when=asyncio.FIRST_COMPLETED)
+            answer = call.result() if call.done() else None
+        finally:
+            call.cancel()
+            stop.cancel()
+        done = {"status": "done", "output": answer} if answer is not None else {"status": "failed", "output": "Interrupted"}
+        await self._emit(Event("tool_updated", {"tool_id": tool_id, **done}, turn_id=turn_id))
+        if answer is not None:
+            await self._emit(Event("text", {"text": "The helper has answered.", "message_id": f"m-{uuid.uuid4().hex[:8]}"}, turn_id=turn_id))
+            await self._emit(self._usage_event(turn_id))
+        await self._emit(Event("turn_done", {"ended": "normal" if answer is not None else "interrupted"}, turn_id=turn_id))
+
+    @staticmethod
+    async def _call_tool(server: ToolServer, args: dict[str, Any], tool_id: str) -> str:
+        params = {"name": "ask_helper", "arguments": args, "_meta": {"claudecode/toolUseId": tool_id}}
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
+        reply: dict[str, Any] = {}
+        async with aiohttp.ClientSession() as http:
+            async with http.post(server.url, json=body, headers={"Authorization": f"Bearer {server.key}"}) as resp:
+                async for line in resp.content:
+                    if line.startswith(b"data: "):
+                        reply = json.loads(line[len(b"data: ") :])
+        return str(reply["result"]["content"][0]["text"])
 
     async def _run_script(
         self, items: list[Event | Callable[..., Any]], turn_id: str
@@ -516,11 +556,13 @@ class FakeAdapter:
         images: bool = True,
         deny_note: bool = True,
         app_rules: bool = True,
+        helper_kinds: frozenset[str] = frozenset(),
+        asks_helpers: bool = False,
     ) -> None:
         self.name = name
         self._script = script
         self._caps = Capabilities(
-            images=images, deny_note=deny_note, app_rules=app_rules
+            images=images, deny_note=deny_note, app_rules=app_rules, helper_kinds=helper_kinds, asks_helpers=asks_helpers
         )
         self.opened: list[FakeAdapterSession] = []
 
@@ -536,8 +578,10 @@ class FakeAdapter:
         options: dict[str, str],
         resume_id: str | None,
         emit: Emit,
+        *,
+        tool_server: ToolServer | None = None,
     ) -> FakeAdapterSession:
-        session = FakeAdapterSession(folder, options, resume_id, emit, self._script)
+        session = FakeAdapterSession(folder, options, resume_id, emit, self._script, tool_server)
         self.opened.append(session)
         await session._emit_initial()
         return session

@@ -8,7 +8,7 @@ from aiohttp import test_utils
 
 from bridge.adapters.fake import FakeAdapter
 from bridge.ledger import Ledger
-from bridge.server import Hooks, build_app, make_manager
+from bridge.server import Hooks, build_app, make_manager, serve
 from bridge.session import Refused
 
 PRICES = Path(__file__).resolve().parent.parent / "bridge" / "prices.json"
@@ -1814,6 +1814,50 @@ def test_one_codex_sessions_mode_is_not_the_next_ones_default(tmp_path):
         got = {o["name"]: o["value"] for o in manager.cached_options(harness)}
         assert got == {"model": "gpt-6-luna", "mode": mode}
     assert options[1]["value"] == "auto-review"  # the session's own list is not touched
+
+
+def test_a_chat_asks_another_model_over_http(tmp_path):
+    """The whole way: a chat calls Bridge's tool server, which opens a helper and hands back its answer (ON-039)."""
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        data_dir, gui_dir = tmp_path / "app", tmp_path / "gui"
+        gui_dir.mkdir()
+        (gui_dir / "index.html").write_text("x", encoding="utf-8")
+        hooks, ledger = Hooks(), Ledger(data_dir / "ledger.sqlite", PRICES)
+        adapter = FakeAdapter(helper_kinds=frozenset({"folder", "web"}), asks_helpers=True)
+        manager = make_manager(data_dir, {"fake": adapter}, ledger, hooks)
+        app = build_app(manager, ledger, hooks, "secret-token", gui_dir, data_dir)
+        runner, port = await serve(app, hooks)
+        try:
+            async with aiohttp.ClientSession() as http, http.ws_connect(f"http://127.0.0.1:{port}/ws?token=secret-token") as ws:
+                reply, _ = await _ws_call(ws, "create", "1", folder=str(repo), harness="fake", options={})
+                lead = manager.get(reply["result"]["session_id"])
+                sent = {"session": lead.session_id, "incarnation": lead.incarnation}
+                await _ws_call(ws, "subscribe", "2", session=lead.session_id, from_seq=1)
+                await _ws_call(ws, "send", "3", **sent, blocks=[{"type": "text", "text": "ask fake-1 about the parser"}])
+
+                def _idle(frames):
+                    kinds = [f["record"]["kind"] for f in frames if f.get("type") == "event"]
+                    return "turn_done" in kinds
+
+                frames = await _recv_until(ws, _idle)
+                data = {f["record"]["kind"]: f["record"]["data"] for f in frames if f.get("type") == "event"}
+                assert data["helper_call"]["sentence"] == "ask fake-1 about the parser"
+                assert data["helper_call"]["tool_id"] == data["tool_started"]["tool_id"]
+                assert data["helper_report"]["text"] == "echo: about the parser"
+                assert data["tool_updated"]["output"].endswith("\n\necho: about the parser")
+
+                reply, _ = await _ws_call(ws, "helper_ask_first", "4", session=lead.session_id, harness="fake", model="fake-1")
+                assert reply["ok"] and lead.log.read()[-1]["data"]["by"] == "ask_first"
+                assert (await http.post(f"http://127.0.0.1:{port}/tools/{lead.session_id}", json={})).status == 401
+                assert (await http.get(f"http://127.0.0.1:{port}/index.html")).status == 200  # the page is still served
+        finally:
+            await manager.stop_all()
+            await runner.cleanup()
+
+    asyncio.run(run())
 
 
 def test_the_window_says_what_a_chat_is_to_its_parent(tmp_path):

@@ -188,6 +188,18 @@ class Session:
         self._last_activity_push: float = 0.0
 
     @property
+    def turn_id(self) -> str | None:
+        """The turn it is in, or None."""
+        return self._current_turn_id
+
+    def end_helping(self) -> None:
+        """This helper has given its answer. From now on the operator may write here."""
+        if self.helper is not None:
+            self.helper["open"] = False
+            self._save_meta()
+            self._on_change()
+
+    @property
     def activity(self) -> dict[str, Any] | None:
         return dict(self._activity) if isinstance(self._activity, dict) else None
 

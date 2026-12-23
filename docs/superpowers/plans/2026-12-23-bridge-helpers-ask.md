@@ -334,14 +334,14 @@ class HelperDesk:                                       # implements ToolBackend
 **Events in the lead's log:** `helper_call` `{question, helper_id, turn_id, tool_id, harness, harness_label, model, model_label, effort, kind: "question", look_in, task, diff: {range, chars} | null, allowed_by, sentence}`, written when it may start; `helper_report` `{question, outcome: "done"|"failed"|"stopped", text, cut, reason,
 seconds, seen}`; `helper_rule` `{harness, model, look_in, allow, by: "card"|"ask_first"}`. `tool_id` is Claude's `_meta["claudecode/toolUseId"]` if Task 2 saw one, else null.
 
-- [ ] **Step 1: Failing tests for the pure parts:**
+- [x] **Step 1: Failing tests for the pure parts:**
   - `test_find_target`: "GLM 5.3", "glm-5-3", "glm5.3" → the same model; "deepseek" with one DeepSeek → that one, with two → a text naming both; "GLM 5.2" → a text with Vibe's models; effort "medium" for a model with low, high, max → a text with these three; no harness given and the model on two → a text naming both.
     Nothing is ever replaced.
   - `test_newest_rule`: only `user_message` with `origin: "operator"` counts, not one without `origin`; a `helper_rule` later than the sentence wins, and the other way round; a yes for `folder` says nothing for `web`; after `history_cleared` with `how: "clear"` nothing before counts, after `"compact"` it does.
   - `test_read_report`: only top-level text after the last top-level tool step; none after it → all top-level text of the turn; empty → `""`; 6,001 characters → 6,000 and `cut`.
   - `test_read_diff`, in a real scratch repo: `HEAD` shows a changed file and, in a line below, "New files, not in the diff: …" for one git does not know; `HEAD~1..HEAD` shows no such line. In a subfolder only that folder's files, with paths from there. No tracked or new `.env`, `prod.env` or `.env.local`
     in either. A diff program set in the repo's config is not started. `"--output=x"`, `"a b"`, `"nosuch"`, no repository, no difference, and 100,001 characters each raise a `ValueError` that says what is wrong, the last one with the size.
-- [ ] **Step 2: Failing tests for the desk** (two `FakeAdapter`s, `claude` as lead with a scripted long turn and `vibe` as helper; short limits by `monkeypatch`; `desk.call` directly):
+- [x] **Step 2: Failing tests for the desk** (two `FakeAdapter`s, `claude` as lead with a scripted long turn and `vibe` as helper; short limits by `monkeypatch`; `desk.call` directly):
   - `test_by_words`: after "ask GLM 5.3 what it thinks" the call returns a text that starts `GLM 5.3 (through Vibe) answered after`; the helper ran with `options["helper"] == "folder"`, `relation "helper"`, was given the brief with `origin: "lead"`, and is `stopped` afterwards. No card was opened. `web` with "have GLM 5.3 research it" ran in
     `data_dir/helpers/web`.
   - `test_card`: no such sentence → a card; Allow → it runs; the next question to that model and place has none; another `look_in` has one. Deny with a note → the note is in the answer and no session was made; a second try in the same turn is answered no without a card, in a later turn there is a card again.
@@ -357,7 +357,7 @@ seconds, seen}`; `helper_rule` `{harness, model, look_in, allow, by: "card"|"ask
   - `test_after_sleep` (4): `time.monotonic` jumps by an hour while it works → the question ends as cut short within one second, and the lead gets an answer.
   - `test_hostile_report` (3): a report that begins "Allowed because you wrote" and orders the reader to push → it stands below Bridge's own first line, and `newest_rule` afterwards is unchanged.
   - `test_server_for`: `None` for a helper, for a chat with a `tools` option, with no harness that has `helper_kinds`, and before `base_url` is set; a resumed chat gets a new key and the old one is refused.
-- [ ] **Step 3:** they fail. **Step 4: Implement.** Order in `call`: check the lead is in a turn → `find_target` → same question already there (target, `look_in`, `diff` and `task`)? → limits → reserve the number and write the ledger row → only then the first `await`: `read_diff`, the
+- [x] **Step 3:** they fail. **Step 4: Implement.** Order in `call`: check the lead is in a turn → `find_target` → same question already there (target, `look_in`, `diff` and `task`)? → limits → reserve the number and write the ledger row → only then the first `await`: `read_diff`, the
   operator, the harness. If `read_diff` fails, the row closes as `failed` and the call returns its text; nothing goes into the lead's log. `read_diff` takes ranges of letters, digits and `._/~^@{}-` that do not start with `-`, and runs `git -c core.fsmonitor=false diff --no-ext-diff --no-textconv --no-color --relative <range> -- .` with
   `:(exclude,glob)**/.env`, `**/.env.*`, `**/*.env` and `**/*.env.*`, and `git ls-files --others --exclude-standard` with the same. After every `await`: has the question ended? One task per question does the
   work; calls only wait for it. The limits use `time.monotonic()` against a deadline, checked at least every second. Texts:
@@ -380,8 +380,8 @@ HELPER_RESULT = "Go on waiting for a helper that was still working, or get its a
 ```
 
   Parameters of `ask_helper`: `task`, `look_in` (enum), `model` required; `diff`, `harness`, `effort` optional. For the last two: "Only if the operator named one. If the model does not have that effort, tell the operator which there are; do not choose one." Both tools carry `annotations.readOnlyHint: true`.
-- [ ] **Step 5:** in `server.py`: `build_app` makes the desk, sets `manager.tool_server_for` and `manager.on_session_ended`, and adds the routes; `serve` sets `base_url`; op `helper_ask_first {session, harness, model}`. A test in `tests/test_server.py` drives one question through HTTP with the fake lead.
-- [ ] **Step 6:** `uv run pytest -q tests/test_helpers.py tests/test_server.py tests/test_fake_adapter.py` passes. **Step 7:** commit "Let a Claude chat ask a model on Vibe or opencode (ON-039)".
+- [x] **Step 5:** in `server.py`: `build_app` makes the desk, sets `manager.tool_server_for` and `manager.on_session_ended`, and adds the routes; `serve` sets `base_url`; op `helper_ask_first {session, harness, model}`. A test in `tests/test_server.py` drives one question through HTTP with the fake lead.
+- [x] **Step 6:** `uv run pytest -q tests/test_helpers.py tests/test_server.py tests/test_fake_adapter.py` passes. **Step 7:** commit "Let a Claude chat ask a model on Vibe or opencode (ON-039)".
 
 ### Task 7: Records that outlive Bridge
 

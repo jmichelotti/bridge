@@ -29,14 +29,18 @@ from bridge.claude_spend import ClaudeSpendCache, claude_config_dir
 from bridge.claude_limits import ClaudeLimitsTracker
 from bridge.codex_tracker import CodexTracker
 from bridge.eventlog import GapError
+from bridge.helpers import HelperDesk
 from bridge.ledger import Ledger
 from bridge.manager import Manager
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings, save_settings
 from bridge.session import Refused, Session
+from bridge.toolserver import add_tool_routes
 from bridge.vibe_limits import VibeLimits
 
 logger = logging.getLogger(__name__)
+
+DESK: web.AppKey[HelperDesk] = web.AppKey("desk", HelperDesk)
 
 # How often to look for a replaced harness CLI (a file stat, not a CLI call).
 OPTIONS_CHECK_SECONDS = 60.0
@@ -218,6 +222,10 @@ def build_app(
     gui_root = Path(gui_dir).resolve()
     data_root = Path(data_dir).resolve()
     claude_spend_cache = ClaudeSpendCache(ttl_seconds=60.0)
+    # Chats asking other models (ON-039). `serve` tells it the server's address; until then no chat gets its tools.
+    desk = app[DESK] = HelperDesk(manager, ledger, data_root)
+    manager.tool_server_for = desk.server_for
+    manager.on_session_ended = desk.on_session_ended
     backlog_store = backlog if backlog is not None else BacklogStore(data_root / "backlog.sqlite")
 
     def _has_plan_usage() -> bool:
@@ -409,6 +417,10 @@ def build_app(
             if op == "interrupt":
                 sess = manager.get(str(msg["session"]))
                 await sess.interrupt(int(msg["incarnation"]))
+                return {}, None
+
+            if op == "helper_ask_first":
+                desk.ask_first(str(msg["session"]), str(msg["harness"]), str(msg["model"]))
                 return {}, None
 
             if op == "send_queued":
@@ -919,6 +931,9 @@ def build_app(
             raise web.HTTPNotFound()
         return web.FileResponse(candidate)
 
+    async def _close_desk(_app: web.Application) -> None:
+        await desk.close()
+
     async def _close_sockets(_app: web.Application) -> None:
         for ws in list(hooks.sockets):
             try:
@@ -1025,7 +1040,9 @@ def build_app(
         app.cleanup_ctx.append(_watch_codex)
     if vibe is not None:
         app.cleanup_ctx.append(_watch_vibe)
+    app.on_shutdown.append(_close_desk)
     app.on_shutdown.append(_close_sockets)
+    add_tool_routes(app, desk)
     app.router.add_get("/ws", handle_ws)
     app.router.add_post("/upload", handle_upload)
     app.router.add_get("/", handle_index)
@@ -1043,6 +1060,7 @@ async def serve(
     await site.start()
     assert site._server is not None and site._server.sockets
     actual_port = int(site._server.sockets[0].getsockname()[1])
+    app[DESK].base_url = f"http://127.0.0.1:{actual_port}"
     return runner, actual_port
 
 

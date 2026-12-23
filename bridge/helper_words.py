@@ -80,19 +80,30 @@ def _names_another_route(low: str, at: int, wanted: Wanted) -> bool:
     return named is not None and not named.startswith(wanted.harness_names)
 
 
+def _variant(label: str, name: str) -> tuple[str | None, set[str]]:
+    """The version and the kind in a label: "DeepSeek V4.1 Flash 1214" -> ("4.1", {"flash"})."""
+    low = label.lower()
+    version = re.search(_VERSION, low.split(name, 1)[1])
+    return version[0].replace("-", ".") if version else None, _VARIANTS & set(re.findall(r"[a-z]+", low))
+
+
 def _find_model(low: str, wanted: Wanted) -> tuple[int | None, bool]:
-    """Where the wanted model is named, and whether the sentence names it as something else: another version, variant or route."""
-    label = wanted.model_label.lower()
+    """Where the wanted model is named, and whether the sentence means something else by it: another version, kind or route."""
     for name in _names_in(wanted.model_label):
         m = re.search(rf"\b{re.escape(name)}(?![a-z])[\s\-_]*(?:v\s*)?({_VERSION})?", low)
         if m is None:
             continue
-        own = re.search(_VERSION, label.split(name, 1)[1])
-        if m[1] and own and m[1].replace("-", ".") != own[0].replace("-", "."):
+        said = m[1].replace("-", ".") if m[1] else None
+        kinds: set[str] = set()
+        for word in re.findall(r"[a-z]+", low[m.end() :]):
+            if word not in _VARIANTS:
+                break
+            kinds.add(word)
+        version, own_kinds = _variant(wanted.model_label, name)
+        if (said and version and said != version) or not kinds <= own_kinds:
             return None, True
-        after = re.match(r"[\s\-]*([a-z]+)", low[m.end() :])
-        if after and after[1] in _VARIANTS and after[1] not in label:
-            return None, True
+        if (said, kinds) != (version, own_kinds) and any(_variant(o, name) == (said, kinds) for o in wanted.others if name in _names_in(o)):
+            return None, True  # "GLM 5.3" is a model of its own beside "GLM 5.3 Fast"
         return (None, True) if _names_another_route(low, m.start(), wanted) else (m.start(), False)
     return None, False
 

@@ -63,3 +63,31 @@ def test_nothing_said():
 def test_a_pasted_wall_of_text_is_quick():
     text = "ask " * 40_000 + "GLM 5.3 " * 2_000 + '"' * 5_000 + "`" * 5_001
     asked_for([text], G)
+
+
+# As opencode 1.19.5 names them on the operator's PC.
+GO = ("DeepSeek V4 Pro", "DeepSeek V4.1 Flash 1214", "DeepSeek V4.1 Flash 1214 Fast", "GLM-5.3", "GLM-5.3 Fast", "GLM-5.3-Flash", "GLM-5.4", "GPT-6 Luna")
+
+
+@pytest.mark.parametrize(
+    ("text", "asked"),
+    [
+        ("use DeepSeek V4.1 Flash for it", {"DeepSeek V4.1 Flash 1214"}),
+        ("use deepseek-v4.1-flash through opencode", {"DeepSeek V4.1 Flash 1214"}),
+        ("use DeepSeek V4.1 Flash Fast for it", {"DeepSeek V4.1 Flash 1214 Fast"}),
+        ("ask GLM 5.3 medium what it thinks", {"GLM-5.3"}),
+        ("ask GLM 5.3 Flash what it thinks", {"GLM-5.3-Flash"}),
+        ("ask GLM 5.4 what it thinks", {"GLM-5.4"}),
+        ("ask GLM what it thinks", {"GLM-5.3", "GLM-5.3 Fast", "GLM-5.3-Flash", "GLM-5.4"}),  # any of them will do
+        ("ask GLM 5.2 what it thinks", set()),
+        ("ask DeepSeek V4.1 Pro what it thinks", set()),
+        ("ask GPT 6 Luna what it thinks", {"GPT-6 Luna"}),
+    ],
+)
+def test_near_twins_are_told_apart(text, asked):
+    labels = [f"OpenCode Go/{name}" for name in GO]
+    got = {
+        name for name, label in zip(GO, labels)
+        if asked_for([text], Wanted(HARNESS_WORDS["opencode"], label, False, tuple(x for x in labels if x != label)))[0]
+    }
+    assert got == asked
