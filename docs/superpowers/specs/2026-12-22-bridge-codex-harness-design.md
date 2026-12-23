@@ -12,8 +12,9 @@ The operator has a ChatGPT Plus plan with Codex on their personal PC. They want 
 Bridge, pick a model, and use it in any folder, the way they use Claude Code and opencode.
 
 **Would make it a failure:** Codex acting outside the folder, or committing, without the operator
-seeing a card (unless they chose Auto-review); a change to the operator's Codex config, login or
-rules files; turns counted twice; or any difference on the work PC, where `codex` is not installed.
+seeing a card (unless they chose Auto-review, or already allowed that action in Codex itself, through
+its rules files or an MCP server's approval setting, as Claude's own settings apply to Claude); a
+change to the operator's Codex config, login or rules files; turns counted twice; or any difference on the work PC, where `codex` is not installed.
 
 ## Constraints
 
@@ -26,6 +27,7 @@ rules files; turns counted twice; or any difference on the work PC, where `codex
 - Bridge never sends an answer that Codex would save as a standing permission
   (`acceptForSession`, `acceptWithExecpolicyAmendment`, `applyNetworkPolicyAmendment`, MCP
   `persist`).
+- Every reply to a Codex request is built from a short list of known one-time answers.
 - Unit tests never run codex.
 
 ## Approaches
@@ -55,6 +57,11 @@ thread opens read-only.
 Codex home). Opening without either and then calling `thread/settings/update` with a
 `workspaceWrite` policy wrote nothing. Codex answers with `thread/settings/updated`, which carries
 the settings now in force; it arrives within a few milliseconds of the reply, on either side of it.
+
+Passing `sandbox: "read-only"`, `approvalPolicy: "on-request"` and `approvalsReviewer: "user"` to both
+`thread/start` and `thread/resume` opened read-only in four throwaway homes (folder unknown, trusted,
+marked untrusted, and a config that sets full access with policy `never`) and changed no config or
+rules file. Leaving them out took the config's values, full access included.
 
 **The sandbox needs setting up.** In a Codex home without a configured Windows sandbox,
 `workspace-write` came back from `thread/start` as read-only, but `thread/settings/update` still
@@ -89,7 +96,9 @@ can also ask without waiting: an `agentMessage` with `delivery: "async"` and
 
 **Subagents** run on their own thread in the same process. The parent gets `subAgentActivity`
 items (`started`, `completed`) naming the child's thread id. The child's items and its approval
-requests arrive with the child's thread id.
+requests arrive with the child's thread id. After `thread/settings/update` on the parent, a child
+followed the parent's mode in all three cases tried: `read-only` and `ask` children asked before a
+patch in the folder, a `default` child did not.
 
 **Resume** in a new process kept the conversation and the blueprint instructions
 (`developerInstructions`) without passing them again. The thread came back read-only, so settings
@@ -100,7 +109,9 @@ turn cannot be resumed (`-32600`, "no rollout found").
 **`thread/compact/start`** and **`review/start`** work. Codex does not name threads itself.
 
 **Usage.** Every saved thread writes the log that the ON-032 importer already reads, with matching
-thread id, folder, tokens and model. OpenAI's pricing page (read 2026-12-22) lists all 9 models.
+thread id, folder, tokens and model. A subagent's log names its root thread in `session_id`. For three
+parent and child pairs, each log's token sum equalled the total Codex reported live, so a child's log
+does not repeat its parent's use. OpenAI's pricing page (read 2026-12-22) lists all 9 models.
 
 **Closing.** With the operator's MCP servers running, 28 child processes were up. After stdin
 closed, codex exited by itself in 0.8 s and left none behind.
@@ -119,9 +130,13 @@ all of these except `apply_patch` and view image.
   picker options, and blueprint tool limits.
 - `acp.py`, `agy*.py`, `opencode*.py` are not changed.
 
-`CodexClient` overrides two things: it passes a request's JSON-RPC id to the session (needed for
-`serverRequest/resolved`), and on close it closes stdin and waits up to 3 s before ending the whole
+`CodexClient` overrides two things. It passes a request's JSON-RPC id to the session, which needs it for
+`serverRequest/resolved`. On close it closes stdin and waits up to 3 s before ending the whole
 process tree, so MCP servers are never orphaned.
+
+`AcpClient` handles notifications and replies one at a time, and Bridge sends a queued message from
+inside that loop. So `send` never waits for Codex: it starts a task that sends `turn/start` and
+watches the reply.
 
 ### One process per session
 
@@ -144,10 +159,16 @@ Bridge's `mode` option sets four Codex settings together, always all four:
 - Claude's names are accepted so a blueprint can move over: `acceptEdits`, `accept-edits` and `auto`
   become `default` (never `auto-review`, which must be chosen on purpose). Any other unknown mode
   refuses the open.
-- Settings go in through `thread/settings/update`, never through `thread/start` or
-  `thread/resume`, because of the trust entry. Bridge then waits for `thread/settings/updated` to
-  show the policy, sandbox, reviewer and collaboration mode it asked for. If it does not within 5 s,
-  the open is refused, or the change is refused and the old mode stays shown.
+- A thread is always started and resumed with `sandbox: "read-only"`, `on-request` and reviewer `user`,
+  and the reply must say so, or the open is refused. The mode then goes in through
+  `thread/settings/update`, never through `thread/start` or `thread/resume`, because of the trust entry.
+- Bridge waits up to 5 s for a `thread/settings/updated` for this thread whose approval policy, reviewer,
+  whole sandbox policy (no extra writable folders, no network), collaboration mode, model and effort are
+  what it asked for. At open, a missing confirmation refuses the open. Later, it ends the session with an
+  error card, because the mode in force is then unknown; the operator can resume it.
+- Changes are applied one at a time, and no turn starts while one is waiting. A change made during a
+  turn applies from the next message.
+- Until the first confirmation, Bridge refuses every request, and a turn that starts refuses the open.
 - Modes that can write need `windowsSandbox/readiness` to be `ready`. Otherwise the open is refused
   with a message to run `codex` once and set up its sandbox.
 
@@ -157,9 +178,9 @@ Bridge's `mode` option sets four Codex settings together, always all four:
    `skills/list`.
 2. Check the chosen model and effort against `model/list`. An unknown model, or an effort the model
    lacks, refuses the open and names the valid ones.
-3. `thread/start {cwd, model, approvalPolicy: "on-request", approvalsReviewer: "user",
-   developerInstructions?, config?}`, or
-   `thread/resume {threadId, cwd, excludeTurns: true, config?}`. Instructions are not passed on
+3. `thread/start {cwd, model, sandbox: "read-only", approvalPolicy: "on-request",
+   approvalsReviewer: "user", developerInstructions?, config?}`, or `thread/resume` with the same
+   safety fields plus `{threadId, excludeTurns: true, config?}`. Instructions are not passed on
    resume. `config` carries only a blueprint's tool limits.
 4. `thread/settings/update` with the mode, model and effort.
 5. Emit `options` and `commands`.
@@ -176,10 +197,15 @@ the open's error.
 - `/compact` calls `thread/compact/start`, `/review` calls `review/start` on uncommitted changes
   (with text after it, that text is the review instruction). `/<skill> text` sends `$<skill> text`
   plus the skill item. Any other `/text` is sent as typed.
+- Bridge keeps its own turn id and Codex's side by side, ignores a completion for any other Codex turn,
+  and clears its turn before it reports the end, because that report can send a queued message at once.
 - A turn Codex starts by itself (`turn/started` with no Bridge turn open) puts the session back to
-  working under a new turn id, as for Claude.
-- `interrupt` calls `turn/interrupt` with the current turn id. If the turn id is not known yet, it
-  waits for the `turn/start` reply first.
+  working under a new turn id, as for Claude. This needs one change in `session.py`: a session waiting
+  only on a message-answered card can also go back to working.
+- While a subagent is still running, the Bridge turn stays open after `turn/completed`, so its cards
+  always have a turn to belong to. It ends when the last one finishes, or on Interrupt, which stops the
+  subagents too.
+- `interrupt` calls `turn/interrupt`. If Codex's turn id is not known yet, it waits up to 10 s for it.
 - Process exit during a turn gives an error card and a failed turn, as for opencode.
 
 ### What the operator sees
@@ -202,8 +228,8 @@ the open's error.
   shows the inner command only when the whole string has exactly that form and the quoting undoes
   cleanly. Otherwise it shows the string as Codex sent it. `raw` always keeps the original.
 - **Plan approval.** Approve switches the session to the mode it had before Plan (`default` if none)
-  and sends "Implement the plan." Reject, or any other message, stays in Plan. If the switch fails,
-  nothing is sent.
+  and sends "Implement the plan." Reject, or any other message, stays in Plan. If the switch is refused,
+  nothing is sent, the reason is shown, and the plan card appears again.
 - **Declined by the automatic reviewer:** the tool shows failed, with the reviewer's reason as its
   output.
 - **Titles:** the first line of the first message, cut to 60 characters. A blueprint or manual title
@@ -227,8 +253,11 @@ the open's error.
 - Requests from subagents are shown like any other, nested under the agent tool.
 - Other elicitations (forms with fields, URLs, identity checks), dynamic tool calls, token refresh and
   attestation are refused to Codex, and an error card says what it asked for.
-- If Codex withdraws a request (`serverRequest/resolved` before an answer), the card closes.
-- Small display change for every harness: a permission card shows `reason` when the event has one.
+- If Codex withdraws a request (`serverRequest/resolved` before an answer), the card closes. A withdrawal
+  can be handled before its request, so withdrawn ids are remembered and such a card is never shown.
+- A plan or question answered by message is answered by sending a message. `Session.answer` refuses
+  those cards, so none can be used up without anything being sent.
+- A permission card shows `reason` when the event has one. Only the Codex adapter sends it.
 
 ### Blueprints
 
@@ -237,15 +266,16 @@ the open's error.
   - no `Bash` → refused: Codex reads and searches through its shell, so it cannot run without it;
   - none of Edit, Write, MultiEdit, NotebookEdit → the session is pinned to `readOnly`, and Bridge
     declines every file change request itself. Choosing a mode that writes is refused. An operator
-    can still allow a single command that writes, as with Claude's Bash;
+    can still allow a single command that writes, as with Claude's Bash. Requests for extra
+    permissions are refused, because a granted write would last for the rest of the turn;
   - some but not all of those four → refused, as for opencode;
   - `WebSearch` and `WebFetch` both or neither (Codex has one web tool); neither → web search off;
   - no `Task`/`Agent` → subagents off; no `Skill` → plugins, apps and skill commands off;
   - MCP servers from `config/read` that are not listed as `mcp__<server>` are off; a single tool of a
     server is refused; plugins and apps are off unless listed through `Skill`;
   - image generation off, always, because Claude has no name for it;
-  - `Read`, `Grep`, `Glob`, `LS`, `TodoWrite`, `AskUserQuestion` need nothing; any other name is
-    refused.
+  - `Read` (which covers viewing an image), `Grep`, `Glob`, `LS`, `TodoWrite` and `AskUserQuestion` need
+    nothing; any other name is refused.
 - A refusal names the item and what to list instead. The blueprint editor shows a hint when Codex is
   the chosen harness.
 
@@ -262,11 +292,16 @@ the open's error.
 
 The log importer stays the only writer of Codex rows. The adapter still emits a `usage` event for the
 chat's own log, but the server does not record it in the ledger. Instead a finished Codex turn wakes
-the importer, so the figures appear in seconds rather than up to a minute later.
+the one import loop, which scans after 1 s and, if nothing changed, again after 5 s. The scan every 60 s
+stays. After an import that changed something, the server pushes the usage figures and the session list.
 
-A pane's session figure is the sum of rows whose session is the Codex thread id, shown as
-`session: ~$0.04 plan`. Subagents write their own logs, so they appear in the Usage tab but not in
-the pane's figure, and the tooltip says so. The seven missing prices are added.
+The importer stores a log's root thread (`session_id` in its first record) as the row's
+`harness_session_id`. A pane's session figure is the sum of Codex rows with that root thread, so it
+includes subagents. It reads `session: ~$0.04 plan`. The seven missing prices are added.
+
+**Sessions left from before.** As for opencode: on a PC where Codex was used and then removed, its past
+sessions and usage stay listed, and resuming one says Codex is not available. A PC that never had Codex
+shows nothing.
 
 ### Rules
 
@@ -288,15 +323,17 @@ Picking up sessions started in a terminal, steering a running turn, forking, voi
   that must not be unwrapped), diffs for add, update, delete and move, and tool limits.
 - **Adapter tests** against a scripted stand-in server process: open, resume, resume with nothing
   saved, refused model/effort/mode, sandbox not ready, settings that are not confirmed, that no
-  message ever carries `sandbox`, `permissions`, `never`, full access or a standing permission,
-  approvals, withdrawal, interrupt before and during a turn, subagent requests, plan approval, exit
-  mid-turn, and close ending the process tree.
+  message ever carries a `sandbox` other than `read-only`, `permissions`, `never`, full access or a
+  standing permission, activity before the mode is confirmed, approvals, a withdrawal handled before its
+  request, interrupt before and during a turn, a queued message sent as a turn ends, subagent requests
+  after the parent's turn completes, plan approval and its failure, exit mid-turn, and close ending the
+  process tree.
 - **Isolation tests:** replies without `codex` equal today's.
 - **Usage tests:** a Codex turn in Bridge makes exactly one ledger row.
 - **GUI tests and `-m e2e`** for the picker, the statusline and the card reason.
 - **Live, in a scratch repo through the real window:** a turn with an edit, a commit card allowed and
   one denied, a question, a plan approved, interrupt, stop and resume, an image, a skill, a subagent,
-  the usage row against Codex's log, and `config.toml` unchanged.
+  the usage row against Codex's log, and `config.toml` and `rules/` unchanged.
 
 ## Risks
 
