@@ -16,6 +16,7 @@ from bridge.app import (
     resolve_adapters,
     resolve_claude_limits,
     resolve_codex_tracker,
+    resolve_vibe_limits,
     setup_stderr_log,
 )
 from bridge.ledger import Ledger
@@ -421,6 +422,24 @@ def test_codex_tracker_only_when_on_path(tmp_path):
     tracker = resolve_codex_tracker(ledger, fake=False, which=found)
     assert tracker is not None
     assert tracker.argv == [r"C:\bin\codex.exe", "app-server"]
+
+
+def test_vibe_only_when_installed(tmp_path):
+    from bridge.adapters.vibe import VibeAdapter
+
+    paths = {"claude": r"C:\bin\claude.exe", "vibe-app-server": r"C:\bin\vibe-app-server.exe"}
+    limits = resolve_vibe_limits(tmp_path, fake=False, which=paths.get)
+    assert (limits.argv, limits.folder) == ([r"C:\bin\vibe-app-server.exe"], tmp_path)
+    adapters, _ = resolve_adapters(fake=False, which=paths.get, data_dir=tmp_path, vibe_limits=limits)
+    assert list(adapters) == ["claude", "vibe"] and isinstance(adapters["vibe"], VibeAdapter)
+    assert adapters["vibe"]._limits is limits and adapters["vibe"]._data_dir == tmp_path
+
+    without = {"claude": r"C:\bin\claude.exe", "vibe": r"C:\bin\vibe.exe"}.get  # an older Vibe has no app server
+    adapters, unavailable = resolve_adapters(fake=False, which=without)
+    assert "vibe" not in adapters and "vibe" not in unavailable
+    assert resolve_vibe_limits(tmp_path, fake=False, which=without) is None
+    assert list(resolve_adapters(fake=True, which=paths.get)[0]) == ["fake"]
+    assert resolve_vibe_limits(tmp_path, fake=True, which=paths.get) is None
 
 
 def test_claude_limits_only_with_claude_installed(tmp_path):

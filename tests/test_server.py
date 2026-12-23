@@ -1,4 +1,5 @@
 import asyncio
+import json
 from pathlib import Path
 
 import aiohttp
@@ -1537,6 +1538,87 @@ def test_unpriced_codex_turn_is_not_unknown_money(tmp_path):
     asyncio.run(run())
 
 
+class _StubVibeLimits:
+    def __init__(self, limits):
+        self.changed = asyncio.Event()
+        self._limits = limits
+
+    async def refresh_limits(self) -> bool:
+        return False
+
+    def limits(self, _now):
+        return self._limits
+
+
+def _vibe_app(tmp_path, *, installed=True, limits=None):
+    from datetime import datetime
+
+    data_dir, gui_dir = tmp_path / "app", tmp_path / "gui"
+    gui_dir.mkdir(parents=True, exist_ok=True)
+    (gui_dir / "index.html").write_text("<html></html>", encoding="utf-8")
+    hooks, ledger = Hooks(), Ledger(data_dir / "ledger.sqlite", PRICES)
+    now = datetime.now().timestamp()
+    ledger.record("s-claude", "f", "claude", None, {"model": "claude-opus-5-6", "dollars": 1.25, "dollars_source": "reported"}, now)
+    adapters = {"claude": FakeAdapter(name="claude")} | ({"vibe": FakeAdapter(name="vibe")} if installed else {})
+    manager = make_manager(data_dir, adapters, ledger, hooks)
+    return build_app(manager, ledger, hooks, "secret-token", gui_dir, data_dir, vibe=limits), manager, ledger
+
+
+def test_vibe_is_plan_usage_and_one_turn_makes_one_row(tmp_path):
+    from bridge.events import Event
+
+    async def run():
+        limits = {"source": "live", "as_of": 1.0, "windows": [{"label": "month", "minutes": 43200, "used_percent": 5, "resets_at": None}]}
+        tracker = _StubVibeLimits(limits)
+        app, manager, ledger = _vibe_app(tmp_path, limits=tracker)
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                sess = await manager.create(repo, "vibe", {})
+                usage = {"model": "glm-5-3", "input": 60, "cache_read": 40, "output": 10, "dollars": 0.02, "dollars_source": "subscription"}
+                await sess._on_adapter_event(Event("usage", usage, turn_id="t1"))
+                nothing = {**usage, "input": None, "cache_read": None, "output": None, "dollars": None}
+                await sess._on_adapter_event(Event("usage", nothing, turn_id="t2"))
+                await sess._on_adapter_event(Event("usage", {**usage, "dollars": None}, turn_id="t3"))
+
+                reply, _ = await _ws_call(ws, "usage_summary", "1")
+                res = reply["result"]
+                assert res["month_by_harness"]["vibe"] == {
+                    "quota_dollars": pytest.approx(0.02), "unknown_turns": 2, "turns": 3, "limits": limits,
+                }
+                assert (res["month"]["dollars"], res["month"]["unknown_turns"]) == (pytest.approx(1.25), 0)
+                assert res["today"]["unknown_turns"] == 0
+                reply, _ = await _ws_call(ws, "usage", "2", since=0, group_by="harness")
+                rows = {r["key"]: r for r in reply["result"]["rows"]}
+                assert (rows["vibe"]["turns"], rows["vibe"]["dollars"]) == (3, None)
+                assert rows["vibe"]["quota_dollars"] == pytest.approx(0.02)
+                item = next(s for s in manager.summaries() if s["session_id"] == sess.session_id)
+                assert item["session_quota_dollars"] == pytest.approx(0.02) and item["session_unknown_turns"] == 2
+
+                tracker.changed.set()  # a turn's reading: the page is told at once
+                while (await ws.receive_json(timeout=3)).get("type") != "usage_changed":
+                    pass
+                assert not tracker.changed.is_set()
+        await manager.stop_all()
+
+    asyncio.run(asyncio.wait_for(run(), 15))
+
+
+def test_without_vibe_nothing_mentions_it(tmp_path):
+    async def run():
+        app, manager, _ = _vibe_app(tmp_path, installed=False)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                for op, args in (("usage_summary", {}), ("harnesses", {}), ("usage", {"since": 0, "group_by": "harness"})):
+                    reply, _ = await _ws_call(ws, op, op, **args)
+                    assert "vibe" not in json.dumps(reply)
+                    assert "quota" not in json.dumps(reply)
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
 async def _wait_for(pred, timeout: float = 3.0) -> None:
     deadline = asyncio.get_running_loop().time() + timeout
     while not pred():
@@ -1686,25 +1768,26 @@ def test_retained_codex_session_without_codex(tmp_path):
     asyncio.run(run())
 
 
-def test_codex_blueprint_tools_can_only_be_narrowed(tmp_path):
-    """GPT's O4: a tools value at launch must not widen or erase a blueprint's list on Codex."""
+@pytest.mark.parametrize("harness", ["codex", "vibe"])
+def test_blueprint_tools_can_only_be_narrowed(tmp_path, harness):
+    """GPT's O4 (ON-036): a tools value at launch must not widen or erase a blueprint's list."""
 
     async def run():
         repo = tmp_path / "repo"
         repo.mkdir()
         manager = make_manager(
-            tmp_path / "app", {"codex": FakeAdapter(name="codex"), "claude": FakeAdapter(name="claude")},
+            tmp_path / "app", {harness: FakeAdapter(name=harness), "claude": FakeAdapter(name="claude")},
             Ledger(tmp_path / "app" / "ledger.sqlite", PRICES), Hooks(),
         )
         try:
             bp_id = next(b.id for b in manager.blueprints.list_all()[0] if "code-reviewer" in b.id)
             for tools in ("", "Read,Bash,Edit,Write,MultiEdit,NotebookEdit"):
                 with pytest.raises(Refused, match="tools"):
-                    await manager.launch_blueprint(bp_id, repo, "codex", {"tools": tools}, auto_send=False)
+                    await manager.launch_blueprint(bp_id, repo, harness, {"tools": tools}, auto_send=False)
             assert not manager.summaries()
-            sess, _ = await manager.launch_blueprint(bp_id, repo, "codex", {"tools": "Read,Bash"}, auto_send=False)
+            sess, _ = await manager.launch_blueprint(bp_id, repo, harness, {"tools": "Read,Bash"}, auto_send=False)
             assert sess.options["tools"] == "Read,Bash"
-            sess, _ = await manager.launch_blueprint(bp_id, repo, "codex", {}, auto_send=False)
+            sess, _ = await manager.launch_blueprint(bp_id, repo, harness, {}, auto_send=False)
             assert sess.options["tools"] == "Read,Grep,Glob,Bash"
             sess, _ = await manager.launch_blueprint(bp_id, repo, "claude", {"tools": "Edit"}, auto_send=False)
             assert sess.options["tools"] == "Edit"  # unchanged for the others
@@ -1724,7 +1807,7 @@ def test_one_codex_sessions_mode_is_not_the_next_ones_default(tmp_path):
         tmp_path / "app", {"codex": FakeAdapter(name="codex"), "claude": FakeAdapter(name="claude")},
         Ledger(tmp_path / "app" / "ledger.sqlite", PRICES), Hooks(),
     )
-    for harness, mode in (("codex", "default"), ("claude", "auto-review")):  # the others keep the last one
+    for harness, mode in (("codex", "default"), ("vibe", "accept-edits"), ("claude", "auto-review")):  # the others keep the last one
         manager._record_options(harness, options)
         got = {o["name"]: o["value"] for o in manager.cached_options(harness)}
         assert got == {"model": "gpt-6-luna", "mode": mode}

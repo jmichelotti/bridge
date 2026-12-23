@@ -34,6 +34,12 @@ logger = logging.getLogger(__name__)
 _SIGNATURES_KEY = "_signatures"
 
 
+# The mode a new chat starts in, whatever the last one used.
+_NEW_CHAT_MODE = {"codex": "default", "vibe": "accept-edits"}
+# Harnesses where tools given at launch cannot go beyond the blueprint's list.
+_NARROW_ONLY = {"codex": "Codex", "vibe": "Mistral Vibe"}
+
+
 def _merge_effort_choices_by_model(
     cached: list[dict[str, Any]] | None, options: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
@@ -185,9 +191,9 @@ class Manager:
     ) -> None:
         if harness == "opencode":
             options = _merge_effort_choices_by_model(self._options_cache.get(harness), options)
-        if harness == "codex":
-            # A new chat never starts in the last one's mode: Auto-review must be chosen each time.
-            options = [{**o, "value": "default"} if o.get("name") == "mode" else o for o in options]
+        if harness in _NEW_CHAT_MODE:
+            # A new chat never starts in the last one's mode: Auto-review, say, must be chosen each time.
+            options = [{**o, "value": _NEW_CHAT_MODE[harness]} if o.get("name") == "mode" else o for o in options]
         self._options_cache[harness] = list(options)
         if signature is not None:
             self._options_signatures[harness] = signature
@@ -331,10 +337,10 @@ class Manager:
             elif key in merged_opts:
                 del merged_opts[key]
 
-        if chosen_harness == "codex" and bp.tools and "tools" in override_opts:
+        if chosen_harness in _NARROW_ONLY and bp.tools and "tools" in override_opts:
             asked = {t.strip() for t in str(override_opts["tools"] or "").split(",") if t.strip()}
             if not asked or not asked <= set(bp.tools):
-                raise Refused("On Codex, tools given at launch can only narrow the blueprint's own list.")
+                raise Refused(f"On {_NARROW_ONLY[chosen_harness]}, tools given at launch can only narrow the blueprint's own list.")
         if bp.instructions and "append_system_prompt" not in override_opts:
             merged_opts["append_system_prompt"] = bp.instructions
         if bp.tools and "tools" not in override_opts:
@@ -416,7 +422,7 @@ class Manager:
             caps = adapter.capabilities() if adapter is not None else None
             has_quota = False
             if self._ledger is not None:
-                has_quota = s.harness == "codex" or (s.harness == "opencode" and adapter is not None)
+                has_quota = s.harness in ("codex", "vibe") or (s.harness == "opencode" and adapter is not None)
                 if s.harness == "codex":
                     # Codex's rows come from its own logs, so they carry its session id, not Bridge's.
                     totals = self._ledger.thread_totals("codex", s.harness_session_id or "")

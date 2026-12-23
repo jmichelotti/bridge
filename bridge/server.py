@@ -34,6 +34,7 @@ from bridge.manager import Manager
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings, save_settings
 from bridge.session import Refused, Session
+from bridge.vibe_limits import VibeLimits
 
 logger = logging.getLogger(__name__)
 
@@ -205,12 +206,17 @@ def build_app(
     backlog: BacklogStore | None = None,
     codex: CodexTracker | None = None,
     claude_limits: ClaudeLimitsTracker | None = None,
+    vibe: VibeLimits | None = None,
 ) -> web.Application:
     app = web.Application(client_max_size=64 * 1024 * 1024)
     gui_root = Path(gui_dir).resolve()
     data_root = Path(data_dir).resolve()
     claude_spend_cache = ClaudeSpendCache(ttl_seconds=60.0)
     backlog_store = backlog if backlog is not None else BacklogStore(data_root / "backlog.sqlite")
+
+    def _has_plan_usage() -> bool:
+        """Whether a harness here counts against a plan rather than costing money per turn."""
+        return codex is not None or not {"opencode", "vibe"}.isdisjoint(manager.adapters)
 
     def _session_summary_map() -> dict[str, dict[str, Any]]:
         return {str(s["session_id"]): s for s in manager.summaries()}
@@ -431,8 +437,7 @@ def build_app(
             if op == "usage":
                 since = float(msg.get("since", 0.0))
                 group_by = str(msg["group_by"])
-                quota = "opencode" in manager.adapters or codex is not None
-                return {"rows": ledger.totals(since, group_by, with_quota=quota)}, None
+                return {"rows": ledger.totals(since, group_by, with_quota=_has_plan_usage())}, None
 
             if op == "usage_summary":
                 now = datetime.now()
@@ -491,7 +496,7 @@ def build_app(
                 if claude_limits is not None:
                     claude_month["limits"] = claude_limits.limits(time.time())
                 agy_month = ledger.range_totals(month_ts, harness="agy")
-                quota = "opencode" in manager.adapters or codex is not None
+                quota = _has_plan_usage()
                 month_by_harness: dict[str, Any] = {
                     "claude": claude_month,
                 }
@@ -504,18 +509,23 @@ def build_app(
                     )
                 today = ledger.range_totals(today_ts, with_quota=quota)
                 month = ledger.range_totals(month_ts, with_quota=quota)
+                on_plan: dict[str, CodexTracker | VibeLimits | None] = {}
                 if codex is not None:
-                    codex_month = ledger.range_totals(month_ts, harness="codex", with_quota=True)
-                    month_by_harness["codex"] = {
-                        "quota_dollars": codex_month["quota_dollars"],
-                        "unknown_turns": codex_month["unknown_turns"],
-                        "turns": codex_month["turns"],
-                        "limits": codex.limits(time.time()),
+                    on_plan["codex"] = codex
+                if "vibe" in manager.adapters:
+                    on_plan["vibe"] = vibe
+                for name, tracker in on_plan.items():
+                    plan_month = ledger.range_totals(month_ts, harness=name, with_quota=True)
+                    month_by_harness[name] = {
+                        "quota_dollars": plan_month["quota_dollars"],
+                        "unknown_turns": plan_month["unknown_turns"],
+                        "turns": plan_month["turns"],
+                        "limits": tracker.limits(time.time()) if tracker is not None else None,
                     }
-                    # Codex is plan usage: an unpriced turn is not unknown money.
-                    codex_today = ledger.range_totals(today_ts, harness="codex")
-                    today["unknown_turns"] -= codex_today["unknown_turns"]
-                    month["unknown_turns"] -= codex_month["unknown_turns"]
+                    # Plan usage: an unpriced turn is not unknown money.
+                    plan_today = ledger.range_totals(today_ts, harness=name)
+                    today["unknown_turns"] -= plan_today["unknown_turns"]
+                    month["unknown_turns"] -= plan_month["unknown_turns"]
 
                 return {
                     "today": today,
@@ -929,7 +939,7 @@ def build_app(
             except Exception:
                 pass
 
-    async def _limits_loop(name: str, tracker: ClaudeLimitsTracker | CodexTracker) -> None:
+    async def _limits_loop(name: str, tracker: ClaudeLimitsTracker | CodexTracker | VibeLimits) -> None:
         while True:
             await window_connected.wait()
             if not hooks.sockets:
@@ -984,11 +994,29 @@ def build_app(
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
+    async def _watch_vibe(_app: web.Application) -> AsyncIterator[None]:
+        assert vibe is not None
+
+        async def _push_readings() -> None:
+            """A session reads the allowance after each turn, between this loop's own looks."""
+            while True:
+                await vibe.changed.wait()
+                vibe.changed.clear()
+                await _push_usage_changed()
+
+        tasks = [asyncio.create_task(_push_readings()), asyncio.create_task(_limits_loop("Vibe", vibe))]
+        yield
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
     app.cleanup_ctx.append(_watch_options)
     if claude_limits is not None:
         app.cleanup_ctx.append(_watch_claude_limits)
     if codex is not None:
         app.cleanup_ctx.append(_watch_codex)
+    if vibe is not None:
+        app.cleanup_ctx.append(_watch_vibe)
     app.on_shutdown.append(_close_sockets)
     app.router.add_get("/ws", handle_ws)
     app.router.add_post("/upload", handle_upload)

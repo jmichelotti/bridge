@@ -30,6 +30,7 @@ from bridge.adapters.codex import CodexAdapter, resolve_codex_argv
 from bridge.adapters.fake import FakeAdapter
 from bridge.adapters.opencode import OpencodeAdapter
 from bridge.adapters.opencode_config import resolve_opencode_argv
+from bridge.adapters.vibe import VibeAdapter, resolve_vibe_argv
 from bridge.claude_limits import ClaudeLimitsTracker
 from bridge.codex_tracker import CodexTracker
 from bridge.codex_usage import CodexImporter
@@ -39,6 +40,7 @@ from bridge.ledger import Ledger
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings
 from bridge.server import Hooks, build_app, make_manager, serve
+from bridge.vibe_limits import VibeLimits
 from bridge.webview_guard import (
     WebViewGuard,
     configure_webview_env,
@@ -415,6 +417,7 @@ def resolve_adapters(
     fake: bool,
     which: Callable[[str], str | None] = shutil.which,
     data_dir: Path | None = None,
+    vibe_limits: VibeLimits | None = None,
 ) -> tuple[dict[str, Adapter], dict[str, str]]:
     """Build registered adapters and map any missing harnesses to their reason."""
     if fake:
@@ -446,6 +449,10 @@ def resolve_adapters(
     if codex_path:
         adapters["codex"] = CodexAdapter(resolve_codex_argv(codex_path))
 
+    vibe_path = which("vibe-app-server")  # and so is Mistral Vibe
+    if vibe_path:
+        adapters["vibe"] = VibeAdapter(resolve_vibe_argv(vibe_path), data_dir or default_data_dir(), vibe_limits)
+
     return adapters, unavailable
 
 
@@ -471,6 +478,17 @@ def resolve_codex_tracker(
     if not codex_path:
         return None
     return CodexTracker(CodexImporter(ledger), [codex_path, "app-server"])
+
+
+def resolve_vibe_limits(
+    data_dir: Path,
+    *,
+    fake: bool,
+    which: Callable[[str], str | None] = shutil.which,
+) -> VibeLimits | None:
+    """Show the Mistral Vibe allowance only where it is installed."""
+    vibe_path = None if fake else which("vibe-app-server")
+    return VibeLimits(resolve_vibe_argv(vibe_path), data_dir) if vibe_path else None
 
 
 class _JsApi:
@@ -655,7 +673,8 @@ def main(argv: list[str] | None = None) -> int:
         if stderr_redirect is not None:
             print(f"bridge: started (data_dir={data_path})", file=sys.stderr, flush=True)
 
-        adapters, unavailable = resolve_adapters(fake=args.fake, data_dir=data_path)
+        vibe_limits = resolve_vibe_limits(data_path, fake=args.fake)
+        adapters, unavailable = resolve_adapters(fake=args.fake, data_dir=data_path, vibe_limits=vibe_limits)
         for harness_name, reason in unavailable.items():
             print(
                 f"bridge: harness '{harness_name}' unavailable: {reason}",
@@ -699,6 +718,7 @@ def main(argv: list[str] | None = None) -> int:
                     data_path,
                     codex=resolve_codex_tracker(ledger, fake=args.fake),
                     claude_limits=resolve_claude_limits(data_path, fake=args.fake),
+                    vibe=vibe_limits,
                 )
                 runner, port = await serve(app, hooks, port=0)
                 state["manager"] = manager

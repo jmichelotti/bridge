@@ -113,8 +113,8 @@ process is created; an exception from it ends the process and fails `start()`.
 - Vibe is plan usage everywhere Codex is: quota sums, unknown turns left out of the spend totals, the pane's session figure.
 - `_record_options` stores `accept-edits` as the next chat's mode; `tools` at launch only narrows a blueprint's list on Vibe too.
 
-- [ ] Failing tests: registration with and without Vibe; replies without Vibe unchanged; one turn gives one row, an unknown one stays unknown; the two manager rules.
-- [ ] Implement, pass, commit.
+- [x] Failing tests: registration with and without Vibe; replies without Vibe unchanged; one turn gives one row, an unknown one stays unknown; the two manager rules.
+- [x] Implement, pass, commit.
 
 ### Task 6: Page
 
