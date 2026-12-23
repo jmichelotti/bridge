@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import json
 import os
 import subprocess
@@ -247,6 +248,22 @@ def test_open_is_read_only_first_then_sets_the_mode(tmp_path: Path) -> None:
     first, last = h.sent("thread/settings/update")
     assert first["params"]["sandboxPolicy"]["type"] == "readOnly"
     assert last["params"]["sandboxPolicy"] == {"type": "workspaceWrite", "networkAccess": False, "writableRoots": []}
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows short names")
+def test_codex_gets_the_folders_full_name(tmp_path: Path) -> None:
+    """Codex's sandbox refuses every write in a folder named the short way, like C:\\Users\\THUNDE~1."""
+    buffer = ctypes.create_unicode_buffer(600)
+
+    async def body(h: Harness) -> None:
+        ctypes.windll.kernel32.GetShortPathNameW(str(h.folder), buffer, 600)
+        if "~" not in buffer.value:
+            pytest.skip("short names are off on this drive")
+        full, h.folder = h.folder, Path(buffer.value)
+        await h.open()
+        assert os.path.normcase(h.sent("thread/start")[0]["params"]["cwd"]) == os.path.normcase(str(full))
+
+    run(tmp_path, body)
 
 
 @pytest.mark.parametrize("mode", ["default", "ask", "plan", "read-only", "auto-review"])
@@ -1065,6 +1082,42 @@ def test_plan_approval_cannot_write_without_the_sandbox(tmp_path: Path) -> None:
     h = run(tmp_path, body, 'READINESS = "notConfigured"\n' + _PLAN)
     assert len(h.sent("turn/start")) == 1
     assert all(m["params"]["sandboxPolicy"]["type"] == "readOnly" for m in h.sent("thread/settings/update"))
+
+
+def test_an_interrupted_plan_is_no_longer_waiting_for_approval(tmp_path: Path) -> None:
+    """GPT's O10: its card is gone, so a later "Approved." is an ordinary message."""
+    script = """
+def PLAY(text, tid):
+    if text == "plan it": item("completed", type="plan", id="p", text="1. Do it")
+    else: turn("completed", tid, status="completed")
+"""
+
+    async def body(h: Harness) -> None:
+        await h.open(mode="plan")
+        await h.session.send([{"type": "text", "text": "plan it"}], "t1")
+        await h.event("request_opened")
+        await h.session.interrupt()
+        await h.event("turn_done")
+        await h.turn("Approved.", "t2")
+        assert h.option("mode")["value"] == "plan"
+
+    h = run(tmp_path, body, script)
+    assert h.sent("turn/start")[-1]["params"]["input"][0]["text"] == "Approved."
+
+
+def test_an_answered_card_is_not_closed_again_as_lost(tmp_path: Path) -> None:
+    """GPT's O11: the end of the turn can be handled before the answer's own clean-up."""
+
+    async def body(h: Harness) -> None:
+        await h.open()
+        await h.session.send([{"type": "text", "text": "push"}], "t1")
+        req = await h.event("request_opened")
+        await h.session.answer(req.data["request_id"], {"allow": False})
+        end = {"threadId": "11111111-aaaa", "turn": {"id": "ct1", "status": "completed"}}
+        await h.session._on_notification("turn/completed", end)
+        assert h.of("turn_done") and not h.of("request_closed")
+
+    run(tmp_path, body, _ASK)
 
 
 # ---- blueprint limits ----

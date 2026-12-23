@@ -7,7 +7,9 @@ sends a queued message from inside that loop. So nothing called from there may w
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import logging
+import os
 import time
 import uuid
 from collections.abc import Coroutine
@@ -113,6 +115,15 @@ class _Question:
 class _Request:
     rpc_id: Any
     answer: asyncio.Future[dict[str, Any]]
+
+
+def _full_name(folder: Path) -> Path:
+    """The folder without Windows short names: codex's sandbox refuses to write in ``THUNDE~1``."""
+    if os.name != "nt" or "~" not in str(folder):
+        return folder
+    buffer = ctypes.create_unicode_buffer(32768)
+    size = ctypes.windll.kernel32.GetLongPathNameW(str(folder), buffer, len(buffer))
+    return Path(buffer.value) if 0 < size < len(buffer) else folder
 
 
 async def _start_server(client: CodexClient) -> None:
@@ -535,7 +546,7 @@ class CodexAdapterSession:
         self._turn = None
         self._children.clear()
         unanswered = list(self._questions.values())
-        cards = [*self._requests, *self._questions]
+        cards = [k for k, r in self._requests.items() if not r.answer.done()] + list(self._questions)
         self._drop_requests()
         turn_id = turn.bridge_id
         if ended == "normal":  # otherwise the session closes every open card itself
@@ -544,6 +555,7 @@ class CodexAdapterSession:
             for question in unanswered:
                 await self._ask_by_message(question)
         else:
+            self._plan = None
             for event in close_open_tools(self._state, turn_id):
                 await self._send_event(event)
         # Tokens and cost come from Codex's own log (codex_usage.py); this only marks the turn.
@@ -803,7 +815,7 @@ class CodexAdapter:
     async def open(
         self, folder: Path, options: dict[str, str], resume_id: str | None, emit: Emit
     ) -> CodexAdapterSession:
-        session = CodexAdapterSession(Path(folder), emit)
+        session = CodexAdapterSession(_full_name(Path(folder)), emit)
         try:
             await session.open(self._argv, options, resume_id)
         except Exception as exc:

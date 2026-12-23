@@ -67,6 +67,9 @@ rules file. Leaving them out took the config's values, full access included.
 `workspace-write` came back from `thread/start` as read-only, but `thread/settings/update` still
 echoed `workspaceWrite`. `windowsSandbox/readiness` answers `ready` on this PC.
 
+**Short names.** Codex's sandbox refused every write in a folder given by its Windows short name
+(`C:\Users\THUNDE~1\...`) and allowed the same folder by its full name, so Bridge always passes the full name.
+
 **Asking.** With `workspaceWrite`, no network, and approval policy `on-request`:
 
 | Action | What happened |
