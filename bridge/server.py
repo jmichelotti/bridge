@@ -41,6 +41,8 @@ logger = logging.getLogger(__name__)
 OPTIONS_CHECK_SECONDS = 60.0
 # How often to look for new Codex logs, and to ask Claude and Codex for their limits.
 CODEX_IMPORT_SECONDS = 60.0
+# After a Codex turn ends in Bridge: look soon, and once more if codex had not written it yet.
+CODEX_TURN_DELAYS = (1.0, 4.0)
 LIMITS_SECONDS = 300.0
 
 _SAFE_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -55,6 +57,7 @@ class Hooks:
         self.unavailable_harnesses: dict[str, str] = {}
         self._locks: dict[web.WebSocketResponse, asyncio.Lock] = {}
         self._push_scheduled: bool = False
+        self.codex_turn_done = asyncio.Event()
 
 
 async def _send_json_locked(
@@ -80,6 +83,11 @@ def make_manager(
     manager_box: list[Manager] = []
 
     def on_turn(session: Session, usage: dict[str, Any]) -> None:
+        if session.harness == "codex":
+            # Codex's own log is the only source of its rows; recording here too would count twice.
+            hooks.codex_turn_done.set()
+            on_change()
+            return
         ledger.record(
             session.session_id,
             str(session.folder),
@@ -944,14 +952,28 @@ def build_app(
     async def _watch_codex(_app: web.Application) -> AsyncIterator[None]:
         assert codex is not None
 
+        async def _import() -> bool:
+            try:
+                if not await codex.import_logs():
+                    return False
+            except Exception:
+                logger.exception("Importing Codex logs failed")
+                return False
+            await _push_usage_changed()
+            manager._on_change()  # a pane's cost comes from these rows
+            return True
+
         async def _import_loop() -> None:
             while True:
+                await _import()
                 try:
-                    if await codex.import_logs():
-                        await _push_usage_changed()
-                except Exception:
-                    logger.exception("Importing Codex logs failed")
-                await asyncio.sleep(CODEX_IMPORT_SECONDS)
+                    await asyncio.wait_for(hooks.codex_turn_done.wait(), CODEX_IMPORT_SECONDS)
+                except TimeoutError:
+                    continue
+                hooks.codex_turn_done.clear()
+                await asyncio.sleep(CODEX_TURN_DELAYS[0])
+                if not await _import():
+                    await asyncio.sleep(CODEX_TURN_DELAYS[1])
 
         tasks = [
             asyncio.create_task(_import_loop()),

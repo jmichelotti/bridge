@@ -276,3 +276,30 @@ def test_backfill_reads_compressed_logs(home, tmp_path):
     assert "0 turns added or changed" in backfill()
     row = codex_row(Ledger(data / "ledger.sqlite", PRICES))
     assert (row["turns"], row["input"], row["output"]) == (1, 1_000, 100)
+
+
+def test_a_subagents_rows_name_its_root_thread(tmp_path):
+    log = Log(tmp_path, session="kid")
+    log.path.write_text("", encoding="utf-8")
+    log.write("session_meta", {"id": "kid", "session_id": "root", "parent_thread_id": "root", "cwd": "C:\\r"})
+    log.write("session_meta", {"id": "root", "session_id": "root", "cwd": "C:\\r"})
+    log.turn("t1", model="gpt-6-luna", effort="low")
+    log.tokens(1_000, out=100)
+    row = parse_log(log.path).rows[0]
+    assert (row["session_id"], row["harness_session_id"]) == ("kid", "root")
+    assert row["import_key"] == "codex:kid:t1"
+
+
+def test_every_model_codex_offers_has_a_price():
+    # https://developers.openai.com/api/docs/pricing, standard tier, read 2026-12-22
+    want = {
+        "gpt-6.3-astra": (8.0, 40.0), "gpt-6.2-astra": (8.0, 40.0), "gpt-6-astra": (10.0, 50.0),
+        "gpt-6.2-sol": (2.0, 10.0), "gpt-6.1-sol": (2.0, 10.0), "gpt-6-sol": (2.0, 10.0),
+        "gpt-6.1-terra": (1.0, 5.0), "gpt-6-luna": (0.10, 0.50), "gpt-5.6-luna": (0.20, 1.20),
+    }
+    for model, (price_in, price_out) in want.items():
+        assert cost(model, 100_000, 0, 0, 0) == pytest.approx(price_in / 10), model
+        assert cost(model, 0, 0, 0, 100_000) == pytest.approx(price_out / 10), model
+    assert cost("gpt-6-sol", 100_000, 100_000, 0, 0) == pytest.approx(0.02)
+    assert cost("gpt-6.2-sol", 100_000, 100_000, 0, 0) == pytest.approx(0.01)
+    assert cost("gpt-5.6-luna", 300_000, 0, 0, 1_000_000) == pytest.approx(0.12 + 1.80)

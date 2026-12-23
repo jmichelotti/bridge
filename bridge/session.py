@@ -336,7 +336,8 @@ class Session:
             requested = str(event.data.get("state") or "")
             if (
                 requested == "working"
-                and self.state == "idle"
+                # "waiting" on a card answered by message holds up nothing: the turn that asked is over.
+                and (self.state == "idle" or (self.state == "waiting" and not self._has_blocking_request()))
                 and self._current_turn_id is None
                 and event.turn_id
             ):
@@ -570,6 +571,8 @@ class Session:
     ) -> None:
         self._check_incarnation(incarnation)
         adapter_session = self._check_live()
+        if any(r.request_id == request_id and r.answer_by == "message" for r in self._requests.open_requests()):
+            raise Refused("Answer this card by sending a message.")
 
         try:
             req = self._requests.take(request_id, input_hash)

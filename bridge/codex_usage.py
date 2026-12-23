@@ -23,7 +23,14 @@ logger = logging.getLogger(__name__)
 # The second tuple applies to a whole request whose input (cached included) is over LONG_INPUT.
 CODEX_PRICES: dict[str, tuple[tuple[float, ...], tuple[float, ...]]] = {
     "gpt-6.3-astra": ((8.0, 0.40, 10.0, 40.0), (16.0, 0.80, 20.0, 60.0)),
+    "gpt-6.2-astra": ((8.0, 0.40, 10.0, 40.0), (16.0, 0.80, 20.0, 60.0)),
+    "gpt-6.2-sol": ((2.0, 0.10, 2.5, 10.0), (4.0, 0.20, 5.0, 15.0)),
+    "gpt-6.1-terra": ((1.0, 0.05, 1.25, 5.0), (2.0, 0.10, 2.5, 7.5)),
+    "gpt-6.1-sol": ((2.0, 0.10, 2.5, 10.0), (4.0, 0.20, 5.0, 15.0)),
     "gpt-6-astra": ((10.0, 1.0, 12.5, 50.0), (20.0, 2.0, 25.0, 75.0)),
+    "gpt-6-sol": ((2.0, 0.20, 2.5, 10.0), (4.0, 0.40, 5.0, 15.0)),
+    "gpt-6-luna": ((0.10, 0.01, 0.125, 0.50), (0.20, 0.02, 0.25, 0.75)),
+    "gpt-5.6-luna": ((0.20, 0.02, 0.25, 1.20), (0.40, 0.04, 0.50, 1.80)),
 }
 LONG_INPUT = 272_000
 
@@ -98,6 +105,7 @@ def parse_log(path: Path) -> ParsedLog:
     """Read one log. Raises ValueError, KeyError or OSError when its shape is not understood."""
     parsed = ParsedLog()
     session: str | None = None
+    root = ""
     folder = ""
     turn_id: str | None = None
     model = ""
@@ -120,6 +128,7 @@ def parse_log(path: Path) -> ParsedLog:
         if kind == "session_meta":
             if session is None:  # a subagent's log repeats its parent's after its own
                 session = str(payload["id"])
+                root = str(payload.get("session_id") or session)  # a subagent's names its first ancestor
                 folder = str(payload.get("cwd") or "").removeprefix("\\\\?\\")
         elif kind == "turn_context":
             turn_id = str(payload["turn_id"])
@@ -159,7 +168,7 @@ def parse_log(path: Path) -> ParsedLog:
                     "cache_write": 0,
                     "thinking": 0,
                     "dollars": 0.0,
-                    "harness_session_id": session,
+                    "harness_session_id": root,
                 },
             )
             row["model"] = model

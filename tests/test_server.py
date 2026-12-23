@@ -1591,3 +1591,114 @@ def test_tracker_failure_keeps_the_loop_running(tmp_path, monkeypatch):
         await manager.stop_all()
 
     asyncio.run(run())
+
+
+def test_a_codex_turn_in_bridge_makes_exactly_one_ledger_row(tmp_path, monkeypatch):
+    """Codex's own log is the only source of its rows (ON-036); a finished turn only wakes the import."""
+    import time
+
+    monkeypatch.setattr("bridge.server.CODEX_TURN_DELAYS", (0.01, 0.05))
+    data_dir, gui_dir, repo = tmp_path / "app", tmp_path / "gui", tmp_path / "repo"
+    gui_dir.mkdir()
+    repo.mkdir()
+    (gui_dir / "index.html").write_text("<html></html>", encoding="utf-8")
+    ledger = Ledger(data_dir / "ledger.sqlite", PRICES)
+
+    class Tracker(_StubCodexTracker):
+        """Finds the turn's log only on the third look: codex can write it a little late."""
+
+        thread = ""
+
+        async def import_logs(self) -> bool:
+            self.import_calls += 1
+            if not self.thread or self.import_calls < 3:
+                return False
+            return ledger.import_turns(
+                [
+                    {
+                        "import_key": "codex:k:t1", "ts": time.time(), "session_id": self.thread,
+                        "folder": str(repo), "harness": "codex", "model": "gpt-6-luna", "effort": "low",
+                        "input": 10, "output": 2, "cache_read": 0, "cache_write": 0, "thinking": 0,
+                        "dollars": 0.04, "dollars_source": "subscription", "harness_session_id": self.thread,
+                    }
+                ]
+            ) > 0
+
+    async def run():
+        hooks, tracker = Hooks(), Tracker()
+        manager = make_manager(data_dir, {"codex": FakeAdapter(name="codex")}, ledger, hooks)
+        try:
+            app = build_app(manager, ledger, hooks, "secret-token", gui_dir, data_dir, codex=tracker)
+            async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+                async with client.ws_connect("/ws?token=secret-token") as ws:
+                    sess = await manager.create(repo, "codex", {})
+                    await _wait_for(lambda: tracker.import_calls == 1)
+                    tracker.thread = sess.harness_session_id
+                    await sess.send(1, [{"type": "text", "text": "hi"}])
+
+                    def shown(frames):
+                        return any(
+                            s.get("session_quota_dollars") == pytest.approx(0.04)
+                            for f in frames if f.get("type") == "sessions" for s in f["sessions"]
+                        )
+
+                    frames = await _recv_until(ws, shown)
+                    assert shown(frames)
+            item = manager.summaries()[0]
+            assert (item["session_dollars"], item["session_unknown_turns"]) == (None, 0)
+            rows = ledger.totals(0.0, "harness", with_quota=True)
+            assert [(r["key"], r["turns"]) for r in rows] == [("codex", 1)]
+        finally:
+            await manager.stop_all()
+
+    asyncio.run(asyncio.wait_for(run(), 15))
+
+
+def test_retained_codex_session_without_codex(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        data_dir = tmp_path / "app"
+        ledger = Ledger(data_dir / "ledger.sqlite", PRICES)
+        first = make_manager(data_dir, {"codex": FakeAdapter(name="codex")}, ledger, Hooks())
+        sess = await first.create(repo, "codex", {})
+        await first.stop_all()
+        later = make_manager(data_dir, {"claude": FakeAdapter(name="claude")}, ledger, Hooks())
+        try:
+            await later.recover_after_restart()
+            item = later.summaries()[0]
+            assert item["harness"] == "codex" and "session_quota_dollars" not in item
+            with pytest.raises(Refused, match=r"Harness 'codex' is not available"):
+                await later.resume(sess.session_id)
+        finally:
+            await later.stop_all()
+
+    asyncio.run(run())
+
+
+def test_codex_blueprint_tools_can_only_be_narrowed(tmp_path):
+    """GPT's O4: a tools value at launch must not widen or erase a blueprint's list on Codex."""
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        manager = make_manager(
+            tmp_path / "app", {"codex": FakeAdapter(name="codex"), "claude": FakeAdapter(name="claude")},
+            Ledger(tmp_path / "app" / "ledger.sqlite", PRICES), Hooks(),
+        )
+        try:
+            bp_id = next(b.id for b in manager.blueprints.list_all()[0] if "code-reviewer" in b.id)
+            for tools in ("", "Read,Bash,Edit,Write,MultiEdit,NotebookEdit"):
+                with pytest.raises(Refused, match="tools"):
+                    await manager.launch_blueprint(bp_id, repo, "codex", {"tools": tools}, auto_send=False)
+            assert not manager.summaries()
+            sess, _ = await manager.launch_blueprint(bp_id, repo, "codex", {"tools": "Read,Bash"}, auto_send=False)
+            assert sess.options["tools"] == "Read,Bash"
+            sess, _ = await manager.launch_blueprint(bp_id, repo, "codex", {}, auto_send=False)
+            assert sess.options["tools"] == "Read,Grep,Glob,Bash"
+            sess, _ = await manager.launch_blueprint(bp_id, repo, "claude", {"tools": "Edit"}, auto_send=False)
+            assert sess.options["tools"] == "Edit"  # unchanged for the others
+        finally:
+            await manager.stop_all()
+
+    asyncio.run(run())

@@ -843,3 +843,45 @@ def test_permission_auto_allowed_for_edit_in_rules_write_dir(tmp_path):
         await mgr.stop_all()
 
     asyncio.run(run())
+
+
+def test_answer_refuses_a_card_answered_by_message(tmp_path):
+    """Such a card is answered by sending a message; taking it here would use it up for nothing."""
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, FakeAdapter())
+        try:
+            session = await mgr.create(repo, "fake", {})
+            await session.send(session.incarnation, _tb("msgq"))
+            await _wait_for(lambda: session.state == "waiting")
+            card = next(r["data"] for r in session.log.read() if r["kind"] == "request_opened")
+            with pytest.raises(Refused, match="message"):
+                await session.answer(session.incarnation, card["request_id"], card["input_hash"], {"approve": True})
+            assert not any(r["kind"] == "request_closed" for r in session.log.read())
+            await session.send(session.incarnation, _tb("Yes"))
+            await _wait_for(lambda: session.state == "idle")
+        finally:
+            await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_a_self_started_turn_can_begin_while_a_message_card_waits(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, FakeAdapter())
+        try:
+            session = await mgr.create(repo, "fake", {})
+            await session.send(session.incarnation, _tb("msgq"))
+            await _wait_for(lambda: session.state == "waiting")
+            await session._on_adapter_event(Event("state", {"state": "working"}, turn_id="own-1"))
+            assert session.state == "working"
+            await session._on_adapter_event(Event("turn_done", {"ended": "normal"}, turn_id="own-1"))
+            assert session.state == "waiting"  # the question is still open
+        finally:
+            await mgr.stop_all()
+
+    asyncio.run(run())

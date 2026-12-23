@@ -26,6 +26,7 @@ import webview
 from bridge.adapter import Adapter
 from bridge.adapters.agy import AgyAdapter
 from bridge.adapters.claude import ClaudeAdapter
+from bridge.adapters.codex import CodexAdapter, resolve_codex_argv
 from bridge.adapters.fake import FakeAdapter
 from bridge.adapters.opencode import OpencodeAdapter
 from bridge.adapters.opencode_config import resolve_opencode_argv
@@ -441,6 +442,10 @@ def resolve_adapters(
             resolve_opencode_argv(opencode_path), data_dir=data_dir
         )
 
+    codex_path = which("codex")  # optional in the same way
+    if codex_path:
+        adapters["codex"] = CodexAdapter(resolve_codex_argv(codex_path))
+
     return adapters, unavailable
 
 
@@ -461,7 +466,7 @@ def resolve_codex_tracker(
     fake: bool,
     which: Callable[[str], str | None] = shutil.which,
 ) -> CodexTracker | None:
-    """Track Codex usage only where codex is installed. Codex is not a harness."""
+    """Track Codex usage, in Bridge or outside it, only where codex is installed."""
     codex_path = None if fake else which("codex")
     if not codex_path:
         return None

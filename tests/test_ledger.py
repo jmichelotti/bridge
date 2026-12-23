@@ -561,3 +561,23 @@ def test_imported_subscription_is_not_money(tmp_path):
     assert totals["dollars"] is None
     assert totals["quota_dollars"] == pytest.approx(1.02)
     assert totals["unknown_turns"] == 0
+
+
+def test_thread_totals_include_subagent_rows(tmp_path):
+    ledger = Ledger(tmp_path / "ledger.sqlite", PRICES)
+    base = {
+        "ts": 1.0, "folder": "f", "harness": "codex", "model": "gpt-6-luna", "effort": "low", "input": 1,
+        "output": 1, "cache_read": 0, "cache_write": 0, "thinking": 0, "dollars_source": "subscription",
+    }
+    ledger.import_turns(
+        [
+            {**base, "import_key": "a", "session_id": "main", "harness_session_id": "main", "dollars": 0.5},
+            {**base, "import_key": "b", "session_id": "kid", "harness_session_id": "main", "dollars": 0.25},
+            {**base, "import_key": "c", "session_id": "main", "harness_session_id": "main", "dollars": None},
+            {**base, "import_key": "d", "session_id": "x", "harness_session_id": "x", "dollars": 9.0},
+        ]
+    )
+    totals = ledger.thread_totals("codex", "main")
+    assert totals["quota_dollars"] == pytest.approx(0.75)
+    assert (totals["dollars"], totals["turns"], totals["unknown_turns"]) == (None, 3, 1)
+    assert ledger.thread_totals("claude", "main")["turns"] == 0

@@ -429,3 +429,16 @@ def test_claude_limits_only_with_claude_installed(tmp_path):
     assert resolve_claude_limits(tmp_path, fake=False, which=lambda _name: None) is None
     tracker = resolve_claude_limits(tmp_path, fake=False, which=found)
     assert (tracker.cli_path, tracker.cwd) == (r"C:\bin\claude.exe", tmp_path)
+
+
+def test_resolve_adapters_codex_only_when_installed():
+    from bridge.adapters.codex import CodexAdapter
+
+    paths = {"claude": r"C:\bin\claude.exe", "codex": r"C:\bin\codex.exe"}
+    adapters, unavailable = resolve_adapters(fake=False, which=paths.get)
+    assert isinstance(adapters["codex"], CodexAdapter)
+    assert list(adapters) == ["claude", "codex"]
+    adapters, unavailable = resolve_adapters(fake=False, which={"claude": r"C:\bin\claude.exe"}.get)
+    assert "codex" not in adapters and "codex" not in unavailable
+    adapters, _ = resolve_adapters(fake=True, which=paths.get)
+    assert list(adapters) == ["fake"]

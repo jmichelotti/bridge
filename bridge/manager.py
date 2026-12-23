@@ -328,6 +328,10 @@ class Manager:
             elif key in merged_opts:
                 del merged_opts[key]
 
+        if chosen_harness == "codex" and bp.tools and "tools" in override_opts:
+            asked = {t.strip() for t in str(override_opts["tools"] or "").split(",") if t.strip()}
+            if not asked or not asked <= set(bp.tools):
+                raise Refused("On Codex, tools given at launch can only narrow the blueprint's own list.")
         if bp.instructions and "append_system_prompt" not in override_opts:
             merged_opts["append_system_prompt"] = bp.instructions
         if bp.tools and "tools" not in override_opts:
@@ -407,10 +411,14 @@ class Manager:
         for s in self._sessions.values():
             adapter = self._adapters.get(s.harness)
             caps = adapter.capabilities() if adapter is not None else None
-            is_opencode = False
+            has_quota = False
             if self._ledger is not None:
-                is_opencode = s.harness == "opencode" and adapter is not None
-                totals = self._ledger.session_totals(s.session_id, with_quota=is_opencode)
+                has_quota = s.harness in ("opencode", "codex") and adapter is not None
+                if s.harness == "codex" and has_quota:
+                    # Codex's rows come from its own logs, so they carry its session id, not Bridge's.
+                    totals = self._ledger.thread_totals("codex", s.harness_session_id or "")
+                else:
+                    totals = self._ledger.session_totals(s.session_id, with_quota=has_quota)
                 session_dollars = totals["dollars"]
                 session_unknown = totals["unknown_turns"]
             else:
@@ -438,7 +446,7 @@ class Manager:
                 "created_at": s.created_at,
                 "last_active_at": s.last_active_at,
             }
-            if is_opencode:
+            if has_quota:
                 item["session_quota_dollars"] = totals["quota_dollars"]
             result.append(item)
         result.sort(

@@ -394,6 +394,12 @@ class Ledger:
         row = self._summary_query("session_id = ?", (str(session_id),), with_quota)
         return self._totals_result(row, with_quota)
 
+    def thread_totals(self, harness: str, harness_session_id: str) -> dict[str, Any]:
+        """Totals for one of the harness's own sessions, its subagents included."""
+        where = "harness = ? AND harness_session_id = ?"
+        row = self._summary_query(where, (harness, harness_session_id), True)
+        return self._totals_result(row, True)
+
     def range_totals(
         self,
         since_ts: float,
