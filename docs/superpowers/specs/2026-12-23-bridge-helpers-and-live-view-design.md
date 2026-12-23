@@ -103,7 +103,10 @@ Claude Code 2.1.356 (SDK 0.2.193), codex-cli 0.179.0, opencode 1.19.5, vibe 3.1.
 - **3D in Bridge's window** runs on the real graphics chip, also over Remote Desktop, as long as the window is fresh. The graphics process ends when Remote Desktop connects or disconnects (9 of 11 recorded exits
   were within 13 s of that). **After a few such exits Chromium stops using the chip until the window is closed:** three in a row in a test, six in one morning in the operator's own Bridge, which was in this state on 2026-12-23, like
   their browser. There is then no 3D at all, and everything else is drawn by the processor.
-- **One switch prevents it.** With `--disable-gpu-process-crash-limit` the chip stayed in use after six exits in a row. 3D was refused for two minutes each time and then worked again by itself, and the 2D deck cost 21 and 34 then.
+- **One switch prevents it, but Bridge cannot use it.** With `--disable-gpu-process-crash-limit` the chip stayed in use after six exits in a row. 3D was refused for two minutes each time and then worked again by itself, and the 2D deck cost 21 and 34 then.
+  That was while Remote Desktop was connected. **While it is disconnected, no graphics process can start at all** (WebView2 159.0.4402.78): each one ends at once with code 34, and with the switch Chromium starts the next one, about three times a second and without
+  end (114 in 35 s). Without the switch it stops after three and draws with the processor. Found on 2026-12-23 when the switch was built and tried in a disconnected session, and taken out again.
+- When Remote Desktop disconnected at 14:32 that day, the operator's Bridge lost first the graphics process twice and then the whole window engine, 17 s later. Bridge started it again by itself, as it was made to.
 - **Cost of drawing the mockups,** in percent of one core for all WebView2 processes (Bridge alone: 4 to 7). Hidden: 0 to 3. Measured on a hidden desktop, so what
   Remote Desktop adds for a visible window is not known.
 
@@ -452,8 +455,8 @@ The same deck, feed, places and rules, drawn with three.js. The toggle has three
 - **Budget on the personal PC (Iris Xe), in percent of one core:** 2D 10% when calm and 20% while something is passed; 3D 20% and 40%; 5% without the graphics chip; nothing when nothing moves, or when the view is hidden or closed. The
   combined 2D mockup meets the first. **The 3D ones do not yet** (table above); codex-a's simpler scene shows that it is possible. A script measures it, with a visible window over Remote Desktop too, and a version that misses it is not released.
 - Frames: 12 a second when calm, 30 while something is passed, none when nothing moves.
-- **Keeping the graphics chip:** Bridge starts its window with the switch above. This also helps the rest of Bridge, so it can come before the deck. It is a switch meant for tests: with it Chromium would restart a graphics process that
-  dies again and again, for ever. So Bridge counts the exits it already logs, and after ten within ten minutes the next start of the window goes without the switch.
+- **Keeping the graphics chip** is open again. The switch above is no way (see there). What is left is to give the window a fresh engine once Remote Desktop is connected again and the chip was lost: Bridge can already do that without ending any chat, but the
+  page loads again. Whether a text half written in a message box survives that, and whether it should ask first, is for its own small design. Until then a restart of Bridge brings the chip back, and the 2D deck works without it.
 - **Losing the graphics process:** the view shows 2D at once and says so. A button goes back to 3D, which is then built again from the feed; if 3D is refused, it says "try again in two minutes". The same happens when more than half
   of the frames come late for ten seconds, measured against the rate the view asked for.
 - Windows' "animation effects off" keeps calm motion, as the operator asked for the spinners (ON-030).
@@ -476,7 +479,7 @@ The same deck, feed, places and rules, drawn with three.js. The toggle has three
 3. **Work:** the later step of part A, and the other harnesses as leads and helpers.
 4. **3D.**
 
-The switch that keeps the graphics chip is a small change of its own and can come at any time.
+Getting the graphics chip back after Remote Desktop is a small change of its own and can come at any time.
 
 Steps 2 and 3 can change places. Each gets its own plan.
 
