@@ -796,6 +796,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > - Does closing a session leave helper processes running?
   >
   > Known test hangs on this PC, not caused by new work: the two tests the opencode design says to deselect, and now and then tests/test_agy_adapter.py under load. Give every test run a time limit and fix broken tests if you see a way.
+- **Operator (verbatim, 2026-12-23 follow-up; answer to the six numbered approvals listed under Agent notes):**
+  > I approve all 6, go ahead and get started
 - **Agent notes:**
   - Prompt for a fresh session given to the operator on 2026-12-23. Work starts when they start that session.
   - On this PC (2026-12-23): `vibe`, `vibe-acp` and `vibe-app-server` 3.1.0, installed with `uv tool` as `mistral-vibe`.
@@ -804,3 +806,4 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     - The app server accepts an effort the model does not have, so Bridge must check it.
     - `account/read` gives the plan, the share of the monthly allowance used, its reset time, and whether pay-as-you-go is on, without a model turn.
     - A trusted repo's own `.vibe/config.toml` can turn off every approval.
+  - The six approvals asked for and given on 2026-12-23: (1) build without stopping for design, plan or milestone review, with no merge or push; (2) the `AGENTS.md` change: add `vibe-app-server` to the allowed harnesses, plus "Bridge may run Mistral Vibe through `vibe-app-server` only. It never edits anything in `~/.vibe` (Vibe saves its own history and caches there), changes model and thinking for the session only, and never offers auto-approve or sends a lasting approval. Small live checks in a scratch folder need no yes. Unit tests never run Vibe."; (3) Vibe use up to 15% of the monthly allowance, stopping at once if pay-as-you-go turns on; (4) two round tables with gpt-6.3-astra medium, committed locally, stopping at 35% of the weekly limit; (5) make `ssh` ask in Bridge chats only, because the operator's Vibe allowlist lets it run without a card; (6) final checks with the operator's real Vibe setup through the Bridge window, which leaves a few test chats in their Vibe history.
