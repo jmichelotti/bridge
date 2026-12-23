@@ -1,6 +1,6 @@
 # Bridge: Mistral Vibe as a harness (ON-037)
 
-Date: 2026-12-23. Status: **built** on 2026-12-23, not merged. Approved in outline by the operator in chat on that day (six approvals, see
+Date: 2026-12-23. Status: **built** on 2026-12-23 and merged the same day. Approved in outline by the operator in chat on that day (six approvals, see
 ON-037), reviewed in the round table `round-table/2026-12-23-vibe-harness-design/` (gpt-6.3-astra,
 medium) before building. It follows the Codex design (`2026-12-22-bridge-codex-harness-design.md`), whose
 live acceptance table is what "parity" means here.

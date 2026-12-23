@@ -65,7 +65,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-034](#on-034--show-claudes-5h-and-7d-usage-limits-in-the-statusline) | 2026-12-22 | `done` | Show Claude's 5h and 7d usage limits in the statusline |
 | [ON-035](#on-035--bridge-uses-too-much-cpu-and-ram) | 2026-12-22 | `done` | Bridge uses too much CPU and RAM |
 | [ON-036](#on-036--add-codex-to-bridge-as-a-harness) | 2026-12-22 | `done` | Add Codex to Bridge as a harness, at parity with Claude Code and opencode |
-| [ON-037](#on-037--add-mistral-vibe-to-bridge-as-a-harness) | 2026-12-23 | `in-progress` | Add Mistral Vibe to Bridge as a harness, at parity with the others |
+| [ON-037](#on-037--add-mistral-vibe-to-bridge-as-a-harness) | 2026-12-23 | `done` | Add Mistral Vibe to Bridge as a harness, at parity with the others |
+| [ON-038](#on-038--add-local-llm-models-to-bridge-as-a-harness) | 2026-12-23 | `open` | Add local LLM models to Bridge as a harness, at parity with the others |
 
 ---
 
@@ -761,7 +762,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 
 ### ON-037 — Add Mistral Vibe to Bridge as a harness
 - **Captured:** 2026-12-23
-- **Status:** `in-progress`
+- **Status:** `done`
 - **Operator (verbatim):**
   > I'm also thinking of having you write me a prompt to feed to a fresh session to do the same thing you just did but with MistralVibe to bring it up to parity with now claude code, opencode, and codex.
 - **Operator (verbatim, 2026-12-23 follow-up, the prompt for this work):**
@@ -798,6 +799,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > Known test hangs on this PC, not caused by new work: the two tests the opencode design says to deselect, and now and then tests/test_agy_adapter.py under load. Give every test run a time limit and fix broken tests if you see a way.
 - **Operator (verbatim, 2026-12-23 follow-up; answer to the six numbered approvals listed under Agent notes):**
   > I approve all 6, go ahead and get started
+- **Operator (verbatim, 2026-12-23 follow-up):**
+  > merge and push and then are we good to end this session here and I restart Bridge or anything else left? I'm also thinking that you give me a prompt that I can use as a future task for a session to add my local llm models as another option of something I could select with parity with claude code, codex, opencode, and now mistral too. I can answer any questions if any are needed
 - **Agent notes:**
   - Prompt for a fresh session given to the operator on 2026-12-23. Work starts when they start that session.
   - On this PC (2026-12-23): `vibe`, `vibe-acp` and `vibe-app-server` 3.1.0, installed with `uv tool` as `mistral-vibe`.
@@ -807,7 +810,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     - `account/read` gives the plan, the share of the monthly allowance used, its reset time, and whether pay-as-you-go is on, without a model turn.
     - A trusted repo's own `.vibe/config.toml` can turn off every approval.
   - The six approvals asked for and given on 2026-12-23: (1) build without stopping for design, plan or milestone review, with no merge or push; (2) the `AGENTS.md` change: add `vibe-app-server` to the allowed harnesses, plus "Bridge may run Mistral Vibe through `vibe-app-server` only. It never edits anything in `~/.vibe` (Vibe saves its own history and caches there), changes model and thinking for the session only, and never offers auto-approve or sends a lasting approval. Small live checks in a scratch folder need no yes. Unit tests never run Vibe."; (3) Vibe use up to 15% of the monthly allowance, stopping at once if pay-as-you-go turns on; (4) two round tables with gpt-6.3-astra medium, committed locally, stopping at 35% of the weekly limit; (5) make `ssh` ask in Bridge chats only, because the operator's Vibe allowlist lets it run without a card; (6) final checks with the operator's real Vibe setup through the Bridge window, which leaves a few test chats in their Vibe history.
-  - Built on 2026-12-23 on the local branch `worktree-vibe-harness`; **not merged or pushed**, waiting for the operator's yes. Spec: `docs/superpowers/specs/2026-12-23-bridge-vibe-harness-design.md` (what was observed, the design, the live acceptance table). Plan: `docs/superpowers/plans/2026-12-23-bridge-vibe-harness.md`. Round tables: `round-table/2026-12-23-vibe-harness-design/` and `round-table/2026-12-23-vibe-harness-code/` (gpt-6.3-astra, medium).
+  - Built on 2026-12-23 on the local branch `worktree-vibe-harness`, merged into `main` and pushed on the same day with the operator's go-ahead (above). The operator had not yet said they had tried it. Spec: `docs/superpowers/specs/2026-12-23-bridge-vibe-harness-design.md` (what was observed, the design, the live acceptance table). Plan: `docs/superpowers/plans/2026-12-23-bridge-vibe-harness.md`. Round tables: `round-table/2026-12-23-vibe-harness-design/` and `round-table/2026-12-23-vibe-harness-code/` (gpt-6.3-astra, medium).
   - Decided under "take the safer option and list it for me":
     1. Work that was unfinished when a session stopped is never continued on resume. Bridge first stops it in a separate Vibe process where nothing is allowed, which makes that open about 5 s slower. It also does so after an interrupted last turn, because Vibe does not tell the two apart.
     2. Vibe's background processes are off in Bridge, because Interrupt could not tell them from the interrupted command.
@@ -820,3 +823,12 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Shared code that changed: `bridge/adapters/acp.py` has a hook called right after a process is created, which does nothing for the others; `bridge/procjob.py` is new. In the page, a plan limit that resets more than a week away shows a date instead of a weekday, in every harness.
   - Reviews: gpt-6.3-astra found 10 design and 12 code problems over two round tables; a fresh Claude reviewer who read Vibe's own source found 16 more in two passes (among them: a repo's hooks could run without a card, a subagent went on working after a resume in the old mode, and a file tool set to `never` still wrote in Accept edits). All were fixed, each code fix with a test that failed before. The fixes for the last six GPT findings and the reviewer's last seven were not reviewed again.
   - Verified 2026-12-23 (Windows 10, vibe 3.1.0): 989 passed with the two known hangs deselected; `-m e2e` 12 passed; live acceptance table in the spec, its window checks also with the operator's real Vibe setup. `config.toml` and `trusted_folders.toml` in `~/.vibe` had the same hashes before and after.
+
+### ON-038 — Add local LLM models to Bridge as a harness
+- **Captured:** 2026-12-23
+- **Status:** `open`
+- **Operator (verbatim):**
+  > I'm also thinking that you give me a prompt that I can use as a future task for a session to add my local llm models as another option of something I could select with parity with claude code, codex, opencode, and now mistral too. I can answer any questions if any are needed
+- **Agent notes:**
+  - Prompt for a fresh session given to the operator on 2026-12-23. Work starts when they start that session.
+  - The operator already has a launcher for their local models that can serve an agent over ACP. Where it is, what was learned about it, and a copy of the prompt are in the gitignored `docs/notes/local-llm.md` on their PC, because this repository is public.
