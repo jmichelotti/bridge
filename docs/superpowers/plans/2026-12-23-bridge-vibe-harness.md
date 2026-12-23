@@ -62,11 +62,11 @@ process is created; an exception from it ends the process and fails `start()`.
 - `callback_event(callback, state, *, request_id, turn_id) -> Event | None`
 - `callback_output(callback, answer) -> dict`, `refuse_output(callback) -> dict`
 
-- [ ] Failing tests: text and reasoning stream as deltas, and an entry that arrives whole is shown once; every tool kind of 3.1.0; the diff of an edit and of a new file is shown before
+- [x] Failing tests: text and reasoning stream as deltas, and an entry that arrives whole is shown once; every tool kind of 3.1.0; the diff of an edit and of a new file is shown before
   the approval card; failed, cancelled and refused tools; the checklist updates in place; an agent tool runs until its child has finished; a compaction checkpoint; the
   context meter; every notification of 3.1.0 is mapped or ignored; unknown ones and unknown kinds show one card each; approval and question cards (several answers, free text, a path outside the folder); outputs are only
   `approve`, `deny` or answers.
-- [ ] Implement, pass, commit.
+- [x] Implement, pass, commit.
 
 ### Task 3: Options, environment, trust and tool limits (`vibe_options.py`)
 
@@ -84,10 +84,10 @@ process is created; an exception from it ends the process and fails `start()`.
 - `picker_options(models: list[dict], *, model, effort, mode) -> list[dict]`; `choose(config_view: dict, model, effort) -> tuple[str, str | None]` (raises `ValueError`)
 - `skill_commands(skills: list[dict]) -> list[dict]`; `blocks_to_message(blocks) -> list[dict]`
 
-- [ ] Failing tests: `ssh`, `ssh host` and `SSH.exe` leave the allowlist, `sshpass-notes.txt` style entries stay; shells and the two file tools always `ask`, `never` is kept; no allowlist → none sent;
+- [x] Failing tests: `ssh`, `ssh host` and `SSH.exe` leave the allowlist, `sshpass-notes.txt` style entries stay; shells and the two file tools always `ask`, `never` is kept; no allowlist → none sent;
   an existing `VIBE_TOOLS` or `VIBE_AGENT_PATHS` in Bridge's own environment is kept and tightened; TOML files with quotes, newlines, emoji and control characters in the instructions read back exactly;
   every trust case in the spec, a declined parent included; every rule in the spec's Blueprints list, the three built-in blueprints, and MCP names that cannot be told apart, in both directions.
-- [ ] Implement, pass, commit.
+- [x] Implement, pass, commit.
 
 ### Task 4: Adapter (`vibe.py`)
 
@@ -97,9 +97,9 @@ process is created; an exception from it ends the process and fails `start()`.
 `name = "vibe"`, `capabilities()` → images only, `open`, `probe_options(folder)`, `options_signature()`, `list_sessions` → `[]`; `VibeAdapterSession` with the
 `AdapterSession` methods.
 
-- [ ] A scripted stand-in server (a Python child, as in `test_codex_adapter.py`) that logs every message, refuses unknown fields the way Vibe does, and ignores the mode on resume.
-- [ ] Failing tests for the spec's "Adapter tests" list and the Review Focus lines. One check scans every message of every scenario for the forbidden values in Global Constraints.
-- [ ] Implement, pass, commit.
+- [x] A scripted stand-in server (a Python child, as in `test_codex_adapter.py`) that logs every message, refuses unknown fields the way Vibe does, and ignores the mode on resume.
+- [x] Failing tests for the spec's "Adapter tests" list and the Review Focus lines. One check scans every message of every scenario for the forbidden values in Global Constraints.
+- [x] Implement, pass, commit.
 
 ### Task 5: Allowance, registration and usage
 

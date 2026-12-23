@@ -135,8 +135,9 @@ its own, then resumed, so nothing it starts can be outside the job.
 
 - **Close:** end stdin, wait up to 3 s, then end everything left in the job.
 - **Interrupt:** a stray is a process in the job that no longer hangs under `vibe-app-server`, because some process between them has ended; so a
-  wrapper's own children count too. After the turn has ended, Bridge ends the strays that were not strays when Interrupt was pressed and
-  that started after the turn did. A server the model had started earlier and detached is therefore left alone by Interrupt, and ended by Stop.
+  wrapper's own children count too. After the turn has ended, Bridge ends the strays created since the interrupted command (or subagent) began. A
+  server that an earlier command started and detached is therefore left alone by Interrupt, and ended by Stop. (The first version compared with
+  the strays there were when Interrupt was pressed. Live, that missed the command itself: Git Bash cuts the link to a program's parent while it runs.)
 - If the job cannot be created, the open is refused.
 
 ### Environment

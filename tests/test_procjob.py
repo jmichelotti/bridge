@@ -119,7 +119,7 @@ def test_strays_are_only_those_no_longer_under_the_main_process(tmp_path: Path) 
     _run(tmp_path, body)
 
 
-def test_strays_can_be_limited_to_those_created_since_a_moment(tmp_path: Path) -> None:
+def test_strays_can_be_limited_to_those_created_in_a_period(tmp_path: Path) -> None:
     first, second = tmp_path / "leaf1", tmp_path / "leaf2"
 
     async def body(job: ProcessJob, proc: asyncio.subprocess.Process) -> None:
@@ -133,6 +133,7 @@ def test_strays_can_be_limited_to_those_created_since_a_moment(tmp_path: Path) -
         assert _pid(first) in job.strays(proc.pid)
         recent = job.strays(proc.pid, since=now)
         assert _pid(second) in recent and _pid(first) not in recent
+        assert not job.strays(proc.pid, since=now, until=now)
 
     _run(tmp_path, body)
 

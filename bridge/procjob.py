@@ -141,10 +141,10 @@ class ProcessJob:
             room = max(room * 2, int(found.assigned) + 16)
         return []
 
-    def strays(self, root: int, since: float | None = None) -> set[int]:
+    def strays(self, root: int, since: float | None = None, until: float | None = None) -> set[int]:
         """The processes in the job that no longer hang under ``root``, because a parent on the way has ended.
 
-        With ``since`` (a ``time.time()``), only those created after it.
+        With ``since`` or ``until`` (a ``time.time()``), only those created after or before it.
         """
         members = set(self.pids())
         parents = _parents(self._k) if members else {}
@@ -155,7 +155,10 @@ class ProcessJob:
             while at != root and at in members and at not in seen:
                 seen.add(at)
                 at = parents.get(at, 0)
-            if at != root and (since is None or self._created(pid) >= since):
+            if at == root:
+                continue
+            created = self._created(pid) if since is not None or until is not None else 0.0
+            if (since is None or created >= since) and (until is None or created <= until):
                 strays.add(pid)
         return strays
 
