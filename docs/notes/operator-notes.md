@@ -67,6 +67,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-036](#on-036--add-codex-to-bridge-as-a-harness) | 2026-12-22 | `done` | Add Codex to Bridge as a harness, at parity with Claude Code and opencode |
 | [ON-037](#on-037--add-mistral-vibe-to-bridge-as-a-harness) | 2026-12-23 | `done` | Add Mistral Vibe to Bridge as a harness, at parity with the others |
 | [ON-038](#on-038--add-local-llm-models-to-bridge-as-a-harness) | 2026-12-23 | `open` | Add local LLM models to Bridge as a harness, at parity with the others |
+| [ON-039](#on-039--any-model-can-call-any-other-as-a-helper-with-a-live-view-of-it) | 2026-12-23 | `open` | Any model can call any other as a helper, with a live view of it (2D, and a 3D bridge) |
 
 ---
 
@@ -832,3 +833,48 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 - **Agent notes:**
   - Prompt for a fresh session given to the operator on 2026-12-23. Work starts when they start that session.
   - The operator already has a launcher for their local models that can serve an agent over ACP. Where it is, what was learned about it, and a copy of the prompt are in the gitignored `docs/notes/local-llm.md` on their PC, because this repository is public.
+
+### ON-039 — Any model can call any other as a helper, with a live view of it
+- **Captured:** 2026-12-23
+- **Status:** `open`
+- **Operator (verbatim, the brain dump):**
+  > ok, that is definitely something that I would want to have on the Bridge roadmap. The idea of "any model can call any other as a helper" is exactly what I want. But even investigating the possibilities of how I could be in a claude code chat for example and just tell it something like "ask GLM 5.3 medium what it thinks about X through Vibe" or "use DeepSeek V4.1 Flash medium through opencode to do all the work in this session for you, you just do the high level brainstorming and planning". Not sure if this would need to include some kind of custom skill files or folder structure or agent structure or something and tied to Bridge alongside the harness+model configurations or if it exists elsewhere, I guess that can be figured out in the next session that works on the task. Also I would love if we could add our own amazing+sleek+cool+informative+useful visual display in Bridge for this like showing how the models call each other and work together and pass information back and forth. Could even include something like the "message boards" that I've seen agents creating with each other to work together but possibly a better visual. Even if it needs to run in a different window than Bridge for some reason but the moonshot ideas I have would be to get like a 3D world or three.js style browser thing but possibly rendered in Bridge, I know this might basically be impossible on the weaker thunderhead machine but my work machine has a laptop 4090 which is pretty powerful but I could imagine something like actually seeing the agents  working on a Star Wars bridge of like a Star Destroyer where you can have possibly different sections dedicated to the different folders in Bridge and it would essentially just be a different visual layer to present what is happening in Bridge like the different agents that are working in the different folders. We could even possibly have a lower-res 2D top down or something version that runs on the lower spec machines and then a toggle that can be turned on when I'm on my powerful work computer for example. I know I kind of brain dumped here but I really don't want to lose any of it so I'm thinking you can update the ticket with the specific stuff you pull out of here but also maybe include my whole brain dump in a comment so the next session that works on it that I'm planning to be a max effort Opus 5.6 session has all the context possible to work with and doesn't lose anything. How does that sound?
+- **Operator (verbatim, 2026-12-23 follow-up, the prompt for this work):**
+  > Take Vikunja Dev task 402. Read the whole task with every comment. My full brain dump is there word for word, and it wins over any summary of it. Then read AGENTS.md, docs/notes/operator-notes.md, docs/notes/original-brain-dump-and-roadmap.md, and the design docs the task points to. Also read the results on Dev task 479, whose build-and-critique loop for three.js scenes may help with the 3D view. Save my brain dump in operator-notes.md as a new ON entry, following that file's rules.
+  >
+  > This session is for investigation and design, not building. Cover all three parts:
+  > A. Any model can call any other as a helper, asked for in plain words in a normal chat, for one question or for the rest of the session.
+  > B. A display in Bridge that shows the models working together.
+  > C. The Star Destroyer bridge as a 3D view, with a lighter 2D version and a toggle.
+  >
+  > Investigate first: how each harness can start and be called by another, what Bridge already has for this, and whether three.js runs well in Bridge's window. Small throwaway tests are fine. A few short one-turn calls to Vibe and opencode are fine too; ask before anything longer, and before installing anything.
+  >
+  > Then come back with the realistic options for where this should live, your recommendation, and your questions, one at a time. Push back where you think I'm wrong, and suggest ideas I haven't thought of.
+  >
+  > Once we agree on the direction, write the draft design for all three parts. Make sure A records what B and C will need.
+  >
+  > Then I'm opening a round table on that design in this repo, in driven mode, with Codex as the reviewer: model gpt-6.3-astra, effort high. Pass both on every round, because this repo's round-table config defaults to an older model. Follow ~/.claude/skills/round-table/SKILL.md.
+  > - First stage: ask Astra for its own proposal for the visual parts (B and C) before it sees yours. Give it my brain dump and the facts about Bridge, not your visual design. It may include small HTML, SVG or three.js mockups as code inside its turn.
+  > - Then have it review the full design, including how helpers are called, and challenge it.
+  > - At most three review rounds, then stop and bring me the open points. I make the final decisions.
+  > If this session was started over SSH, Codex's sandbox fails and can look like a clean review, so check that first and read every turn yourself.
+  >
+  > Show me the visual ideas side by side as rendered mockups, not only text. After I choose, finish the design and write a detailed plan for only the smallest useful version of A. Don't build until I approve it. Commit only your own files and don't switch branches. Ask me before closing the task.
+- **Operator (verbatim, earlier text of the same request, 2026-12-06; the task's title, its description, then two comments):**
+  > Look into getting github repo set up for specific logic to have claude code be main orchestrator for other services like Codex, OpenCode, Mistral, local ai through our llm tool, etc.
+  >
+  > The main overall goal for this is to start to reduce claude usage on things that don’t fully require claude like the day-to-day programming and research tasks and instead save the claude usage for the stuff that the frontier models like opus 5.5 and fable 5.2 are best at like the high level planning and seeing the big picture and taking my brain dumps and consolidating into actual roadmaps and vision and other docs and doing brainstorming sessions, etc.
+  >
+  > I’m hoping this will become easier once we have the logic in place from setting up the second tile of the everything-razor app to then have it be much easier to spin up an opencode/mistral session from any machine and any folder just like what would be needed for claude to spin up opencode/mistral sessions to do subagent type work
+  >
+  > In my head this will probably be some kind of claude skill since in my head at least to start I would always have a high level claude model like opus/fable being the main orchestrator/director session that is the one spinning up the other models to do work for it to spend the bulk of the tokens there and the high level claude models just do the top level stuff like the big picture thinking/planning and verification a stuff that the other models aren’t as good at. But also if this ends up working very well for us I wouldn’t mind us keeping it pretty general to the point where we could port the skill to other models/harnesses other than opus/fable in claude code so hypothetically I could have a GLM 5.3 model running through Mistral being the main orchestrator and calling DeepSeek v4.1 Flash through OpenCode as the worker/subagents, but that is definitely a super stretch goal.
+  > If we want to keep it basic to start the design can initially just be:
+  > Main Orchestrator: Opus 5.5/Fable 5.2 in Claude Code
+  > Worker 1: GLM 5.3 through Mistral
+  > Worker 2: DeepSeek v4.1 Flash through OpenCode
+  > And i have other ideas in my head like setting up a sort of classification system where when claude/the orchestrator is getting ready to delegate a task it determines the effort/difficulty/token estimate/etc about the task and that could help to inform which model/platform the task gets delegated to.
+  >
+  > Also not sure if it would be possible to set up some kind of dashboard for token spend/usage across the different platforms like opencode/mistral/codex/local
+- **Agent notes:**
+  - The brain dump and the earlier text come from the operator's Vikunja Dev task 402. The brain dump wins over any summary of it.
+  - Overlaps with roadmap Stage 3 (live view of workers and round tables) and Stage 4 (cross-harness subagents), and with ON-038 (local models as a harness).
