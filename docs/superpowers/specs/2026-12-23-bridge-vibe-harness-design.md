@@ -39,7 +39,8 @@ as zero; commands left running after Interrupt or Stop; or any difference on a P
 ## What was observed
 
 vibe 3.1.0 (`uv tool`), Windows 10 Pro 19045, Student plan, 2026-12-23. Probes ran in scratch git repos, in
-throwaway Vibe homes (`VIBE_HOME`), mostly with `glm-5-3` at `low`. All of them together used 0.15% of the monthly allowance.
+throwaway Vibe homes (`VIBE_HOME`), mostly with `glm-5-3` at `low`. The first round of them used 0.15% of the monthly allowance.
+Points marked (RT) were tested because the round table asked.
 
 **Protocol.** Newline-delimited JSON-RPC. `initialize` answers after about 3 s (Python start-up), a session
 opens in about 1.5 s more. Errors carry string codes. A request with an unknown field fails with `invalid_params`.
@@ -90,14 +91,18 @@ and tokens) and the child's requests, but not its steps. They follow the parent'
 not in Accept edits. A child **goes on working after its parent's turn has ended or been interrupted**, and
 its requests still arrive. `session/subagents/interrupt` stops it. Its result does not start a new turn.
 
-**Resume** kept the conversation. Model, mode and tool limits must be passed again. A session that never had a turn can
-be resumed in the same process only. After the process was killed:
+**Resume** kept the conversation. Tool limits passed on resume apply. **The mode passed on resume is ignored: the saved one
+comes back** (RT), so it must be switched afterwards. `session/read` without resuming gives the status of the last turn. After the process was killed:
 - with a card open, the resumed session still had its turn running, and **about a second later Vibe went on with it by
-  itself**, with a new model call and a new card. Interrupting it at once stopped it before either.
+  itself**, with a new model call and a new card. Interrupting it at once stopped it before either. Resumed with a tool list that
+  allows nothing, and left alone on purpose, it made neither its commit nor its next file, and asked nothing (RT). `session/read` had shown that
+  turn as `interrupted`; a resume after that was idle, with its tools back.
 - while text was streaming, the session came back as `failed`, and the next message worked.
 
 **Usage.** `session/statsUpdated` carries running totals of input, cached and output tokens, and the prices of the active
-model. The totals leave out subagents, compaction, and describing an image to a model that cannot see. Each
+model. The totals leave out subagents, compaction, and describing an image to a model that cannot see. **An interrupted model call is never counted**:
+a story cut off after 2.5 s left the totals at 0, also later (RT). After a model switch during a turn, the prices change at once although the
+turn stays on the old model (RT). Each
 subagent's tokens and cost come from `session/subagents/read`. `account/read` gives the percentage of the monthly allowance
 used, when it resets, and whether pay-as-you-go is on, without a model turn; it needs an open session.
 
@@ -107,8 +112,9 @@ runs a skill. `session/compact` keeps the session id and runs outside any turn.
 **Tool limits** (`enabledTools`). The model still sees every built-in tool, but calls to one not listed are refused by Vibe without
 a card, through `run_typescript` too. Commands and files were tried. Subagents, background processes,
 connectors and MCP are not covered by the list and have their own switches (`VIBE_ENABLE_SUBAGENTS`,
-`VIBE_ENABLE_BACKGROUND_PROCESSES`, `VIBE_ENABLE_CONNECTORS`, `VIBE_ENABLE_MCP`). Vibe offers no search tool: it
-searches through its shell.
+`VIBE_ENABLE_BACKGROUND_PROCESSES`, `VIBE_ENABLE_CONNECTORS`, `VIBE_ENABLE_MCP`). A subagent is held to its parent's list, also in a
+resumed session (RT). An MCP tool is matched as `<server>_<tool>`: listing `files_peek` hid the server's other tool and every other server, but
+**`files_*` also let through a server called `files_two`** (RT). Vibe offers no search tool: it searches through its shell.
 
 ## Design
 
@@ -128,9 +134,9 @@ Each session runs its own `vibe-app-server` in the session's folder. The process
 its own, then resumed, so nothing it starts can be outside the job.
 
 - **Close:** end stdin, wait up to 3 s, then end everything left in the job.
-- **Interrupt:** Bridge notes which processes in the job have already lost their parent, and after the turn has ended
-  ends those that lost it since. A server the model had started earlier and detached is therefore left alone by Interrupt, and ended
-  by Stop.
+- **Interrupt:** a stray is a process in the job that no longer hangs under `vibe-app-server`, because some process between them has ended; so a
+  wrapper's own children count too. After the turn has ended, Bridge ends the strays that were not strays when Interrupt was pressed and
+  that started after the turn did. A server the model had started earlier and detached is therefore left alone by Interrupt, and ended by Stop.
 - If the job cannot be created, the open is refused.
 
 ### Environment
@@ -140,11 +146,11 @@ Set for every session, on top of Bridge's own environment:
 | Variable | Value |
 |---|---|
 | `VIBE_ENABLE_AUTO_APPROVE`, `VIBE_BYPASS_TOOL_PERMISSIONS` | `false` |
-| `VIBE_TOOLS` | for each shell tool (`bash`, `git_bash`, `powershell`): the operator's own allowlist without `ssh`, and their own permission for it, or `ask` |
+| `VIBE_TOOLS` | for each shell tool (`bash`, `git_bash`, `powershell`): permission `ask` and the operator's own allowlist without `ssh`. For `write_file` and `edit`: permission `ask`, which the Accept edits mode lifts. A tool the operator set to `never` stays `never` |
 | `VIBE_AGENT_PATHS` | the operator's own list, if set, plus Bridge's folder of mode files |
 | `VIBE_ENABLE_SUBAGENTS`, `..._BACKGROUND_PROCESSES`, `..._CONNECTORS`, `..._MCP` | `false` where a blueprint's tool list requires it |
 
-The allowlist is read from the operator's `config.toml`. If that file exists but cannot be read, the open is refused. If it sets no
+So a tool set to `always` in the operator's or a repo's Vibe settings still asks in Bridge. The allowlist is read from the operator's `config.toml`. If that file exists but cannot be read, the open is refused. If it sets no
 allowlist, `VIBE_TOOLS` carries none, and Vibe's own default applies, which has no `ssh`.
 
 After opening and after every change, Bridge checks the runtime state: `bypassToolPermissions` must be false. Otherwise
@@ -183,13 +189,18 @@ At open Bridge asks `workspace/trust/status`:
    configured model and its configured level.
 3. New: `session/start` with folder, mode, trust, tool limits, model, effort, `sessionOnly: true`. `cron` is always switched off, so
    a chat never wakes up and spends the allowance by itself.
-   Resume: `session/resume` with the same options, then the model and effort with `config/model/write`.
-4. If the resumed session has a turn running, interrupt it before anything else and wait up to 10 s for its end. A notice says the
-   unfinished turn was not continued. If it does not end, the open is refused. A request that arrives before opening has finished is denied.
+4. Resume, in this order:
+   1. `session/read` of the saved session. If its last turn did not complete, it may still be running as far as Vibe knows, so **settle it first**:
+      `session/resume` with a tool list that allows nothing, interrupt the turn at once, wait up to 10 s for its end, `session/stop`. A notice says the
+      unfinished turn was not continued.
+   2. `session/resume` with the real tool limits. If it does not come back idle, the open is refused.
+   3. `session/agent/update` to the wanted mode, then `config/model/write` for the model and effort. Until then the saved mode is in force, but an idle
+      session does nothing.
 5. `runtime/read`, and check mode, model, effort and bypass.
 6. Emit `options` and `commands`.
 
-If the session is not found on resume, Bridge starts a new one with a notice, as for Codex. Any other error is the open's error.
+A request that arrives before all this is done is denied, and a turn that starts refuses the open. If the session is not found on resume, Bridge starts a new
+one with a notice, as for Codex. Any other error is the open's error.
 
 ### Turns
 
@@ -197,13 +208,15 @@ If the session is not found on resume, Bridge starts a new one with a notice, as
   file:" lines go in the text.
 - `/compact` calls `session/compact`, shown as a turn. Any text after it is passed on. Vibe cannot stop a compaction, so Interrupt during one says so and lets it
   finish. Other `/text` is sent as typed, which runs a skill of that name.
-- The turn ends at `turn/completed` for its id: `completed` → normal, `interrupted` → interrupted, `failed` → an error
-  card, and the session stays usable, unlike a process that died. `stopReason` `limit` or `length` adds a card saying Vibe stopped early.
+- The turn ends at `turn/completed` for its id: `completed` → normal, `interrupted` → interrupted. `failed` (say, the allowance is used up) → an error
+  card, and the turn is reported to Bridge as interrupted: `session.py` then closes its cards, keeps a queued message for the operator to send, and stays usable.
+  Only a dead process is reported as failed. `stopReason` `limit` or `length` adds a card saying Vibe stopped early.
+- **Ending is its own task.** The last figures need requests to Vibe, and the message loop cannot wait for its own replies. The turn stays Bridge's until they are
+  in, for at most 5 s; after that its cost is unknown. Then the turn is cleared, and only then its end reported.
 - While a subagent is running, the Bridge turn stays open after the parent's turn, so its cards have a turn to belong to.
 - A turn Vibe starts by itself is shown as a new turn, as for Codex.
-- Interrupt stops the parent's turn and, with `session/subagents/interrupt`, its subagents. If the turn has not ended within 10 s,
-  the session ends with an error card.
-- Bridge's turn is cleared before its end is reported, because that report can send a queued message at once.
+- Interrupt stops the parent's turn and, with `session/subagents/interrupt`, its subagents. The two are sent independently, so a parent that has just finished
+  does not save its children, and the second is repeated while a child still runs. If all of it has not ended within 10 s, the session ends with an error card.
 - Process exit during a turn: an error card and a failed turn.
 
 ### What the operator sees
@@ -234,7 +247,9 @@ method per session. `turn/retrying` is not shown.
 | approval | permission with the command, file or arguments, Vibe's reason, and any path outside the folder | `approve` | `deny` |
 | question | question with options, several answers where allowed, and free text | the answers | – |
 
-- `callback/call` opens the card; the history entry only closes it. A cancelled or expired one closes as lost, once, and never overwrites the operator's answer.
+- `callback/call` opens the card; the history entry (for a child: its status) only closes it. A cancelled or expired one closes as lost, once, and never overwrites the operator's answer.
+  The closing can be handled before the request, so closed ids are remembered and such a card is never shown. Neither is one from a child that is no longer running.
+- Every card still open is closed before a turn's normal end is reported.
 - A child's request is answered with the child's session id.
 - Any other request from Vibe is refused, and an error card says what it was.
 
@@ -246,7 +261,9 @@ method per session. `turn/retrying` is not shown.
     `ask_user_question`; Skill → `skill`; Task or Agent → subagents on, otherwise off.
   - MultiEdit and NotebookEdit need Edit in the list. `Grep`, `Glob` and `LS` need Bash, because Vibe searches through its shell.
   - WebSearch and WebFetch both or neither → Vibe's web tools and its web search connector. Neither → connectors off.
-  - `mcp__<server>` or one tool of it → that server's tools. No MCP entry → MCP off.
+  - `mcp__<server>__<tool>` → exactly that tool. `mcp__<server>` or `mcp__<server>__*` → that server's tools, with a pattern that leaves out every other configured
+    server whose name starts the same way. A server Vibe does not have is refused. No MCP entry → MCP off.
+  - The list binds subagents too.
   - No Bash → background processes off.
   - Any other name is refused.
 - Without `Skill` no skill is offered, and the model cannot read one. A skill the operator types is still run by Vibe.
@@ -261,10 +278,11 @@ method per session. `turn/retrying` is not shown.
 ### Usage
 
 - The adapter's `usage` event is the only source of Vibe rows: one per Bridge turn, recorded by the server like opencode's, with source `subscription`.
-- Tokens and cost are the difference of the running totals between the start and end of the turn, times the prices in force, plus the
-  same difference for each subagent.
-- The cost is unknown, and tokens are kept, when: the model has no price; a subagent's cost cannot be read; the turn compacted; an image went to a model
-  that cannot see; or the process died. `/compact` itself has unknown tokens and cost.
+- Tokens and cost are the difference of the running totals between the start and end of the turn, times the prices at its start, plus the
+  same difference for each subagent. The totals at the end come from `runtime/read`.
+- The cost is unknown, and the tokens that were counted are kept, when: the turn or a subagent was interrupted or failed; the model has no price; the model was changed during the
+  turn; a subagent's cost cannot be read; the turn compacted; or an image went to a model that cannot see. Without any counted tokens, those are unknown too. So it is for `/compact`, and
+  when the process died or the totals at the start are missing.
 - On resume the totals start from what Vibe reports, so earlier use is never counted again.
 - Statusline: `vibe: month 5% used · ~$0.15`. The percentage covers all Vibe use on the account, inside Bridge or not; the dollars are Bridge's own turns. A pane reads `session: ~$0.04 plan`.
   Vibe counts as plan usage everywhere Codex does, never as money spent.
@@ -287,9 +305,9 @@ Vibe's own worktrees and projects, connector sign-in, and importing the cost of 
 - **Fixtures** cut from the probe captures and scrubbed, under `tests/fixtures/vibe/`.
 - **Mapping tests:** each row of both tables, patches (append, add, replace, remove), diffs, requests.
 - **Options tests:** environment (no config, no allowlist, `ssh` forms, unreadable file), mode names, trust decisions, tool limits.
-- **Job tests** with real processes: a grandchild left by its parent is ended by close; Interrupt ends only new strays.
-- **Adapter tests** against a scripted stand-in server: open, resume, resume with nothing saved, a turn running at resume, a request before opening has finished, refused model, effort or
-  mode, a bypassed session, a change not confirmed, that no message carries a lasting approval or lacks `sessionOnly`, approvals, a child's request after the parent's turn, a withdrawn card, interrupt at each moment, a queued message sent as a turn ends, exit mid-turn, usage with subagents, compaction, a model without a price.
+- **Job tests** with real processes: a grandchild left by its parent is ended by close; Interrupt ends new strays and their children, not older ones.
+- **Adapter tests** against a scripted stand-in server: open, resume, resume with nothing saved, an unfinished turn at resume (settled with no tools allowed, before the real resume), a saved mode that differs, a request before opening has finished, refused model, effort or
+  mode, a bypassed session, a change not confirmed, that no message carries a lasting approval or lacks `sessionOnly`, approvals, a child's request after the parent's turn, a card closed before it was opened, interrupt at each moment, the parent finishing just before Interrupt, a failed turn with a message queued, a queued message sent as a turn ends, no turn started while a change waits, exit mid-turn, usage with subagents, a switch of model during a turn, compaction, a model without a price.
 - **Isolation tests:** replies without Vibe equal today's. **GUI tests and `-m e2e`.**
 - **Live**, in scratch repos and through the real window: the Codex design's acceptance table, plus the operator's seven questions in ON-037.
 
