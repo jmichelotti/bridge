@@ -1,0 +1,214 @@
+<!doctype html>
+<!-- mockup: combined-deck-2d.html. The deck and the robot crew of combined-deck-3d.html, drawn flat. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Combined deck, 2D</title>
+<style>
+  .fold { position:absolute; font-weight:600; font-size:14px; white-space:nowrap; }
+  .fold small { font-weight:400; font-size:12px; color:#88919E; margin-left:9px; }
+</style>
+</head>
+<body>
+<script src="./scenario.js"></script>
+<script type="module">
+import { HARNESS, STATE, KIND, createPlayer, ease, runLoop, halo } from "./play.js";
+import { mountChrome, makePlate } from "./chrome.js";
+const S = window.SCENARIO, P = createPlayer(S);
+const chrome = mountChrome("2D"), main = chrome.main, still = main.appendChild(document.createElement("canvas")), cv = main.appendChild(document.createElement("canvas")), g = cv.getContext("2d");
+const plates = main.appendChild(document.createElement("div"));
+let W = 0, H = 0, dpr = 1, L = null, back = null;
+const WORD = { needs_you: "▲ Needs you", done: "✓ Done" };
+const rgba = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
+const rr = (c, x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); };
+
+// Folders take turns port and starboard. Each pit is as deep as the rows of stations it needs.
+function layout() {
+  const mid = W / 2, walk = Math.max(74, W * 0.082), top = H * 0.165, bottom = H - 22, gap = 16;
+  const colW = Math.min(470, W * 0.43), sides = [[], []];
+  const free = { id: "free", name: "", agents: [] };
+  S.folders.forEach((f, i) => sides[i % 2].push({ ...f, agents: S.agents.filter((a) => a.folder === f.id) }));
+  while (sides[1].length < sides[0].length) sides[1].push(free);
+  const pits = [], at = {};
+  sides.forEach((list, side) => {
+    const rowsOf = (f) => (f.agents.length ? f.agents.filter((a) => !a.of).length : 0.55);
+    const total = list.reduce((n, f) => n + rowsOf(f), 0);
+    const unit = (bottom - top - gap * (list.length - 1)) / total;
+    let y = top;
+    for (const f of list) {
+      const h = unit * rowsOf(f), x = side ? mid + walk / 2 + 12 : mid - walk / 2 - 12 - colW;
+      const pit = { ...f, x, y, w: colW, h, side };
+      const leads = f.agents.filter((a) => !a.of), rowH = (h - 34) / Math.max(1, leads.length);
+      leads.forEach((lead, r) => {
+        const kids = f.agents.filter((a) => a.of === lead.id), cy = y + 38 + rowH * r + Math.min(rowH * 0.5, 104);
+        const n = 1 + kids.length, slot = colW / n;
+        const order = side ? [lead, ...kids] : [...kids, lead].reverse(); // the lead sits nearest the walkway
+        order.forEach((a, k) => { const cx = side ? x + slot * (k + 0.5) : x + colW - slot * (k + 0.5); at[a.id] = { x: cx, y: cy, w: slot - (n > 1 ? 10 : 26), pit }; }); // alone in its row: in the middle, with room for the whole text
+      });
+      pits.push(pit);
+      y += h + gap;
+    }
+  });
+  return { mid, walk, top, bottom, pits, at, k: Math.max(1, Math.min(1.42, colW / 330)), you: { x: mid, y: H * 0.68 } };
+}
+
+// Everything that does not move is drawn once.
+function drawBack() {
+  back = still; back.width = cv.width; back.height = cv.height;
+  const c = back.getContext("2d"); c.scale(dpr, dpr);
+  c.fillStyle = "#020305"; c.fillRect(0, 0, W, H);
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 260; i++) { c.fillStyle = `rgba(225,235,250,${0.15 + rnd() * 0.7})`; const r = rnd() * 1.1 + 0.2; c.fillRect(rnd() * W, rnd() * H * 0.3, r, r); }
+  const { mid, walk, top } = L, e = W * 0.012, bow = H * 0.045, half = W * 0.24;
+  const hull = new Path2D(); // the ship's nose, seen from above
+  const sh = top - 9; hull.moveTo(e, H + 4); hull.lineTo(e, sh); hull.lineTo(mid - half, bow); hull.lineTo(mid + half, bow); hull.lineTo(W - e, sh); hull.lineTo(W - e, H + 4); hull.closePath();
+  const hg = c.createLinearGradient(0, bow, 0, H); hg.addColorStop(0, "#151a21"); hg.addColorStop(0.35, "#0d1015"); hg.addColorStop(1, "#090b0f");
+  c.fillStyle = hg; c.fill(hull); c.save(); c.clip(hull);
+  c.strokeStyle = "rgba(214,220,230,.035)"; c.lineWidth = 1;
+  for (let y = H; y > bow; y -= 46) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+  for (let k = 1; k < 9; k++) for (const s of [-1, 1]) { c.beginPath(); c.moveTo(mid + s * k * 72, bow); c.lineTo(mid + s * k * 118, H); c.stroke(); }
+  c.restore(); c.strokeStyle = "rgba(214,220,230,.34)"; c.lineWidth = 1.5; c.stroke(hull);
+  // Forward windows
+  for (let k = -3; k <= 3; k++) {
+    const w = (half * 2) / 7.6, x = mid + k * w * 1.05, y = bow + 9, lean = k * 5;
+    c.beginPath(); c.moveTo(x - w / 2 + 3 - lean * 0.4, y); c.lineTo(x + w / 2 - 3 - lean * 0.4, y); c.lineTo(x + w / 2 - 6 + lean, y + 24); c.lineTo(x - w / 2 + 6 + lean, y + 24); c.closePath();
+    const wg = c.createLinearGradient(0, y, 0, y + 24); wg.addColorStop(0, "rgba(140,190,235,.34)"); wg.addColorStop(1, "rgba(90,130,180,.07)");
+    c.fillStyle = wg; c.fill(); c.strokeStyle = "rgba(190,215,240,.4)"; c.lineWidth = 1; c.stroke();
+  }
+  // Walkway
+  const wy = bow + 46; let gr = c.createLinearGradient(mid - walk / 2, 0, mid + walk / 2, 0);
+  gr.addColorStop(0, "#12161c"); gr.addColorStop(0.5, "#242a33"); gr.addColorStop(1, "#12161c");
+  c.fillStyle = gr; c.fillRect(mid - walk / 2, wy, walk, H - wy);
+  c.strokeStyle = "rgba(0,0,0,.5)"; for (let y = H; y > wy; y -= 38) { c.beginPath(); c.moveTo(mid - walk / 2, y); c.lineTo(mid + walk / 2, y); c.stroke(); }
+  for (const s of [-1, 1]) { const x = mid + (s * walk) / 2; c.shadowColor = "#8fd0ff"; c.shadowBlur = 9; c.strokeStyle = "rgba(160,215,255,.62)"; c.lineWidth = 1.6; c.beginPath(); c.moveTo(x, wy); c.lineTo(x, H); c.stroke(); c.shadowBlur = 0; }
+  // Sunken pits, one per folder
+  for (const p of L.pits) {
+    const on = p.agents.length > 0;
+    rr(c, p.x, p.y, p.w, p.h, 9); c.fillStyle = on ? "#07090d" : "#06080b"; c.fill();
+    c.save(); c.clip();
+    c.strokeStyle = "rgba(214,220,230,.028)"; c.lineWidth = 1;
+    for (let x = p.x - p.h; x < p.x + p.w; x += 13) { c.beginPath(); c.moveTo(x, p.y + p.h); c.lineTo(x + p.h, p.y); c.stroke(); }
+    for (const [dx, dy, w2, h2] of [[0, 0, p.w, 22], [0, 0, 16, p.h]]) { const sg = c.createLinearGradient(p.x, p.y, w2 === p.w ? p.x : p.x + w2, w2 === p.w ? p.y + h2 : p.y); sg.addColorStop(0, "rgba(0,0,0,.75)"); sg.addColorStop(1, "rgba(0,0,0,0)"); c.fillStyle = sg; c.fillRect(p.x + dx, p.y + dy, w2, h2); }
+    c.restore(); rr(c, p.x, p.y, p.w, p.h, 9); c.strokeStyle = on ? "rgba(214,220,230,.26)" : "rgba(214,220,230,.09)"; c.lineWidth = 1.3; c.stroke();
+  }
+  for (const a of S.agents) if (a.of) conduit(c, a, "rgba(214,220,230,.16)");
+}
+
+const pathOf = (from, to) => { const A = L.at[from], B = L.at[to]; return [[A.x, A.y], [B.x, B.y]]; };
+function askPath(id) { const A = L.at[id], rim = A.pit.side ? A.pit.x - 6 : A.pit.x + A.pit.w + 6; return [[A.x, A.y], [rim, A.y], [L.you.x, A.y], [L.you.x, L.you.y]]; }
+function along(pts, p) {
+  const seg = pts.slice(1).map((b, i) => Math.hypot(b[0] - pts[i][0], b[1] - pts[i][1])); let d = p * seg.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < seg.length; i++) { if (d <= seg[i] || i === seg.length - 1) { const k = seg[i] ? d / seg[i] : 0; return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k]; } d -= seg[i]; }
+}
+function conduit(c, a, color) { const [p, q] = pathOf(a.of, a.id); for (const o of [-7, 1]) { c.strokeStyle = color; c.lineWidth = 1; c.beginPath(); c.moveTo(p[0], p[1] + o); c.lineTo(q[0], q[1] + o); c.stroke(); } }
+
+const ell = (c, x, y, rx, ry, fill, rot = 0) => { c.beginPath(); c.ellipse(x, y, rx, ry, rot, 0, 7); c.fillStyle = fill; c.fill(); };
+const INK = "#0c1622", STEEL = "#2c3a49", IVORY = "#e6edf2";
+
+// Everything about a robot but its arms, drawn once per colour and direction. It stands on (0,0) and is about 58 high.
+const sprites = new Map();
+function sprite(col, face) {
+  const key = col + face + L.k; if (sprites.has(key)) return sprites.get(key);
+  const px = dpr * L.k, o = document.createElement("canvas"); o.width = 64 * px; o.height = 72 * px;
+  const c = o.getContext("2d"); c.scale(px, px); c.translate(32, 66);
+  for (const k of [-1, 1]) { rr(c, k * 5.5 - 3.2, -10, 6.4, 10, 3); c.fillStyle = STEEL; c.fill(); ell(c, k * 5.8, -0.6, 4.6, 2.4, INK); }
+  const bg = c.createRadialGradient(-4, -25, 1, 0, -20, 15); bg.addColorStop(0, col); bg.addColorStop(1, rgba(col, 0.62)); ell(c, 0, -20, 12.4, 12, "#0a0d12"); ell(c, 0, -20, 12.4, 12, bg);
+  if (!face) { rr(c, -5, -25.5, 10, 9.5, 2); c.fillStyle = STEEL; c.fill(); c.fillStyle = "#f4f8fb"; c.fillRect(-2.8, -23, 5.6, 1.6); c.fillRect(-2.8, -19.8, 5.6, 1.6); }
+  const hg = c.createRadialGradient(-5, -45, 2, 0, -39, 17); hg.addColorStop(0, "#ffffff"); hg.addColorStop(0.55, "#d3dce4"); hg.addColorStop(1, "#8795a5"); ell(c, 0, -39, 14.2, 12.4, hg);
+  if (face) { rr(c, -10.4, -43.5, 20.8, 11.4, 5.7); c.fillStyle = INK; c.fill(); for (const k of [-1, 1]) ell(c, k * 4.2, -37.8, 1.7, 2.8, "#d9f6ff"); }
+  c.strokeStyle = STEEL; c.lineWidth = 2.4; c.beginPath(); c.arc(0, -38.6, 14.6, Math.PI * 1.02, Math.PI * 1.98); c.stroke();
+  for (const k of [-1, 1]) { rr(c, k * 14.6 - 2.6, -43, 5.2, 9.4, 2.4); c.fillStyle = STEEL; c.fill(); rr(c, k * 15.6 - 1.7, -41.4, 3.4, 6.2, 1.6); c.fillStyle = col; c.fill(); }
+  sprites.set(key, o); return o;
+}
+function arm(col, x0, y0, x1, y1) { g.lineCap = "round"; g.strokeStyle = IVORY; g.lineWidth = 4.4; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); ell(g, x0, y0, 3.6, 3.6, col); ell(g, x1, y1, 2.9, 2.9, STEEL); }
+function robot(col, pose, time, ph) {
+  const face = pose !== "work" && pose !== "still";
+  ell(g, 0, 0, 17, 4.6, "rgba(0,0,0,.5)");
+  if (pose === "still") for (const k of [-1, 1]) arm(col, k * 11.5, -25, k * 15.5, -14.5);
+  if (pose === "work") for (const k of [-1, 1]) arm(col, k * 11.5, -25, k * 17, -28 - 1.8 * Math.sin(time * 7 + ph + k)); // typing
+  g.drawImage(sprite(col, face), -32, -66, 64, 72);
+  if (pose === "done") for (const k of [-1, 1]) arm(col, k * 11.5, -25, k * 15.5, -14.5);
+  if (pose === "ask") { arm(col, -11.5, -25, -15.5, -14.5); arm(col, 11.5, -25, 21 + 1.6 * Math.sin(time * 4), -43); }
+}
+
+const LINES = Array.from({ length: 24 }, (_, i) => 5 + ((i * 37) % 13));
+function station(a, time) {
+  const s = L.at[a.id], col = HARNESS[a.harness].color, st = STATE[a.state].color, busy = a.state === "working", lit = busy ? "#8FD8FF" : st;
+  g.save(); g.translate(s.x, s.y); g.scale(L.k, L.k);
+  halo(g, busy ? "#4aa8dc" : st, 0, -2, 62, busy ? 0.3 : 0.42, 0.42);
+  // A curved desk with two screens, behind the robot
+  for (const k of [-1, 1]) {
+    g.save(); g.transform(1, k * 0.2, 0, 1, k * 27, -38); rr(g, -11.5, -12, 23, 20, 2); g.fillStyle = "#07111b"; g.fill(); g.strokeStyle = rgba(lit, 0.55); g.lineWidth = 1; g.stroke(); g.clip();
+    const shift = busy ? (time * 6 + s.x) % 72 : 0; g.fillStyle = rgba(lit, 0.85);
+    for (let i = 0; i < 24; i++) { const y = 10 - ((i * 3 + shift) % 72) + 6; if (y > -12 && y < 8) g.fillRect(-8.5, y, LINES[(i + (k > 0 ? 5 : 0)) % 24], 1.2); }
+    g.restore();
+  }
+  g.lineCap = "butt"; g.strokeStyle = "#1d2834"; g.lineWidth = 13; g.beginPath(); g.ellipse(0, -9, 39, 13, 0, Math.PI * 1.0, Math.PI * 2.0); g.stroke();
+  g.strokeStyle = lit; for (const [w, o] of [[5, 0.2], [1.6, 1]]) { g.globalAlpha = o; g.lineWidth = w; g.beginPath(); g.ellipse(0, -15, 39, 13, 0, Math.PI * 1.0, Math.PI * 2.0); g.stroke(); } g.globalAlpha = 1;
+  robot(col, busy ? "work" : a.state === "needs_you" ? "ask" : "done", time, s.x);
+  g.restore();
+}
+
+function roundTable(a, time) { // drawn on the line between the two sides
+  const [p, q] = pathOf(a.of, a.id), x = (p[0] + q[0]) / 2, y = p[1] - 4, turn = a.state === "working" ? a.id : a.of, dir = Math.sign(L.at[turn].x - x), k = L.k;
+  g.save(); g.translate(x, y); g.scale(k, k);
+  ell(g, 0, 4, 25, 7, "rgba(0,0,0,.5)"); g.fillStyle = "#141c25"; g.beginPath(); g.moveTo(-14, -6); g.lineTo(14, -6); g.lineTo(9, 5); g.lineTo(-9, 5); g.fill();
+  ell(g, 0, -7, 24, 8.6, "#0a1119"); g.strokeStyle = "rgba(214,232,245,.75)"; g.lineWidth = 1.8; g.beginPath(); g.ellipse(0, -7, 24, 8.6, 0, 0, 7); g.stroke();
+  g.strokeStyle = HARNESS[P.agents.get(turn).harness].color; g.lineWidth = 3.4; g.beginPath(); g.ellipse(0, -7, 24, 8.6, 0, dir > 0 ? -0.9 : Math.PI - 0.9, dir > 0 ? 0.9 : Math.PI + 0.9); g.stroke();
+  const lift = 1.6 * Math.sin(time * 1.4); g.translate(0, -29 + lift); g.rotate(-0.07); rr(g, -10, -13, 20, 26, 2); g.fillStyle = "rgba(143,205,240,.2)"; g.fill(); g.strokeStyle = "rgba(170,220,250,.75)"; g.lineWidth = 1; g.stroke();
+  g.fillStyle = "#eaf6ff"; g.font = '600 9.5px "Segoe UI"'; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("2 / 3", 0, -5.5); g.fillStyle = "rgba(200,232,250,.75)"; for (const [i, w] of [12, 9, 12].entries()) g.fillRect(-6, 1.5 + i * 3.4, w, 1.2);
+  g.restore();
+}
+
+// The last thing passed stays readable between the two until the next one.
+function lastPassed() {
+  const seen = new Set();
+  for (const f of P.feed) {
+    if (f.from === "you" || f.to === "you") continue;
+    const pair = [f.from, f.to].sort().join(); if (seen.has(pair) || P.flights.some((x) => [x.from, x.to].sort().join() === pair)) { seen.add(pair); continue; } seen.add(pair);
+    const A = L.at[f.from], B = L.at[f.to]; if (P.agents.get(f.to).kind === "reviewer" || P.agents.get(f.from).kind === "reviewer") continue; // the table shows it
+    const x = (A.x + B.x) / 2, right = B.x > A.x, text = KIND[f.kind]; g.font = '600 11.5px "Segoe UI"'; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = rgba(HARNESS[P.agents.get(f.from).harness].color, 0.95);
+    g.fillText(right ? text + "  ›" : "‹  " + text, x, A.y - 13 * L.k);
+  }
+}
+
+function flight(f) {
+  const pts = f.to === "you" ? askPath(f.from) : pathOf(f.from, f.to), p = ease(f.p), col = f.kind === "ask" ? "#FF8A1F" : HARNESS[P.agents.get(f.from).harness].color;
+  for (let k = 9; k >= 0; k--) { const [x, y] = along(pts, Math.max(0, p - k * 0.018)); if (!k) halo(g, col, x, y, 26, 0.6); g.fillStyle = rgba(col, k ? 0.32 - k * 0.03 : 1); rr(g, x - 8 + k * 0.6, y - 5 + k * 0.35, 16 - k * 1.2, 10 - k * 0.7, 3); g.fill(); }
+  const [x, y] = along(pts, p), text = KIND[f.kind]; g.font = '600 12px "Segoe UI"'; const w = g.measureText(text).width + 16;
+  rr(g, x - w / 2, y - 35, w, 21, 4); g.fillStyle = "rgba(9,11,14,.94)"; g.fill(); g.strokeStyle = rgba(col, 0.8); g.lineWidth = 1; g.stroke(); g.fillStyle = "#ECEFF4"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, x, y - 24);
+}
+
+function draw(dt, time) {
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const waiting = [...P.agents.values()].filter((a) => a.state === "needs_you");
+  for (const a of waiting) {
+    const p = L.at[a.id].pit, k = 0.5 + 0.5 * Math.sin(time * 2.6); rr(g, p.x, p.y, p.w, p.h, 9); g.strokeStyle = `rgba(255,138,31,${0.5 + 0.4 * k})`; g.lineWidth = 2.2; g.stroke();
+    const pts = askPath(a.id); g.strokeStyle = "rgba(255,138,31,.95)"; g.lineWidth = 3; g.setLineDash([9, 13]); g.lineDashOffset = -time * 26; g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); g.setLineDash([]);
+  }
+  for (const a of P.agents.values()) if (a.kind === "reviewer") roundTable(a, time);
+  for (const a of P.agents.values()) station(a, time);
+  const y = L.you, n = waiting.length; // you, on the walkway
+  g.save(); g.translate(y.x, y.y); g.scale(L.k * 1.06, L.k * 1.06); if (n) halo(g, "#FF8A1F", 0, 0, 44, 0.35, 0.42);
+  g.strokeStyle = n ? "#FFA63D" : "rgba(214,232,245,.6)"; g.lineWidth = 2.6; g.beginPath(); g.ellipse(0, 0, 27, 9.5, 0, 0, 7); g.stroke(); robot("#EDF2F6", "still", time, 0); g.restore();
+  you.className = "plate boxed" + (n ? " needs_you" : ""); you.lastChild.textContent = n ? n + " waiting" : "Nothing waiting";
+  lastPassed();
+  for (const f of P.flights) flight(f);
+  text();
+}
+
+const els = {}, you = document.createElement("div");
+function text() {
+  for (const a of P.agents.values()) { const e = els[a.id]; e.set(a); const w = WORD[a.state] ?? ""; if (e.word.textContent !== w) { e.word.textContent = w; e.word.style.cssText = w ? `background:${STATE[a.state].color};color:#07130c;font-size:12px;border-radius:3px;padding:0 7px;margin-left:9px` : ""; } }
+  chrome.update(P);
+}
+function resize() {
+  W = main.clientWidth; H = main.clientHeight; dpr = Math.min(2, devicePixelRatio || 1); sprites.clear(); cv.width = W * dpr; cv.height = H * dpr; L = layout(); drawBack(); plates.innerHTML = "";
+  for (const p of L.pits) { const d = document.createElement("div"); d.className = "fold"; d.style.cssText = `left:${p.x + 14}px;top:${p.y + 9}px`; const n = p.agents.length; d.innerHTML = n ? `${p.name}<small>${n} agent${n > 1 ? "s" : ""}</small>` : `<small style="margin:0">Unused section</small>`; plates.append(d); }
+  for (const a of P.agents.values()) { const s = L.at[a.id], pl = els[a.id] = makePlate(a, true); pl.word = document.createElement("span"); pl.el.firstChild.append(pl.word); pl.el.style.cssText = `left:${s.x}px;top:${s.y + 9 * L.k}px;max-width:${s.w}px;transform:translateX(-50%)`; plates.append(pl.el); }
+  you.innerHTML = `<div class="ti">You</div><div class="do"></div>`; you.style.cssText = `left:${L.you.x}px;top:${L.you.y + 14 * L.k}px;max-width:${L.walk - 6}px;transform:translateX(-50%)`; plates.append(you);
+}
+addEventListener("resize", resize); resize(); runLoop(P, draw);
+</script>
+</body>
+</html>

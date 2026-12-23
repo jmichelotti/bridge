@@ -11,7 +11,7 @@ lease_acquired: 2026-12-23T12:19:18-08:00
 lease_expires: 2026-12-24T12:19:18-08:00
 integration_owner: claude-coordinator
 round_cap: 6
-current_stage: "04"
+current_stage: "06"
 retrofitted: false
 dispatch: driven
 commit_note: the operator told this session to commit only its own files and not to switch branches (ON-039, 2026-12-23); nothing is pushed
@@ -72,6 +72,22 @@ stages:
     deadline: null
     dispatches:
       - {participant: codex-a, at: "2026-12-23T12:58:00-08:00", kind: initial}
+    released: [04-review-codex-a.md]
+    independence: sequential
+  - stage: "05"
+    role: synthesis
+    expected: [claude-coordinator]
+    deadline: null
+    dispatches: []
+    released: [05-synthesis-claude-coordinator.md]
+    independence: sequential
+  - stage: "06"
+    role: review
+    label: review round 3, the last
+    expected: [codex-a]
+    deadline: null
+    dispatches:
+      - {participant: codex-a, at: "2026-12-23T13:06:04-08:00", kind: initial}
     released: []
     independence: sequential
 
@@ -85,47 +101,57 @@ objections:
     class: factual
     raised_in: 01-proposal-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, awaiting codex-a in 04
+    disposition: resolved in 04
   - id: codex-a/O3
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03 with another remedy, awaiting codex-a in 04
+    disposition: sustained in 04; accepted in 05 but for how long a request in words lasts, which goes to the operator
   - id: codex-a/O4
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, awaiting codex-a in 04
+    disposition: sustained in 04; accepted in 05, awaiting codex-a in 06
   - id: codex-a/O5
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, awaiting codex-a in 04
+    disposition: resolved in 04
   - id: codex-a/O6
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, awaiting codex-a in 04
+    disposition: resolved in 04
   - id: codex-a/O7
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, awaiting codex-a in 04
+    disposition: sustained in 04; accepted in 05, awaiting codex-a in 06
   - id: codex-a/O8
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, awaiting codex-a in 04
+    disposition: sustained in 04; accepted in 05, awaiting codex-a in 06
   - id: codex-a/O9
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, awaiting codex-a in 04
+    disposition: resolved in 04
   - id: codex-a/O10
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, awaiting codex-a in 04
+    disposition: resolved in 04
+  - id: codex-a/O11
+    class: safety
+    raised_in: 04-review-codex-a.md
+    risk_residual: false
+    disposition: accepted in 05, awaiting codex-a in 06
+  - id: codex-a/O12
+    class: safety
+    raised_in: 04-review-codex-a.md
+    risk_residual: false
+    disposition: accepted in 05, awaiting codex-a in 06
 round_extensions: []
 escalations: []
 rulings: []
