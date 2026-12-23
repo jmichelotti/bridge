@@ -1,0 +1,171 @@
+<!doctype html>
+<!-- mockup: claude-deck-2d.html -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Deck plan, 2D</title>
+<style>
+  .fold { position:absolute; font-weight:600; font-size:14px; white-space:nowrap; }
+  .fold small { font-weight:400; font-size:12px; color:#88919E; margin-left:9px; }
+</style>
+</head>
+<body>
+<script src="./scenario.js"></script>
+<script type="module">
+import { HARNESS, STATE, KIND, createPlayer, ease, runLoop, halo } from "./play.js";
+import { mountChrome, makePlate } from "./chrome.js";
+const S = window.SCENARIO, P = createPlayer(S);
+const chrome = mountChrome("2D"), main = chrome.main, still = main.appendChild(document.createElement("canvas")), cv = main.appendChild(document.createElement("canvas")), g = cv.getContext("2d");
+const plates = main.appendChild(document.createElement("div"));
+let W = 0, H = 0, dpr = 1, L = null, back = null;
+const rgba = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
+const rr = (c, x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); };
+
+// Folders take turns port and starboard. Each pit is as deep as the rows of stations it needs.
+function layout() {
+  const mid = W / 2, walk = Math.max(74, W * 0.082), top = H * 0.165, bottom = H - 22, gap = 16;
+  const colW = Math.min(470, W * 0.43), sides = [[], []];
+  const free = { id: "free", name: "", agents: [] };
+  S.folders.forEach((f, i) => sides[i % 2].push({ ...f, agents: S.agents.filter((a) => a.folder === f.id) }));
+  while (sides[1].length < sides[0].length) sides[1].push(free);
+  const pits = [], at = {};
+  sides.forEach((list, side) => {
+    const rowsOf = (f) => (f.agents.length ? f.agents.filter((a) => !a.of).length : 0.55);
+    const total = list.reduce((n, f) => n + rowsOf(f), 0);
+    const unit = (bottom - top - gap * (list.length - 1)) / total;
+    let y = top;
+    for (const f of list) {
+      const h = unit * rowsOf(f), x = side ? mid + walk / 2 + 12 : mid - walk / 2 - 12 - colW;
+      const pit = { ...f, x, y, w: colW, h, side };
+      const leads = f.agents.filter((a) => !a.of), rowH = (h - 34) / Math.max(1, leads.length);
+      leads.forEach((lead, r) => {
+        const kids = f.agents.filter((a) => a.of === lead.id), cy = y + 34 + rowH * r + Math.min(rowH * 0.37, 76);
+        const n = 1 + kids.length, slot = colW / Math.max(2, n);
+        const order = side ? [lead, ...kids] : [...kids, lead].reverse(); // the lead sits nearest the walkway
+        order.forEach((a, k) => { const cx = side ? x + slot * (k + 0.5) : x + colW - slot * (k + 0.5); at[a.id] = { x: cx, y: cy, w: slot - 14, pit }; });
+      });
+      pits.push(pit);
+      y += h + gap;
+    }
+  });
+  return { mid, walk, top, bottom, pits, at, k: Math.max(1, Math.min(1.42, colW / 330)), you: { x: mid, y: H * 0.64 } };
+}
+
+// Everything that does not move is drawn once.
+function drawBack() {
+  back = still; back.width = cv.width; back.height = cv.height;
+  const c = back.getContext("2d"); c.scale(dpr, dpr);
+  c.fillStyle = "#020305"; c.fillRect(0, 0, W, H);
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 260; i++) { c.fillStyle = `rgba(225,235,250,${0.15 + rnd() * 0.7})`; const r = rnd() * 1.1 + 0.2; c.fillRect(rnd() * W, rnd() * H * 0.3, r, r); }
+  const { mid, walk, top } = L, e = W * 0.012, bow = H * 0.045, half = W * 0.24;
+  const hull = new Path2D(); // the ship's nose, seen from above
+  const sh = top - 9; hull.moveTo(e, H + 4); hull.lineTo(e, sh); hull.lineTo(mid - half, bow); hull.lineTo(mid + half, bow); hull.lineTo(W - e, sh); hull.lineTo(W - e, H + 4); hull.closePath();
+  const hg = c.createLinearGradient(0, bow, 0, H); hg.addColorStop(0, "#151a21"); hg.addColorStop(0.35, "#0d1015"); hg.addColorStop(1, "#090b0f");
+  c.fillStyle = hg; c.fill(hull); c.save(); c.clip(hull);
+  c.strokeStyle = "rgba(214,220,230,.035)"; c.lineWidth = 1;
+  for (let y = H; y > bow; y -= 46) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+  for (let k = 1; k < 9; k++) for (const s of [-1, 1]) { c.beginPath(); c.moveTo(mid + s * k * 72, bow); c.lineTo(mid + s * k * 118, H); c.stroke(); }
+  c.restore(); c.strokeStyle = "rgba(214,220,230,.34)"; c.lineWidth = 1.5; c.stroke(hull);
+  // Forward windows
+  for (let k = -3; k <= 3; k++) {
+    const w = (half * 2) / 7.6, x = mid + k * w * 1.05, y = bow + 9, lean = k * 5;
+    c.beginPath(); c.moveTo(x - w / 2 + 3 - lean * 0.4, y); c.lineTo(x + w / 2 - 3 - lean * 0.4, y); c.lineTo(x + w / 2 - 6 + lean, y + 24); c.lineTo(x - w / 2 + 6 + lean, y + 24); c.closePath();
+    const wg = c.createLinearGradient(0, y, 0, y + 24); wg.addColorStop(0, "rgba(140,190,235,.34)"); wg.addColorStop(1, "rgba(90,130,180,.07)");
+    c.fillStyle = wg; c.fill(); c.strokeStyle = "rgba(190,215,240,.4)"; c.lineWidth = 1; c.stroke();
+  }
+  // Walkway
+  const wy = bow + 46; let gr = c.createLinearGradient(mid - walk / 2, 0, mid + walk / 2, 0);
+  gr.addColorStop(0, "#12161c"); gr.addColorStop(0.5, "#242a33"); gr.addColorStop(1, "#12161c");
+  c.fillStyle = gr; c.fillRect(mid - walk / 2, wy, walk, H - wy);
+  c.strokeStyle = "rgba(0,0,0,.5)"; for (let y = H; y > wy; y -= 38) { c.beginPath(); c.moveTo(mid - walk / 2, y); c.lineTo(mid + walk / 2, y); c.stroke(); }
+  for (const s of [-1, 1]) { const x = mid + (s * walk) / 2; c.shadowColor = "#8fd0ff"; c.shadowBlur = 9; c.strokeStyle = "rgba(160,215,255,.62)"; c.lineWidth = 1.6; c.beginPath(); c.moveTo(x, wy); c.lineTo(x, H); c.stroke(); c.shadowBlur = 0; }
+  // Sunken pits, one per folder
+  for (const p of L.pits) {
+    const on = p.agents.length > 0;
+    rr(c, p.x, p.y, p.w, p.h, 9); c.fillStyle = on ? "#07090d" : "#06080b"; c.fill();
+    c.save(); c.clip();
+    c.strokeStyle = "rgba(214,220,230,.028)"; c.lineWidth = 1;
+    for (let x = p.x - p.h; x < p.x + p.w; x += 13) { c.beginPath(); c.moveTo(x, p.y + p.h); c.lineTo(x + p.h, p.y); c.stroke(); }
+    for (const [dx, dy, w2, h2] of [[0, 0, p.w, 22], [0, 0, 16, p.h]]) { const sg = c.createLinearGradient(p.x, p.y, w2 === p.w ? p.x : p.x + w2, w2 === p.w ? p.y + h2 : p.y); sg.addColorStop(0, "rgba(0,0,0,.75)"); sg.addColorStop(1, "rgba(0,0,0,0)"); c.fillStyle = sg; c.fillRect(p.x + dx, p.y + dy, w2, h2); }
+    c.restore(); rr(c, p.x, p.y, p.w, p.h, 9); c.strokeStyle = on ? "rgba(214,220,230,.26)" : "rgba(214,220,230,.09)"; c.lineWidth = 1.3; c.stroke();
+  }
+  for (const a of S.agents) if (a.of) conduit(c, a, "rgba(214,220,230,.16)");
+}
+
+const pathOf = (from, to) => { const A = L.at[from], B = L.at[to]; return [[A.x, A.y], [B.x, B.y]]; };
+function askPath(id) { const A = L.at[id], rim = A.pit.side ? A.pit.x - 6 : A.pit.x + A.pit.w + 6; return [[A.x, A.y], [rim, A.y], [L.you.x, A.y], [L.you.x, L.you.y]]; }
+function along(pts, p) {
+  const seg = pts.slice(1).map((b, i) => Math.hypot(b[0] - pts[i][0], b[1] - pts[i][1])); let d = p * seg.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < seg.length; i++) { if (d <= seg[i] || i === seg.length - 1) { const k = seg[i] ? d / seg[i] : 0; return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k]; } d -= seg[i]; }
+}
+function conduit(c, a, color) { const [p, q] = pathOf(a.of, a.id); for (const o of [-5, 5]) { c.strokeStyle = color; c.lineWidth = 1; c.beginPath(); c.moveTo(p[0], p[1] + o); c.lineTo(q[0], q[1] + o); c.stroke(); } }
+
+function station(a, time) {
+  const s = L.at[a.id], col = HARNESS[a.harness].color, st = STATE[a.state].color, face = a.state === "done" || a.state === "needs_you";
+  const small = (a.kind === "chat" ? 1 : 0.9) * L.k;
+  g.save(); g.translate(s.x, s.y); g.scale(small, small);
+  halo(g, a.state === "working" ? "#7DD3FC" : st, 0, -10, 64, a.state === "working" ? 0.2 + 0.05 * Math.sin(time * 2.4 + s.x) : 0.26);
+  // Console: a curved desk with a lit screen edge
+  g.lineCap = "round"; g.strokeStyle = "#2b323c"; g.lineWidth = 13; g.beginPath(); g.arc(0, 6, 35, Math.PI * 1.17, Math.PI * 1.83); g.stroke();
+  g.strokeStyle = a.state === "working" ? "#9ADCFF" : st; for (const [w, o] of [[9, 0.14], [5.5, 0.28], [2.6, 1]]) { g.globalAlpha = o; g.lineWidth = w; g.beginPath(); g.arc(0, 6, 28.5, Math.PI * 1.19, Math.PI * 1.81); g.stroke(); } g.globalAlpha = 1;
+  if (a.state === "working") { const k = Math.PI * (1.22 + 0.56 * (0.5 + 0.5 * Math.sin(time * 1.6 + s.y))); g.strokeStyle = "#fff"; g.lineWidth = 3.4; g.beginPath(); g.arc(0, 6, 28.5, k - 0.09, k + 0.09); g.stroke(); }
+  // Figure from above: shoulders in the harness colour. It turns round when it has something for you.
+  g.save(); g.translate(0, 9); if (face) g.rotate(s.pit.side ? -Math.PI / 2 : Math.PI / 2);
+  const reach = a.state === "working" ? Math.sin(time * 5 + s.x) * 1.6 : 0;
+  g.strokeStyle = rgba(col, 0.85); g.lineWidth = 5; for (const k of [-1, 1]) { g.beginPath(); g.moveTo(k * 13, 0); g.lineTo(k * 9, -13 + k * reach); g.stroke(); }
+  g.fillStyle = col; g.beginPath(); g.ellipse(0, 0, 18, 9.5, 0, 0, 7); g.fill(); g.fillStyle = rgba("#000000", 0.28); g.beginPath(); g.ellipse(0, 3.4, 15, 5, 0, 0, 7); g.fill();
+  g.fillStyle = "rgba(0,0,0,.35)"; g.beginPath(); g.arc(0.6, 0.6, 9, 0, 7); g.fill();
+  g.fillStyle = "#E3E8EF"; g.beginPath(); g.arc(0, -1.5, 8.2, 0, 7); g.fill(); // face side
+  g.fillStyle = "#2A303A"; g.beginPath(); g.arc(0, -1.5, 8.2, -0.25, Math.PI + 0.25); g.quadraticCurveTo(0, -6.4, 7.9, -3.5); g.fill(); g.restore(); // hair
+  // State mark: shape as well as colour
+  g.translate(31, -27);
+  if (a.state === "needs_you") { const k = 1 + 0.12 * Math.sin(time * 3.2); g.scale(k, k); halo(g, st, 0, 0, 26, 0.55); g.fillStyle = st; g.beginPath(); g.moveTo(0, -11); g.lineTo(11, 8); g.lineTo(-11, 8); g.closePath(); g.fill(); g.fillStyle = "#140800"; g.fillRect(-1.3, -4.5, 2.6, 7); g.fillRect(-1.3, 4, 2.6, 2.6); }
+  else if (a.state === "done") { g.fillStyle = st; g.beginPath(); g.arc(0, 0, 9, 0, 7); g.fill(); g.strokeStyle = "#04130a"; g.lineWidth = 2.4; g.beginPath(); g.moveTo(-4, 0); g.lineTo(-1, 3.4); g.lineTo(4.4, -3.6); g.stroke(); }
+  else { g.strokeStyle = rgba(st, 0.25); g.lineWidth = 2.4; g.beginPath(); g.arc(0, 0, 7, 0, 7); g.stroke(); const r = (time / 1.6) * Math.PI * 2; g.strokeStyle = st; g.beginPath(); g.arc(0, 0, 7, r, r + 1.7); g.stroke(); }
+  g.restore();
+}
+
+function roundTable(a, time) { // drawn on the line between the two sides
+  const [p, q] = pathOf(a.of, a.id), x = (p[0] + q[0]) / 2, y = p[1], turn = a.state === "working" ? a.id : a.of, dir = Math.sign(L.at[turn].x - x);
+  g.fillStyle = "#1a1f26"; g.beginPath(); g.arc(x, y, 27, 0, 7); g.fill(); g.strokeStyle = "rgba(214,220,230,.45)"; g.lineWidth = 1.4; g.stroke();
+  g.setLineDash([5, 7]); g.lineDashOffset = -time * 7; g.strokeStyle = "rgba(154,220,255,.6)"; g.beginPath(); g.arc(x, y, 20, 0, 7); g.stroke(); g.setLineDash([]);
+  g.strokeStyle = HARNESS[P.agents.get(turn).harness].color; g.lineWidth = 3.4; g.beginPath(); g.arc(x, y, 27, dir > 0 ? -0.8 : Math.PI - 0.8, dir > 0 ? 0.8 : Math.PI + 0.8); g.stroke();
+  g.fillStyle = "#ECEFF4"; g.font = '600 13px "Segoe UI"'; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("2/3", x, y + 0.5);
+}
+
+function flight(f) {
+  const pts = f.to === "you" ? askPath(f.from) : pathOf(f.from, f.to), p = ease(f.p), col = f.kind === "ask" ? "#FF8A1F" : HARNESS[P.agents.get(f.from).harness].color;
+  for (let k = 9; k >= 0; k--) { const [x, y] = along(pts, Math.max(0, p - k * 0.018)); if (!k) halo(g, col, x, y, 26, 0.6); g.fillStyle = rgba(col, k ? 0.32 - k * 0.03 : 1); rr(g, x - 8 + k * 0.6, y - 5 + k * 0.35, 16 - k * 1.2, 10 - k * 0.7, 3); g.fill(); }
+  const [x, y] = along(pts, p), text = KIND[f.kind]; g.font = '600 12px "Segoe UI"'; const w = g.measureText(text).width + 16;
+  rr(g, x - w / 2, y - 35, w, 21, 4); g.fillStyle = "rgba(9,11,14,.94)"; g.fill(); g.strokeStyle = rgba(col, 0.8); g.lineWidth = 1; g.stroke(); g.fillStyle = "#ECEFF4"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, x, y - 24);
+}
+
+function draw(dt, time) {
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const waiting = [...P.agents.values()].filter((a) => a.state === "needs_you");
+  for (const a of waiting) {
+    const p = L.at[a.id].pit, k = 0.5 + 0.5 * Math.sin(time * 2.6); rr(g, p.x, p.y, p.w, p.h, 9); g.strokeStyle = `rgba(255,138,31,${0.5 + 0.4 * k})`; g.lineWidth = 2.2; g.stroke();
+    const pts = askPath(a.id); g.strokeStyle = "rgba(255,138,31,.95)"; g.lineWidth = 3; g.setLineDash([9, 13]); g.lineDashOffset = -time * 26; g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); g.setLineDash([]);
+  }
+  for (const a of P.agents.values()) if (a.kind === "reviewer") roundTable(a, time);
+  for (const a of P.agents.values()) station(a, time);
+  const y = L.you; // you, on the walkway
+  g.fillStyle = "#0b0d11"; g.beginPath(); g.arc(y.x, y.y, 24, 0, 7); g.fill(); g.strokeStyle = waiting.length ? "#FF8A1F" : "rgba(236,239,244,.7)"; g.lineWidth = 2.4; g.stroke();
+  g.fillStyle = "#ECEFF4"; g.font = '600 13px "Segoe UI"'; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("You", y.x, y.y);
+  if (waiting.length) { g.fillStyle = "#FF8A1F"; g.beginPath(); g.arc(y.x + 19, y.y - 18, 10, 0, 7); g.fill(); g.fillStyle = "#140800"; g.fillText(String(waiting.length), y.x + 19, y.y - 17.5); }
+  for (const f of P.flights) flight(f);
+  text();
+}
+
+const els = {};
+function text() { for (const a of P.agents.values()) els[a.id].set(a); chrome.update(P); }
+function resize() {
+  W = main.clientWidth; H = main.clientHeight; dpr = Math.min(2, devicePixelRatio || 1); cv.width = W * dpr; cv.height = H * dpr; L = layout(); drawBack(); plates.innerHTML = "";
+  for (const p of L.pits) { const d = document.createElement("div"); d.className = "fold"; d.style.cssText = `left:${p.x + 14}px;top:${p.y + 9}px`; const n = p.agents.length; d.innerHTML = n ? `${p.name}<small>${n} agent${n > 1 ? "s" : ""}</small>` : `<small style="margin:0">Unused section</small>`; plates.append(d); }
+  for (const a of P.agents.values()) { const s = L.at[a.id], pl = els[a.id] = makePlate(a); pl.set(a); pl.el.style.cssText = `left:${s.x}px;top:${s.y + 14 + 24 * L.k}px;width:${s.w}px;transform:translateX(-50%)`; plates.append(pl.el); }
+}
+addEventListener("resize", resize); resize(); runLoop(P, draw);
+</script>
+</body>
+</html>

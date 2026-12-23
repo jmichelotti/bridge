@@ -1,0 +1,104 @@
+<!doctype html>
+<!-- mockup: claude-works-2d.html -->
+<html lang="en">
+<head><meta charset="utf-8"><title>Works, 2D from an angle</title></head>
+<body>
+<script src="./scenario.js"></script>
+<script type="module">
+import { HARNESS, STATE, KIND, createPlayer, ease, runLoop, halo } from "./play.js";
+import { mountChrome, makePlate } from "./chrome.js";
+const S = window.SCENARIO, P = createPlayer(S), chrome = mountChrome("2D"), main = chrome.main;
+const still = main.appendChild(document.createElement("canvas")), cv = main.appendChild(document.createElement("canvas")), g = cv.getContext("2d"), layer = main.appendChild(document.createElement("div"));
+let W = 0, H = 0, dpr = 1, K = 34, ox = 0, oy = 0, back = null;
+const F = 0.6, iso = (x, y, z = 0) => [ox + (x - y) * K, oy + (x + y) * K * F - z * K * 0.95], uv = (u, v) => [(u + v) / 2, (v - u) / 2];
+const rgba = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
+const poly = (c, pts, fill, stroke, lw = 1) => { c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); if (fill) { c.fillStyle = fill; c.fill(); } if (stroke) { c.strokeStyle = stroke; c.lineWidth = lw; c.stroke(); } };
+function block(c, x, y, z, w, d, h, top, left, right, edge) { // a box standing on height z
+  const T = z + h; poly(c, [iso(x, y + d, T), iso(x + w, y + d, T), iso(x + w, y + d, z), iso(x, y + d, z)], left); poly(c, [iso(x + w, y, T), iso(x + w, y + d, T), iso(x + w, y + d, z), iso(x + w, y, z)], right);
+  poly(c, [iso(x, y, T), iso(x + w, y, T), iso(x + w, y + d, T), iso(x, y + d, T)], top, edge);
+}
+// Four platforms round your desk. Folders fill them in the order of the sidebar.
+const V0 = 1.5, SPOT = [[-8.7, V0 - 8.7], [8.9, V0 - 8.9], [-8.3, V0 + 8.3], [8.5, V0 + 8.5]]; // centres, as (across, down)
+const at = {}, plats = [];
+S.folders.forEach((f, i) => {
+  const crew = S.agents.filter((a) => a.folder === f.id), leads = crew.filter((a) => !a.of), size = Math.min(8.6, 4.9 + crew.length * 1.25), c = uv(...SPOT[i]);
+  const pl = { ...f, i, size, x: c[0] - size / 2, y: c[1] - size / 2, c, agents: crew }; plats.push(pl);
+  leads.forEach((lead, r) => {
+    const kid = crew.find((a) => a.of === lead.id), v = leads.length > 1 ? (r ? 4.9 : -3.3) : -0.2, near = i % 2 ? -1 : 1; // the lead stands nearest your desk
+    [lead, kid].forEach((a, k) => { if (a) { const [dx, dy] = uv(kid ? near * (k ? -3.3 : 3.3) : 0, v); at[a.id] = { x: c[0] + dx - 0.55, y: c[1] + dy - 0.3, pl }; } });
+  });
+});
+{ const c = uv(...SPOT[3]); plats.push({ i: 3, size: 4.6, x: c[0] - 2.3, y: c[1] - 2.3, c, name: "", agents: [] }); }
+const hubC = uv(0, V0), HUB = { x: hubC[0] - 1.95, y: hubC[1] - 1.95, s: 3.9 };
+const trunk = (i) => { const p = plats[i], h = p.size / 2, [cx, cy] = hubC, e = 1.95; return i === 0 ? [[p.c[0] + h, cy], [cx - e, cy]] : i === 1 ? [[cx, p.c[1] + h], [cx, cy - e]] : i === 2 ? [[cx, p.c[1] - h], [cx, cy + e]] : [[p.c[0] - h, cy], [cx + e, cy]]; };
+const beltOf = (a, b) => { const L = at[a].x - at[a].y < at[b].x - at[b].y ? a : b, R = L === a ? b : a, p = at[L], q = at[R], pts = [[p.x + 1.75, p.y - 0.37], [q.x - 0.55, q.y - 0.37]]; return L === a ? pts : pts.reverse(); }; // from desk to desk
+function toYou(id) { const p = at[id], t = trunk(p.pl.i), a = [p.x + 0.55, p.y + 0.6], mid = p.pl.i === 0 || p.pl.i === 3 ? [a[0], t[0][1]] : [t[0][0], a[1]]; return [a, mid, t[0], t[1]]; }
+const BZ = 0.6; // desk-to-desk belts run at desk height
+const len = (pts) => pts.slice(1).map((b, i) => Math.hypot(b[0] - pts[i][0], b[1] - pts[i][1]));
+function along(pts, p) { const L = len(pts); let d = p * L.reduce((a, b) => a + b, 0); for (let i = 0; i < L.length; i++) { if (d <= L[i] || i === L.length - 1) { const k = L[i] ? d / L[i] : 0; return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k]; } d -= L[i]; } }
+function belt(c, pts, z, w, lit) { for (let i = 1; i < pts.length; i++) { const [a, b] = [pts[i - 1], pts[i]], dx = b[0] - a[0], dy = b[1] - a[1], n = Math.hypot(dx, dy) || 1, nx = (-dy / n) * w, ny = (dx / n) * w; const e = 0.0; poly(c, [iso(a[0] + nx, a[1] + ny, z + e), iso(b[0] + nx, b[1] + ny, z + e), iso(b[0] - nx, b[1] - ny, z + e), iso(a[0] - nx, a[1] - ny, z + e)], "#10141a", lit ?? "rgba(214,220,230,.3)", 1.2); } }
+function ticks(pts, z, w, time, color, speed = 0.5) { const L = len(pts).reduce((a, b) => a + b, 0), n = Math.max(2, Math.round(L / 0.55)); for (let i = 0; i < n; i++) { const p = (i / n + ((time * speed) / L) % (1 / n) + 1) % 1, q = along(pts, p), r = along(pts, Math.min(1, p + 0.001)), dx = r[0] - q[0], dy = r[1] - q[1], m = Math.hypot(dx, dy) || 1, ux = dx / m, uy = dy / m; const A = iso(q[0] - uy * w * 0.62 - ux * 0.12, q[1] + ux * w * 0.62 - uy * 0.12, z), B = iso(q[0] + ux * 0.1, q[1] + uy * 0.1, z), D = iso(q[0] + uy * w * 0.62 - ux * 0.12, q[1] - ux * w * 0.62 - uy * 0.12, z); g.strokeStyle = color; g.lineWidth = 2; g.beginPath(); g.moveTo(...A); g.lineTo(...B); g.lineTo(...D); g.stroke(); } }
+
+function drawBack() {
+  back = still; back.width = cv.width; back.height = cv.height; const c = back.getContext("2d"); c.scale(dpr, dpr); c.fillStyle = "#020305"; c.fillRect(0, 0, W, H);
+  let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 420; i++) { c.fillStyle = `rgba(220,232,250,${0.08 + rnd() * 0.6})`; const r = 0.4 + rnd() * 1.2; c.fillRect(rnd() * W, rnd() * H, r, r); }
+  const neb = c.createRadialGradient(W * 0.5, H * 0.5, 30, W * 0.5, H * 0.5, W * 0.6); neb.addColorStop(0, "rgba(70,120,175,.20)"); neb.addColorStop(1, "transparent"); c.fillStyle = neb; c.fillRect(0, 0, W, H);
+  const slab = (x, y, s, on, h = 0.85) => {
+    const under = iso(x + s / 2, y + s / 2, -2.2), ug = c.createRadialGradient(under[0], under[1], 5, under[0], under[1], s * K * 0.95); ug.addColorStop(0, on ? "rgba(90,170,230,.20)" : "rgba(90,170,230,.05)"); ug.addColorStop(1, "transparent"); c.fillStyle = ug; c.fillRect(under[0] - s * K, under[1] - s * K, s * K * 2, s * K * 2);
+    block(c, x + 0.5, y + 0.5, -h - 0.7, s - 1, s - 1, 0.7, "#0b0e12", "#0a0d11", "#07090c"); block(c, x, y, -h, s, s, h, on ? "#1a2027" : "#0d1014", on ? "#12161c" : "#0a0c0f", on ? "#0c0f13" : "#07090b", on ? "rgba(214,220,230,.5)" : "rgba(214,220,230,.14)");
+    for (let i = 1; i < s; i++) { c.strokeStyle = on ? "rgba(214,220,230,.055)" : "rgba(214,220,230,.025)"; c.lineWidth = 1; for (const [a, b] of [[iso(x + i, y), iso(x + i, y + s)], [iso(x, y + i), iso(x + s, y + i)]]) { c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.stroke(); } }
+    c.shadowColor = "#8fd0ff"; c.shadowBlur = on ? 9 : 0; c.strokeStyle = on ? "rgba(154,220,255,.75)" : "rgba(154,220,255,.12)"; c.lineWidth = 2; for (const [a, b] of [[iso(x, y + s, -h * 0.55), iso(x + s, y + s, -h * 0.55)], [iso(x + s, y + s, -h * 0.55), iso(x + s, y, -h * 0.55)]]) { c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.stroke(); } c.shadowBlur = 0;
+  };
+  const order = [0, 1, "hub", 2, 3]; for (const k of order) { if (k === "hub") { for (const i of [0, 1, 2]) belt(c, trunk(i), 0, 0.42); belt(c, trunk(3), 0, 0.42, "rgba(214,220,230,.1)"); slab(HUB.x, HUB.y, HUB.s, true, 1.1); } else slab(plats[k].x, plats[k].y, plats[k].size, plats[k].agents.length > 0); }
+  for (const i of [0, 1, 2]) belt(c, trunk(i), 0, 0.42);
+  for (const a of S.agents) { if (a.kind === "chat") { const p = toYou(a.id); belt(c, [p[0], p[1], p[2]], 0.02, 0.26, "rgba(214,220,230,.13)"); } }
+}
+
+function person(x, y, color, state, time, k = 1, away = true) {
+  const s = K / 30 * 1.12 * k; g.save(); g.translate(x, y); g.scale(s, s); const need = state === "needs_you", busy = state === "working", t = Math.sin(time * 5 + x) * 1.6;
+  g.fillStyle = "rgba(0,0,0,.5)"; g.beginPath(); g.ellipse(0, 0, 13, 6, 0, 0, 7); g.fill(); g.lineCap = "round";
+  g.strokeStyle = "#252b35"; g.lineWidth = 6; for (const q of [-3.6, 3.6]) { g.beginPath(); g.moveTo(q, -2); g.lineTo(q, -15); g.stroke(); }
+  const arm = (sx, ex, ey) => { g.strokeStyle = color; g.lineWidth = 5; g.beginPath(); g.moveTo(sx, -32); g.lineTo(ex, ey); g.stroke(); g.fillStyle = "#d8c7b6"; g.beginPath(); g.arc(ex, ey, 2.7, 0, 7); g.fill(); };
+  if (busy) { arm(-8, -13, -24 + t); arm(8, 13, -26 - t); } else if (need) { arm(-8, -11, -19); }
+  const jg = g.createLinearGradient(-10, 0, 10, 0); jg.addColorStop(0, color); jg.addColorStop(1, rgba(color, 0.62)); g.fillStyle = "#0b0d11"; g.beginPath(); g.roundRect(-10, -36, 20, 24, 7); g.fill(); g.fillStyle = jg; g.beginPath(); g.roundRect(-10, -36, 20, 24, 7); g.fill(); g.fillStyle = "#14181e"; g.fillRect(-10, -17.5, 20, 3);
+  if (need) arm(8, 14, -50 + Math.sin(time * 2.6) * 3); if (!busy && !need) { arm(-8, -4, -21); arm(8, 4, -21); }
+  g.fillStyle = "#d8c7b6"; g.beginPath(); g.arc(0, -43, 6.8, 0, 7); g.fill(); g.fillStyle = "#1a1e25"; g.beginPath(); if (busy) g.arc(0, -44, 7.2, Math.PI * 0.86, Math.PI * 2.14); else g.arc(0, -45, 7.1, Math.PI, Math.PI * 2); g.fill(); g.restore();
+}
+function station(a, time) {
+  const p = at[a.id], col = HARNESS[a.harness].color, busy = a.state === "working", st = busy ? "#7FD0FF" : STATE[a.state].color, k = 0.5 + 0.5 * Math.sin(time * 2.6), c0 = iso(p.x + 0.7, p.y + 0.7);
+  halo(g, st, c0[0], c0[1], K * 2.6, a.state === "needs_you" ? 0.35 + 0.3 * k : 0.3, 0.55);
+  block(g, p.x - 0.55, p.y - 0.75, 0, 2.3, 0.75, 0.75, "#3a4452", "#272e38", "#1c2129", "rgba(214,220,230,.45)");
+  const z0 = 0.8, z1 = 1.95, A = iso(p.x - 0.45, p.y - 0.6, z1), B = iso(p.x + 1.6, p.y - 0.6, z1), C = iso(p.x + 1.6, p.y - 0.6, z0), D = iso(p.x - 0.45, p.y - 0.6, z0); poly(g, [A, B, C, D], "#06141e", st, 1.8);
+  g.save(); g.beginPath(); [A, B, C, D].forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.clip(); g.fillStyle = rgba(st, 0.16); g.fill(); g.strokeStyle = rgba(st, 0.95); g.lineWidth = 1.9; const sc = busy ? (time * 0.5 + p.x) % 1 : 0; for (let i = -1; i < 6; i++) { const f = (i + sc) / 5, w = 0.3 + 0.6 * Math.abs(Math.sin((i - Math.floor(time * 0.5 + p.x)) * 3.7 + p.y)); g.beginPath(); g.moveTo(A[0] + (D[0] - A[0]) * f + 6, A[1] + (D[1] - A[1]) * f + 6); g.lineTo(A[0] + (D[0] - A[0]) * f + 6 + (B[0] - A[0]) * w * 0.85, A[1] + (D[1] - A[1]) * f + 6 + (B[1] - A[1]) * w * 0.85); g.stroke(); } g.restore();
+  const f = iso(p.x + 0.55, p.y + 0.62); person(f[0], f[1], col, a.state, time, a.kind === "chat" ? 1 : 0.94);
+  const m = iso(p.x + 1.7, p.y - 0.6, 2.75); // state mark: shape as well as colour
+  g.save(); g.translate(m[0], m[1]); if (a.state === "needs_you") { g.scale(1.1 + 0.12 * Math.sin(time * 3.2), 1.1 + 0.12 * Math.sin(time * 3.2)); halo(g, st, 0, 0, 27, 0.6); poly(g, [[0, -11], [11, 8], [-11, 8]], st); g.fillStyle = "#140800"; g.fillRect(-1.3, -4.5, 2.6, 7); g.fillRect(-1.3, 4, 2.6, 2.6); } else if (a.state === "done") { g.fillStyle = st; g.beginPath(); g.arc(0, 0, 9, 0, 7); g.fill(); g.strokeStyle = "#04130a"; g.lineWidth = 2.4; g.beginPath(); g.moveTo(-4, 0); g.lineTo(-1, 3.4); g.lineTo(4.4, -3.6); g.stroke(); } else { g.strokeStyle = "rgba(207,215,226,.25)"; g.lineWidth = 2.4; g.beginPath(); g.arc(0, 0, 7, 0, 7); g.stroke(); const r = (time / 1.6) * Math.PI * 2; g.strokeStyle = "#CFD7E2"; g.beginPath(); g.arc(0, 0, 7, r, r + 1.7); g.stroke(); } g.restore();
+}
+function crate(x, y, z, color, mark) { const s = 0.62; block(g, x - s / 2, y - s / 2, z, s, s, 0.46, color, rgba(color, 0.72), rgba(color, 0.5), "rgba(255,255,255,.55)"); const c = iso(x, y, z + 0.46); g.fillStyle = "rgba(10,12,16,.85)"; g.font = `700 ${K * 0.36}px "Segoe UI"`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(mark, c[0], c[1] + 0.5); }
+
+function draw(dt, time) {
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const waiting = [...P.agents.values()].filter((a) => a.state === "needs_you"), parts = [...P.agents.values()].map((a) => ({ d: at[a.id].x + at[a.id].y, f: () => station(a, time) }));
+  for (const a of P.agents.values()) if (a.of) parts.push({ d: Math.min(at[a.of].x + at[a.of].y, at[a.id].x + at[a.id].y) - 0.4, f: () => { const on = P.flights.find((f) => (f.from === a.of && f.to === a.id) || (f.from === a.id && f.to === a.of)); const pts = beltOf(a.of, a.id), W2 = 0.36, low = pts.map(([x, y]) => [x + W2 * 0.7, y + W2 * 0.7]); poly(g, [iso(...low[0], BZ), iso(...low[1], BZ), iso(...low[1], BZ - 0.24), iso(...low[0], BZ - 0.24)], "#0b0e12"); belt(g, pts, BZ, W2, on ? "rgba(154,220,255,.85)" : "rgba(214,220,230,.42)"); ticks(on && on.from === a.id ? [...pts].reverse() : pts, BZ + 0.02, W2, on ? time : 0, on ? "rgba(154,220,255,.95)" : "rgba(214,220,230,.28)", 1.1); } });
+  for (const pl of plats) if (pl.agents.length) { const w = waiting.some((a) => a.folder === pl.id); ticks(trunk(pl.i), 0.03, 0.42, w ? time : 0, w ? "#FF8A1F" : "rgba(214,220,230,.2)", 1); if (w) { const k = 0.5 + 0.5 * Math.sin(time * 2.6), s = pl.size; poly(g, [iso(pl.x, pl.y), iso(pl.x + s, pl.y), iso(pl.x + s, pl.y + s), iso(pl.x, pl.y + s)], `rgba(255,138,31,${0.04 + 0.05 * k})`, `rgba(255,138,31,${0.55 + 0.4 * k})`, 2.4); } }
+  for (const a of waiting) { const p = toYou(a.id); ticks([p[0], p[1], p[2]], 0.04, 0.26, time, "#FF8A1F", 1); }
+  // your desk: what is waiting for you piles up here
+  const hp = iso(...hubC); halo(g, waiting.length ? "#FF8A1F" : "#9ADCFF", hp[0], hp[1], K * 2.7, waiting.length ? 0.42 : 0.22, 0.55);
+  const inFlight = P.flights.filter((f) => f.to === "you").length; waiting.slice(0, 4).forEach((a, i) => { if (i < waiting.length - inFlight || P.t < 25) crate(hubC[0] - 0.75 + (i % 2) * 0.7, hubC[1] + 0.85 - Math.floor(i / 2) * 0.7, 0, "#FF8A1F", "!"); });
+  const me = iso(hubC[0] + 0.5, hubC[1] - 0.35); person(me[0], me[1], "#E8ECF2", waiting.length ? "done" : "done", time, 1.12);
+  for (const a of P.agents.values()) if (a.kind === "reviewer") { const [m] = [along(beltOf(a.of, a.id), 0.5)]; parts.push({ d: m[0] + m[1] + 0.3, f: () => { const c = iso(m[0], m[1], 0.72), b = iso(m[0], m[1], 0), R = K * 0.86, turn = a.state === "working" ? a.id : a.of, tc = HARNESS[P.agents.get(turn).harness].color; g.fillStyle = "#1c222b"; g.beginPath(); g.ellipse(b[0], b[1], R * 0.62, R * 0.31, 0, 0, 7); g.fill(); g.fillRect(b[0] - R * 0.62, c[1], R * 1.24, b[1] - c[1]); g.fillStyle = "#2c343f"; g.beginPath(); g.ellipse(c[0], c[1], R, R * 0.58, 0, 0, 7); g.fill(); g.strokeStyle = tc; g.lineWidth = 3; g.beginPath(); g.ellipse(c[0], c[1], R, R * 0.58, 0, 0, 7); g.stroke(); g.fillStyle = "#ECEFF4"; g.font = '600 13px "Segoe UI"'; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("2/3", c[0], c[1]); } }); }
+  for (const f of P.flights) { const pts = f.to === "you" ? toYou(f.from) : beltOf(f.from, f.to), q = along(pts, ease(f.p)), c = f.kind === "ask" ? "#FF8A1F" : HARNESS[P.agents.get(f.from).harness].color; parts.push({ d: q[0] + q[1] + 0.5, f: () => { const over = f.kind === "turn" && Math.abs(ease(f.p) - 0.5) < 0.24; crate(q[0], q[1], f.to === "you" ? 0.05 : over ? 0.76 : BZ, c, f.kind === "ask" ? "!" : f.kind === "report" ? "✓" : "≡"); const t = iso(q[0], q[1], f.to === "you" ? 1.35 : 1.95), s = KIND[f.kind]; g.font = '600 12px "Segoe UI"'; const w = g.measureText(s).width + 16; g.beginPath(); g.roundRect(t[0] - w / 2, t[1] - 13, w, 21, 4); g.fillStyle = "rgba(9,11,14,.94)"; g.fill(); g.strokeStyle = c; g.lineWidth = 1; g.stroke(); g.fillStyle = "#ECEFF4"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(s, t[0], t[1] - 2); } }); }
+  parts.sort((a, b) => a.d - b.d).forEach((p) => p.f());
+  for (const a of P.agents.values()) els[a.id].set(a); chrome.update(P);
+}
+const els = {};
+function resize() {
+  W = main.clientWidth; H = main.clientHeight; dpr = Math.min(2, devicePixelRatio || 1); cv.width = W * dpr; cv.height = H * dpr; K = Math.min(W / 35.4, H / 21.5); ox = W / 2; oy = H * 0.47; drawBack(); layer.innerHTML = "";
+  for (const pl of plats) { const [x, y] = iso(pl.x + 0.2, pl.y + 0.2); const d = document.createElement("div"); d.style.cssText = `position:absolute;left:${x}px;top:${y - 30}px;transform:translateX(-50%);font-weight:600;font-size:15px;white-space:nowrap`; d.innerHTML = pl.agents.length ? `${pl.name} <span style="font-weight:400;font-size:12px;color:#88919E">${pl.agents.length} agent${pl.agents.length > 1 ? "s" : ""}</span>` : `<span style="font-weight:400;font-size:12px;color:#58606D">Unused platform</span>`; layer.append(d); }
+  for (const a of P.agents.values()) { const [x, y] = iso(at[a.id].x + 0.55, at[a.id].y + 0.62), pl = els[a.id] = makePlate(a, true); pl.set(a); pl.el.style.cssText = `left:${x}px;top:${y + 9}px;transform:translateX(-50%);z-index:1`; layer.append(pl.el); }
+  const [x, y] = iso(HUB.x + HUB.s, HUB.y + HUB.s, -1.1), you = document.createElement("div"); you.style.cssText = `position:absolute;left:${x}px;top:${y - 26}px;transform:translateX(-50%);font-weight:600;font-size:14px`; you.textContent = "Your desk"; layer.append(you);
+}
+addEventListener("resize", resize); resize(); runLoop(P, draw);
+</script>
+</body>
+</html>

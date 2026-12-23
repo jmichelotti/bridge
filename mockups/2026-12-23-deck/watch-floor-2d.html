@@ -1,0 +1,106 @@
+<!-- mockup: watch-floor-2d.html -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bridge · Watch floor · Plan</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#05090e;color:#ecf2f8;font:14px 'Segoe UI',sans-serif;height:100vh;display:grid;grid-template-rows:clamp(48px,7.8vh,68px) 1fr clamp(76px,12vh,106px);overflow:hidden}
+header,footer,.summary,.brand,.stat,.line,.stationTop,.route,.you{display:flex;align-items:center}
+header{padding:0 3%;justify-content:space-between;background:#0c1118;border-bottom:1px solid #34404f;z-index:2}
+.brand{gap:13px;font-weight:600;font-size:clamp(18px,1.55vw,24px);letter-spacing:-.5px}.mark{width:30px;height:30px;color:#b6e7f7}
+.mono,.mode,.stat,.zone,.route,.you,.stationTop,.time,.source{font:600 12px 'Cascadia Mono',Consolas,monospace;letter-spacing:.06em;text-transform:uppercase}
+.mode{color:#92a9bc;border-left:1px solid #3a4550;padding-left:15px;margin-left:3px}.summary{gap:clamp(16px,3vw,48px)}.stat{gap:8px;color:#b7c5d3;letter-spacing:0;text-transform:none;font:15px 'Segoe UI',sans-serif}.stat b{color:#f5f8fc;font-size:18px}.time{color:#b9c8d6;letter-spacing:.1em;font-size:15px}
+main{position:relative;overflow:hidden;min-height:0;isolation:isolate;background:#050a10}.floor{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.zone{position:absolute;display:flex;gap:10px;align-items:center;color:#d2e1ec;letter-spacing:.09em;font-size:clamp(12px,1vw,15px);transform:translateY(-50%)}.zone i{display:block;width:17px;height:12px;background:#8ba5ba;clip-path:polygon(0 0,40% 0,51% 22%,100% 22%,100% 100%,0 100%)}.zone span{color:#8196aa;font-size:12px}
+.crew{position:absolute;transform:translateX(-50%);height:17.5%;width:25%;overflow:visible}.station{position:absolute;width:26%;height:18.4%;transform:translateX(-50%);border:1px solid #40505f;border-top:2px solid #678094;background:linear-gradient(110deg,#18232f,#101820 85%);border-radius:5px;padding:0 clamp(9px,1.02vw,16px);display:flex;flex-direction:column;justify-content:center;gap:clamp(1px,.34vh,4px);box-shadow:0 6px 13px #0006;cursor:pointer;color:inherit;text-align:left;font:inherit}
+.station:hover,.station:focus-visible,.station.selected{outline:2px solid #b3d9ee;outline-offset:2px}.stationTop{justify-content:space-between;width:100%;letter-spacing:.035em;color:var(--h)}.state{display:flex;align-items:center;gap:6px;color:var(--s);text-transform:none;letter-spacing:0;font:600 clamp(12px,1vw,14px) 'Segoe UI',sans-serif}.sig{display:inline-grid;place-items:center;width:14px;height:14px;line-height:1;font-size:14px;font-style:normal;font-weight:700;flex:none;color:var(--s)}.working .sig,.spin{border:2px solid currentColor;border-right-color:transparent;border-radius:50%;transform:rotate(var(--spin,0deg))}.spin{width:14px;height:14px;display:inline-block;color:#cfd7e2}.needs_you{border-color:#ff942f;background:linear-gradient(110deg,#362516,#1b1919);box-shadow:0 0 22px #ff8a1f18}.done{border-top-color:#4ade80}.needs_you .sig,.alert{background:#ff951f;color:#17100a;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);width:17px;height:17px;text-align:center;font:bold 13px/17px 'Segoe UI'}
+.model{font-size:clamp(17px,1.55vw,23px);font-weight:650;letter-spacing:-.45px;line-height:1.12}.task,.doing{font-size:clamp(12px,1.04vw,15px);line-height:1.24;color:#c3cfdb}.doing{color:#9bafc0}.needs_you .doing{color:#ffc181}.model,.task,.doing{width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.route{position:absolute;width:17%;height:36px;transform:translate(-50%,-50%);justify-content:center;color:#a7d9eb;font-size:12px;letter-spacing:.05em}.wire{position:absolute;left:0;right:0;top:75%;height:2px;background:#668fa4;box-shadow:0 0 8px #66cfff33}.wire:before,.wire:after{content:'';position:absolute;top:-3px;width:8px;height:8px;border:1px solid #a5d6e8;transform:rotate(45deg);background:#182631}.wire:after{right:0}.route strong{position:absolute;top:0;font-weight:500;white-space:nowrap}.arrow{position:absolute;top:75%;left:50%;transform:translate(-50%,-50%);font:18px/16px 'Segoe UI';padding:0 4px;background:#14212c}.pulse{position:absolute;width:13px;height:6px;border-radius:4px;top:75%;background:#e2faff;box-shadow:0 0 11px 4px #64d9ff;transform:translate(-50%,-50%);display:none}
+.you{position:absolute;transform:translate(-50%,-50%);flex-direction:column;gap:2px;color:#ffc17a}.you svg{width:31px;height:31px}.request{width:5%;color:#ffab52}.request .wire{background:#bd7532;top:50%}.request .wire:before,.request .wire:after{border-color:#ffad52}.request .arrow,.request .pulse{top:50%}.request .pulse{background:#fff0cf;box-shadow:0 0 12px 4px #ff9228}
+footer{border-top:1px solid #344455;background:#0d141d;padding:0 3%;gap:2.1vw;min-width:0}.rail{width:15%;flex:none;border-right:1px solid #344455;display:grid;gap:6px}.rail b{font-size:clamp(15px,1.35vw,19px)}.rail span{color:#8fa5b7}.source{color:#a6dbee;letter-spacing:.04em;margin-bottom:5px}.message{font-size:clamp(14px,1.2vw,18px);color:#edf3f8;line-height:1.25}.content{min-width:0;flex:1}.right{font-size:12px;color:#9aafbf;text-align:right;white-space:nowrap}.right b{display:block;color:#dbe6ef;font-weight:500;margin-bottom:4px}
+@media(max-width:1050px){.mode{display:none}.summary{gap:18px}.stat{font-size:14px}.stationTop{letter-spacing:0}.station{width:28%;padding:0 8px}.right{display:none}.zone{gap:6px}.route{width:16%}.request{width:5%}.source{margin-bottom:3px}.rail{width:16%}}
+</style>
+<script src="./scenario.js"></script>
+</head>
+<body>
+<header><div class="brand"><svg class="mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 23V10l13-6 13 6v13M3 16l13-6 13 6M8 25l8-5 8 5M16 11v9"/></svg>Live deck<span class="mode">02D / Plan</span></div><div class="summary"><span class="stat"><i class="spin"></i><b id="working"></b> working</span><span class="stat"><span style="color:#4ade80">✓</span><b id="done"></b> done</span><span class="stat" style="color:#ffaf60"><i class="alert">!</i><b id="needs"></b> needs you</span></div><div class="time" id="clock"></div></header>
+<main id="deck">
+<svg class="floor" viewBox="0 0 1200 600" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="sea" x2="0" y2="1"><stop stop-color="#5796ab"/><stop offset=".12" stop-color="#254e69"/><stop offset="1" stop-color="#08111e"/></linearGradient>
+<linearGradient id="plate" x2="0" y2="1"><stop stop-color="#1a2936"/><stop offset="1" stop-color="#0d151f"/></linearGradient>
+<linearGradient id="edge" x2="0" y2="1"><stop stop-color="#5a7180"/><stop offset=".24" stop-color="#283946"/><stop offset="1" stop-color="#101720"/></linearGradient>
+<pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M30 0H0V30" fill="none" stroke="#9bbbd0" opacity=".065"/></pattern>
+<pattern id="vent" width="9" height="7" patternUnits="userSpaceOnUse"><path d="M2 0v7" stroke="#425660" stroke-width="3"/></pattern>
+<pattern id="stars" width="229" height="74" patternUnits="userSpaceOnUse"><g fill="#b7d5e9"><circle cx="21" cy="8" r=".9"/><circle cx="109" cy="18" r="1.2"/><circle cx="186" cy="45" r=".6"/><circle cx="63" cy="35" r=".6"/><circle cx="206" cy="7" r=".6"/></g></pattern>
+<g id="bank"><path d="M20 0H1180L1195 15V215L1180 235H20L5 215V15Z" fill="url(#plate)" stroke="#425666"/><path d="M20 0H1180L1195 15V215L1180 235H20L5 215V15Z" fill="url(#grid)"/><path d="M13 26V208L29 226H1171L1187 208V26M407 30V215M791 30V215" stroke="#2c414f" fill="none"/><path d="M21 48V180M1179 48V180" stroke="#7497a8" stroke-width="2"/><path d="M24 236H1176L1166 246H34Z" fill="url(#edge)"/><path d="M70 241H177M1023 241H1130M545 241H655" stroke="#85bbd0" stroke-width="2"/><path d="M288 16H1146" stroke="#314654"/><rect x="1086" y="11" width="69" height="9" fill="url(#vent)"/></g>
+</defs>
+<rect width="1200" height="100" fill="#050b15"/><rect width="1200" height="100" fill="url(#stars)"/>
+<ellipse cx="600" cy="265" rx="704" ry="241" fill="url(#sea)" stroke="#96e2f8" stroke-width="2"/><ellipse cx="600" cy="267" rx="704" ry="239" fill="none" stroke="#71c5ed" opacity=".3" stroke-width="6"/>
+<path d="M0 0H70L126 68H0M1200 0H1130L1074 68H1200M244 0H266L291 70H257M934 0H956L943 70H909" fill="#172331" stroke="#40505e" stroke-width="2"/>
+<path d="M0 57L150 67H1050L1200 57V80H0Z" fill="url(#edge)"/><path d="M214 69H986" stroke="#b4e4ef" stroke-width="2" opacity=".7"/>
+<use href="#bank" y="75"/><use href="#bank" y="327"/>
+<path d="M792 327V562" stroke="#05090e" stroke-width="12"/><path d="M783 334V555M801 334V555" stroke="#526c7c" fill="none"/>
+<path d="M781 355V413M803 355V413" stroke="#82bfd4" stroke-width="2"/><rect x="30" y="586" width="1140" height="6" fill="url(#vent)"/>
+</svg>
+<div class="zone" style="left:4%;top:15.7%"><i></i>harbor <span>03</span></div>
+<div class="zone" style="left:4%;top:57.7%"><i></i>film-lab <span>02</span></div>
+<div class="zone" style="left:68.5%;top:57.7%"><i></i>tile-app <span>01</span></div>
+<div class="you" style="left:94%;top:66.8%"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="16" cy="16" r="15"/><circle cx="16" cy="12" r="4"/><path d="M7 24Q16 13 25 24"/></svg>You</div>
+</main>
+<footer><div class="rail"><b id="rail">Exchange</b><span class="mono" id="type">On watch</span></div><div class="content"><div class="source" id="source"></div><div class="message" id="message"></div></div><div class="right"><b>Station details</b>Select a seat</div></footer>
+<script>
+const S=window.SCENARIO,$=id=>document.getElementById(id),deck=$('deck');
+const tint={claude:'#e9a379',codex:'#7fd1ae',vibe:'#f08cb8',opencode:'#a2baff'};
+const status={working:['Working','#cfd7e2',''],done:['Done','#4ade80','✓'],needs_you:['Needs you','#ffac56','!'],idle:['Ready','#aebbc8','○']};
+const roles={chat:'Chat',reviewer:'Review',helper:'Helper'};
+const seats={},routes=[];let selected=null,agents,last,index,previous=-1;
+$('clock').textContent=S.clock;
+function crew(c){return `<svg class="crew" viewBox="0 0 240 106" aria-hidden="true">
+<ellipse cx="120" cy="57" rx="99" ry="46" fill="#08111b" stroke="#425869" stroke-width="2"/>
+<ellipse cx="120" cy="57" rx="91" ry="40" fill="none" stroke="#7592a3" stroke-dasharray="3 8"/>
+<path d="M19 72L9 52 29 27 74 8H166L211 27 231 52 221 72 179 66 156 40H84L61 66Z" fill="#253745" stroke="#698192" stroke-width="2"/>
+<path d="M17 53L35 32 75 15H165L205 32 223 53 210 60 176 48 153 33H87L64 48 30 60Z" fill="#071622" stroke="#0c1118" stroke-width="3"/>
+<g fill="${c}"><path d="M30 48L40 36 74 22 77 28 48 41 38 51Z M210 48L200 36 166 22 163 28 192 41 202 51Z"/><rect x="85" y="20" width="70" height="4" rx="2"/><path d="M88 28h26v2H88zM122 28h17v2h-17zM145 28h7v2h-7z"/></g>
+<g stroke="#788da1" stroke-width="2" fill="#172736"><path d="M53 52l28-10 5 15-27 11Z M187 52l-28-10-5 15 27 11Z"/><rect x="84" y="48" width="72" height="50" rx="19"/></g>
+<path d="M94 78L72 58M146 78L168 58" stroke="#d7e1e7" stroke-linecap="round" stroke-width="13"/>
+<path d="M89 78Q120 66 151 78L146 96Q120 104 94 96Z" fill="#47596a" stroke="#96a9b7"/>
+<rect x="96" y="37" width="48" height="46" rx="18" fill="#b7c8d5" stroke="#06121c" stroke-width="3"/>
+<path d="M101 56Q120 44 139 56V48Q120 35 101 48Z" fill="#142432"/><path d="M105 64Q120 73 135 64" stroke="#edf5f8" stroke-width="4" fill="none"/>
+<g fill="${c}"><rect x="91" y="50" width="8" height="20" rx="3"/><rect x="141" y="50" width="8" height="20" rx="3"/><path d="M103 90h34v3h-34z"/></g></svg>`}
+S.agents.forEach((a,i)=>{
+ const x=18+32*(i%3),y=i<3?0:42,c=tint[a.harness];
+ deck.insertAdjacentHTML('beforeend',crew(c));const g=deck.lastElementChild;
+ g.style.left=x+'%';g.style.top=(15.2+y)+'%';
+ const b=document.createElement('button');b.className='station';b.style.left=x+'%';b.style.top=(32.6+y)+'%';b.style.setProperty('--h',c);
+ b.innerHTML='<span class="stationTop"><span></span><span class="state"><i class="sig"></i><span></span></span></span><span class="model"></span><span class="task"></span><span class="doing"></span>';
+ b.firstElementChild.firstElementChild.textContent=a.harness+' · '+roles[a.kind];b.querySelector('.model').textContent=a.model;b.querySelector('.task').textContent=a.title;
+ b.onclick=()=>{selected=selected===a.id?null:a.id;paint()};deck.append(b);seats[a.id]=b;
+});
+function route(a,b,x,y,label){const d=document.createElement('div');d.className='route'+(b==='you'?' request':'');d.style.left=x+'%';d.style.top=y+'%';d.innerHTML='<div class="wire"></div><strong></strong><span class="arrow"></span><i class="pulse"></i>';d.querySelector('strong').textContent=label;deck.append(d);routes.push({a,b,d,ev:null})}
+route('c1','r1',34,24.5,'Review · 2/3');route('c3','h1',34,66.5,'Helper');route('c4','you',89.5,66.8,'');
+function reset(){agents=Object.fromEntries(S.agents.map(a=>[a.id,{...a}]));last=null;index=0;routes.forEach(r=>r.ev=null)}
+function name(id){return id==='you'?S.you.name:agents[id].model}
+function paint(){
+ const all=Object.values(agents);
+ for(const a of all){const b=seats[a.id],[word,color,icon]=status[a.state];b.className='station '+a.state+(selected===a.id?' selected':'');b.style.setProperty('--s',color);b.querySelector('.state span').textContent=word;b.querySelector('.sig').textContent=icon;b.querySelector('.doing').textContent=a.doing.replace('Finished. Waiting for your next message','Ready for your next message').replace('Wants to run: ','Run: ');b.title=a.doing;b.setAttribute('aria-pressed',String(selected===a.id))}
+ for(const [id,state] of [['working','working'],['done','done'],['needs','needs_you']])$(id).textContent=all.filter(a=>a.state===state).length;
+ for(const r of routes)r.d.querySelector('.arrow').textContent=r.ev?(r.ev.from===r.a?'→':'←'):(r.b==='you'?'!':'◇');
+ const a=selected?agents[selected]:null;
+ $('rail').textContent=a?'Station':'Exchange';$('type').textContent=a?status[a.state][0]:last?last.kind:'On watch';
+ $('source').textContent=a?S.folders.find(f=>f.id===a.folder).name+' / '+a.model+' · '+a.minutes+' min':last?name(last.from)+' → '+name(last.to):'tile-app / '+name('c4')+' · Needs you';
+ $('message').textContent=a?a.title+' — '+a.doing:last?last.text:agents.c4.doing;
+}
+function frame(t){let dirty=false;if(previous<0||t<previous){reset();dirty=true}previous=t;
+ while(index<S.events.length&&S.events[index].t<=t){const e=S.events[index++];dirty=true;if(e.kind==='state'){Object.assign(agents[e.agent],{state:e.state,doing:e.doing})}else{last=e;const r=routes.find(r=>(r.a===e.from&&r.b===e.to)||(r.b===e.from&&r.a===e.to));if(r)r.ev=e}}
+ if(dirty)paint();document.body.style.setProperty('--spin',(t*300)+'deg');
+ for(const r of routes){const p=r.d.querySelector('.pulse'),u=r.ev?(t-r.ev.t)/2.5:2;p.style.display=u>=0&&u<=1?'block':'none';if(u<=1)p.style.left=(100*(r.ev.from===r.a?u:1-u))+'%'}
+}
+const start=performance.now();let timer;
+function tick(){if(document.hidden)return;frame(((performance.now()-start)/1000)%S.loopSeconds);window.MOCK_READY=true;timer=setTimeout(tick,50)}
+document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)tick()});document.addEventListener('keydown',e=>{if(e.key==='Escape'){selected=null;paint()}});tick();
+</script>
+</body>
+</html>
