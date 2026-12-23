@@ -1,7 +1,8 @@
 # Bridge: models calling each other, and a live view of it (ON-039)
 
 Date: 2026-12-23. Status: **for the operator's approval.** It went through three review rounds with GPT 6.3 Astra (`round-table/2026-12-23-helpers-and-live-view-design/`). What changed after the third (codex-a's own
-wording for O4, O11 and O13, the operator's decisions, looks, and drawing without the graphics chip) was not reviewed again. Nothing is built.
+wording for O4, O11 and O13, the operator's decisions, looks, and drawing without the graphics chip) was not reviewed again. A fresh agent then read it as the one who has to build it; what came of that is under "Calls made
+after the reviews". Nothing is built.
 It follows the Stage 1 design's adapter boundary and uses the seams the Stage 2 design left for Stages 3 and 4. It covers both.
 
 ## Intent
@@ -34,6 +35,17 @@ Bridge heavy again (ON-035).
 
 The rest of this document is the coordinator's proposal.
 
+## Calls made after the reviews
+
+Nobody but the coordinator has decided these. Strike what you do not want.
+
+1. **Changes can be reviewed.** A helper cannot run git, so the lead can name a git range and Bridge adds the diff to the brief itself. Without this Claude would have to copy the diff out, at its dearest rate.
+2. **Naming only the harness** ("a second opinion through Vibe") allows any of its models. A sentence that names another model, variant or harness than the lead wants does not count.
+3. **Search by content on opencode** is on only in a git folder where git ignores every `.env` file, because opencode's search prints what is in the others.
+4. **A card holds up the chat** like every card today: no Interrupt and no "Send now" until you answer. Deny is the way out.
+5. **On the deck** a helper stays for a minute after its report.
+6. **For the later step** three things are left open on purpose (see "Work").
+
 ## What was observed (2026-12-23, Windows 10 Pro 19045)
 
 Throwaway probes on Bridge's own adapters, in scratch git repos. One small HTTP server stood in for Bridge and offered one tool, `ask_helper`.
@@ -60,6 +72,13 @@ Claude Code 2.1.356 (SDK 0.2.193), codex-cli 0.179.0, opencode 1.19.5, vibe 3.1.
   | Web only: the release | right, with its source | right, with its source. A card for each page and each search |
   | Web only: the local file | no tool. It tried a `file://` address, and opencode refused that | refused without a card |
   | Time, cost | 7 s, $0.004 | 21 s, $0.016 |
+
+- **With the closed lists of this design,** in a folder called `Prüf ordner`, both refused `.env` and a file beside the folder, and opencode also refused to search there. One hole: opencode's search by content printed a `.env` that git does not
+  ignore. Neither of two ways to leave such files out had any effect. Files that git ignores are not searched.
+- **Nothing of the folder's setup has to come along.** With four switches on, opencode ignored a configuration, an agent, a skill and a plugin lying in the folder, and the operator's `CLAUDE.md`. Without them it took in the first three, and with the
+  plugin there it put 17 MB of packages into the folder and had not come back after 40 s. The operator's own tool server could be turned off for the session. Web search still worked.
+- **Vibe's web search is one of its connectors.** With connectors off there is none, although the tool list still shows it. The same connector has a second tool that opens pages; named exactly, only the search is on. What a connector offers does not
+  show in `runtime/read`.
 
 - **Searching without opening pages is enough for research.** Asked to compare three PDF libraries by newest release, licence and form filling, with nothing but web search, both gave the same comparison and advice, with sources, releases of the same week, and what they were
   not sure of. DeepSeek: 6 searches, 15 s, $0.006. GLM: 11 searches, 26 s, $0.039, and a card for each search.
@@ -110,7 +129,7 @@ Claude Code 2.1.356 (SDK 0.2.193), codex-cli 0.179.0, opencode 1.19.5, vibe 3.1.
 |---|---|---|
 | Who can ask | Claude Code chats | every harness |
 | Who can help | the models of Vibe and opencode | every harness Bridge can hold to the limits below |
-| What a helper can do | read the folder, or search the web. Never both | also edit files and run commands, never more than its lead |
+| What a helper can do | read the folder and a diff it is given, or search the web. Never both | also edit files and run commands, never more than its lead |
 | How the answer comes back | as the answer to the call. The lead waits | also later, as a message |
 | For the rest of a chat | – | a standing helper |
 
@@ -123,12 +142,14 @@ Bridge's web server gains one address, `POST /tools/<chat id>`, speaking the MCP
 
 | Tool | For | Arguments | Step |
 |---|---|---|---|
-| `ask_helper` | a question or research. Marked read-only for the harness | `task`, `look_in` (`folder` or `web`), `harness`, `model`, `effort` | first |
+| `ask_helper` | a question, a review or research. Marked read-only for the harness | `task`, `look_in` (`folder` or `web`), `diff`, `harness`, `model`, `effort` | first |
 | `helper_result` | goes on waiting for a helper, or fetches its report again | `helper`, or nothing | first |
 | `give_work` | work that edits files or runs commands | `task`, `harness`, `model`, `effort`, and `helper` to continue one | later |
 | `use_for_this_chat` | sets or ends the standing helper | `harness`, `model`, `effort`, `off` | later |
 
 - `task` is the whole brief: the helper sees that and what it may look in, not the chat. The tool text says so, tells the lead to name files by path, and says which helper can search a folder.
+- `diff` is a git range such as `HEAD` (everything not committed yet), `HEAD~1` or `main...HEAD`. Bridge runs `git diff` in the chat's folder, starts no outside program for it, leaves out `.env` files, names new files git does not know yet, and adds the
+  result to the brief. The lead does not have to write or read it. More than 100,000 characters are refused, not cut. A web helper gets none.
 - Each adapter passes the server in the way shown above, through a new optional argument of `open`, never through saved options.
 - **The key** is random, travels only in a header, and is never logged or saved. It belongs to one chat and one incarnation and dies with it. The chat id in the address is
   no secret. The server listens on 127.0.0.1 only. It refuses any request with an `Origin` header (so no web page can use it), a body over 256 KB, more than eight
@@ -148,17 +169,17 @@ Bridge never starts a helper you did not ask for or allow. The rule is the same 
 Bridge decides it from what you sent, and does not rely on what the lead claims.
 
 1. **Your words.** A sentence of yours counts when it hands something to the model: a word like "ask", "use", "have", "let", "get", "tell" or "give" stands shortly before the model's name. If only the harness is named, it must stand right before
-   that ("ask Codex") or before "through", "via" or "from" ("get a second opinion through Vibe"), because this project's own chats talk about harnesses all day. Naming one is not enough. The hand-over shows the sentence: *Allowed because you wrote: "…"*. Bridge asks instead when
+   that ("ask Codex") or before "through", "via" or "from" ("get a second opinion through Vibe"), because this project's own chats talk about harnesses all day. Naming one is not enough. If only the harness is named, any of its models may be asked. The hand-over shows the sentence: *Allowed because you wrote: "…"*. Bridge asks instead when
    - that part of the sentence refuses ("not", "don't", "never", "without", "instead of", "stop"),
    - it is a question to the lead or an example ("should", "could", "for example"),
    - it says to wait for you ("after I approve", "ask me first"),
-   - it is in a quote or a code block, or it names another version than the lead wants,
+   - it is in a quote or a code block, or it names another model, version, variant or harness than the lead wants,
    - the helper would search the web and the sentence has no word for that ("research", "search", "look up", "web", "online").
 2. **An earlier yes** on a card, for that harness and model, and for the same thing: reading the folder or searching the web.
 3. **Otherwise a card** in the lead's chat: which model, through what, the brief, what it may look in, and that this goes to that company. Allow or Deny, with a note.
 
 Both kinds of yes last for the rest of the chat, also after a resume, until `/clear` or until you take it back. The newest wins: "stop asking GLM" brings the card back, and so does **Ask me first** on the
-helper's card. When Bridge is not sure, it asks. The rule was tried on 42 made-up sentences and on all 395 sentences of the operator in `docs/notes/`: of those it took two as a request, and both were one. Some of its tests:
+helper's card. When Bridge is not sure, it asks. The rule was tried on 49 made-up sentences and on the operator's own 450 in `docs/notes/`: of those it took two as a request, and both were one. Some of its tests:
 
 | You wrote | |
 |---|---|
@@ -166,13 +187,15 @@ helper's card. When Bridge is not sure, it asks. The rule was tried on 42 made-u
 | have GLM 5.3 do the research on this task through Vibe | starts, also for the web |
 | Without changing anything, ask GLM 5.3 through Vibe to review this | starts. The "without" belongs to another part |
 | When the tests pass, ask GLM 5.3 to look at the diff | starts. The lead decides when it is time |
+| Get a second opinion through Vibe | starts, with whichever Vibe model the lead names |
+| ask GLM 5.3 through Vibe, but the lead wants it through opencode | card |
 | GLM 5.3 through Vibe is the broken combination. Investigate locally | card. Nothing is handed over |
 | Ask GLM 5.3 only after I approve the budget | card |
 | Should we use Codex for this? What does GLM 5.3 think? | card |
 | Don't use Codex. Stop asking GLM | card, also after an earlier yes |
 
 - "Yours" is decided when a message is sent, not guessed later: every message records where it came from. What you typed, or launched as a hand-off or from the backlog, counts once it has gone out; a message
-  still waiting in the queue does not. A blueprint's starter text, a report, or a hand-over from another model never does, and neither does a message from before this feature.
+  still waiting in the queue does not. A blueprint's starter text, a report, or a hand-over from another model never does, and neither does a message from before this feature. A hand-off text or backlog item counts even if a model helped to write it, because you sent it.
 - **A yes to questions is not a yes to work.** In the later step a sentence counts for work only if it also gives the model something to do, and a card says which of the two it covers.
 - **What this cannot do** is tell your request from a text you paste that reads like one. It lets the lead ask a model you did name one question. The hand-over shows the sentence, and Stop ends it.
 
@@ -182,24 +205,25 @@ It looks like every other card, but its answer goes to Bridge and not to the har
 
 - It has a name of its own, and what you allow is fixed by a hash over the whole hand-over: model, effort, brief, what it may look in.
 - It belongs to one question. When that question ends for any reason, the card closes, and an answer that comes later is refused.
-- While it is open the chat needs you, as with any card. Deny is the way out, and the lead then goes on at once.
+- While it is open the chat needs you, as with any card: there is no Interrupt and no "Send now". Deny is the way out, and the lead then goes on at once.
 - At the end of the lead's turn, all its open cards are closed before a message you queued is sent.
 
 ### What a helper may do
 
 **Questions.** There are two kinds of helper, and none is both. One that reads your files cannot reach the web. One that searches the web runs in an empty folder of Bridge's own and sees nothing of yours but the brief, which
-the hand-over shows. So nothing it finds can make it send your files anywhere.
+the hand-over shows, and what its harness adds by itself, such as that folder's path with your Windows user name. So nothing it finds can make it send your files anywhere.
 
 | | `folder` | `web` |
 |---|---|---|
-| opencode, mode `plan` | read, search by content and by name, list | search |
+| opencode, mode `plan` | read, list, search by name. By content too, if git ignores every `.env` file there | search |
 | Vibe, mode `read-only` | read files and list folders. No search | search |
 
-- **A closed list.** Everything not in the table is off: writing, commands, tool servers, subagents, skills, and tools a later version may add. Files outside the folder and `.env` files are refused.
-- **It searches, but opens no pages.** Both searches run at the provider and bring back text from the pages. Opening a page would happen on this PC, and it is not known that either harness stops a page from redirecting to an address
+- **A closed list.** Everything not in the table is off: writing, commands, tool servers, subagents, skills, and tools a later version may add. Files outside the folder and `.env` files are refused. In a folder that is no git repository Bridge cannot
+  tell which files are searched, so search by content is off there too.
+- **It searches, but opens no pages.** Both searches run at the provider and bring back text from the pages. A harness's own tool for opening a page works on this PC, and it is not known that either one stops a page from redirecting to an address
   on this PC or the local network.
-- **Checked twice.** Before the harness is started, Bridge looks for hooks and plugins that would run in it, in the folder and in the harness's own settings, and refuses if there are any. Before the brief is sent, it asks the harness which
-  tools the open session really has. One too many, a hook, another model than asked for, or no clear answer: nothing is sent, and the call says why. The same goes for a resume.
+- **Checked twice.** Before the harness is started, Bridge makes sure that nothing else runs in it. opencode is started with switches that load nothing from the folder and no plugins, also for the check itself, and with the operator's tool servers off. For Vibe
+  Bridge looks for hooks, in the folder and in Vibe's own settings, and refuses if there are any. Before the brief is sent, it asks the harness which tools the open session really has. One too many, a hook, another model than asked for, or no clear answer: nothing is sent, and the call says why. The same goes for a resume.
 - **Fixed.** Mode, model and effort of a helper cannot be changed, also when you open its chat later.
 - **No cards.** What a helper asks permission for is refused by Bridge at once. The one exception: a `web` helper on Vibe asks before every search, and Bridge says yes.
 - Codex, Claude Code and agy become helpers later, each after the same test. Codex keeps its shell, inside its sandbox. Claude Code needs `strict_mcp_config`.
@@ -217,6 +241,8 @@ the hand-over shows. So nothing it finds can make it send your files anywhere.
 - Everything a harness asks about, such as `git push`, still opens a card, in the helper's chat, in the "Needs you" strip and on the lead's helper card.
 - **They take turns.** A helper starts on a folder only when no other chat there is in a turn or has a command running in the background, its lead included. While it works, sending a message to
   another chat in that folder asks you first. If that turns out not to be enough, each helper gets its own copy of the repo instead, and work stays off until one of the two has been shown to hold.
+- **Open until that step's plan:** whether opencode's `build` really does no more without a card than Claude's `auto`, which has a check of its own; whether "a folder" has to mean the whole repository (two chats can sit in different subfolders of one); and what
+  happens when another chat keeps the folder busy for hours. A copy of the repo would answer the last two.
 - Bridge's record keeps what it saw the helper do apart from other differences in the folder, and does not guess who made those.
 - Making a chat stricter interrupts its helpers that are doing work.
 
@@ -269,8 +295,8 @@ was ended in the meantime, it stops there, and a helper that opened too late is 
 | Harness not installed, unknown model or effort | the call says what there is |
 | The helper fails, or its plan is used up | the report says so, with the harness's own message. Bridge never switches to another model by itself |
 | The helper is quiet for 5 minutes | the helper card says so. Nothing is stopped |
-| You interrupt the lead, or send a queued message at once | its open questions end, their cards close, and their helpers stop |
-| You stop or delete the lead, or close Bridge | the same. The helpers' chats stay |
+| You interrupt the lead, or send a queued message at once (not possible while a card is open) | its open questions end, and their helpers stop |
+| You stop or delete the lead, or close Bridge | the same, and an open card closes. The helpers' chats stay |
 | The lead's turn ends by itself | its cards close. A helper still running finishes, and its report is on the card |
 | You do not answer a card | after 15 minutes it closes. The lead is told to go on without a helper, or to ask you in words |
 | Bridge was killed | at the next start every open question is recorded as stopped |
@@ -279,8 +305,8 @@ was ended in the meantime, it stops there, and a helper that opened too late is 
 
 ### What is recorded, for B and C too
 
-- **On the session:** what it is to its parent, as a word: `helper` or `handoff`. Hand-offs already set `parent_session_id`, so a parent alone does not make a helper.
-- **The lead's log:** `helper_call` (ids, the lead's turn, harness, model, effort, question or work, what it may look in, brief, how it was allowed, the sentence, the tool step) and `helper_report` (outcome, text, Bridge's record).
+- **On the session:** what it is to its parent, as a word: `helper`, `handoff` or `blueprint`. Hand-offs, and agents launched from an open chat, already set `parent_session_id`, so a parent alone does not make a helper.
+- **The lead's log:** `helper_call` (ids, the lead's turn, harness, model, effort, question or work, what it may look in, brief, range and size of the diff, how it was allowed, the sentence, the tool step) and `helper_report` (outcome, text, Bridge's record).
 - **The helper's log:** the hand-over as a message marked with its sender.
 - **`ledger.sqlite`:** a table `helper_calls`, one row per question or piece of work, written before anything starts: both sessions, models, times, outcome, files and lines, use.
   A later "which model is good at what" can be built on it.
@@ -307,7 +333,7 @@ list again if it missed one. It adds no polling and no model calls. Any drawing,
 | Agent | From |
 |---|---|
 | chat | a running session, hand-offs included |
-| helper | a running session marked `helper` |
+| helper | a running session marked `helper`, and for a minute after its report, so that the report has a sender |
 | a harness's own subagent | the step that started it, until it ends, or for one in the background until its task ends |
 | round-table reviewer | a command that runs the round-table driver: thread, stage, role and model are in it. Until the command ends, also in the background |
 

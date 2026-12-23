@@ -894,5 +894,6 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 - **Agent notes:**
   - The brain dump and the earlier text come from the operator's Vikunja Dev task 402. The brain dump wins over any summary of it.
   - Overlaps with roadmap Stage 3 (live view of workers and round tables) and Stage 4 (cross-harness subagents), and with ON-038 (local models as a harness).
-  - 2026-12-23: draft design `docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md`, round table `round-table/2026-12-23-helpers-and-live-view-design/` (three review rounds with GPT 6.3 Astra, waiting for the
-    operator's decisions), mockups `mockups/2026-12-23-deck/`. Nothing is built.
+  - 2026-12-23: draft design `docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md`, round table `round-table/2026-12-23-helpers-and-live-view-design/` (three review rounds with GPT 6.3 Astra, closed
+    with the operator's decisions), mockups `mockups/2026-12-23-deck/`. Plan for the first step, a Claude chat that asks models on Vibe and opencode: `docs/superpowers/plans/2026-12-23-bridge-helpers-ask.md`, waiting for the
+    operator's approval. Nothing is built.
