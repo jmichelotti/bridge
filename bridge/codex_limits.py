@@ -102,6 +102,17 @@ async def _ask(proc: asyncio.subprocess.Process) -> dict[str, Any]:
     return await reply(1)
 
 
+async def kill_tree(pid: int) -> None:
+    """End a process and everything it started (Windows)."""
+    killer = await asyncio.create_subprocess_exec(
+        "taskkill", "/T", "/F", "/PID", str(pid),
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    await killer.wait()
+
+
 async def _end(proc: asyncio.subprocess.Process) -> None:
     """Let the server leave on end of input, else end its whole process tree.
 
@@ -116,13 +127,7 @@ async def _end(proc: asyncio.subprocess.Process) -> None:
     except TimeoutError:
         pass
     if os.name == "nt":
-        killer = await asyncio.create_subprocess_exec(
-            "taskkill", "/T", "/F", "/PID", str(proc.pid),
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
-        await killer.wait()
+        await kill_tree(proc.pid)
     else:
         proc.kill()
     try:
