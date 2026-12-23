@@ -30,6 +30,7 @@ from bridge.adapters.vibe_map import (
     helper_may,
     map_notification,
     refuse_output,
+    service_error,
 )
 from bridge.adapters.vibe_options import (
     DEFAULT_MODE,
@@ -717,7 +718,7 @@ class VibeAdapterSession:
         status = info.get("status")
         if status == "failed":
             turn.failed = True
-            turn.messages.append(str(_dict(info.get("error")).get("message") or "Vibe's turn failed."))
+            turn.messages.append(service_error(str(_dict(info.get("error")).get("message") or "Vibe's turn failed.")))
         elif status == "interrupted":
             turn.interrupted = True
         if info.get("stopReason") in ("limit", "length"):

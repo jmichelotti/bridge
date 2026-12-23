@@ -7770,6 +7770,37 @@ for (const bad of ["[x](//server/share/a.py)", "[x](a.py:2)", "[x](javascript:al
     assert proc.returncode == 0, f"node link check failed:\n{proc.stdout}\n{proc.stderr}"
 
 
+def test_on039_a_helper_goes_by_its_models_name():
+    """The option list of its harness may not be loaded in this window, so the name Bridge gave it counts."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    script = """
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+globalThis.document = { documentElement: { dataset: {} } };
+const { store } = await import(STORE);
+const { helperName, waitingLabel } = await import(HELPERS);
+const helper = (id, model, label, open = true) => ({ session_id: id, harness: "opencode", model, state: "working", created_at: 1, helper: { lead: "L", open, label } });
+const same = (got, want) => { if (got !== want) throw new Error(`got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); };
+const lead = { session_id: "L", state: "working" };
+store.sessions.set("a", helper("a", "opencode-go/deepseek-v4.1-flash", "DeepSeek V4.1 Flash"));
+same(helperName(store.sessions.get("a")), "DeepSeek V4.1 Flash");
+same(waitingLabel(lead), "Waiting for DeepSeek V4.1 Flash");
+same(waitingLabel({ ...lead, state: "idle" }), "");
+store.sessions.set("b", helper("b", "opencode-go/glm-5.3", "GLM-5.3"));
+same(waitingLabel(lead), "Waiting for 2 helpers");
+store.sessions.set("b", helper("b", "opencode-go/glm-5.3", "GLM-5.3", false));
+same(waitingLabel(lead), "Waiting for DeepSeek V4.1 Flash");
+store.settings = { ...store.settings, model_aliases: { "opencode:opencode-go/deepseek-v4.1-flash": "Flash" } };
+same(helperName(store.sessions.get("a")), "Flash"); // the operator's own name for a model wins
+same(helperName({ harness: "vibe", model: "glm-5-3", title: "x", helper: { lead: "L" } }), "glm-5-3"); // from before the label
+"""
+    for name, file in (("STORE", "store.js"), ("HELPERS", "helpers.js")):
+        script = script.replace(f"import({name})", f"import({json.dumps((GUI_DIR / 'js' / file).as_uri())})")
+    proc = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=15)
+    assert proc.returncode == 0, f"node helper name check failed:\n{proc.stdout}\n{proc.stderr}"
+
+
 def test_only_codex_sends_a_reason_with_a_permission_request():
     adapters = Path(GUI_DIR).parent / "adapters"
     for name in ("claude.py", "claude_map.py", "agy.py", "agy_map.py", "opencode.py", "opencode_map.py"):

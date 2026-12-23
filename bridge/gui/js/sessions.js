@@ -14,7 +14,7 @@ import {
   showToast,
 } from "./store.js";
 import { renderAvatar, isActiveAgentState } from "./avatar.js";
-import { helpersOf, openHelpersOf, waitingLabel } from "./helpers.js";
+import { helperName, helpersOf, openHelpersOf, waitingLabel } from "./helpers.js";
 
 const AGENTS_SHELF_COLLAPSED_KEY = "bridge.agentsShelfCollapsed";
 const FOLDER_MIME = "application/x-bridge-folder";
@@ -535,7 +535,7 @@ export function initSessions(actions) {
     dot.setAttribute("aria-hidden", "true");
     const name = document.createElement("span");
     name.className = "helper-row-name";
-    name.textContent = formatModelLabel(summary.harness, summary.model) || summary.title;
+    name.textContent = helperName(summary);
     const state = document.createElement("span");
     state.className = "helper-row-state";
     state.textContent = summary.helper.open && summary.state !== "stopped" ? "Working" : summary.state === "failed" ? "Failed" : "Done";

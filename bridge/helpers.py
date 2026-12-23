@@ -74,7 +74,10 @@ ASK_HELPER = (
     "as `HEAD` for everything not committed yet or `main...HEAD`; Bridge adds the diff, so do not copy it. Through opencode a helper can search the folder; "
     "through Vibe it can only read and list, so name the files. It pays off when it saves you a lot of reading; a small question is quicker to answer yourself."
 )
-HELPER_RESULT = "Go on waiting for a helper that was still working, or get its answer again."
+HELPER_RESULT = (
+    "Go on waiting for a helper that was still working, or get an earlier answer again, word for word. Bridge keeps every helper's answer of this chat, "
+    "also after the conversation was compacted."
+)
 _ONLY_IF_NAMED = "Only if the operator named one."
 
 
@@ -390,6 +393,11 @@ def _doing(record: dict[str, Any]) -> str | None:
     return str(step.get("title") or step.get("name") or "working")[:60]
 
 
+def _errors(session: Session, turn_id: str | None = None) -> list[str]:
+    """What went wrong in a session, or in one of its turns."""
+    return [str(r["data"].get("message") or "") for r in session.log.read() if r["kind"] == "error" and turn_id in (None, r["turn_id"])]
+
+
 class HelperDesk:
     """Every open question in Bridge, and the tools of `bridge/toolserver.py` behind them."""
 
@@ -628,8 +636,8 @@ class HelperDesk:
         finally:
             watching.cancel()
         if how == "failed":
-            errors = [r["data"].get("message") for r in helper.log.read() if r["kind"] == "error"]
-            await self._finish(q, "failed", str(errors[-1]) if errors else None)
+            errors = _errors(helper)
+            await self._finish(q, "failed", errors[-1] if errors else None)
         else:
             await self._finish(q, "done", None)
 
@@ -707,7 +715,7 @@ class HelperDesk:
             title=f"{target.model_label}: {' '.join(q.task.split())[:60]}",
             parent_session_id=q.lead.session_id,
             relation="helper",
-            helper={"question": q.id, "kind": q.look_in, "lead": q.lead.session_id, "open": True},
+            helper={"question": q.id, "kind": q.look_in, "lead": q.lead.session_id, "open": True, "label": q.target.model_label},
             work_dir=work_dir,
             session_id=q.helper_id,
         )
@@ -807,6 +815,8 @@ class HelperDesk:
             self._keys.pop(session.session_id, None)
         for q in [o for o in self._questions if not o.ended.is_set()]:
             if q.helper_id == session.session_id:
+                if how == "interrupted" and _errors(session, turn_id):
+                    how = "failed"  # nobody stopped it: Vibe ends a turn that its service refused this way, and the chat lives on
                 if how in ("stopped", "interrupted"):
                     q.stop(STOPPED)
                 elif not q.turn_over.done():

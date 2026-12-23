@@ -6,11 +6,14 @@ and reports what changed. Message shapes are vibe 3.1.0's; see the harness desig
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 from typing import Any
 
 from bridge.events import Event
+
+_API_ERROR = re.compile(r"API error occurred: Status (\d+)\. Body: (\{.*\})\s*", re.DOTALL)
 
 MAPPED_NOTIFICATIONS: frozenset[str] = frozenset(
     {
@@ -422,6 +425,19 @@ def closed_callback(method: str, params: dict[str, Any], state: VibeMapState) ->
 
 
 # ---- subagents ----
+
+
+def service_error(message: str) -> str:
+    """Vibe passes on what its service refused as raw JSON. Keep the sentence in it."""
+    found = _API_ERROR.fullmatch(message)
+    if found:
+        try:
+            said = _dict(json.loads(found[2])).get("message")
+        except ValueError:
+            said = None
+        if isinstance(said, str) and said.strip():
+            return f"The service refused (status {found[1]}): {said.strip()}"
+    return message
 
 
 def child_status(params: dict[str, Any]) -> tuple[str, str]:

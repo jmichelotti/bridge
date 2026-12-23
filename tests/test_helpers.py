@@ -407,7 +407,7 @@ def test_by_words(tmp_path):
         assert (helper.relation, helper.parent_session_id) == ("helper", w.lead.session_id)
         assert w.of("user_message", helper) == [{"blocks": [{"type": "text", "text": "Look at the parser."}], "origin": "lead"}]
         await w.all_stopped()
-        assert helper.helper == {"question": w.of("helper_call")[0]["question"], "kind": "folder", "lead": w.lead.session_id, "open": False}
+        assert helper.helper == {"question": w.of("helper_call")[0]["question"], "kind": "folder", "lead": w.lead.session_id, "open": False, "label": "GLM 5.3"}
 
         assert w.of("request_opened") == [] and w.lead.state == "working"
         [call], [report] = w.of("helper_call"), w.of("helper_report")
@@ -723,6 +723,24 @@ def test_helper_fails(tmp_path):
     run(tmp_path, body)
 
 
+def test_a_failed_turn_is_not_the_operators_stop(tmp_path):
+    """Vibe ends a turn its service refused as "interrupted", with an error in it: the chat itself lives on."""
+
+    async def refused(fake: Any, turn_id: str) -> list[Event]:
+        await fake._emit(Event("error", {"message": "API error occurred: 'medium' is not supported for this model"}, turn_id=turn_id))
+        return [Event("turn_done", {"ended": "interrupted"})]
+
+    async def body(w: World) -> None:
+        w.vibe._script["refused"] = [refused]
+        await w.open(ASK)
+        text, is_error = await w.ask("refused")
+        assert text == "GLM 5.3 could not do it: API error occurred: 'medium' is not supported for this model. Bridge did not try another model."
+        assert is_error and w.of("helper_report")[0]["outcome"] == "failed"
+        await w.all_stopped()
+
+    run(tmp_path, body)
+
+
 def test_no_text(tmp_path):
     async def body(w: World) -> None:
         w.vibe._script["silent"] = [Event("turn_done", {"ended": "normal"})]
@@ -901,6 +919,8 @@ def test_tools():
     assert ask["inputSchema"]["properties"]["look_in"]["enum"] == ["folder", "web"]
     assert all(t["annotations"] == {"readOnlyHint": True} for t in (ask, result))
     assert not re.search(r"\{[a-z_]+\}", ask["description"] + result["description"])  # no unfilled placeholder
+    # After /compact, Claude dug an old answer out of its own transcript because it did not know that this tool has it.
+    assert "word for word" in result["description"] and "compacted" in result["description"]
 
 
 # ---- records that outlive Bridge ----

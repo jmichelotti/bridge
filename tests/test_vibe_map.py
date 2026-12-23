@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from bridge.adapters.vibe_map import (
+    service_error,
     IGNORED_NOTIFICATIONS,
     MAPPED_NOTIFICATIONS,
     VibeMapState,
@@ -91,6 +92,15 @@ def test_patches_do_what_json_patch_says_plus_append() -> None:
         ],
     )
     assert doc == {"a": {"b/c": [0, 2, 3], "new": "x"}, "t": "abcd", "n": {"x": "~"}}
+
+
+def test_a_refusal_of_the_service_is_a_sentence_not_json() -> None:
+    # As Mistral refused GLM-5.3 at "medium" on 2026-12-23, although Vibe lists that effort.
+    body = {"object": "error", "message": "reasoning_effort 'medium' is not supported for this model; supported values: ['high', 'low', 'max']", "code": "3051"}
+    raw = f"API error occurred: Status 400. Body: {json.dumps(body)}"
+    assert service_error(raw) == "The service refused (status 400): reasoning_effort 'medium' is not supported for this model; supported values: ['high', 'low', 'max']"
+    for other in ("Allowance used up", "API error occurred: Status 500. Body: {broken", 'API error occurred: Status 500. Body: {"code": 1}'):
+        assert service_error(other) == other
 
 
 def test_a_patch_that_does_not_fit_is_skipped_not_fatal() -> None:
