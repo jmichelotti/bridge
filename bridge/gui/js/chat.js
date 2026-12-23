@@ -20,6 +20,10 @@ import {
 
 const OUTPUT_PREVIEW_LIMIT = 40000;
 const AUTO_EXPAND_DIFF_MAX_LINES = 120;
+const SETTLE_MS = 1000; // how long a record must be unchanged before its layout may be skipped
+// Records whose layout may be skipped while out of view. Request cards are left out: they are
+// scrolled to and few.
+const SETTLING_KINDS = new Set(["user_message", "text", "thinking", "tool_started"]);
 
 function truncateTelemetry(str, maxLen = 44) {
   const clean = String(str || "").replace(/\s+/g, " ").trim();
@@ -725,6 +729,52 @@ export function mountChat(chatEl, sessionId, ctx) {
   let pendingScrollToBottom = true;
   let tickTimer = null;
   let workingFallbackStartMs = null;
+  const unsettled = new Map(); // new or changed record -> when it last changed
+  let settleTimer = null;
+
+  // Lay a record out in full while it changes (see .is-settled).
+  function unsettle(el) {
+    let top = el;
+    while (top && top.parentNode !== chatEl) top = top.parentNode;
+    if (!top) return;
+    if (top.classList.contains("is-settled")) top.classList.remove("is-settled");
+    unsettled.set(top, Date.now());
+  }
+
+  function stopSettling() {
+    clearTimeout(settleTimer);
+    settleTimer = null;
+    unsettled.clear();
+  }
+
+  // Once a record has been quiet for a while its height is known, so its layout may be skipped.
+  // Waiting also keeps a streaming reply from switching back and forth on every update.
+  function queueSettle() {
+    if (settleTimer !== null || unsettled.size === 0) return;
+    settleTimer = setTimeout(settle, SETTLE_MS);
+    if (typeof settleTimer?.unref === "function") settleTimer.unref();
+  }
+
+  function settle() {
+    settleTimer = null;
+    const visible = () => chatEl.isConnected && chatEl.clientHeight > 0;
+    if (typeof requestAnimationFrame !== "function" || !visible()) return; // next update retries
+    const cutoff = Date.now() - SETTLE_MS;
+    // The first frame lays out anything still pending; by the second its height is remembered.
+    requestAnimationFrame(() => {
+      const wasVisible = visible();
+      requestAnimationFrame(() => {
+        if (wasVisible && visible()) {
+          for (const [el, changedAt] of unsettled) {
+            if (changedAt > cutoff) continue;
+            unsettled.delete(el);
+            el.classList.add("is-settled");
+          }
+        }
+        queueSettle();
+      });
+    });
+  }
 
   function resolvePaneIndexForSession() {
     if (store.panes[store.focusedPane]?.session === sessionId) {
@@ -771,6 +821,7 @@ export function mountChat(chatEl, sessionId, ctx) {
     chatEl.textContent = "";
     rendered.clear();
     toolContainers.clear();
+    stopSettling();
     bannerEl = null;
     bannerAvatarEl = null;
     bannerStepEl = null;
@@ -1312,6 +1363,7 @@ export function mountChat(chatEl, sessionId, ctx) {
           }
           existing.el = nextCard;
         }
+        if (SETTLING_KINDS.has(rec.kind)) unsettle(existing.el);
         return;
       }
 
@@ -1377,7 +1429,9 @@ export function mountChat(chatEl, sessionId, ctx) {
           chatEl.appendChild(el);
         }
       }
+      if (SETTLING_KINDS.has(rec.kind)) unsettle(el);
     });
+    queueSettle();
 
     updateQueuedBubble(log, summary);
     updateActivityBar(log, summary);

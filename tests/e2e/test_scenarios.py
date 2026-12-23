@@ -227,6 +227,100 @@ def test_reduced_motion_keeps_working_spinners_calm(app, run):
     run(scenario())
 
 
+# Adds finished records straight to the page's store, as if they had been
+# replayed. They carry no seq, so the session's real records still count.
+_SEED = """import("/js/store.js").then(m => {
+  const sid = %s, md = "Some **bold** text and `code`.\\n\\n- one\\n- two\\n\\n```py\\nx = 1\\n```\\n";
+  for (let i = 0; i < %d; i++) {
+    m.applyRecord(sid, { kind: "text", data: { text: md.repeat(1 + i %% 4), message_id: "seed" + i } });
+    m.applyRecord(sid, { kind: "tool_started", data: { tool_id: "seed-t" + i, name: "Read", title: "Read a.py", shape: "read", input: {} } });
+    m.applyRecord(sid, { kind: "tool_updated", data: { tool_id: "seed-t" + i, status: "done", output: "ok" } });
+  }
+  return true;
+})"""
+
+
+def test_long_chat_skips_offscreen_layout_and_keeps_scroll(app, run):
+    """Messages out of view are not laid out (ON-035), and neither following
+    the reply nor reading further up jumps because of it."""
+
+    async def scenario():
+        sid, tid = await app.send("hello", folder=app.paths.work)
+        assert await app.wait_turn_done(tid) == "normal"
+        assert await app.eval(_SEED % (json.dumps(sid), 150)) is True
+        chat = f"document.querySelector({json.dumps(_pane(sid) + ' .chat-scroll')})"
+        gap = f"(c => c.scrollHeight - c.scrollTop - c.clientHeight)({chat})"
+        await app.wait_until(f"{chat}.children.length > 300", timeout=5.0)
+        # Records settle about a second after they last changed.
+        await app.wait_until(
+            f"[...{chat}.children].filter(e => e.firstElementChild && "
+            "!e.firstElementChild.checkVisibility({ contentVisibilityAuto: true })).length > 250",
+            timeout=5.0,
+        )
+        assert await app.eval(gap) <= 2
+        # Read further up: what is on screen stays put while a reply streams.
+        await app.eval(f"{chat}.scrollTop = {chat}.scrollHeight * 0.4, true")
+        await asyncio.sleep(0.5)
+        top = (
+            f"(c => {{ const r = c.getBoundingClientRect(); window.__anchor ||= "
+            "[...c.children].find(e => e.getBoundingClientRect().top > r.top + 50); "
+            f"return window.__anchor.getBoundingClientRect().top; }})({chat})"
+        )
+        before = await app.eval(f"delete window.__anchor, {top}")
+        sid2, tid = await app.send("long")
+        assert sid2 == sid
+        moved = []
+        for _ in range(8):
+            await asyncio.sleep(0.2)
+            moved.append(abs(await app.eval(top) - before))
+        assert max(moved) <= 2, moved
+
+        # Back at the bottom, the view follows the reply again.
+        await app.eval(f"{chat}.scrollTop = {chat}.scrollHeight, true")
+        assert await app.wait_turn_done(tid) == "normal"
+        await _wait_chat(app, sid, "chunk 40")
+        await asyncio.sleep(0.3)
+        assert await app.eval(gap) <= 2
+
+        # Text in skipped records can still be selected, copied and found.
+        copied = await app.eval(
+            f"getSelection().selectAllChildren({chat}), new Promise(r => "
+            "requestAnimationFrame(() => requestAnimationFrame(() => r(getSelection().toString()))))"
+        )
+        assert "echo: hello" in copied and "chunk 40" in copied
+        found = await app.eval(
+            "getSelection().removeAllRanges(), window.find('echo: hello', false, true) && "
+            f"{chat}.contains(getSelection().anchorNode)"
+        )
+        await app.eval("getSelection().removeAllRanges(), true")
+        assert found is True
+
+    run(scenario())
+
+
+def test_streaming_redraws_are_paced(app, run):
+    """A streamed reply is redrawn about 5 times a second, not once per chunk (ON-035)."""
+
+    async def scenario():
+        await app.eval(
+            "window.__redraws = 0, window.__watch = new MutationObserver(ms => { "
+            "if (ms.some(m => m.target.className === 'msg-assistant-content')) window.__redraws++; }), "
+            "window.__watch.observe(document.body, { childList: true, subtree: true }), true"
+        )
+        try:
+            started = time.monotonic()
+            sid, tid = await app.send("long", folder=app.paths.work)
+            assert await app.wait_turn_done(tid) == "normal"
+            await _wait_chat(app, sid, "chunk 40")
+            took = time.monotonic() - started
+            redraws = await app.eval("window.__redraws")
+        finally:
+            await app.eval("window.__watch.disconnect(), true")
+        assert 4 <= redraws <= took * 5 + 3, (redraws, took)
+
+    run(scenario())
+
+
 def test_fast_turn(app, run):
     async def scenario():
         sid, tid = await app.send("hi", folder=app.paths.work)

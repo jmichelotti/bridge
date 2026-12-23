@@ -48,6 +48,7 @@ import { initBacklog } from "./backlog.js";
 import { initBlueprints } from "./blueprints.js";
 import { initHandoff } from "./handoff.js";
 import { configureMarkdownLinks } from "./markdown.js";
+import { createRenderScheduler, isStreamedRecord } from "./render_scheduler.js";
 import { handleRequestCardShortcut } from "./cards.js";
 
 registerPaneSlots({
@@ -165,7 +166,7 @@ export async function boot() {
   let handoffCtrl = null;
   let usageCtrl = null;
   let settingsCtrl = null;
-  let renderQueued = false;
+  let streamedUpdate = false; // true while a streamed record is being applied
   let lastSyncedBpFolderKey = null;
 
   function syncSidebarChrome() {
@@ -199,7 +200,6 @@ export async function boot() {
   }
 
   function renderAll() {
-    renderQueued = false;
     syncSidebarChrome();
     connBanner.hidden = store.connected;
     themeSelect.value = store.theme;
@@ -232,19 +232,19 @@ export async function boot() {
     }
   }
 
+  const renders = createRenderScheduler(renderAll);
+
   function scheduleRender() {
-    if (renderQueued) return;
-    renderQueued = true;
-    requestAnimationFrame(renderAll);
+    renders.schedule({ streamed: streamedUpdate });
   }
 
   function focusComposerNow(paneIndex) {
-    if (renderQueued) renderAll();
+    if (renders.pending()) renders.flush();
     if (panesCtrl) panesCtrl.focusComposerIn(paneIndex);
   }
 
   function setComposerTextNow(paneIndex, text) {
-    if (renderQueued) renderAll();
+    if (renders.pending()) renders.flush();
     if (panesCtrl) panesCtrl.setComposerTextIn(paneIndex, text);
   }
 
@@ -837,7 +837,7 @@ export async function boot() {
         setPaneSession(store.focusedPane, target.session_id);
         syncSubscriptions();
       }
-      if (renderQueued) renderAll();
+      if (renders.pending()) renders.flush();
       const focusedCard = panesCtrl
         ? panesCtrl.scrollToOpenRequestIn(store.focusedPane, { focusCard: true })
         : false;
@@ -894,7 +894,12 @@ export async function boot() {
 
   ws = connect(
     (sessionId, record) => {
-      applyRecord(sessionId, record);
+      streamedUpdate = isStreamedRecord(record);
+      try {
+        applyRecord(sessionId, record);
+      } finally {
+        streamedUpdate = false;
+      }
       if (record && record.kind === "usage") {
         scheduleUsageSummaryRefresh();
       }
@@ -921,7 +926,12 @@ export async function boot() {
       ensureSubscribed(sessionId, 1);
     },
     (sessionId, activity) => {
-      setActivity(sessionId, activity);
+      streamedUpdate = true;
+      try {
+        setActivity(sessionId, activity);
+      } finally {
+        streamedUpdate = false;
+      }
     },
     () => {
       scheduleBacklogRefresh();

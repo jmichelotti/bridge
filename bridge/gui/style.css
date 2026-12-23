@@ -82,8 +82,6 @@ textarea:focus-visible,
   display: flex;
   flex-direction: column;
   background: var(--sidebar-bg);
-  backdrop-filter: blur(var(--blur));
-  -webkit-backdrop-filter: blur(var(--blur));
   border-right: var(--border-w) solid var(--hairline);
   overflow: hidden;
   z-index: 10;
@@ -1692,8 +1690,6 @@ select option {
   display: flex;
   flex-direction: column;
   background: var(--panel);
-  backdrop-filter: blur(var(--blur));
-  -webkit-backdrop-filter: blur(var(--blur));
   border: var(--border-w) solid var(--hairline);
   border-radius: var(--radius-l);
   box-shadow: var(--shadow);
@@ -2253,6 +2249,20 @@ button.pane-alert-pill:hover {
 
 .chat-scroll > * {
   flex-shrink: 0;
+}
+
+/* Skip layout and paint for records out of view (ON-035): every streamed update lays out the
+   chat, and a long one kept a whole core busy. chat.js adds .is-settled only after a record has
+   been laid out, so `auto` stands in with its real height and scrolling never jumps. */
+.chat-scroll > .msg-user,
+.chat-scroll > .msg-assistant,
+.chat-scroll > .thinking-block,
+.chat-scroll > .tool-item-wrap {
+  contain-intrinsic-size: auto 60px;
+}
+
+.chat-scroll > .is-settled {
+  content-visibility: auto;
 }
 
 .chat-empty {
@@ -3926,8 +3936,6 @@ details.thinking-block summary:hover {
   overflow-y: auto;
   padding: 18px 22px 28px;
   background: var(--panel);
-  backdrop-filter: blur(var(--blur));
-  -webkit-backdrop-filter: blur(var(--blur));
   border: var(--border-w) solid var(--hairline);
   border-radius: var(--radius-l);
   box-shadow: var(--shadow);
@@ -4530,8 +4538,6 @@ details.thinking-block summary:hover {
   overflow-y: auto;
   padding: 18px 22px 28px;
   background: var(--panel);
-  backdrop-filter: blur(var(--blur));
-  -webkit-backdrop-filter: blur(var(--blur));
   border: var(--border-w) solid var(--hairline);
   border-radius: var(--radius-l);
   box-shadow: var(--shadow);
@@ -5575,8 +5581,6 @@ details.thinking-block summary:hover {
   border: var(--border-w) solid color-mix(in srgb, var(--bp-ink) 44%, var(--hairline-strong));
   border-left: 3px solid var(--bp-ink);
   background: color-mix(in srgb, var(--panel-solid) 92%, var(--bp-ink) 8%);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--shadow);
   padding: 9px 12px;
   overflow: hidden;
@@ -5873,8 +5877,6 @@ details.thinking-block summary:hover {
   min-width: 0;
   overflow: hidden;
   background: var(--panel);
-  backdrop-filter: blur(var(--blur));
-  -webkit-backdrop-filter: blur(var(--blur));
   border: var(--border-w) solid var(--hairline);
   border-radius: var(--radius-l);
   box-shadow: var(--shadow);

@@ -62,6 +62,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-031](#on-031--hide-agy-in-the-statusline-when-agy-is-not-installed) | 2026-12-22 | `done` | Hide agy in the statusline when agy is not installed |
 | [ON-032](#on-032--track-round-table-claude--codex-usage-and-add-codex-to-the-statusline) | 2026-12-22 | `done` | Track round table (Claude + Codex) usage, and add Codex to the statusline |
 | [ON-033](#on-033--label-the-weekly-codex-limit-7d-instead-of-wk) | 2026-12-22 | `done` | Label the weekly Codex limit `7d` instead of `wk` |
+| [ON-035](#on-035--bridge-uses-too-much-cpu-and-ram) | 2026-12-22 | `done` | Bridge uses too much CPU and RAM |
 
 ---
 
@@ -676,3 +677,47 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Implemented on the local branch `2026-12-22-bridge-claude-limits` (`bridge/claude_limits.py`): `claude: 5h 34% used · 7d 43% used · $…`, looked up every 5 minutes while a window is open. Codex now shows percent used too. Amber from 70% used, red from 90%.
   - Verified 2026-12-22 (Windows 10): the whole suite with the two known hangs deselected, `-m e2e`, and live lookups against the real Claude without a model turn. A fresh review led to one fix: a lookup no longer touches Bridge's own environment.
   - Known limit: the request is undocumented; if a Claude update drops it, the last reading is marked old and after a restart only the dollars show.
+
+### ON-035 — Bridge uses too much CPU and RAM
+- **Captured:** 2026-12-22
+- **Status:** `done`
+- **Operator (verbatim):**
+  > # Investigate why Bridge uses so much CPU and RAM on Thunderhead
+  >
+  > Investigate why Bridge uses so much CPU and RAM on Thunderhead, then recommend fixes. Don't change code until I approve.
+  >
+  > Where: C:\dev\bridge. Read its instructions first. Bridge is a Python app that shows its UI in an Edge WebView2 window (msedgewebview2.exe child processes).
+  >
+  > Known from 2026-12-22, on a 4-core/8-thread laptop CPU with 15.5 GB RAM:
+  > - Over about 20 seconds, Bridge's WebView2 processes used about 23% of the whole machine, or nearly 2 threads: renderer 12%, GPU process 6%, main WebView process 6%.
+  > - They used about 0.75 GB of RAM. In the 5.5 hours since launch they had averaged about 0.6 of a CPU core.
+  > - Two Claude sessions were open in Bridge, at least one of them busy, and the machine was overloaded at the time. Idle usage was never measured.
+  > - I was connected over Remote Desktop, which may make drawing more expensive.
+  >
+  > Unproven ideas: re-rendering the whole conversation on each streamed update, long conversations kept fully in the page, constant animations or spinners, frequent polling, or software rendering over Remote Desktop.
+  >
+  > Find out:
+  > 1. CPU and RAM for each Bridge process when idle, with one session streaming, with several sessions, with a very long conversation, and when minimized. Count the claude.exe processes separately.
+  > 2. What the renderer spends its time on, using a performance profile and the code.
+  > 3. Whether memory grows over time or is released when a session closes.
+  >
+  > DO NOT close, restart or interrupt the running Bridge or its sessions; you may be running inside it. Use a separate test instance with its own data, keep load tests short, and clean up afterwards.
+  >
+  > Give me: a before-fix measurements table, the causes ranked by impact with evidence, and recommended fixes with expected gain, effort and risk. Start with the smallest change that helps most.
+- **Operator (verbatim, 2026-12-22 follow-up):**
+  > yes go ahead and make fixes 1-3
+- **Agent notes:**
+  - Investigated 2026-12-22 in `bridge.testkit` sandboxes with the fake adapter, WebView2 159.0.4402.72, over RDP. CPU below is percent of one core, all WebView2 processes together.
+  - Layout: `mountChat().update()` in `chat.js` reads and sets `scrollHeight`/`scrollTop` on each render, which lays out the whole conversation. Streaming at 20 updates/s cost 73% in a short chat, 142-164% at 144 tool calls and 134% at 1,280 (page thread 94-98% busy in the last two, mostly layout).
+  - Blur: `backdrop-filter` on `.pane` and `#sidebar` is redrawn on every spinner frame. Two short working sessions with nothing streaming cost 25%, and 6% without the blur. Live Bridge measured 27-30% in the same state.
+  - Before ON-027 the 0.01 ms endless loops cost 73% in that same state.
+  - Trial in the test page only: `content-visibility: auto` on `.chat-scroll > *`, no blur, and about 5 renders/s brought the 144-tool case to 16-29%. Reopening the 1,280-tool conversation went from about 12 s to 0.7 s with the first and about 10 renders/s.
+  - Memory: closing a pane frees its page elements, but `store.logs` keeps the session's records until the session is deleted.
+  - Fixed on the local branch `2026-12-22-bridge-cpu` in the commit "Stop redrawing the whole chat for every streamed update (ON-035)":
+    1. A record out of view skips layout (`.is-settled` in `style.css`, `settle()` in `chat.js`). The class is added only after the record has been laid out and has not changed for a second. Applying it from the start, as in the trial, left a long chat thousands of pixels above its bottom.
+    2. The always-visible panels and the agent banner have no backdrop blur. Pop-up dialogs and the drop overlay keep theirs.
+    3. Streamed records and progress updates share one redraw per 200 ms (`bridge/gui/js/render_scheduler.js`). Everything else draws on the next frame.
+  - Old and new page, one run each under the same conditions (RDP, 2496x1664 at 150%): 144 tool calls streaming 146% to 27%; 1,280 tool calls streaming 136% to 56%, opening it 11.5 s to 4.3 s, idle WebView2 memory 1,030 to 852 MB; short chat streaming 59% to 17%; four short chats streaming 145% to 37%; two working and quiet 35% to 9% (144 tool calls) and 17% to 12% (short).
+  - Covered by `test_long_chat_skips_offscreen_layout_and_keeps_scroll` and `test_streaming_redraws_are_paced` (e2e), `test_always_visible_panels_have_no_backdrop_blur` and `test_render_scheduler_paces_streamed_updates_only`, each seen failing first. Suite: 619 passed with the two known hangs deselected; `-m e2e` 12 passed.
+  - For test authors: `innerText` (so the testkit's `text()` too) leaves out records whose layout is skipped. Selecting, copying and finding text still include them.
+  - Not changed: splitting a pane re-wraps a chat and leaves it above its bottom, in the old page too.

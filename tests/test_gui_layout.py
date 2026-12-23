@@ -95,6 +95,73 @@ def test_request_cards_and_scrollable_flex_children_do_not_collapse():
         )
 
 
+def test_always_visible_panels_have_no_backdrop_blur():
+    """A blur behind a panel is redrawn on every spinner frame (ON-035)."""
+    rules = _css_rules(STYLE_CSS.read_text(encoding="utf-8"))
+    panels = ("#sidebar", ".pane", "#usage-view", "#blueprints-view", "#backlog-view", ".agent-banner")
+    for sel, body in rules:
+        for panel in panels:
+            if panel in [p.strip() for p in sel.split(",")]:
+                assert "backdrop-filter" not in body, f"{panel} blurs its backdrop"
+
+
+def test_render_scheduler_paces_streamed_updates_only():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    uri = (GUI_DIR / "js" / "render_scheduler.js").as_uri()
+    script = f"""
+import {{ createRenderScheduler, isStreamedRecord }} from {json.dumps(uri)};
+const eq = (got, want, what) => {{
+  if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${{what}}: ${{JSON.stringify(got)}} != ${{JSON.stringify(want)}}`);
+}};
+let now = 1000, frames = [], timers = new Map(), nextId = 1;
+const renders = [];
+const s = createRenderScheduler(() => renders.push(now), {{
+  interval: 200,
+  now: () => now,
+  raf: (fn) => frames.push(fn),
+  setTimer: (fn, ms) => {{ timers.set(nextId, {{ fn, at: now + ms }}); return nextId++; }},
+  clearTimer: (id) => timers.delete(id),
+}});
+const step = (ms) => {{
+  now += ms;
+  for (const [id, t] of [...timers]) if (t.at <= now) {{ timers.delete(id); t.fn(); }}
+  const f = frames; frames = []; f.forEach((fn) => fn());
+}};
+
+s.schedule({{ streamed: true }}); step(10);
+eq(renders, [1010], "first streamed update after a quiet spell draws on the next frame");
+
+for (let i = 0; i < 40; i++) {{ s.schedule({{ streamed: true }}); step(10); }}
+eq(renders, [1010, 1210, 1410], "then at most one draw per interval");
+
+s.schedule({{ streamed: true }});
+eq(s.pending(), true, "a waiting draw counts as pending");
+s.schedule(); step(10);
+eq(renders.length, 4, "anything else draws on the next frame, even while a streamed draw waits");
+step(500);
+eq(renders.length, 4, "and the waiting draw is not repeated");
+
+s.schedule({{ streamed: true }}); step(10); s.schedule({{ streamed: true }});
+s.flush();
+eq([renders.length, s.pending()], [6, false], "flush draws at once");
+step(500);
+eq(renders.length, 6, "and leaves nothing behind");
+
+s.schedule(); s.schedule(); s.schedule({{ streamed: true }}); step(10);
+eq(renders.length, 7, "requests in one frame share one draw");
+
+eq(["text", "thinking", "tool_started", "tool_updated"].map((kind) => isStreamedRecord({{ kind }})), [true, true, true, true], "streamed kinds");
+eq(["user_message", "request_opened", "request_closed", "state", "queued", "turn_done", "error"].map((kind) => isStreamedRecord({{ kind }})), Array(7).fill(false), "other kinds");
+"""
+    done = subprocess.run(
+        [node, "--input-type=module", "-e", script],
+        capture_output=True, text=True, encoding="utf-8", timeout=30,
+    )
+    assert done.returncode == 0, done.stderr
+
+
 def test_all_six_themes_define_semantic_markdown_tokens():
     rules = _css_rules(THEMES_CSS.read_text(encoding="utf-8"))
     for theme in THEMES:
