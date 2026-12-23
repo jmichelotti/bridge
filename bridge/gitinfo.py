@@ -8,39 +8,27 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 
-async def _run_git(folder: Path, args: list[str], *, timeout: float) -> tuple[int, str]:
-    kwargs: dict[str, object] = {
-        "stdin": asyncio.subprocess.DEVNULL,
-        "stdout": asyncio.subprocess.PIPE,
-        "stderr": asyncio.subprocess.PIPE,
-    }
-    if os.name == "nt":
-        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    try:
-        proc = await asyncio.create_subprocess_exec("git", "-C", str(folder), *args, **kwargs)
-    except OSError:
-        return -1, ""
+async def run_git(folder: Path, args: list[str], *, timeout: float) -> tuple[int, str]:
+    """git's exit code and output; (-1, "") when it could not be run or took too long.
 
-    try:
-        stdout, _stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-    except asyncio.TimeoutError:
-        try:
-            proc.kill()
-            await proc.wait()
-        except Exception:
-            pass
-        return -1, ""
-    except asyncio.CancelledError:
-        try:
-            proc.kill()
-            await proc.wait()
-        except Exception:
-            pass
-        raise
+    It runs in a thread: asyncio's own processes wait for ever when the loop closes while one is just starting.
+    """
 
-    code = proc.returncode if proc.returncode is not None else -1
-    text = stdout.decode("utf-8", errors="replace").strip() if stdout else ""
-    return code, text
+    def _run() -> tuple[int, str]:
+        try:
+            done = subprocess.run(
+                ["git", "-C", str(folder), *args],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return -1, ""
+        return done.returncode, done.stdout.decode("utf-8", errors="replace").strip()
+
+    return await asyncio.to_thread(_run)
 
 
 async def get_git_branch(folder: Path, *, timeout: float = 2.0) -> str | None:
@@ -49,12 +37,12 @@ async def get_git_branch(folder: Path, *, timeout: float = 2.0) -> str | None:
     if not path.is_dir():
         return None
 
-    code, out = await _run_git(path, ["rev-parse", "--abbrev-ref", "HEAD"], timeout=timeout)
+    code, out = await run_git(path, ["rev-parse", "--abbrev-ref", "HEAD"], timeout=timeout)
     if code == 0 and out:
         return out
 
     # Unborn repository (git init with no commits yet)
-    code2, out2 = await _run_git(path, ["symbolic-ref", "--short", "HEAD"], timeout=timeout)
+    code2, out2 = await run_git(path, ["symbolic-ref", "--short", "HEAD"], timeout=timeout)
     if code2 == 0 and out2:
         return out2
 
