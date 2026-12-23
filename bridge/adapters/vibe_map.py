@@ -32,6 +32,8 @@ IGNORED_NOTIFICATIONS: frozenset[str] = frozenset(
     {
         "artifacts/created",
         "artifacts/updated",
+        "connector_catalog/authRequired",
+        "mcp_catalog/authRequired",
         "session/compacted",
         "session/contextCleared",
         "session/snapshot",
@@ -508,6 +510,9 @@ def callback_event(callback: dict[str, Any], state: VibeMapState, *, request_id:
             tool["raw"] = {}
     else:
         lines.append(str(effect.get("toolName") or ""))
+    asked = _dict(effect.get("input"))
+    if any(_dict(c).get("replaceAll") is True for c in (asked, *(asked.get("changes") or []))):
+        lines.append("Replaces every match in the file, not only one.")
     outside = [
         str(p.get("invocationPattern") or "")
         for p in detail.get("requiredPermissions") or []

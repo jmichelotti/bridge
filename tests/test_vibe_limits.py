@@ -48,6 +48,8 @@ def test_note_reports_only_a_change_that_shows() -> None:
     assert limits.limits(30.0) == {"source": "live", "as_of": 20.0, "windows": [_window(5)]}
     assert limits.limits(RESET + 1)["windows"] == [_window(None)]  # the month is over
     assert not limits.note({"nonsense": 1}, 40.0)
+    # Vibe answers like this when its own billing call was slow, too.
+    assert not limits.note({"account": {"status": "ready", "budget": None}}, 40.0)
     assert limits.limits(30.0)["windows"] == [_window(5)]
 
 

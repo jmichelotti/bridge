@@ -81,7 +81,7 @@ class VibeLimits:
         """Take a reading an open session made; true when what Bridge shows changed."""
         before = self._shown()
         try:
-            self._reading = normalize_vibe_limits(account_reply, as_of=now)
+            self._take(normalize_vibe_limits(account_reply, as_of=now))
         except VibeLimitsError as exc:
             logger.info("Unusable Vibe allowance reading: %s", exc)
             return False
@@ -98,12 +98,17 @@ class VibeLimits:
         self._looked_at = time.monotonic()
         before = self._shown()
         try:
-            self._reading = normalize_vibe_limits(await read_vibe_limits(self.argv, self.folder), as_of=time.time())
+            self._take(normalize_vibe_limits(await read_vibe_limits(self.argv, self.folder), as_of=time.time()))
         except VibeLimitsError as exc:
             logger.warning("Vibe allowance lookup failed: %s", exc)
             if self._reading is not None:
                 self._reading = {**self._reading, "source": "log"}
         return self._shown() != before
+
+    def _take(self, reading: dict[str, Any] | None) -> None:
+        # Vibe also reports no allowance when its own billing lookup was slow, so that does not erase one that is known.
+        if reading is not None:
+            self._reading = reading
 
     def limits(self, now: float) -> dict[str, Any] | None:
         return None if self._reading is None else expire_windows(self._reading, now)

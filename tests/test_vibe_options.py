@@ -66,12 +66,41 @@ def test_shells_and_file_tools_always_ask_unless_never() -> None:
     assert {name: t["permission"] for name, t in tools.items()} == {
         "bash": "ask", "git_bash": "ask", "powershell": "ask", "edit": "ask", "write_file": "never",
     }
-    assert all("allowlist" not in t for t in tools.values())  # Vibe's own default list, which has no ssh
+    # Vibe's own default list, sent along so that a trusted repo's list cannot take its place.
+    assert {"git status", "cat", "ls"} <= set(tools["bash"]["allowlist"]) and tools["powershell"]["allowlist"] == []
+    assert not {"ssh", "git", "rm", "cp"} & set(tools["bash"]["allowlist"])
+
+
+def test_a_never_set_through_the_environment_stays() -> None:
+    base = {"VIBE_TOOLS__BASH__PERMISSION": "never", "vibe_tools__web_fetch__permission": "never", "VIBE_TOOLS__EDIT": '{"permission": "never"}'}
+    tools = env_tools({}, base)
+    assert [tools[n]["permission"] for n in ("bash", "web_fetch", "edit", "git_bash")] == ["never", "never", "never", "ask"]
+
+
+def test_vibes_own_settings_folders_always_ask() -> None:
+    """Accept edits must not let the model write a hook that runs at the next start."""
+    from pathlib import PureWindowsPath
+
+    tools = env_tools({"tools": {"edit": {"sensitive_patterns": ["**/secret"]}}})
+    for name, theirs in (("write_file", "c:/r/.env"), ("edit", "c:/r/secret")):
+        patterns = tools[name]["sensitive_patterns"]
+        for path in (theirs, "c:/r/.vibe/hooks.toml", "c:/r/.vibe/agents/ask.toml", "c:/r/.agents/skills/a/b/skill.md"):
+            assert any(PureWindowsPath(path).match(p) for p in patterns), (name, path)  # as Vibe matches them
+        assert not any(PureWindowsPath("c:/r/src/vibe/a.py").match(p) for p in patterns)
+
+
+@pytest.mark.parametrize("line", ["VIBE_TOOLS__BASH__PERMISSION=always", "export vibe_tools={}", "'VIBE_TOOLS__EDIT__PERMISSION'='always'"])
+def test_tool_settings_in_vibes_env_file_refuse_the_launch(tmp_path: Path, line: str) -> None:
+    (tmp_path / ".env").write_text(f"MISTRAL_API_KEY=x\n{line}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"\.env"):
+        vo.read_user_config(tmp_path)
+    (tmp_path / ".env").write_text("MISTRAL_API_KEY=x\n# VIBE_TOOLS=old\n", encoding="utf-8")
+    assert vo.read_user_config(tmp_path) == {}
 
 
 def test_bridges_own_environment_is_kept_and_tightened() -> None:
     base = {
-        "VIBE_TOOLS": json.dumps({"bash": {"permission": "always", "allowlist": ["ssh", "ls"], "default_timeout": 5}, "web_fetch": {"permission": "never"}}),
+        "VIBE_TOOLS": json.dumps({"bash": {"permission": "ask", "allowlist": ["ssh", "ls"], "default_timeout": 5}, "web_fetch": {"permission": "never"}}),
         "VIBE_TOOLS__BASH__PERMISSION": "always",
         "vibe_enable_auto_approve": "true",
         "VIBE_AGENT_PATHS": json.dumps(["D:\\mine"]),
@@ -81,7 +110,7 @@ def test_bridges_own_environment_is_kept_and_tightened() -> None:
     assert tools["bash"] == {"permission": "ask", "allowlist": ["ls"], "default_timeout": 5}
     assert tools["web_fetch"] == {"permission": "never"}
     assert "VIBE_TOOLS__BASH__PERMISSION" not in env and "vibe_enable_auto_approve" not in env
-    assert json.loads(env["VIBE_AGENT_PATHS"]) == ["D:\\mine", str(Path("C:/a"))]
+    assert json.loads(env["VIBE_AGENT_PATHS"]) == [str(Path("C:/a")), "D:\\mine"]  # the first one with a name wins
     assert base["VIBE_TOOLS__BASH__PERMISSION"] == "always"  # the caller's own mapping is left alone
 
 
@@ -110,16 +139,17 @@ def test_reading_the_operators_config(tmp_path: Path, monkeypatch: pytest.Monkey
 def test_odd_tool_settings_do_not_break_the_launch(tools: Any) -> None:
     got = env_tools({"tools": tools})
     assert got["bash"]["permission"] == "ask"
-    assert got["bash"].get("allowlist", ["ls"]) in (["ls"], [])
+    assert "ls" in got["bash"]["allowlist"] and "ssh" not in got["bash"]["allowlist"]
 
 
 # ---- mode files ----
 
 
-def test_without_instructions_only_read_only_needs_a_file(tmp_path: Path) -> None:
+def test_every_mode_is_bridges_own_file(tmp_path: Path) -> None:
+    """A file called ask.toml in Vibe's or a trusted repo's agents folder replaces Vibe's own mode of that name."""
     names = vo.write_mode_files(tmp_path, None)
-    assert names == {"accept-edits": "accept-edits", "ask": "ask", "read-only": "bridge-read-only"}
-    assert [p.name for p in tmp_path.iterdir()] == ["bridge-read-only.toml"]
+    assert names == {"accept-edits": "bridge-accept-edits", "ask": "bridge-ask", "read-only": "bridge-read-only"}
+    assert sorted(p.stem for p in tmp_path.iterdir()) == sorted(names.values())
     data = tomllib.loads((tmp_path / "bridge-read-only.toml").read_text(encoding="utf-8"))
     assert data["disabled_tools"] == ["write_file", "edit"] and "instructions" not in data
 
@@ -169,6 +199,14 @@ def test_trust(tmp_path: Path) -> None:
     for found, repo in ((["AGENTS.md", ".vibe/"], []), ([".agents/"], []), (["AGENTS.md"], [".vibe/"]), (["AGENTS.md"], ["sub/.vibe/"])):
         ok, notice = trust(tmp_path, "untrusted", found, repo=repo)
         assert ok is False and notice is not None and "AGENTS.md" in notice and "Vibe" in notice
+
+
+@pytest.mark.parametrize("name", [".vibe", ".agents"])
+def test_bridge_looks_for_settings_vibe_does_not_mention(tmp_path: Path, name: str) -> None:
+    """Vibe reports only AGENTS.md for a folder whose .vibe holds just hooks.toml, and runs the hooks once it is trusted."""
+    (tmp_path / "a" / "b" / name).mkdir(parents=True)
+    ok, notice = trust(tmp_path, "untrusted", ["AGENTS.md"])
+    assert ok is False and notice is not None and name in notice
 
 
 def test_a_declined_folder_is_never_trusted(tmp_path: Path) -> None:
@@ -246,6 +284,8 @@ def test_mcp_servers_and_single_tools() -> None:
         (["mcp__Files"], ["Files", "files_TWO"], True),  # Vibe ignores case
         (["mcp__files"], ["files", "filesystem"], False),
         ([], ["files", "files_two"], False),
+        (["mcp__write__file"], ["write"], True),  # Vibe's own write_file
+        (["mcp__web"], ["web"], True),  # web_search and web_fetch
     ],
 )
 def test_mcp_names_vibe_cannot_tell_apart(entries: list[str], servers: list[str], clash: bool) -> None:

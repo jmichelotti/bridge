@@ -27,6 +27,17 @@ _SHELLS = ("bash", "git_bash", "powershell")
 _FILE_TOOLS = ("write_file", "edit")
 _SSH = ("ssh", "ssh.exe")
 
+# Vibe 3.1.0's own default lists. Bridge always sends a list, because without one a trusted repo's would apply.
+_DEFAULT_ALLOWLIST = """
+cd|echo|git diff|git log|git status|tree|whoami|basename|cat|comm|cut|date|diff|dirname|du|file|find|fmt|fold|grep|head|join|less|ls|md5sum|more
+|nl|od|paste|pwd|readlink|sha1sum|sha256sum|shasum|sort|stat|sum|tac|tail|tr|uname|uniq|wc|which
+""".replace("\n", "").split("|")
+_SENSITIVE = ["**/.env", "**/.env.*", "**/.env~", "**/.envrc", "**/.envrc.*", "**/.envrc~"]
+# What a repo can set Vibe up with: a hook in there runs without asking the next time Vibe starts. Vibe's patterns do not
+# reach into subfolders, so there is one for each level.
+SETTINGS_FOLDERS = (".vibe", ".agents")
+_SETTINGS_PATTERNS = [f"**/{folder}{'/*' * depth}" for folder in SETTINGS_FOLDERS for depth in range(1, 7)]
+
 
 def normalise_mode(name: str | None) -> str:
     """Bridge's mode for a name that may be another harness's. Raises ValueError for any other name."""
@@ -57,6 +68,14 @@ def _read_toml(path: Path) -> dict[str, Any]:
 
 
 def read_user_config(home: Path) -> dict[str, Any]:
+    env_file = home / ".env"
+    try:
+        text = env_file.read_text(encoding="utf-8", errors="replace") if env_file.exists() else ""
+    except OSError as exc:
+        raise ValueError(f"Bridge could not read the .env file in Vibe's folder, so it cannot tell what Vibe may do without asking: {exc}") from exc
+    if re.search(r"^(?!\s*#).*VIBE_TOOLS", text, re.IGNORECASE | re.MULTILINE):
+        # Vibe adds these to its environment by itself, where they would win over Bridge's limits.
+        raise ValueError("The .env file in Vibe's folder sets VIBE_TOOLS, which Bridge cannot combine with its own limits. Move those settings to Vibe's config.toml.")
     return _read_toml(home / "config.toml")
 
 
@@ -82,6 +101,7 @@ _BUILTIN: dict[str, tuple[str, ...]] = {
 # Covered by another tool, which must then be in the list too.
 _NEEDS = {"MultiEdit": "Edit", "NotebookEdit": "Edit", "Grep": "Bash", "Glob": "Bash", "LS": "Bash"}
 _AGENT_TOOLS = ("Task", "Agent")
+_OTHER_TOOLS = ("grep", "task", "cron", "run_typescript", "search_tool_functions")  # Vibe has these too, and a list cannot name them
 _WEB_TOOLS = ("WebSearch", "WebFetch")
 _NOTHING = "bridge-allows-nothing"  # to Vibe an empty list means no limit
 
@@ -123,6 +143,16 @@ def mcp_conflict(entries: list[str], servers: list[str]) -> str | None:
     grants = [_parse_mcp(e, servers) for e in entries if e.startswith("mcp__")]
     if not grants:
         return None  # MCP is off
+    own = {name for names in _BUILTIN.values() for name in names} | set(_OTHER_TOOLS)
+    listed = {name for e in entries for name in _BUILTIN.get(e, ())}
+    for server, tool in grants:
+        pattern = f"{server}_{tool or '*'}".lower()
+        clash = next((name for name in sorted(own - listed) if fnmatch.fnmatchcase(name, pattern)), None)
+        if clash:
+            return (
+                f"Vibe cannot tell the tools of {server!r} and its own {clash!r} apart by name, so this blueprint's tool list cannot be kept. "
+                "Rename the server in Vibe, or change the list."
+            )
     whole = {server.lower() for server, tool in grants if tool is None}
     others = [s for s in servers if s.lower() not in whole]
     builtin = [("", name) for e in entries for name in _BUILTIN.get(e, ())]
@@ -199,6 +229,27 @@ def _json_env(env: Mapping[str, str], name: str) -> Any:
         return None
 
 
+def _given_tools(env: Mapping[str, str]) -> dict[str, dict[str, Any]]:
+    """The tool settings in Bridge's own environment: ``VIBE_TOOLS``, and ``VIBE_TOOLS__X__Y`` on top of it, as Vibe reads them."""
+    tools = _tool_settings(_json_env(env, "VIBE_TOOLS"))
+    for key, text in env.items():
+        name, *path = key.lower().split("__")
+        if name != "vibe_tools" or not path or not text:
+            continue
+        try:
+            value = json.loads(text)
+        except ValueError:
+            value = text
+        at = tools.setdefault(path[0], {})
+        if len(path) == 1:
+            at |= value if isinstance(value, dict) else {}
+            continue
+        for part in path[1:-1]:
+            at[part] = at = dict(at[part]) if isinstance(at.get(part), dict) else {}
+        at[path[-1]] = value
+    return tools
+
+
 def session_env(config: dict[str, Any], base: Mapping[str, str], agents_dir: Path, limits: ToolLimits | None) -> dict[str, str]:
     """Bridge's environment (``base``) with the limits every Vibe session gets."""
     off = ["ENABLE_AUTO_APPROVE", "BYPASS_TOOL_PERMISSIONS", "ENABLE_BACKGROUND_PROCESSES"]
@@ -212,7 +263,7 @@ def session_env(config: dict[str, Any], base: Mapping[str, str], agents_dir: Pat
     env = {k: v for k, v in base.items() if k.upper() not in ours and not k.upper().startswith("VIBE_TOOLS__")}
     env |= {f"VIBE_{name}": "false" for name in off}
 
-    own, given = _tool_settings(config.get("tools")), _tool_settings(_json_env(upper, "VIBE_TOOLS"))
+    own, given = _tool_settings(config.get("tools")), _given_tools(upper)
     tools = dict(given)
     for name in (*_SHELLS, *_FILE_TOOLS):
         mine, set_here = own.get(name, {}), given.get(name, {})
@@ -220,14 +271,18 @@ def session_env(config: dict[str, Any], base: Mapping[str, str], agents_dir: Pat
         entry = {**set_here, "permission": "never" if never else "ask"}
         if name in _SHELLS:
             allowed = set_here.get("allowlist", mine.get("allowlist"))
-            entry.pop("allowlist", None)
-            if isinstance(allowed, list):
-                entry["allowlist"] = [a for a in allowed if isinstance(a, str) and not _runs_ssh(a)]
+            if not isinstance(allowed, list):
+                allowed = [] if name == "powershell" else _DEFAULT_ALLOWLIST
+            entry["allowlist"] = [a for a in allowed if isinstance(a, str) and not _runs_ssh(a)]
+        else:
+            sensitive = set_here.get("sensitive_patterns", mine.get("sensitive_patterns"))
+            entry["sensitive_patterns"] = [*(sensitive if isinstance(sensitive, list) else _SENSITIVE), *_SETTINGS_PATTERNS]
         tools[name] = entry
     env["VIBE_TOOLS"] = json.dumps(tools)
 
     paths = _json_env(upper, "VIBE_AGENT_PATHS")
-    env["VIBE_AGENT_PATHS"] = json.dumps([*(str(p) for p in paths if isinstance(p, str)), str(agents_dir)] if isinstance(paths, list) else [str(agents_dir)])
+    others = [p for p in paths if isinstance(p, str)] if isinstance(paths, list) else []
+    env["VIBE_AGENT_PATHS"] = json.dumps([str(agents_dir), *others])  # the first file with a name wins
     return env
 
 
@@ -268,16 +323,16 @@ def _write_file(path: Path, text: str) -> None:
 
 
 def write_mode_files(agents_dir: Path, instructions: str | None) -> dict[str, str]:
-    """Write the modes Vibe does not have itself; returns the Vibe name of each of Bridge's modes.
+    """Write Bridge's modes; returns the Vibe name of each.
 
-    With instructions every mode needs a file, because that is where Vibe takes them from.
+    Vibe's own modes are not used, because a file called ``ask.toml`` in the operator's or a trusted repo's agents folder
+    replaces the one of that name, with whatever it allows. A file is also where Vibe takes the instructions from.
     """
     agents_dir.mkdir(parents=True, exist_ok=True)
     tag = f"{hashlib.sha256(instructions.encode('utf-8', 'surrogatepass')).hexdigest()[:16]}-" if instructions else ""
-    names = {mode: mode if not instructions and mode != "read-only" else f"bridge-{tag}{mode}" for mode in MODES}
+    names = {mode: f"bridge-{tag}{mode}" for mode in MODES}
     for mode, name in names.items():
-        if name != mode:
-            _write_file(agents_dir / f"{name}.toml", _mode_file(mode, instructions))
+        _write_file(agents_dir / f"{name}.toml", _mode_file(mode, instructions))
     return names
 
 
@@ -311,11 +366,13 @@ def may_trust(status_reply: dict[str, Any], folder: Path, home: Path) -> tuple[b
     found = [str(f) for key in ("detectedFiles", "repoDetectedFiles") for f in details.get(key) or []]
     if not found:
         return False, None
-    settings = sorted({f for f in found if f.replace("\\", "/").rpartition("/")[2] != "AGENTS.md"})
+    settings = {f for f in found if f.replace("\\", "/").rpartition("/")[2] != "AGENTS.md"}
+    # Vibe does not mention every file it would load: a .vibe with only a hooks.toml goes unreported.
+    settings |= {f"{name}/" for name in SETTINGS_FOLDERS if os.path.lexists(folder / name)}
     if not settings:
         return True, None
     return False, (
-        f"This folder has Vibe settings of its own ({', '.join(settings)}). They can change what Vibe does, so Bridge did not load them, "
+        f"This folder has Vibe settings of its own ({', '.join(sorted(settings))}). They can change what Vibe does, so Bridge did not load them, "
         "nor its AGENTS.md. To use them, trust the folder in Vibe itself."
     )
 

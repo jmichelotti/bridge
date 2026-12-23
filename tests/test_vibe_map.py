@@ -323,11 +323,21 @@ def test_error_notices_are_shown_and_others_are_not() -> None:
     assert added({**entry, "level": "info"}, new_state()) == []
 
 
+@pytest.mark.parametrize(
+    ("data", "said"),
+    [({"replaceAll": True}, True), ({"replaceAll": False}, False), ({}, False), ({"changes": [{"oldString": "a", "newString": "b", "replaceAll": True}]}, True)],
+)
+def test_an_edit_of_every_match_says_so_on_the_card(data: dict[str, Any], said: bool) -> None:
+    detail = {"kind": "approval", "effect": {"toolName": "edit", "kind": "file_edit", "input": {"filePath": "a.py", "oldString": "a", "newString": "b", **data}}}
+    card = callback_event({"callbackId": "c", "detail": detail}, VibeMapState("s"), request_id="r", turn_id="t")
+    assert card is not None and ("every match" in card.data.get("reason", "")) is said
+
+
 def test_every_notification_of_3_1_0_is_known() -> None:
     known = {
         "session/snapshot", "session/compacted", "session/contextCleared", "session/updated", "history/entryAdded", "history/entryUpdated",
         "turn/started", "turn/completed", "turn/queueUpdated", "session/statsUpdated", "session/childSessionUpdated", "artifacts/created",
-        "artifacts/updated", "runtime/updated", "turn/retrying", "warning", "error",
+        "artifacts/updated", "runtime/updated", "turn/retrying", "warning", "error", "mcp_catalog/authRequired", "connector_catalog/authRequired",
     }
     assert known <= MAPPED_NOTIFICATIONS | IGNORED_NOTIFICATIONS
     assert not MAPPED_NOTIFICATIONS & IGNORED_NOTIFICATIONS

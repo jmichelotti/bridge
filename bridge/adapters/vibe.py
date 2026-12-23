@@ -8,10 +8,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import time
 import uuid
 from collections.abc import Coroutine, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -66,13 +67,14 @@ INTERRUPT_TIMEOUT = 10.0
 CLOSE_TIMEOUT = 3.0
 _CHILD_RETRY = 0.4
 _STRAY_SWEEPS = (0.3, 1.2)
-_SEEN_LATE = 0.5  # a command can be running a moment before Bridge has read about it
 
 _NOT_FOUND = "not_found"
+_CLOSED = "callback_closed"
 _TITLE_LIMIT = 60
 _OUR_PROVIDER = "mistral"  # the only one the plan pays for
 _NOT_ASKING = "Vibe is no longer asking before it acts, so Bridge stopped it."
-_EARLY = "Vibe started working before Bridge had set its mode, so Bridge stopped it."
+_EARLY = "Vibe started working before Bridge had set its mode, so Bridge stopped it. Open the session again."
+_BUSY = "Vibe was still working on this session, so Bridge stopped it. Open it again."
 
 
 class AllowanceReader(Protocol):
@@ -171,6 +173,16 @@ def _status(reply: dict[str, Any]) -> dict[str, Any]:
     return _dict(_dict(_dict(reply.get("state")).get("session")).get("status"))
 
 
+def _working_children(reply: dict[str, Any]) -> bool:
+    children = _dict(reply.get("state")).get("childSessions") or []
+    return any(child_status({"childSession": c})[1] in ("running", "blocked") for c in children)
+
+
+def _seconds(stamp: Any) -> float:
+    """One of Vibe's timestamps (milliseconds) as ``time.time()``; now, if there is none."""
+    return stamp / 1000 if isinstance(stamp, (int, float)) and not isinstance(stamp, bool) and stamp > 0 else time.time()
+
+
 def _session_id(reply: dict[str, Any]) -> str:
     return str(_dict(_dict(reply.get("state")).get("session")).get("id") or "")
 
@@ -216,19 +228,22 @@ def _totals(stats: dict[str, Any]) -> _Tokens | None:
 
 
 def _priced(used: _Tokens, prices: dict[str, Any]) -> _Tokens:
-    fresh, out = _number(prices.get("inputPricePerMillion")), _number(prices.get("outputPricePerMillion"))
-    if not fresh and not out:
-        return _Tokens(used.prompt, used.cached, used.output, None)  # no price is not a price of zero
-    cached_price = _number(prices.get("cachedInputPricePerMillion"))
+    fresh = _number(prices.get("inputPricePerMillion")) or None  # no price is not a price of zero
+    out = _number(prices.get("outputPricePerMillion")) or None
+    reused = _number(prices.get("cachedInputPricePerMillion"))
     cached = min(used.cached, used.prompt)
-    dollars = (used.prompt - cached) * (fresh or 0) + cached * (fresh or 0 if cached_price is None else cached_price) + used.output * (out or 0)
-    return _Tokens(used.prompt, cached, used.output, dollars / 1_000_000)
+    parts = [(used.prompt - cached, fresh), (cached, fresh if reused is None or fresh is None else reused), (used.output, out)]
+    known = all(price is not None for tokens, price in parts if tokens)
+    return _Tokens(used.prompt, cached, used.output, sum(t * (p or 0) for t, p in parts) / 1_000_000 if known else None)
 
 
 def _child_totals(child: dict[str, Any]) -> _Tokens:
     usage = _dict(child.get("usage"))
-    cost = None if child.get("pricingFallback") else _number(child.get("costUsd"))
-    return _Tokens(*(_number(usage.get(k)) or 0 for k in ("inputTokens", "cachedInputTokens", "outputTokens")), cost)
+    tokens = [_number(usage.get(k)) or 0 for k in ("inputTokens", "cachedInputTokens", "outputTokens")]
+    cost = _number(child.get("costUsd"))
+    if child.get("pricingFallback") or child.get("status") in ("interrupted", "failed", "unknown") or (cost == 0 and any(tokens)):
+        cost = None  # Vibe reports a model without a price as free
+    return _Tokens(*tokens, cost)
 
 
 @dataclass
@@ -246,7 +261,7 @@ class _Turn:
     messages: list[str] = field(default_factory=list)  # shown when it ends
     failed: bool = False
     children: set[str] = field(default_factory=set)
-    sweep_since: float = 0.0  # what was started after this goes with the interrupted work
+    sweep_since: float | None = None  # after Interrupt: what was started after this goes with the interrupted work
 
     def name(self, vibe_id: Any) -> None:
         if vibe_id:
@@ -256,7 +271,7 @@ class _Turn:
 
 @dataclass
 class _Figures:
-    stats: dict[str, Any]
+    runtime: dict[str, Any]
     children: dict[str, _Tokens]
 
 
@@ -283,10 +298,13 @@ class VibeAdapterSession:
         self._stats: dict[str, Any] = {}  # the latest totals and prices Vibe reported
         self._counted: _Tokens | None = None  # the totals already in a usage event
         self._child_counted: dict[str, _Tokens] = {}
+        self._missed = False  # the last turn's figures did not come, so the totals already counted are a guess
+        self._children_missed: set[str] = set()
+        self._unfinished: Path | None = None  # there while work is under way
 
         self._turn: _Turn | None = None
         self._running: dict[str, str | None] = {}  # working subagent -> the request it waits for
-        self._began: dict[str, float] = {}  # command (by tool id) or subagent -> when it was first seen
+        self._began: dict[str, float] = {}  # command (by tool id) or subagent -> when it began
         self._requests: dict[str, dict[str, Any]] = {}  # open card -> Vibe's callback
         self._closed_callbacks: set[str] = set()
         self._ready = False
@@ -305,9 +323,11 @@ class VibeAdapterSession:
             limits = tool_limits(tools, config_servers(config)) if tools else None
         except ValueError as exc:
             raise AdapterError(str(exc)) from exc
+        models = config.get("models")  # a list, or a table with a section for each alias
+        rows = [{"alias": k, **v} for k, v in models.items() if isinstance(v, dict)] if isinstance(models, dict) else models
         self._elsewhere = {
             str(m.get("alias") or m.get("name"))
-            for m in (config.get("models") if isinstance(config.get("models"), list) else [])
+            for m in (rows if isinstance(rows, list) else [])
             if isinstance(m, dict) and m.get("provider") not in (None, _OUR_PROVIDER)
         }
         self._mode_names = write_mode_files(agents_dir, options.get("append_system_prompt"))
@@ -340,10 +360,12 @@ class VibeAdapterSession:
 
         resumed = False
         if resume_id is not None:
-            bare_env = session_env(config, os.environ, agents_dir, NOTHING)
-            resumed = await self._resume(argv, bare_env, resume_id, agent, notices)
+            # Subagents stay on there: one that was at work must come back to be stopped. It is held to the same empty list.
+            bare_env = session_env(config, os.environ, agents_dir, replace(NOTHING, subagents=True))
+            resumed = await self._resume(argv, data_dir, bare_env, resume_id, agent, notices)
         if not resumed:
             await self._start(agent, model, effort)
+            self._unfinished = self._note_path(data_dir, self.harness_session_id)
         else:
             await self._change("session/agent/update", {"agentName": self._mode_names[mode]}, mode, None, None)
             await self._change("config/model/write", self._model_params(model, effort), mode, model, effort)
@@ -360,6 +382,7 @@ class VibeAdapterSession:
         if resumed:
             self._child_counted = await self._read_children()
         if self._early:
+            self._stop_at_once()
             raise AdapterError(_EARLY)
         self._ready = True
 
@@ -380,17 +403,45 @@ class VibeAdapterSession:
     async def _opened(self, reply: dict[str, Any]) -> None:
         self.harness_session_id = self._state.session_id = _session_id(reply)
 
-    async def _resume(self, argv: list[str], bare_env: Mapping[str, str], saved: str, agent: dict[str, Any], notices: list[str]) -> bool:
+    @staticmethod
+    def _note_path(data_dir: Path, session_id: str) -> Path | None:
+        return data_dir / "vibe" / "unfinished" / session_id if re.fullmatch(r"[\w-]+", session_id) else None
+
+    def _note_unfinished(self, unfinished: bool) -> None:
+        """Remember on disk that work is under way. Vibe's saved session does not show a subagent that was still at work."""
+        if self._unfinished is None:
+            return
+        try:
+            if unfinished:
+                self._unfinished.parent.mkdir(parents=True, exist_ok=True)
+                self._unfinished.touch()
+            else:
+                self._unfinished.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning("Could not note that a Vibe session is unfinished: %s", exc)
+
+    def _stop_at_once(self) -> None:
+        """Work is going on in a mode Bridge has not set. The next open settles it first."""
+        self._note_unfinished(True)
+        if self._client is not None:
+            self._client.end_all()
+
+    async def _resume(
+        self, argv: list[str], data_dir: Path, bare_env: Mapping[str, str], saved: str, agent: dict[str, Any], notices: list[str]
+    ) -> bool:
         """Take up a saved session. False when Vibe has none by that id."""
         assert self._client is not None
+        self._unfinished = self._note_path(data_dir, saved)
         try:
             read = {"sessionId": saved, "history": None, "turns": {"limit": 1}}
             before = await self._client.call("session/read", read, timeout=SETUP_TIMEOUT)
             turns = _dict(before.get("state")).get("turns") or []
-            if turns and _dict(turns[-1]).get("status") != "completed":
-                # Vibe goes on with a turn it was in the middle of as soon as the session is resumed.
+            noted = self._unfinished is not None and self._unfinished.exists()
+            if noted or (turns and _dict(turns[-1]).get("status") != "completed"):
+                # Vibe goes on with a turn or a subagent it was in the middle of as soon as the session is resumed.
                 if await self._settle(argv, bare_env, saved):
-                    notices.append("The turn that was unfinished when this session stopped was not continued.")
+                    notices.append("The work that was unfinished when this session stopped was not continued.")
+                self._note_unfinished(False)
             reply = await self._client.call(
                 "session/resume", {"sessionId": saved, "agentConfig": agent}, timeout=SETUP_TIMEOUT, on_reply=self._opened
             )
@@ -399,34 +450,38 @@ class VibeAdapterSession:
                 raise
             notices.append("This session's earlier Vibe conversation was not found, so a new one was started.")
             return False
-        if _status(reply).get("type") != "idle" or not self.harness_session_id:
-            raise AdapterError("Vibe was still working on this session when it was opened again, so Bridge stopped it. Try again.")
+        if _status(reply).get("type") != "idle" or _working_children(reply):
+            self._stop_at_once()
+            raise AdapterError(_BUSY)
+        if not self.harness_session_id:
+            raise AdapterError("Vibe did not say which session it opened.")
         return True
 
     async def _settle(self, argv: list[str], env: Mapping[str, str], saved: str) -> bool:
-        """End a turn Vibe would go on with, in a process where nothing is allowed. False when there was none."""
+        """End a turn and subagents Vibe would go on with, in a process where nothing is allowed. False when there were none."""
         client = VibeClient(argv, self._folder, ignore, refuse_request, ignore, env=env)
         try:
             await start_server(client)
             agent = {"cwd": str(self._folder), "enabledTools": NOTHING.enabled, "disabledTools": ["cron"]}
             reply = await client.call("session/resume", {"sessionId": saved, "agentConfig": agent}, timeout=SETUP_TIMEOUT)
-            status = _status(reply)
-            if status.get("type") == "idle":
-                return False
+            found = False
             end = time.monotonic() + SETTLE_TIMEOUT
             while time.monotonic() < end:
-                if status.get("activeTurnId"):
+                status, children = _status(reply), _working_children(reply)
+                if status.get("type") == "idle" and not children:
+                    return found
+                found = True
+                stops = [("turn/interrupt", {"expectedTurnId": status["activeTurnId"]})] if status.get("activeTurnId") else []
+                stops += [("session/subagents/interrupt", {"reason": "The session was stopped."})] if children else []
+                for method, params in stops:
                     try:
-                        stop = {"sessionId": saved, "expectedTurnId": status["activeTurnId"]}
-                        await client.call("turn/interrupt", stop, timeout=max(0.1, end - time.monotonic()))
+                        await client.call(method, {"sessionId": saved, **params}, timeout=max(0.1, end - time.monotonic()))
                     except AcpError as exc:
-                        logger.info("Vibe did not interrupt the unfinished turn: %s", exc)
+                        logger.info("Vibe did not stop unfinished work: %s", exc)
                 read = {"sessionId": saved, "history": None, "turns": {"limit": 1}}
-                status = _status(await client.call("session/read", read, timeout=SETUP_TIMEOUT))
-                if status.get("type") == "idle":
-                    return True
-                await asyncio.sleep(0.2)
-            raise AdapterError("Vibe did not stop this session's unfinished turn, so Bridge did not open it. Try again.")
+                reply = await client.call("session/read", read, timeout=SETUP_TIMEOUT)
+                await asyncio.sleep(0.1)
+            raise AdapterError("Vibe did not stop this session's unfinished work, so Bridge did not open it. Try again.")
         finally:
             await client.close()
 
@@ -506,6 +561,33 @@ class VibeAdapterSession:
             self._mode, self._model, self._effort = mode, model, effort
         await self._emit_options()
 
+    async def _follow(self, runtime: dict[str, Any]) -> None:
+        """Keep up with a change Vibe made by itself: a new model it had only promised can turn out not to fit."""
+        if self._dead or not runtime:
+            return
+        if runtime.get("bypassToolPermissions") is True:
+            await self._fail(_NOT_ASKING)
+            return
+        if self._change_lock.locked():
+            return  # the reply to the change is checked
+        mode = _dict(runtime.get("activeAgent")).get("name")
+        if mode is not None and mode != self._mode_names[self._mode]:
+            await self._fail("Vibe changed its mode by itself, so Bridge ended the session.")
+            return
+        active = _dict(_dict(runtime.get("config")).get("activeModel"))
+        model = str(active.get("alias") or self._model)
+        effort = str(active["thinking"]) if self._efforts(model) and active.get("thinking") else None
+        if (model, effort) == (self._model, self._effort):
+            return
+        self._stats = _dict(runtime.get("stats")) or self._stats
+        if self._turn is not None and model != self._model:
+            self._turn.model, self._turn.unpriced = model, True
+        self._model, self._effort = model, effort
+        await self._emit_options()
+
+    def _efforts(self, model: str) -> list[str]:
+        return next((model_efforts(m) for m in self._models if m["alias"] == model), [])
+
     async def _emit_options(self) -> None:
         options = picker_options(self._models, model=self._model, effort=self._effort, mode=self._mode)
         await self._send_events(Event("options", {"options": options}, turn_id=self._turn_id()))
@@ -526,6 +608,7 @@ class VibeAdapterSession:
 
     def _new_turn(self, turn_id: str) -> _Turn:
         self._state.compacted = False
+        self._note_unfinished(True)
         self._turn = _Turn(turn_id, self._model, self._stats)
         return self._turn
 
@@ -548,6 +631,9 @@ class VibeAdapterSession:
             if self._turn is not turn or self._dead:
                 return
             message = f"Vibe did not start: {exc}"
+            if exc.code is None:  # no reply, so it may still start
+                await self._fail(message)
+                return
             if turn.vibe_id:  # it is busy with something of its own, which this turn shows
                 await self._send_events(Event("error", {"message": message}, turn_id=turn.bridge_id))
             else:
@@ -629,7 +715,7 @@ class VibeAdapterSession:
                 turn.main_done = True
             if self._turn is not None:
                 self._turn.children.add(child)
-            self._began.setdefault(child, time.time())
+            self._began.setdefault(child, _seconds(_dict(params.get("childSession")).get("createdAt")))
             blocked_on = _dict(_dict(params.get("childSession")).get("status")).get("callbackId")
             self._running[child] = str(blocked_on) if blocked_on else None
             if waited_for and not blocked_on:
@@ -666,7 +752,11 @@ class VibeAdapterSession:
         if not turn.main_done or self._running:
             turn.finishing = False  # it went on after all
             return
-        if turn.interrupted:
+        if figures is not None:
+            await self._follow(figures.runtime)
+            if self._turn is not turn:
+                return
+        if turn.sweep_since is not None:
             self._end_strays(turn, ended_at)
             self._spawn(self._end_late_strays(turn, ended_at))
         await self._finish(turn, "interrupted" if turn.interrupted or turn.failed else "normal", figures)
@@ -675,7 +765,7 @@ class VibeAdapterSession:
 
     async def _figures(self, turn: _Turn) -> _Figures:
         runtime = _dict((await self._call("runtime/read", FIGURES_TIMEOUT)).get("runtime"))
-        return _Figures(_dict(runtime.get("stats")), await self._read_children() if turn.children else {})
+        return _Figures(runtime, await self._read_children() if turn.children else {})
 
     async def _read_children(self) -> dict[str, _Tokens]:
         reply = await self._call("session/subagents/read", FIGURES_TIMEOUT)
@@ -692,6 +782,8 @@ class VibeAdapterSession:
         self._turn = None
         self._running.clear()
         self._began.clear()
+        if ended != "failed":
+            self._note_unfinished(False)
         cards = list(self._requests)
         self._requests.clear()
         turn_id = turn.bridge_id
@@ -708,17 +800,24 @@ class VibeAdapterSession:
     def _usage(self, turn: _Turn, ended: str, figures: _Figures | None) -> dict[str, Any]:
         """One turn's tokens and list price. A cost that is not certain is None."""
         used: _Tokens | None = None
-        totals = _totals(figures.stats if figures is not None else self._stats)
+        totals = _totals(_dict(figures.runtime.get("stats")) if figures is not None else self._stats)
         if totals is not None and self._counted is not None and not turn.compacting:
             used = _priced(totals - self._counted, turn.prices)
         self._counted = totals or self._counted
-        if figures is not None:
+        guessed, self._missed = self._missed, figures is None and bool(turn.vibe_id)
+        if figures is None:
+            self._children_missed |= turn.children
+        else:
             for child, now in figures.children.items():
                 more = now - self._child_counted.get(child, _Tokens())
                 self._child_counted[child] = now
-                used = used + more if used is not None else None
+                if child in turn.children:  # another one's figures were missed when its own turn ended
+                    used = used + more if used is not None else None
+                    guessed = guessed or child in self._children_missed
+                self._children_missed.discard(child)
         unsure = (
             ended != "normal"
+            or guessed
             or figures is None
             or turn.unpriced
             or turn.compacting
@@ -752,7 +851,7 @@ class VibeAdapterSession:
         if first and self._client is not None:
             now = time.time()
             at_work = [self._began.get(k, now) for k in (*self._state.open_tools, *self._running)]
-            turn.sweep_since = min([now, *at_work]) - _SEEN_LATE
+            turn.sweep_since = min([now, *at_work])
             self._spawn(self._stop_children(turn))
             self._spawn(self._expect_end(turn))
 
@@ -782,7 +881,7 @@ class VibeAdapterSession:
 
     def _end_strays(self, turn: _Turn, ended_at: float) -> None:
         """End what the interrupted command or subagent left running, and nothing an earlier command started on purpose."""
-        assert self._client is not None
+        assert self._client is not None and turn.sweep_since is not None
         self._client.end(self._client.strays(turn.sweep_since, ended_at))
 
     async def _end_late_strays(self, turn: _Turn, ended_at: float) -> None:
@@ -794,7 +893,8 @@ class VibeAdapterSession:
 
     async def _on_notification(self, method: str, params: dict[str, Any]) -> None:
         if not self._ready:
-            self._early = self._early or method == "turn/started"
+            working = method == "session/childSessionUpdated" and child_status(params)[1] in ("running", "blocked")
+            self._early = self._early or working or method == "turn/started"
             return
         if self._dead:
             return
@@ -802,15 +902,15 @@ class VibeAdapterSession:
             await self._on_turn(method, params)
             return
         if method == "runtime/updated":
-            if _dict(params.get("runtime")).get("bypassToolPermissions") is True:
-                await self._fail(_NOT_ASKING)
+            await self._follow(_dict(params.get("runtime")))
             return
         if method == "session/statsUpdated" and params.get("sessionId") in (None, self.harness_session_id):
             self._stats = _dict(params.get("stats")) or self._stats
         events = map_notification(method, params, self._state, self._turn_id())
         for event in events:
             if event.kind == "tool_started" and event.data["shape"] == "command":
-                self._began[event.data["tool_id"]] = time.time()
+                entry = self._state.entries.get(event.data["tool_id"], {})
+                self._began[event.data["tool_id"]] = _seconds(entry.get("updatedAt") or entry.get("createdAt"))
         await self._send_events(*events)
         withdrawn = closed_callback(method, params, self._state)
         if withdrawn:
@@ -890,7 +990,11 @@ class VibeAdapterSession:
             await self._reply(callback, {"output": callback_output(callback, answer)})
         except AcpError as exc:
             await self._send_events(self._card_closed(request_id, self._turn_id()))
-            raise AdapterError(f"That request is no longer open. ({exc})") from exc
+            if exc.code == _CLOSED:
+                raise AdapterError("That request is no longer open.") from exc
+            # Vibe may still be waiting for it, and there is no card left to answer.
+            await self._fail(f"Vibe did not take the answer, so Bridge ended the session: {exc}")
+            raise AdapterError(f"Vibe did not take the answer: {exc}") from exc
 
     # ---- ending ----
 
