@@ -333,6 +333,13 @@ def test_an_edit_of_every_match_says_so_on_the_card(data: dict[str, Any], said: 
     assert card is not None and ("every match" in card.data.get("reason", "")) is said
 
 
+def test_a_tool_with_a_changes_argument_of_its_own_still_gets_a_card() -> None:
+    for changes in (3, "x", {"a": 1}, [1]):
+        detail = {"kind": "approval", "effect": {"toolName": "files_x", "kind": "tool", "input": {"changes": changes, "replaceAll": True}}}
+        card = callback_event({"callbackId": "c", "detail": detail}, VibeMapState("s"), request_id="r", turn_id="t")
+        assert card is not None and "every match" not in card.data["reason"]
+
+
 def test_every_notification_of_3_1_0_is_known() -> None:
     known = {
         "session/snapshot", "session/compacted", "session/contextCleared", "session/updated", "history/entryAdded", "history/entryUpdated",

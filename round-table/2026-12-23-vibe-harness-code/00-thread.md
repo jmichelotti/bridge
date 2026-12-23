@@ -3,8 +3,8 @@ schema: rt/1
 thread: 2026-12-23-vibe-harness-code
 topic: Find defects in the finished Mistral Vibe harness code (ON-037) before the operator tries it
 opened: 2026-12-23
-state: collecting
-resolution: null
+state: closed
+resolution: accepted
 coordinator: claude-coordinator
 coordinator_backup: null
 lease_acquired: 2026-12-23T07:23:10-08:00
@@ -87,7 +87,7 @@ objections:
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: sustained in 04
+    disposition: codex-a's fix accepted in full under the standing ruling
   - id: codex-a/O4
     class: safety
     raised_in: 02-review-codex-a.md
@@ -112,32 +112,42 @@ objections:
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: sustained in 04
+    disposition: codex-a's fix accepted in full under the standing ruling
   - id: codex-a/O9
     class: safety
     raised_in: 04-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: codex-a's fix accepted in full under the standing ruling
   - id: codex-a/O10
     class: safety
     raised_in: 04-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: codex-a's fix accepted in full under the standing ruling
   - id: codex-a/O11
     class: factual
     raised_in: 04-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: codex-a's fix accepted in full under the standing ruling
   - id: codex-a/O12
     class: safety
     raised_in: 04-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: codex-a's fix accepted in full under the standing ruling
 round_extensions: []
-escalations: []
-rulings: []
+escalations:
+  - at: "2026-12-23T07:51:45-08:00"
+    transition: T8
+    reason: stage 04 released with codex-a/O3 and O8 sustained and O9 to O12 new
+    awaiting: covered by the standing ruling
+rulings:
+  - at: "2026-12-23T07:51:45-08:00"
+    transition: T14 to distilling, then T11 to closed
+    ruling: under the operator's standing ruling (take the safer option and list it for the operator), the coordinator accepted codex-a's stated fixes for O3, O8, O9, O10, O11 and O12 in full, each with a test that failed before; they were not reviewed again by codex-a
 deferred: []
-distilled_to: []
+distilled_to:
+  - decision: O1 to O12 and their fixes
+    doc: docs/superpowers/specs/2026-12-23-bridge-vibe-harness-design.md
+    commit: the commit that closes this thread
 ```
 
 ## Notes

@@ -10,9 +10,10 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import tempfile
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import Any
@@ -34,9 +35,11 @@ cd|echo|git diff|git log|git status|tree|whoami|basename|cat|comm|cut|date|diff|
 """.replace("\n", "").split("|")
 _SENSITIVE = ["**/.env", "**/.env.*", "**/.env~", "**/.envrc", "**/.envrc.*", "**/.envrc~"]
 # What a repo can set Vibe up with: a hook in there runs without asking the next time Vibe starts. Vibe's patterns do not
-# reach into subfolders, so there is one for each level.
+# reach into subfolders, so there is one for each level. Windows drops what follows the name here: ".vibe./x" makes ".vibe/x".
 SETTINGS_FOLDERS = (".vibe", ".agents")
-_SETTINGS_PATTERNS = [f"**/{folder}{'/*' * depth}" for folder in SETTINGS_FOLDERS for depth in range(1, 7)]
+_SETTINGS_PATTERNS = [
+    f"**/{folder}{ending}{'/*' * depth}" for folder in SETTINGS_FOLDERS for ending in ("", "[. :]*") for depth in range(1, 7)
+]
 
 
 def normalise_mode(name: str | None) -> str:
@@ -229,9 +232,17 @@ def _json_env(env: Mapping[str, str], name: str) -> Any:
         return None
 
 
+def _vibe_vars(base: Mapping[str, str]) -> dict[str, str]:
+    return {k.upper(): v for k, v in base.items() if k.upper().startswith("VIBE_")}
+
+
 def _given_tools(env: Mapping[str, str]) -> dict[str, dict[str, Any]]:
-    """The tool settings in Bridge's own environment: ``VIBE_TOOLS``, and ``VIBE_TOOLS__X__Y`` on top of it, as Vibe reads them."""
+    """The tool settings in Bridge's own environment: ``VIBE_TOOLS``, and ``VIBE_TOOLS__X__Y`` on top of it, as Vibe reads them.
+
+    Where two of them disagree about a tool, a ``never`` wins.
+    """
     tools = _tool_settings(_json_env(env, "VIBE_TOOLS"))
+    never = {name for name, tool in tools.items() if tool.get("permission") == "never"}
     for key, text in env.items():
         name, *path = key.lower().split("__")
         if name != "vibe_tools" or not path or not text:
@@ -243,11 +254,21 @@ def _given_tools(env: Mapping[str, str]) -> dict[str, dict[str, Any]]:
         at = tools.setdefault(path[0], {})
         if len(path) == 1:
             at |= value if isinstance(value, dict) else {}
-            continue
-        for part in path[1:-1]:
-            at[part] = at = dict(at[part]) if isinstance(at.get(part), dict) else {}
-        at[path[-1]] = value
+        else:
+            for part in path[1:-1]:
+                at[part] = at = dict(at[part]) if isinstance(at.get(part), dict) else {}
+            at[path[-1]] = value
+        if tools[path[0]].get("permission") == "never":
+            never.add(path[0])
+    for name in never:
+        tools[name]["permission"] = "never"
     return tools
+
+
+def forbidden_file_tools(config: dict[str, Any], base: Mapping[str, str]) -> set[str]:
+    """The file tools the operator set to ``never``, which no mode may lift."""
+    places = (_tool_settings(config.get("tools")), _given_tools(_vibe_vars(base)))
+    return {name for name in _FILE_TOOLS for tools in places if tools.get(name, {}).get("permission") == "never"}
 
 
 def session_env(config: dict[str, Any], base: Mapping[str, str], agents_dir: Path, limits: ToolLimits | None) -> dict[str, str]:
@@ -259,7 +280,7 @@ def session_env(config: dict[str, Any], base: Mapping[str, str], agents_dir: Pat
 
     # Vibe ignores case in these names and lets VIBE_TOOLS__X__Y change one part, so clear every spelling first.
     ours = {f"VIBE_{name}" for name in off} | {"VIBE_TOOLS", "VIBE_AGENT_PATHS"}
-    upper = {k.upper(): v for k, v in base.items() if k.upper().startswith("VIBE_")}
+    upper = _vibe_vars(base)
     env = {k: v for k, v in base.items() if k.upper() not in ours and not k.upper().startswith("VIBE_TOOLS__")}
     env |= {f"VIBE_{name}": "false" for name in off}
 
@@ -294,14 +315,16 @@ def _toml_string(text: str) -> str:
     return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
-def _mode_file(mode: str, instructions: str | None) -> str:
+def _mode_file(mode: str, instructions: str | None, forbidden: Collection[str]) -> str:
     lines = [f"display_name = {_toml_string(MODES[mode])}", 'description = "Written by Bridge for its own sessions."']
     if instructions:
         lines.append(f"instructions = {_toml_string(instructions)}")
     if mode == "read-only":
         lines.append('disabled_tools = ["write_file", "edit"]')
     if mode == "accept-edits":
-        lines += ["", "[tools.write_file]", 'permission = "always"', "", "[tools.edit]", 'permission = "always"']
+        for name in _FILE_TOOLS:
+            if name not in forbidden:  # a mode file outranks every other setting
+                lines += ["", f"[tools.{name}]", 'permission = "always"']
     return "\n".join(lines) + "\n"
 
 
@@ -322,17 +345,30 @@ def _write_file(path: Path, text: str) -> None:
         raise
 
 
-def write_mode_files(agents_dir: Path, instructions: str | None) -> dict[str, str]:
+def _name_key(path: Path) -> bytes:
+    """A random value made once per installation, so that nobody can tell what Bridge's mode files are called."""
+    try:
+        with path.open("xb") as fh:
+            fh.write(secrets.token_hex(16).encode())
+    except FileExistsError:
+        pass
+    return path.read_bytes()
+
+
+def write_mode_files(agents_dir: Path, instructions: str | None, forbidden: Collection[str] = ()) -> dict[str, str]:
     """Write Bridge's modes; returns the Vibe name of each.
 
-    Vibe's own modes are not used, because a file called ``ask.toml`` in the operator's or a trusted repo's agents folder
-    replaces the one of that name, with whatever it allows. A file is also where Vibe takes the instructions from.
+    A mode file of the same name elsewhere can take a mode's place, with whatever it allows: ``ask.toml`` in the operator's or
+    a trusted repo's agents folder, or any name in a folder their ``agent_paths`` lists. So the names cannot be guessed.
+    A file is also where Vibe takes the instructions from. ``forbidden`` file tools are not lifted by Accept edits.
     """
     agents_dir.mkdir(parents=True, exist_ok=True)
-    tag = f"{hashlib.sha256(instructions.encode('utf-8', 'surrogatepass')).hexdigest()[:16]}-" if instructions else ""
-    names = {mode: f"bridge-{tag}{mode}" for mode in MODES}
-    for mode, name in names.items():
-        _write_file(agents_dir / f"{name}.toml", _mode_file(mode, instructions))
+    key = _name_key(agents_dir.parent / "mode-names.key")
+    names: dict[str, str] = {}
+    for mode in MODES:
+        text = _mode_file(mode, instructions, forbidden)
+        names[mode] = f"bridge-{hashlib.sha256(key + text.encode('utf-8', 'surrogatepass')).hexdigest()[:16]}-{mode}"
+        _write_file(agents_dir / f"{names[mode]}.toml", text)
     return names
 
 

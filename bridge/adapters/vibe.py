@@ -39,6 +39,7 @@ from bridge.adapters.vibe_options import (
     config_servers,
     default_effort,
     find_model,
+    forbidden_file_tools,
     may_trust,
     mcp_conflict,
     model_efforts,
@@ -60,6 +61,7 @@ SETUP_TIMEOUT = 30.0
 SETTINGS_TIMEOUT = 10.0
 SETTLE_TIMEOUT = 10.0
 START_TIMEOUT = 60.0
+DESCRIBE_TIMEOUT = 330.0  # Vibe has another model describe an image before it says that the turn has started
 ANSWER_TIMEOUT = 10.0
 COMPACT_TIMEOUT = 600.0
 FIGURES_TIMEOUT = 5.0
@@ -69,7 +71,7 @@ _CHILD_RETRY = 0.4
 _STRAY_SWEEPS = (0.3, 1.2)
 
 _NOT_FOUND = "not_found"
-_CLOSED = "callback_closed"
+_CLOSED = ("callback_closed", _NOT_FOUND)  # the second when the subagent that asked is gone
 _TITLE_LIMIT = 60
 _OUR_PROVIDER = "mistral"  # the only one the plan pays for
 _NOT_ASKING = "Vibe is no longer asking before it acts, so Bridge stopped it."
@@ -273,6 +275,7 @@ class _Turn:
 class _Figures:
     runtime: dict[str, Any]
     children: dict[str, _Tokens]
+    changes: int  # how many changes had been confirmed when they were asked for
 
 
 class VibeAdapterSession:
@@ -294,6 +297,8 @@ class VibeAdapterSession:
         self._effort: str | None = None
         self._titled = False
         self._change_lock = asyncio.Lock()  # changes take turns, and no turn starts meanwhile
+        self._changing = False
+        self._changes = 0
 
         self._stats: dict[str, Any] = {}  # the latest totals and prices Vibe reported
         self._counted: _Tokens | None = None  # the totals already in a usage event
@@ -308,7 +313,7 @@ class VibeAdapterSession:
         self._requests: dict[str, dict[str, Any]] = {}  # open card -> Vibe's callback
         self._closed_callbacks: set[str] = set()
         self._ready = False
-        self._early = False
+        self.early = False  # it started working before it had been opened
         self._dead = False
         self._closed = False
 
@@ -330,7 +335,7 @@ class VibeAdapterSession:
             for m in (rows if isinstance(rows, list) else [])
             if isinstance(m, dict) and m.get("provider") not in (None, _OUR_PROVIDER)
         }
-        self._mode_names = write_mode_files(agents_dir, options.get("append_system_prompt"))
+        self._mode_names = write_mode_files(agents_dir, options.get("append_system_prompt"), forbidden_file_tools(config, os.environ))
 
         env = session_env(config, os.environ, agents_dir, limits)
         client = VibeClient(argv, self._folder, self._on_notification, self._on_request, self._on_malformed, env=env)
@@ -381,8 +386,7 @@ class VibeAdapterSession:
         self._counted = _totals(self._stats)
         if resumed:
             self._child_counted = await self._read_children()
-        if self._early:
-            self._stop_at_once()
+        if self.early:
             raise AdapterError(_EARLY)
         self._ready = True
 
@@ -550,6 +554,7 @@ class VibeAdapterSession:
                 raise AdapterError(str(exc)) from exc
             if self._turn is not None and model != self._model:
                 self._turn.unpriced = True  # the totals do not say which model used what
+            self._changing = True
             try:
                 if name == "mode":
                     await self._change("session/agent/update", {"agentName": self._mode_names[mode]}, mode, model, effort)
@@ -558,7 +563,10 @@ class VibeAdapterSession:
             except _Unconfirmed as exc:
                 await self._fail(f"{exc} The session was stopped because its mode is unknown.")
                 raise
+            finally:
+                self._changing = False
             self._mode, self._model, self._effort = mode, model, effort
+            self._changes += 1
         await self._emit_options()
 
     async def _follow(self, runtime: dict[str, Any]) -> None:
@@ -568,7 +576,7 @@ class VibeAdapterSession:
         if runtime.get("bypassToolPermissions") is True:
             await self._fail(_NOT_ASKING)
             return
-        if self._change_lock.locked():
+        if self._changing:
             return  # the reply to the change is checked
         mode = _dict(runtime.get("activeAgent")).get("name")
         if mode is not None and mode != self._mode_names[self._mode]:
@@ -626,7 +634,8 @@ class VibeAdapterSession:
                 if any(b.get("type") == "image" for b in blocks) and not self._sees_images():
                     turn.unpriced = True  # another model describes the image, and Vibe does not report that
                 params = {"sessionId": self.harness_session_id, "message": blocks_to_message(blocks)}
-                await self._client.call("turn/start", params, timeout=START_TIMEOUT, on_reply=named)
+                timeout = DESCRIBE_TIMEOUT if turn.unpriced else START_TIMEOUT
+                await self._client.call("turn/start", params, timeout=timeout, on_reply=named)
         except AcpError as exc:
             if self._turn is not turn or self._dead:
                 return
@@ -715,7 +724,8 @@ class VibeAdapterSession:
                 turn.main_done = True
             if self._turn is not None:
                 self._turn.children.add(child)
-            self._began.setdefault(child, _seconds(_dict(params.get("childSession")).get("createdAt")))
+            # Not when it was created: it may have worked in an earlier turn too.
+            self._began.setdefault(child, _seconds(_dict(params.get("childSession")).get("updatedAt")))
             blocked_on = _dict(_dict(params.get("childSession")).get("status")).get("callbackId")
             self._running[child] = str(blocked_on) if blocked_on else None
             if waited_for and not blocked_on:
@@ -752,7 +762,7 @@ class VibeAdapterSession:
         if not turn.main_done or self._running:
             turn.finishing = False  # it went on after all
             return
-        if figures is not None:
+        if figures is not None and figures.changes == self._changes:  # otherwise they are older than the settings in force
             await self._follow(figures.runtime)
             if self._turn is not turn:
                 return
@@ -764,8 +774,9 @@ class VibeAdapterSession:
             await self._read_allowance(self._allowance)
 
     async def _figures(self, turn: _Turn) -> _Figures:
+        changes = self._changes
         runtime = _dict((await self._call("runtime/read", FIGURES_TIMEOUT)).get("runtime"))
-        return _Figures(runtime, await self._read_children() if turn.children else {})
+        return _Figures(runtime, await self._read_children() if turn.children else {}, changes)
 
     async def _read_children(self) -> dict[str, _Tokens]:
         reply = await self._call("session/subagents/read", FIGURES_TIMEOUT)
@@ -804,17 +815,16 @@ class VibeAdapterSession:
         if totals is not None and self._counted is not None and not turn.compacting:
             used = _priced(totals - self._counted, turn.prices)
         self._counted = totals or self._counted
-        guessed, self._missed = self._missed, figures is None and bool(turn.vibe_id)
-        if figures is None:
-            self._children_missed |= turn.children
-        else:
-            for child, now in figures.children.items():
-                more = now - self._child_counted.get(child, _Tokens())
-                self._child_counted[child] = now
-                if child in turn.children:  # another one's figures were missed when its own turn ended
-                    used = used + more if used is not None else None
-                    guessed = guessed or child in self._children_missed
-                self._children_missed.discard(child)
+        guessed, self._missed = self._missed, (figures is None or totals is None) and bool(turn.vibe_id)
+        reported = figures.children if figures is not None else {}
+        for child, now in reported.items():
+            more = now - self._child_counted.get(child, _Tokens())
+            self._child_counted[child] = now
+            if child in self._children_missed:  # part of it belongs to an earlier turn
+                guessed = guessed or child in turn.children
+            elif child in turn.children:
+                used = used + more if used is not None else None
+        self._children_missed = (self._children_missed - reported.keys()) | (turn.children - reported.keys())
         unsure = (
             ended != "normal"
             or guessed
@@ -823,7 +833,7 @@ class VibeAdapterSession:
             or turn.compacting
             or self._state.compacted
             or turn.model in self._elsewhere
-            or not turn.children <= figures.children.keys()
+            or not turn.children <= reported.keys()
         )
         counted = used is not None and (used.prompt or used.output)
         return {
@@ -894,7 +904,9 @@ class VibeAdapterSession:
     async def _on_notification(self, method: str, params: dict[str, Any]) -> None:
         if not self._ready:
             working = method == "session/childSessionUpdated" and child_status(params)[1] in ("running", "blocked")
-            self._early = self._early or working or method == "turn/started"
+            if (working or method == "turn/started") and not self.early:
+                self.early = True  # and open() fails, because the process is gone
+                self._stop_at_once()
             return
         if self._dead:
             return
@@ -990,7 +1002,7 @@ class VibeAdapterSession:
             await self._reply(callback, {"output": callback_output(callback, answer)})
         except AcpError as exc:
             await self._send_events(self._card_closed(request_id, self._turn_id()))
-            if exc.code == _CLOSED:
+            if exc.code in _CLOSED:
                 raise AdapterError("That request is no longer open.") from exc
             # Vibe may still be waiting for it, and there is no card left to answer.
             await self._fail(f"Vibe did not take the answer, so Bridge ended the session: {exc}")
@@ -1088,6 +1100,8 @@ class VibeAdapter:
             await session.open(self._argv, self._data_dir, options, resume_id)
         except Exception as exc:
             await session.close()
+            if session.early:
+                raise AdapterError(_EARLY) from exc
             if isinstance(exc, AdapterError):
                 raise
             raise AdapterError(str(exc)) from exc

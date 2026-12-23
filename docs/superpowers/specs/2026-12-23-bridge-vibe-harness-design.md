@@ -154,7 +154,7 @@ Set for every session, on top of Bridge's own environment:
 | Variable | Value |
 |---|---|
 | `VIBE_ENABLE_AUTO_APPROVE`, `VIBE_BYPASS_TOOL_PERMISSIONS` | `false` |
-| `VIBE_TOOLS` | for each shell tool (`bash`, `git_bash`, `powershell`): permission `ask` and the operator's own allowlist without `ssh`, or else Vibe's default list. For `write_file` and `edit`: permission `ask`, which the Accept edits mode lifts, except for files in a `.vibe` or `.agents` folder, which always ask. A tool the operator set to `never` stays `never`, wherever it was set |
+| `VIBE_TOOLS` | for each shell tool (`bash`, `git_bash`, `powershell`): permission `ask` and the operator's own allowlist without `ssh`, or else Vibe's default list. For `write_file` and `edit`: permission `ask`, which the Accept edits mode lifts, except for files in a `.vibe` or `.agents` folder (also spelled `.vibe.`, which Windows turns into `.vibe`), which always ask. A tool the operator set to `never` stays `never`, wherever it was set |
 | `VIBE_AGENT_PATHS` | Bridge's folder of mode files first, because the first file with a name wins, then the operator's own list, if set |
 | `VIBE_ENABLE_BACKGROUND_PROCESSES` | `false`, always. Interrupt cannot tell a background server's processes from the interrupted command's in every case, so the operator decides whether to have them (round table O7) |
 | `VIBE_ENABLE_SUBAGENTS`, `..._CONNECTORS`, `..._MCP` | `false` where a blueprint's tool list requires it |
@@ -173,12 +173,14 @@ the open is refused, or the session ends with a card.
 | `ask` | Ask first | like Vibe's own `ask` |
 | `read-only` | Read-only | `ask` with `write_file` and `edit` switched off |
 
-All three are mode files of Bridge's own, named `bridge-<mode>`, so that no `ask.toml` elsewhere can take their place.
+All three are mode files of Bridge's own, named `bridge-<hash>-<mode>`. A mode file outranks every other setting, and one of the same name in a folder that comes earlier, such as an
+`agent_paths` of a trusted repo, would take its place. So the hash covers a random value made once per installation, and nobody can guess the name. Outside Bridge, where these modes do not
+exist, Vibe opens such a chat in its own default mode. Accept edits does not lift a file tool the operator set to `never`.
 
 - A new session starts in `accept-edits`, Vibe's own default, whatever the last session used.
 - Other names: `acceptEdits`, `default` and `auto` become `accept-edits`; `plan` becomes `read-only`, so a read-only
   blueprint can move over. Anything else refuses the open. `auto-approve` and `smart-approve` are always refused.
-- With blueprint instructions the files carry them too and are named `bridge-<hash>-<mode>`. All are written to `<Bridge data>/vibe/agents/`, never to `~/.vibe` or the session folder.
+- With blueprint instructions the files carry them too. All are written to `<Bridge data>/vibe/agents/`, never to `~/.vibe` or the session folder.
 - A change must come back with exactly the mode, model and effort asked for. A refusal keeps the old ones. No answer within
   10 s, or a different answer, ends the session with a card, because the mode in force is then unknown.
 - Vibe can take back a model it had only promised during a turn, when the conversation does not fit it. Bridge follows that. If Vibe changes the
@@ -205,7 +207,7 @@ At open Bridge asks `workspace/trust/status`:
    1. `session/read` of the saved session. If its last turn did not complete, or Bridge's own note says work was under way, Vibe may go on with it, so **settle it first**, in a
       process of its own with background processes, connectors and MCP all switched off: `session/resume` with a tool list that allows nothing (it binds subagents too), interrupt the turn and the
       subagents at once, wait up to 10 s for their end, then close that process. The note is an empty file, `<Bridge data>/vibe/unfinished/<session id>`, there from the start of a turn until it and its subagents have ended. A notice says the unfinished turn was not continued. Vibe may make a model call before the interrupt reaches it, so a little of the allowance can go.
-   2. `session/resume` with the real tool limits. If it, or a subagent, is not idle, the process is ended at once, the open is refused, and the next one settles the session.
+   2. `session/resume` with the real tool limits. If it, or a subagent, is not idle, or starts working before the last step below, the process is ended at once, the open is refused, and the next one settles the session.
    3. `session/agent/update` to the wanted mode, then `config/model/write` for the model and effort. Until then the saved mode is in force, but an idle
       session does nothing.
 5. `runtime/read`, and check mode, model, effort and bypass.
@@ -263,7 +265,7 @@ method per session. `turn/retrying` is not shown.
   The closing can be handled before the request, so closed ids are remembered and such a card is never shown. Neither is one from a child that is no longer running.
 - Every card still open is closed before a turn's normal end is reported.
 - A child's request is answered with the child's session id.
-- If Vibe refuses an answer for any reason but that the request is closed, or does not reply, the session ends with a card: Vibe may still be waiting, and there is no card left to answer.
+- If Vibe refuses an answer for any reason but that the request is closed or gone, or does not reply, the session ends with a card: Vibe may still be waiting, and there is no card left to answer.
 - A card for an edit that replaces every match says so.
 - Any other request from Vibe is refused, and an error card says what it was.
 
@@ -295,7 +297,7 @@ method per session. `turn/retrying` is not shown.
 - Tokens and cost are the difference of the running totals between the start and end of the turn, times the prices at its start, plus the
   same difference for each subagent. The totals at the end come from `runtime/read`.
 - The cost is unknown, and the tokens that were counted are kept, when: the turn or a subagent was interrupted or failed; a kind of token that was used has no price; the model was changed during the
-  turn; a subagent's cost cannot be read, or is reported as 0 although it used tokens; the figures of the turn before did not come; the turn compacted; or an image went to a model that cannot see. Without any counted tokens, those are unknown too. So it is for `/compact`, and
+  turn; a subagent's cost cannot be read, or is reported as 0 although it used tokens; the figures of the turn before, or of an earlier turn of the same subagent, did not come; the turn compacted; or an image went to a model that cannot see. Without any counted tokens, those are unknown too. So it is for `/compact`, and
   when the process died or the totals at the start are missing.
 - On resume the totals start from what Vibe reports, so earlier use is never counted again.
 - Statusline: `vibe: month 5% used · ~$0.15`. The percentage covers all Vibe use on the account, inside Bridge or not; the dollars are Bridge's own turns. A pane reads `session: ~$0.04 plan`.
@@ -328,6 +330,7 @@ Real Vibe in scratch git repos, `glm-5-3` at `low` unless said otherwise. "Windo
 | Model changed between turns, and during one (cost unknown); image; typed skill; `/compact` | pass, the first in the window |
 | Blueprint instructions kept on resume. Code Reviewer: Read-only, found the planted bug, changed nothing | pass, window |
 | Tool-limited session: an edit is refused without a card | pass |
+| A file tool set to `never` stays off in Accept edits. Writing to `.vibe/`, `.vibe./` and `.agents/` asks there. A repo with `AGENTS.md` and only `.vibe/hooks.toml` is not trusted | pass |
 | Usage: one row per turn, an interrupted or stopped one with an unknown cost | pass, window |
 | `config.toml` and `trusted_folders.toml` unchanged by every run; no Vibe or command process left after closing | pass |
 | `vibe-app-server` off PATH: no "vibe" in the window, the harness list, the figures or the log | pass, window |

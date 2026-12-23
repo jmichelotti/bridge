@@ -98,7 +98,8 @@ def done(status="completed", tid=None, err=None, stop=None):
     note("turn/completed", turn={"id": tid, "sessionId": SID, "status": status, "error": err, "stopReason": stop})
 def child(cid, status, name="worker", **extra):
     children[cid] = status; store(kids=[c for c, s in children.items() if s in ("running", "blocked")])
-    note("session/childSessionUpdated", childSession={"id": cid, "name": name, "status": {"type": status, **extra}, "tokenUsage": {}, "createdAt": int(time.time() * 1000)})
+    note("session/childSessionUpdated", childSession={"id": cid, "name": name, "status": {"type": status, **extra}, "tokenUsage": {}, "createdAt": born.setdefault(cid, int(time.time() * 1000)), "updatedAt": int(time.time() * 1000)})
+born = {}
 def kids(): return [{"id": c, "status": {"type": s}} for c, s in children.items()]
 def spawn(cid="kid", eid="sp"):
     entry(eid, "effect", state={"status": "running", "outputText": ""}, detail={"toolName": "agents.spawn", "kind": "subagent", "agentName": "worker", "childSessionId": None, "input": {"task": "t", "agent": "generic"}})
@@ -312,6 +313,10 @@ def run(tmp_path: Path, body: Callable[[Harness], Awaitable[None]], script: str 
 # ---- opening ----
 
 
+def mode_name(h: Harness, mode: str) -> str:
+    return next(p.stem for p in (h.data / "vibe" / "agents").glob(f"*-{mode}.toml"))
+
+
 def test_open_new(tmp_path: Path) -> None:
     async def body(h: Harness) -> None:
         s = await h.open()
@@ -323,7 +328,7 @@ def test_open_new(tmp_path: Path) -> None:
     h = run(tmp_path, body)
     assert [m.get("method") for m in h.sent()][:2] == ["initialize", "initialized"]
     assert h.sent("session/start")[0]["params"] == {
-        "agentConfig": {"cwd": str(h.folder), "agent": "bridge-ask", "disabledTools": ["cron"]}, "model": "glm", "reasoningEffort": "low", "sessionOnly": True,
+        "agentConfig": {"cwd": str(h.folder), "agent": mode_name(h, "ask"), "disabledTools": ["cron"]}, "model": "glm", "reasoningEffort": "low", "sessionOnly": True,
     }
     start = h.logged()[0]
     assert os.path.normcase(start["cwd"]) == os.path.normcase(str(h.folder))
@@ -503,7 +508,7 @@ def test_a_subagent_nobody_knew_of_stops_the_open_at_once_and_the_next_one_settl
             await h.open(SID)
             assert (await h.turn("go on")).data["ended"] == "normal"
 
-    script = "" if tells else "TELLS = False\ndef EXTRA(msg):\n    if msg.get('method') == 'session/resume': threading.Timer(0.05, lambda: child('kid', 'running')).start()\n    if msg.get('method') == 'session/agent/update': time.sleep(0.15)\n    return False"
+    script = "" if tells else "TELLS = False\ndef EXTRA(msg):\n    if msg.get('method') == 'session/resume': threading.Timer(0.05, lambda: child('kid', 'running')).start()\n    if msg.get('method') == 'session/agent/update': time.sleep(0.6)\n    return False"
     h = run(tmp_path, body, script, saved={**STALE, "last": "completed", "stale": None, "kids": ["kid"]})
     assert not [m for m in h.logged() if "acted" in m]
 
@@ -711,6 +716,20 @@ def test_a_turn_vibe_starts_by_itself(tmp_path: Path) -> None:
     run(tmp_path, body, "def PLAY(text, tid):\n    done(); time.sleep(0.3); t = begin(); started(t); say('by myself', 'm2'); spend(10, 0, 1); done()")
 
 
+def test_describing_an_image_may_take_longer_than_starting_a_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(vibe_mod, "START_TIMEOUT", 0.3)
+    script = "def EXTRA(msg):\n    if msg.get('method') == 'turn/start': time.sleep(0.8)\n    return False"
+    image = {"type": "image", "media_type": "image/png", "data": "QUJD"}
+
+    async def body(h: Harness) -> None:
+        await h.open()
+        await h.session.send([{"type": "text", "text": "look"}, image], "t1")
+        assert (await h.event("turn_done")).data["ended"] == "normal"
+        assert (await h.turn("no image", "t2")).data["ended"] == "failed"
+
+    run(tmp_path, body, script)
+
+
 def test_send_while_working_is_refused(tmp_path: Path) -> None:
     async def body(h: Harness) -> None:
         await h.open()
@@ -804,8 +823,9 @@ def test_an_answer_vibe_does_not_take_ends_the_session(tmp_path: Path) -> None:
     run(tmp_path, body, script)
 
 
-def test_an_answer_that_comes_too_late_closes_the_card(tmp_path: Path) -> None:
-    script = "def PLAY(text, tid): c = ask(); closed_cards.add(c); time.sleep(0.6); done()"
+@pytest.mark.parametrize("code", ["callback_closed", "not_found"])
+def test_an_answer_that_comes_too_late_closes_the_card(tmp_path: Path, code: str) -> None:
+    script = f"def PLAY(text, tid): ask(); time.sleep(0.6); done()\ndef EXTRA(msg):\n    if msg.get('method') == 'callback/result': return error(msg, {code!r}, 'gone') or True\n    return False"
 
     async def body(h: Harness) -> None:
         await h.open()
@@ -869,7 +889,7 @@ def test_every_option_changes_mid_session(tmp_path: Path) -> None:
         assert [h.option(n)["value"] for n in ("model", "effort", "mode")] == ["medium", "high", "accept-edits"]
 
     h = run(tmp_path, body)
-    assert [m["params"]["agentName"] for m in h.sent("session/agent/update")] == ["bridge-accept-edits"]
+    assert [m["params"]["agentName"] for m in h.sent("session/agent/update")] == [mode_name(h, "accept-edits")]
 
 
 def test_a_refused_change_keeps_the_old_mode(tmp_path: Path) -> None:
@@ -956,7 +976,47 @@ def test_a_mode_vibe_changes_by_itself_ends_the_session(tmp_path: Path) -> None:
         assert (await h.turn("x")).data["ended"] == "failed"
         assert "mode" in h.of("error")[0].data["message"]
 
-    run(tmp_path, body, "def PLAY(text, tid): now['agent'] = 'bridge-accept-edits'; note('runtime/updated', runtime=runtime()); time.sleep(0.5); done()")
+    run(tmp_path, body, "def PLAY(text, tid): now['agent'] = 'other'; note('runtime/updated', runtime=runtime()); time.sleep(0.5); done()")
+
+
+@pytest.mark.parametrize(("name", "value"), [("mode", "read-only"), ("model", "medium")])
+def test_a_change_made_while_the_last_figures_are_read(tmp_path: Path, name: str, value: str) -> None:
+    """Those figures are older than the change, so they must not undo it, or look like Vibe's own doing."""
+    script = """
+def EXTRA(msg):
+    if msg.get("method") == "session/subagents/read" and "held" not in msg:
+        msg["held"] = True
+        threading.Thread(target=lambda: (time.sleep(0.4), handle(msg)), daemon=True).start(); return True
+    return False
+def PLAY(text, tid): spawn(); child("kid", "idle"); done()
+"""
+
+    async def body(h: Harness) -> None:
+        await h.open()
+        await h.session.send([{"type": "text", "text": "x"}], "t1")
+        await h.until(lambda: h.sent("session/subagents/read"))
+        await h.session.set_option(name, value)
+        assert (await h.event("turn_done")).data["ended"] == "normal"
+        assert h.option(name)["value"] == value and not h.of("error")
+
+    run(tmp_path, body, script)
+
+
+def test_a_mode_vibe_changes_while_a_turn_is_starting(tmp_path: Path) -> None:
+    script = """
+def EXTRA(msg):
+    if msg.get("method") == "turn/start" and "held" not in msg:
+        msg["held"] = True; now["agent"] = "other"; note("runtime/updated", runtime=runtime())
+        threading.Thread(target=lambda: (time.sleep(0.5), handle(msg)), daemon=True).start(); return True
+    return False
+"""
+
+    async def body(h: Harness) -> None:
+        await h.open()
+        assert (await h.turn("x")).data["ended"] == "failed"
+        assert "mode" in h.of("error")[0].data["message"] and not h.of("text")
+
+    run(tmp_path, body, script)
 
 
 def test_vibe_no_longer_asking_ends_the_session(tmp_path: Path) -> None:
@@ -1055,6 +1115,21 @@ def PLAY(text, tid):
         await h.until(lambda: not alive(first) and not alive(server))
 
     run(tmp_path, body, script)
+
+
+def test_a_subagent_used_again_does_not_reach_back_to_its_first_turn(tmp_path: Path) -> None:
+    async def body(h: Harness) -> None:
+        await h.open()
+        await h.turn("one")
+        between = time.time()
+        await asyncio.sleep(0.05)
+        await h.session.send([{"type": "text", "text": "two"}], "t2")
+        await h.until(lambda: h.session._running)
+        assert h.session._began["kid"] > between
+        await h.session.interrupt()
+        await h.event("turn_done", 2)
+
+    run(tmp_path, body, "def PLAY(text, tid):\n    if text == 'one': spawn(); child('kid', 'idle'); done()\n    else: child('kid', 'running')")
 
 
 # ---- subagents ----
@@ -1182,6 +1257,22 @@ def PLAY(text, tid):
             await h.turn(text, f"t{n}")
         assert [u.data["dollars"] for u in h.of("usage")] == [None, None, pytest.approx(0.5 + 100e-6)]
         assert h.usage()["output"] == 11  # kid2's and its parent's, not kid1's as well
+
+    run(tmp_path, body, script)
+
+
+def test_a_subagent_missing_from_a_reply_is_not_charged_later(tmp_path: Path) -> None:
+    script = """
+def SUBAGENTS(): return [] if turn_no == 1 else [{"sessionId": "kid", "status": "idle", "usage": {"inputTokens": 10, "outputTokens": 7}, "costUsd": 0.7, "pricingFallback": False}]
+def PLAY(text, tid): child("kid", "running"); child("kid", "idle"); spend(100, 40, 10); done()
+"""
+
+    async def body(h: Harness) -> None:
+        await h.open()
+        for n in (1, 2, 3):
+            await h.turn("x", f"t{n}")
+        assert [u.data["dollars"] for u in h.of("usage")] == [None, None, pytest.approx(100e-6)]
+        assert [u.data["output"] for u in h.of("usage")] == [10, 10, 10]  # what kid used before cannot be told apart
 
     run(tmp_path, body, script)
 

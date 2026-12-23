@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -77,6 +78,15 @@ def test_a_never_set_through_the_environment_stays() -> None:
     assert [tools[n]["permission"] for n in ("bash", "web_fetch", "edit", "git_bash")] == ["never", "never", "never", "ask"]
 
 
+@pytest.mark.parametrize("backwards", [False, True])
+@pytest.mark.parametrize("other", [("VIBE_TOOLS__BASH", '{"permission": "always"}'), ("VIBE_TOOLS", '{"bash": {"permission": "always"}}')])
+def test_a_never_wins_over_any_other_setting_of_the_same_tool(other: tuple[str, str], backwards: bool) -> None:
+    pairs = [("VIBE_TOOLS__BASH__PERMISSION", "never"), other]
+    assert env_tools({}, dict(pairs[::-1] if backwards else pairs))["bash"]["permission"] == "never"
+    root = {"VIBE_TOOLS": '{"bash": {"permission": "never"}}', "VIBE_TOOLS__BASH__PERMISSION": "always"}
+    assert env_tools({}, root)["bash"]["permission"] == "never"
+
+
 def test_vibes_own_settings_folders_always_ask() -> None:
     """Accept edits must not let the model write a hook that runs at the next start."""
     from pathlib import PureWindowsPath
@@ -84,7 +94,7 @@ def test_vibes_own_settings_folders_always_ask() -> None:
     tools = env_tools({"tools": {"edit": {"sensitive_patterns": ["**/secret"]}}})
     for name, theirs in (("write_file", "c:/r/.env"), ("edit", "c:/r/secret")):
         patterns = tools[name]["sensitive_patterns"]
-        for path in (theirs, "c:/r/.vibe/hooks.toml", "c:/r/.vibe/agents/ask.toml", "c:/r/.agents/skills/a/b/skill.md"):
+        for path in (theirs, "c:/r/.vibe/hooks.toml", "c:/r/.vibe/agents/ask.toml", "c:/r/.agents/skills/a/b/skill.md", "c:/r/.vibe./hooks.toml", "c:/r/.vibe /hooks.toml", "c:/r/.agents::$index_allocation/a"):
             assert any(PureWindowsPath(path).match(p) for p in patterns), (name, path)  # as Vibe matches them
         assert not any(PureWindowsPath("c:/r/src/vibe/a.py").match(p) for p in patterns)
 
@@ -147,10 +157,14 @@ def test_odd_tool_settings_do_not_break_the_launch(tools: Any) -> None:
 
 def test_every_mode_is_bridges_own_file(tmp_path: Path) -> None:
     """A file called ask.toml in Vibe's or a trusted repo's agents folder replaces Vibe's own mode of that name."""
-    names = vo.write_mode_files(tmp_path, None)
-    assert names == {"accept-edits": "bridge-accept-edits", "ask": "bridge-ask", "read-only": "bridge-read-only"}
-    assert sorted(p.stem for p in tmp_path.iterdir()) == sorted(names.values())
-    data = tomllib.loads((tmp_path / "bridge-read-only.toml").read_text(encoding="utf-8"))
+    names = vo.write_mode_files(tmp_path / "agents", None)
+    assert sorted(p.stem for p in (tmp_path / "agents").iterdir()) == sorted(names.values())
+    # The names cannot be guessed: an agent_paths in a trusted repo's config.toml comes before Bridge's folder.
+    assert all(re.fullmatch(rf"bridge-[0-9a-f]{{16}}-{mode}", name) for mode, name in names.items())
+    assert vo.write_mode_files(tmp_path / "agents", None) == names
+    elsewhere = vo.write_mode_files(tmp_path / "other" / "agents", None)
+    assert not set(elsewhere.values()) & set(names.values())
+    data = tomllib.loads((tmp_path / "agents" / f"{names['read-only']}.toml").read_text(encoding="utf-8"))
     assert data["disabled_tools"] == ["write_file", "edit"] and "instructions" not in data
 
 
@@ -164,6 +178,19 @@ def test_instructions_survive_the_file_exactly(tmp_path: Path, text: str) -> Non
     assert files["accept-edits"]["tools"] == {"write_file": {"permission": "always"}, "edit": {"permission": "always"}}
     assert "tools" not in files["ask"] and files["read-only"]["disabled_tools"] == ["write_file", "edit"]
     assert not any("safety" in f and f["safety"] == "yolo" for f in files.values())
+
+
+def test_a_file_tool_set_to_never_is_not_lifted_by_accept_edits(tmp_path: Path) -> None:
+    """To Vibe a mode file outranks every other setting."""
+    config = {"tools": {"write_file": {"permission": "never"}}}
+    assert vo.forbidden_file_tools(config, {}) == {"write_file"}
+    assert vo.forbidden_file_tools({}, {"VIBE_TOOLS__EDIT__PERMISSION": "never"}) == {"edit"}
+    assert vo.forbidden_file_tools({"tools": {"bash": {"permission": "never"}}}, {}) == set()
+    usual = vo.write_mode_files(tmp_path, None)
+    names = vo.write_mode_files(tmp_path, None, {"write_file"})
+    data = tomllib.loads((tmp_path / f"{names['accept-edits']}.toml").read_text(encoding="utf-8"))
+    assert data["tools"] == {"edit": {"permission": "always"}}
+    assert names["accept-edits"] != usual["accept-edits"]  # sessions share these files
 
 
 def test_same_instructions_same_files_other_instructions_other_files(tmp_path: Path) -> None:
