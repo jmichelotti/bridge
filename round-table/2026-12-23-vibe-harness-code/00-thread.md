@@ -53,10 +53,50 @@ stages:
     deadline: 2026-12-24T06:00:00-08:00
     dispatches:
       - {participant: codex-a, at: "2026-12-23T07:23:10-08:00", kind: initial}
-    released: []
+    released: [02-review-codex-a.md]
     independence: sequential
 
-objections: []
+objections:
+  - id: codex-a/O1
+    class: safety
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O2
+    class: safety
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O3
+    class: safety
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O4
+    class: safety
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O5
+    class: factual
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O6
+    class: safety
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O7
+    class: factual
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O8
+    class: factual
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: open
 round_extensions: []
 escalations: []
 rulings: []
