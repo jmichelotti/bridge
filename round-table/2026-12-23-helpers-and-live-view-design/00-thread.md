@@ -1,0 +1,101 @@
+```yaml
+schema: rt/1
+thread: 2026-12-23-helpers-and-live-view-design
+topic: Pressure-test the design for models calling each other as helpers in Bridge and for the live view of it, 2D and 3D (ON-039), before anything is built
+opened: 2026-12-23
+state: collecting
+resolution: pending
+coordinator: claude-coordinator
+coordinator_backup: null
+lease_acquired: 2026-12-23T12:19:18-08:00
+lease_expires: 2026-12-24T12:19:18-08:00
+integration_owner: claude-coordinator
+round_cap: 6
+current_stage: "02"
+retrofitted: false
+dispatch: driven
+commit_note: the operator told this session to commit only its own files and not to switch branches (ON-039, 2026-12-23); nothing is pushed
+review_limit: at most three review rounds (stages 02, 04 and 06), then the open points go to the operator, who makes the final decisions (ON-039)
+
+participants:
+  - id: claude-coordinator
+    tool: Claude Code (Claude Opus 5.6), the operator's design session
+    state: active
+    capabilities: files, shell, git (local commits only, per AGENTS.md), network
+    envelope:
+      reads: [whole repository]
+      write: 00-thread.md, 01-proposal-claude-coordinator.md, 03-synthesis-claude-coordinator.md, 05-synthesis-claude-coordinator.md, moves out of pending/
+      probes: none in this thread
+      prohibitions: push, UCP, credentials, other repositories
+      granted: 2026-12-23
+  - id: codex-a
+    tool: codex-cli, gpt-6.3-astra, effort high (operator choice, passed on every round)
+    state: no-file-access
+    capabilities: none declared; driven, codex exec --sandbox read-only (no-file-access, no network)
+    envelope:
+      reads: [round-table/2026-12-23-helpers-and-live-view-design/00-thread.md, released turns, AGENTS.md, docs/notes/operator-notes.md, docs/superpowers/specs/, bridge/ source, tests/]
+      write: none directly; the driver saves pending/codex-a/<NN>-<role>-codex-a.md, at most one file per stage
+      probes: none
+      prohibitions: git-write, UCP, credentials, network, writing any file, peers' pending/
+      granted: 2026-12-23
+
+stages:
+  - stage: "01"
+    role: proposal
+    label: codex-a proposes the visual parts B and C on its own; claude-coordinator proposes the full design
+    expected: [codex-a, claude-coordinator]
+    deadline: 2026-12-24T12:19:18-08:00
+    dispatches:
+      - {participant: codex-a, at: "2026-12-23T12:19:18-08:00", kind: initial}
+    released: [01-proposal-codex-a.md, 01-proposal-claude-coordinator.md]
+    independence: procedurally-independent
+  - stage: "02"
+    role: review
+    label: review round 1, the full design
+    expected: [codex-a]
+    deadline: null
+    dispatches:
+      - {participant: codex-a, at: "2026-12-23T12:42:08-08:00", kind: initial}
+    released: []
+    independence: sequential
+  - stage: "03"
+    role: synthesis
+    expected: [claude-coordinator]
+    deadline: null
+    dispatches: []
+    released: []
+    independence: null
+  - stage: "04"
+    role: review
+    label: review round 2, challenge
+    expected: [codex-a]
+    deadline: null
+    dispatches: []
+    released: []
+    independence: sequential
+
+objections:
+  - id: codex-a/O1
+    class: preference
+    raised_in: 01-proposal-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O2
+    class: factual
+    raised_in: 01-proposal-codex-a.md
+    risk_residual: false
+    disposition: open
+round_extensions: []
+escalations: []
+rulings: []
+deferred: []
+distilled_to: []
+```
+
+## Notes
+
+- Stage 01 follows the operator's instruction. codex-a gets their brain dump, their answer about the display, checked facts about Bridge and a
+  shared sample scene, and not the coordinator's visual ideas. The coordinator keeps its own proposal outside this repository until codex-a's
+  turn is staged, and finishes it before reading that turn.
+- Before the first turn the coordinator checked Codex's sandbox directly, without a model turn, in this session (started from Bridge over Remote
+  Desktop, not over SSH). A sandboxed command read this repository, was refused a file write, and had no network.
