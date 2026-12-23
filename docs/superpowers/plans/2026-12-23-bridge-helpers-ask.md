@@ -129,7 +129,7 @@ class ToolServer:
 **Interfaces, produced:** `HARNESS_WORDS: dict[str, tuple[str, ...]] = {"vibe": ("vibe", "mistral"), "opencode": ("opencode", "open code"), "codex": ("codex",), "claude": ("claude",), "agy": ("agy", "antigravity")}`;
 `Wanted(harness_names, model_label, web=False, others=())`, where `others` are the labels of all other models Bridge knows; `asked_for(newest_first: Iterable[str], wanted: Wanted) -> tuple[bool | None, str]`: `True` asked, `False` refused or "ask me first", `None` nothing said; and the sentence.
 
-- [ ] **Step 1: Failing tests.** One parametrised test over this list, `G` = GLM 5.3 on Vibe, `Go` = the same on opencode, `V` = Devstral 3 on Vibe, `D` = DeepSeek V4.1 Flash on opencode, `C` = GPT-6.3 Astra on Codex, `+w` = `web=True`; `others` are these
+- [x] **Step 1: Failing tests.** One parametrised test over this list, `G` = GLM 5.3 on Vibe, `Go` = the same on opencode, `V` = Devstral 3 on Vibe, `D` = DeepSeek V4.1 Flash on opencode, `C` = GPT-6.3 Astra on Codex, `+w` = `web=True`; `others` are these
   labels, "Mistral Medium 3.5", "Kimi K3", "Qwen3.7 Max" and "Big Pickle", without the wanted one:
 
 ```python
@@ -157,7 +157,7 @@ def test_newest_wins():
     assert asked_for(["Stop asking GLM.", "Ask GLM 5.3 about it."], G) == (False, "Stop asking GLM.")
 ```
 
-- [ ] **Step 2:** they fail. **Step 3: Implement this rule.** It was tried on these sentences and on the operator's own 450 in `docs/notes/`: two said yes, and both were real requests.
+- [x] **Step 2:** they fail. **Step 3: Implement this rule.** It was tried on these sentences and on the operator's own 450 in `docs/notes/`: two said yes, and both were real requests.
 
 ```python
 NEAR = 6  # words allowed between the asking word and the name
@@ -230,7 +230,7 @@ def judge(sentence, wanted):
 ```
 
   `asked_for` goes through the messages newest first and through each message's sentences last first, and returns the first verdict that is not `None`.
-- [ ] **Step 4:** `uv run pytest -q tests/test_helper_words.py` passes. **Step 5:** commit "Recognise the operator's own request for a helper (ON-039)".
+- [x] **Step 4:** `uv run pytest -q tests/test_helper_words.py` passes. **Step 5:** commit "Recognise the operator's own request for a helper (ON-039)".
 
 ### Task 4: Two closed lists on opencode and Vibe
 
