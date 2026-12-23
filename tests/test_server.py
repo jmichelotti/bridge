@@ -7,6 +7,7 @@ import pytest
 from aiohttp import test_utils
 
 from bridge.adapters.fake import FakeAdapter
+from bridge.events import Event
 from bridge.ledger import Ledger
 from bridge.server import Hooks, build_app, make_manager, serve
 from bridge.session import Refused
@@ -1874,6 +1875,66 @@ def test_the_window_says_what_a_chat_is_to_its_parent(tmp_path):
                     reply, _ = await _ws_call(ws, "create", f"c{given}", folder=str(repo), harness="fake", options={}, parent_session_id="p1", **extra)
                     made[given] = manager.get(reply["result"]["session_id"]).relation
                 assert made == {"handoff": "handoff", "blueprint": "blueprint", "helper": None, None: None}  # only Bridge makes helpers
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+# ---- the deck (ON-039) ----
+
+
+def test_deck_frames(tmp_path, monkeypatch):
+    """Only a window that shows the deck gets its changes, numbered on from the list it got first."""
+    monkeypatch.setattr("bridge.server.DECK_SECONDS", 0.02)
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        app, manager, _ledger, _hooks, _data = _setup(tmp_path)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as shows, client.ws_connect("/ws?token=secret-token") as other:
+                session = await manager.create(repo, "fake", {})
+                first, _ = await _ws_call(shows, "deck_open", "1")
+                deck = first["result"]
+                assert deck["full"] is True and [a["state"] for a in deck["agents"]] == ["new"]
+
+                await session.send(session.incarnation, [{"type": "text", "text": "hello"}])
+                got = await _recv_until(shows, lambda fs: any(a["state"] == "done" for m in fs if m.get("type") == "deck" for a in m["agents"]))
+                frames = [m for m in got if m.get("type") == "deck"]
+                assert [m["seq"] for m in frames] == list(range(deck["seq"] + 1, deck["seq"] + 1 + len(frames)))
+                assert all(m["full"] is False for m in frames)
+
+                again, _ = await _ws_call(shows, "deck_open", "2")  # as after a gap
+                assert again["result"]["seq"] == frames[-1]["seq"] and again["result"]["agents"][0]["state"] == "done"
+
+                await _ws_call(shows, "deck_close", "3")
+                await session.send(session.incarnation, [{"type": "text", "text": "hello"}])
+                await _wait_for(lambda: session.state == "idle")
+                await asyncio.sleep(0.1)
+                _, seen = await _ws_call(shows, "list", "4")
+                _, others = await _ws_call(other, "list", "5")
+                assert not [m for m in seen + others if m.get("type") == "deck"]
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_who_leaves_the_deck_by_themselves(tmp_path, monkeypatch):
+    monkeypatch.setattr("bridge.server.DECK_SECONDS", 0.02)
+    monkeypatch.setattr("bridge.deck.STAYS_AFTER_RESULT", 0.3)
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        app, manager, _ledger, _hooks, _data = _setup(tmp_path)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                session = await manager.create(repo, "fake", {})
+                await _ws_call(ws, "deck_open", "1")
+                session._append(Event("tool_started", {"tool_id": "t1", "name": "Agent", "title": "Agent", "shape": "other", "input": {"description": "Look"}}))
+                session._append(Event("tool_updated", {"tool_id": "t1", "status": "done", "output": "ok"}))
+                await _recv_until(ws, lambda fs: any(a["id"].endswith(":t1") for m in fs if m.get("type") == "deck" for a in m["agents"]))
+                await _recv_until(ws, lambda fs: any(g.endswith(":t1") for m in fs if m.get("type") == "deck" for g in m["gone"]))
         await manager.stop_all()
 
     asyncio.run(run())

@@ -33,6 +33,11 @@ def one_line(text: Any, limit: int) -> str:
     return said if len(said) <= limit else f"{said[: limit - 1].rstrip()}…"
 
 
+def short_label(label: str) -> str:
+    """A model's name for a small plate: "OpenCode Go/GLM-5.3", "GLM-5.3 (Mistral Hosted)" -> "GLM-5.3"."""
+    return re.sub(r"(?<=\S)\s*\([^)]*\)\s*$", "", label.rsplit("/", 1)[-1])
+
+
 def _file(given: dict[str, Any]) -> str:
     path = str(given.get("file_path") or given.get("notebook_path") or given.get("path") or given.get("filePath") or "")
     return PurePath(path.replace("\\", "/")).name
@@ -305,7 +310,7 @@ class DeckFeed:
                 name = self._label(chat.session.harness, chat.session.options.get("model")) if chat.session.helper else chat.session.title
                 return one_line(name, 80), chat.session.harness
             if helper is not None:
-                return one_line(helper.get("name") or "Helper", 80), str(helper.get("harness") or "")
+                return one_line(short_label(str(helper.get("name") or "")) or "Helper", 80), str(helper.get("harness") or "")
             step = chat.steps.get(agent.rsplit(":", 1)[-1])
             if step is None:
                 return "Subagent", chat.session.harness
@@ -334,7 +339,7 @@ class DeckFeed:
     # ---- the list ----
 
     def _label(self, harness: str, model: Any) -> str:
-        return one_line(self._model_label(harness, str(model)), 80) if model else ""
+        return one_line(short_label(self._model_label(harness, str(model))), 80) if model else ""
 
     def _state(self, chat: _Chat, helpers: list[str]) -> tuple[str, str]:
         session = chat.session
@@ -377,7 +382,7 @@ class DeckFeed:
         open_helpers: dict[str, list[str]] = {}
         for s in sessions:
             if s.helper and s.helper.get("open") and s.state not in ("stopped", "failed"):
-                open_helpers.setdefault(str(s.helper.get("lead")), []).append(str(s.helper.get("label") or "its helper"))
+                open_helpers.setdefault(str(s.helper.get("lead")), []).append(short_label(str(s.helper.get("label") or "")) or "its helper")
 
         agents: dict[str, dict[str, Any]] = {}
         for session in sorted(sessions, key=lambda s: (s.created_at or 0.0, s.session_id)):
@@ -390,7 +395,7 @@ class DeckFeed:
                 continue
             state, doing = self._state(chat, open_helpers.get(session.session_id, []))
             helper = session.helper
-            model = (helper or {}).get("label") or self._label(session.harness, session.options.get("model"))
+            model = short_label((helper or {}).get("label") or "") or self._label(session.harness, session.options.get("model"))
             agents[f"s:{session.session_id}"] = {
                 "id": f"s:{session.session_id}",
                 "kind": "chat" if helper is None else "helper",

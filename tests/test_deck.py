@@ -409,3 +409,11 @@ def test_a_helper_whose_chat_was_opened_again_is_shown_like_any(w):
     h.done()
     w.now += deck.STAYS_AFTER_REPORT + 5
     assert w.one("s:h")[0] == "done"  # it runs, so it is there
+
+
+@pytest.mark.parametrize(
+    ("label", "short"),
+    [("OpenCode Go/DeepSeek V4.1 Flash 1214", "DeepSeek V4.1 Flash 1214"), ("GLM-5.3 (Mistral Hosted)", "GLM-5.3"), ("Default (recommended)", "Default"), ("Opus 5.6", "Opus 5.6"), ("(x)", "(x)"), ("", "")],
+)
+def test_short_label(label, short):
+    assert deck.short_label(label) == short

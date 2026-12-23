@@ -28,6 +28,7 @@ from bridge.blueprints import (
 from bridge.claude_spend import ClaudeSpendCache, claude_config_dir
 from bridge.claude_limits import ClaudeLimitsTracker
 from bridge.codex_tracker import CodexTracker
+from bridge.deck import DeckFeed
 from bridge.eventlog import GapError
 from bridge.helpers import HelperDesk
 from bridge.ledger import Ledger
@@ -41,6 +42,8 @@ from bridge.vibe_limits import VibeLimits
 logger = logging.getLogger(__name__)
 
 DESK: web.AppKey[HelperDesk] = web.AppKey("desk", HelperDesk)
+
+DECK_SECONDS = 0.15  # changes on the deck are collected for this long
 
 # How often to look for a replaced harness CLI (a file stat, not a CLI call).
 OPTIONS_CHECK_SECONDS = 60.0
@@ -63,6 +66,66 @@ class Hooks:
         self._locks: dict[web.WebSocketResponse, asyncio.Lock] = {}
         self._push_scheduled: bool = False
         self.codex_turn_done = asyncio.Event()
+        self.deck: DeckWindows | None = None
+
+
+class DeckWindows:
+    """The windows that show the deck. They get its list once, then what changes. Without any, the list is only kept (ON-039)."""
+
+    def __init__(self, hooks: Hooks, feed: DeckFeed) -> None:
+        self.feed = feed
+        self._hooks = hooks
+        self._windows: set[web.WebSocketResponse] = set()
+        self._soon: asyncio.TimerHandle | None = None
+        self._later: asyncio.TimerHandle | None = None  # for who leaves the list by themselves
+        self._sending: set[asyncio.Task[None]] = set()
+
+    def touch(self) -> None:
+        """Something happened that the deck may show."""
+        if not self._windows or self._soon is not None:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:  # another thread; the loop looks for itself
+            if self._hooks.loop is not None and not self._hooks.loop.is_closed():
+                self._hooks.loop.call_soon_threadsafe(self.touch)
+            return
+        self._soon = loop.call_later(DECK_SECONDS, self._send)
+
+    def open(self, ws: web.WebSocketResponse) -> dict[str, Any]:
+        self._send()  # the others get what is new first, so that the numbers go on from this list for everybody
+        self._windows.add(ws)
+        self._look_again()
+        return self.feed.snapshot()
+
+    def close(self, ws: web.WebSocketResponse) -> None:
+        self._windows.discard(ws)
+
+    def _send(self) -> None:
+        if self._soon is not None:
+            self._soon.cancel()
+            self._soon = None
+        changes = self.feed.take_changes()
+        if changes is not None:
+            for ws in self._windows:
+                task = asyncio.get_running_loop().create_task(self._send_to(ws, {"type": "deck", **changes}))
+                self._sending.add(task)
+                task.add_done_callback(self._sending.discard)
+        self._look_again()
+
+    async def _send_to(self, ws: web.WebSocketResponse, frame: dict[str, Any]) -> None:
+        try:
+            await _send_json_locked(self._hooks, ws, frame)
+        except Exception:
+            self.close(ws)
+
+    def _look_again(self) -> None:
+        if self._later is not None:
+            self._later.cancel()
+            self._later = None
+        due = self.feed.next_due() if self._windows else None
+        if due is not None:
+            self._later = asyncio.get_running_loop().call_later(max(0.0, due - time.time()) + 0.05, self._send)
 
 
 async def _send_json_locked(
@@ -116,6 +179,8 @@ def make_manager(
                 pass
 
     def on_change() -> None:
+        if hooks.deck is not None:
+            hooks.deck.touch()
         if hooks._push_scheduled:
             return
         try:
@@ -182,6 +247,18 @@ def make_manager(
         task.add_done_callback(push_tasks.discard)
 
     mgr.on_harness_options = on_harness_options
+
+    def _model_label(harness: str, model: str) -> str:
+        options = next((o for o in mgr.cached_options(harness) or [] if o.get("name") == "model"), {})
+        return next((str(c.get("label")) for c in options.get("choices") or [] if c.get("value") == model and c.get("label")), model)
+
+    hooks.deck = deck = DeckWindows(hooks, DeckFeed(mgr.sessions, _model_label))
+
+    def on_record(session: Session, record: dict[str, Any]) -> None:
+        deck.feed.on_record(session, record)
+        deck.touch()
+
+    mgr.on_record = on_record
     return mgr
 
 
@@ -417,6 +494,14 @@ def build_app(
             if op == "interrupt":
                 sess = manager.get(str(msg["session"]))
                 await sess.interrupt(int(msg["incarnation"]))
+                return {}, None
+
+            if op == "deck_open":
+                return (hooks.deck.open(ws) if hooks.deck is not None else {"seq": 0, "full": True, "agents": [], "messages": []}), None
+
+            if op == "deck_close":
+                if hooks.deck is not None:
+                    hooks.deck.close(ws)
                 return {}, None
 
             if op == "helper_ask_first":
@@ -884,6 +969,8 @@ def build_app(
             for sid in list(subs):
                 await _cancel_sub(sid)
             hooks.sockets.discard(ws)
+            if hooks.deck is not None:
+                hooks.deck.close(ws)
             hooks._locks.pop(ws, None)
 
         return ws

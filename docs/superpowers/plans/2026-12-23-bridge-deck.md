@@ -95,8 +95,8 @@
 
 **Interfaces, produced:** op `deck_open` -> the snapshot, and this socket gets `{"type": "deck", …changes}` frames until `deck_close` or its end; changes are collected for 150 ms. A window that sees a gap in `seq` calls `deck_open` again.
 
-- [ ] **Step 1:** `test_deck_frames`: open -> snapshot; a turn -> frames whose numbers follow on, only to the socket that opened it; close -> none. `test_a_lingering_helper_goes_by_itself` (a short stay through a constant): `gone` comes without another event.
-- [ ] **Step 2:** fail. **Step 3:** implement; nothing runs while no window has the view open, except keeping the list. **Step 4:** pass; commit "Send the deck's changes to the windows that show it (ON-039)".
+- [x] **Step 1:** `test_deck_frames`: open -> snapshot; a turn -> frames whose numbers follow on, only to the socket that opened it; close -> none. `test_a_lingering_helper_goes_by_itself` (a short stay through a constant): `gone` comes without another event.
+- [x] **Step 2:** fail. **Step 3:** implement; nothing runs while no window has the view open, except keeping the list. **Step 4:** pass; commit "Send the deck's changes to the windows that show it (ON-039)".
 
 ### Task 4: The view, in words
 
