@@ -15,3 +15,9 @@ def _isolate_claude_config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 def _isolate_codex_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Ensure unit tests never read the operator's real ~/.codex logs."""
     monkeypatch.setenv("BRIDGE_CODEX_DIR", str(tmp_path / "_isolated_codex"))
+
+
+@pytest.fixture(autouse=True)
+def _isolate_vibe_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ensure unit tests never read the operator's real ~/.vibe."""
+    monkeypatch.setenv("VIBE_HOME", str(tmp_path / "_isolated_vibe"))

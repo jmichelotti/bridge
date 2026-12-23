@@ -1,0 +1,424 @@
+"""What Bridge gives Mistral Vibe: modes, environment, mode files, trust, tool limits and input (ON-037).
+
+Vibe's ``VIBE_*`` variables outrank its config files, the operator's and a repo's alike, so the limits here hold from
+the first moment without Bridge touching a file of Vibe's.
+"""
+from __future__ import annotations
+
+import fnmatch
+import hashlib
+import json
+import os
+import re
+import tempfile
+import tomllib
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path, PureWindowsPath
+from typing import Any
+
+# auto-approve and smart-approve are left out on purpose.
+MODES: dict[str, str] = {"accept-edits": "Accept edits", "ask": "Ask first", "read-only": "Read-only"}
+DEFAULT_MODE = "accept-edits"
+# Names other harnesses use, so a blueprint can move over. Vibe has no plan mode; read-only is no looser.
+_MODE_ALIASES = {"acceptEdits": "accept-edits", "default": "accept-edits", "auto": "accept-edits", "plan": "read-only"}
+
+_SHELLS = ("bash", "git_bash", "powershell")
+_FILE_TOOLS = ("write_file", "edit")
+_SSH = ("ssh", "ssh.exe")
+
+
+def normalise_mode(name: str | None) -> str:
+    """Bridge's mode for a name that may be another harness's. Raises ValueError for any other name."""
+    if not name:
+        return DEFAULT_MODE
+    mode = _MODE_ALIASES.get(name, name)
+    if mode not in MODES:
+        raise ValueError(f"Mistral Vibe has no mode {name!r} in Bridge. Choose one of: {', '.join(MODES)}.")
+    return mode
+
+
+# ---- the operator's own settings (read only) ----
+
+
+def vibe_home() -> Path:
+    home = os.environ.get("VIBE_HOME")
+    return Path(home).expanduser() if home else Path.home() / ".vibe"
+
+
+def _read_toml(path: Path) -> dict[str, Any]:
+    try:
+        with path.open("rb") as fh:
+            return tomllib.load(fh)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Bridge could not read {path.name} in Vibe's folder, so it cannot tell what Vibe may do without asking: {exc}") from exc
+
+
+def read_user_config(home: Path) -> dict[str, Any]:
+    return _read_toml(home / "config.toml")
+
+
+def config_servers(config: dict[str, Any]) -> list[str]:
+    """The names of the MCP servers the operator set up in Vibe."""
+    servers = config.get("mcp_servers")
+    return [str(s["name"]) for s in servers if isinstance(s, dict) and s.get("name")] if isinstance(servers, list) else []
+
+
+# ---- blueprint tool limits ----
+
+_BUILTIN: dict[str, tuple[str, ...]] = {
+    "Read": ("read_file",),
+    "Bash": _SHELLS,
+    "Edit": ("edit",),
+    "Write": ("write_file",),
+    "TodoWrite": ("todo",),
+    "AskUserQuestion": ("ask_user_question",),
+    "Skill": ("skill",),
+    "WebSearch": ("web_search", "connector_web_search_*"),
+    "WebFetch": ("web_fetch",),
+}
+# Covered by another tool, which must then be in the list too.
+_NEEDS = {"MultiEdit": "Edit", "NotebookEdit": "Edit", "Grep": "Bash", "Glob": "Bash", "LS": "Bash"}
+_AGENT_TOOLS = ("Task", "Agent")
+_WEB_TOOLS = ("WebSearch", "WebFetch")
+_NOTHING = "bridge-allows-nothing"  # to Vibe an empty list means no limit
+
+
+@dataclass(frozen=True)
+class ToolLimits:
+    """``enabled`` goes to Vibe as ``enabledTools``; the rest has switches of its own."""
+
+    enabled: list[str]
+    subagents: bool
+    connectors: bool
+    mcp: bool
+    skills: bool
+
+
+NOTHING = ToolLimits([_NOTHING], subagents=False, connectors=False, mcp=False, skills=False)
+
+
+def _parse_mcp(entry: str, servers: list[str]) -> tuple[str, str | None]:
+    """``mcp__server`` or ``mcp__server__tool`` as the server and the tool (None: all of them)."""
+    rest = entry.removeprefix("mcp__")
+    whole = rest.removesuffix("__*")
+    by_name = {s.lower(): s for s in servers}
+    if whole.lower() in by_name:
+        return by_name[whole.lower()], None
+    for server in sorted(servers, key=len, reverse=True):
+        tool = rest[len(server) + 2 :]
+        if rest.lower().startswith(f"{server.lower()}__") and re.fullmatch(r"[\w-]+", tool):
+            return server, tool
+    raise ValueError(f"Vibe has no MCP server for {entry!r}. Remove it from this blueprint's tools, or add the server to Vibe.")
+
+
+def mcp_conflict(entries: list[str], servers: list[str]) -> str | None:
+    """Two servers whose tools Vibe cannot tell apart under this list, as a message.
+
+    Vibe checks one flat name, ``<server>_<tool>``, so ``files`` with a tool ``two_peek`` and ``files_two`` with ``peek`` look
+    the same to it.
+    """
+    grants = [_parse_mcp(e, servers) for e in entries if e.startswith("mcp__")]
+    if not grants:
+        return None  # MCP is off
+    whole = {server.lower() for server, tool in grants if tool is None}
+    others = [s for s in servers if s.lower() not in whole]
+    builtin = [("", name) for e in entries for name in _BUILTIN.get(e, ())]
+    for server, tool in [*grants, *builtin]:
+        for other in others:
+            if other == server:
+                continue
+            theirs = f"{other}_".lower()
+            ours = f"{server}_{tool or ''}".lower() if server else str(tool)
+            if ours.startswith(theirs) or (tool is None and theirs.startswith(ours)):
+                return (
+                    f"Vibe cannot tell the tools of {server or tool!r} and {other!r} apart by name, so this blueprint's tool list cannot be "
+                    "kept. Rename one of the two servers in Vibe, or change the list."
+                )
+    return None
+
+
+def tool_limits(tools: list[str], mcp_servers: list[str]) -> ToolLimits:
+    """Vibe's version of a Claude tool allowlist. Raises ValueError when it cannot be enforced."""
+    listed = set(tools)
+    missing = [t for t in _WEB_TOOLS if t not in listed]
+    if len(missing) == 1:
+        raise ValueError(f"Vibe's web search opens pages too. List both WebSearch and WebFetch, or neither (missing: {missing[0]}).")
+    enabled: list[str] = []
+    for tool in tools:
+        if tool in _BUILTIN:
+            enabled += _BUILTIN[tool]
+        elif tool in _AGENT_TOOLS:
+            continue
+        elif tool in _NEEDS:
+            if _NEEDS[tool] not in listed:
+                raise ValueError(f"Vibe does {tool} through {_NEEDS[tool]}. Add {_NEEDS[tool]} to this blueprint's tools, or remove {tool}.")
+        elif tool.startswith("mcp__"):
+            server, one = _parse_mcp(tool, mcp_servers)
+            if not re.fullmatch(r"[\w-]+", server):
+                raise ValueError(f"Bridge cannot limit the MCP server {server!r} by name. Remove it from this blueprint's tools.")
+            enabled.append(f"{server}_{one or '*'}")
+        else:
+            raise ValueError(f"Vibe has no tool like {tool!r}. Remove it from this blueprint's tools.")
+    conflict = mcp_conflict(tools, mcp_servers)
+    if conflict:
+        raise ValueError(conflict)
+    return ToolLimits(
+        list(dict.fromkeys(enabled)) or [_NOTHING],
+        subagents=bool(listed.intersection(_AGENT_TOOLS)),
+        connectors=not missing,
+        mcp=any(t.startswith("mcp__") for t in tools),
+        skills="Skill" in listed,
+    )
+
+
+# ---- environment ----
+
+
+def _runs_ssh(entry: str) -> bool:
+    """Whether an allowlist entry would let an ``ssh`` command run without asking."""
+    if entry.startswith("vibe-path:"):  # allows a path, not a command
+        return False
+    text = entry.strip()
+    quoted = re.match(r"""(["'])(.*?)\1""", text)
+    first = quoted[2] if quoted else text.split(None, 1)[0] if text else ""
+    name = PureWindowsPath(first).name.lower()
+    return any(fnmatch.fnmatchcase(ssh, name) for ssh in _SSH)
+
+
+def _tool_settings(value: Any) -> dict[str, dict[str, Any]]:
+    return {str(k): dict(v) for k, v in value.items() if isinstance(v, dict)} if isinstance(value, dict) else {}
+
+
+def _json_env(env: Mapping[str, str], name: str) -> Any:
+    try:
+        return json.loads(env.get(name) or "null")
+    except ValueError:
+        return None
+
+
+def session_env(config: dict[str, Any], base: Mapping[str, str], agents_dir: Path, limits: ToolLimits | None) -> dict[str, str]:
+    """Bridge's environment (``base``) with the limits every Vibe session gets."""
+    off = ["ENABLE_AUTO_APPROVE", "BYPASS_TOOL_PERMISSIONS", "ENABLE_BACKGROUND_PROCESSES"]
+    if limits is not None:
+        switches = {"ENABLE_SUBAGENTS": limits.subagents, "ENABLE_CONNECTORS": limits.connectors, "ENABLE_MCP": limits.mcp}
+        off += [name for name, wanted in switches.items() if not wanted]
+
+    # Vibe ignores case in these names and lets VIBE_TOOLS__X__Y change one part, so clear every spelling first.
+    ours = {f"VIBE_{name}" for name in off} | {"VIBE_TOOLS", "VIBE_AGENT_PATHS"}
+    upper = {k.upper(): v for k, v in base.items() if k.upper().startswith("VIBE_")}
+    env = {k: v for k, v in base.items() if k.upper() not in ours and not k.upper().startswith("VIBE_TOOLS__")}
+    env |= {f"VIBE_{name}": "false" for name in off}
+
+    own, given = _tool_settings(config.get("tools")), _tool_settings(_json_env(upper, "VIBE_TOOLS"))
+    tools = dict(given)
+    for name in (*_SHELLS, *_FILE_TOOLS):
+        mine, set_here = own.get(name, {}), given.get(name, {})
+        never = "never" in (mine.get("permission"), set_here.get("permission"))
+        entry = {**set_here, "permission": "never" if never else "ask"}
+        if name in _SHELLS:
+            allowed = set_here.get("allowlist", mine.get("allowlist"))
+            entry.pop("allowlist", None)
+            if isinstance(allowed, list):
+                entry["allowlist"] = [a for a in allowed if isinstance(a, str) and not _runs_ssh(a)]
+        tools[name] = entry
+    env["VIBE_TOOLS"] = json.dumps(tools)
+
+    paths = _json_env(upper, "VIBE_AGENT_PATHS")
+    env["VIBE_AGENT_PATHS"] = json.dumps([*(str(p) for p in paths if isinstance(p, str)), str(agents_dir)] if isinstance(paths, list) else [str(agents_dir)])
+    return env
+
+
+# ---- mode files ----
+
+
+def _toml_string(text: str) -> str:
+    # A JSON string is a valid TOML one, except that TOML wants DEL escaped too.
+    return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def _mode_file(mode: str, instructions: str | None) -> str:
+    lines = [f"display_name = {_toml_string(MODES[mode])}", 'description = "Written by Bridge for its own sessions."']
+    if instructions:
+        lines.append(f"instructions = {_toml_string(instructions)}")
+    if mode == "read-only":
+        lines.append('disabled_tools = ["write_file", "edit"]')
+    if mode == "accept-edits":
+        lines += ["", "[tools.write_file]", 'permission = "always"', "", "[tools.edit]", 'permission = "always"']
+    return "\n".join(lines) + "\n"
+
+
+def _write_file(path: Path, text: str) -> None:
+    data = text.encode("utf-8")
+    try:
+        if path.read_bytes() == data:
+            return  # replacing it can fail on Windows while something holds it open
+    except OSError:
+        pass
+    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def write_mode_files(agents_dir: Path, instructions: str | None) -> dict[str, str]:
+    """Write the modes Vibe does not have itself; returns the Vibe name of each of Bridge's modes.
+
+    With instructions every mode needs a file, because that is where Vibe takes them from.
+    """
+    agents_dir.mkdir(parents=True, exist_ok=True)
+    tag = f"{hashlib.sha256(instructions.encode('utf-8', 'surrogatepass')).hexdigest()[:16]}-" if instructions else ""
+    names = {mode: mode if not instructions and mode != "read-only" else f"bridge-{tag}{mode}" for mode in MODES}
+    for mode, name in names.items():
+        if name != mode:
+            _write_file(agents_dir / f"{name}.toml", _mode_file(mode, instructions))
+    return names
+
+
+# ---- trust ----
+
+
+def _declined(folder: Path, home: Path) -> bool:
+    """Whether the operator told Vibe not to trust this folder. The nearest entry decides, as in Vibe."""
+    store = _read_toml(home / "trusted_folders.toml")
+    trusted, untrusted = ({os.path.normcase(str(p)) for p in store.get(k) or []} for k in ("trusted", "untrusted"))
+    at = folder.resolve()
+    for place in (at, *at.parents):
+        name = os.path.normcase(str(place))
+        if name in untrusted:
+            return True
+        if name in trusted:
+            return False
+    return False
+
+
+def may_trust(status_reply: dict[str, Any], folder: Path, home: Path) -> tuple[bool, str | None]:
+    """Whether to trust the folder for this session, so its AGENTS.md is read, and what to tell the operator if not."""
+    details = status_reply.get("details")
+    if status_reply.get("status") != "untrusted" or not isinstance(details, dict):
+        return False, None
+    try:
+        if _declined(folder, home):
+            return False, None
+    except ValueError:
+        return False, None
+    found = [str(f) for key in ("detectedFiles", "repoDetectedFiles") for f in details.get(key) or []]
+    if not found:
+        return False, None
+    settings = sorted({f for f in found if f.replace("\\", "/").rpartition("/")[2] != "AGENTS.md"})
+    if not settings:
+        return True, None
+    return False, (
+        f"This folder has Vibe settings of its own ({', '.join(settings)}). They can change what Vibe does, so Bridge did not load them, "
+        "nor its AGENTS.md. To use them, trust the folder in Vibe itself."
+    )
+
+
+# ---- picker ----
+
+
+def _models(models: Any) -> list[dict[str, Any]]:
+    return [m for m in models if isinstance(m, dict) and m.get("alias")] if isinstance(models, list) else []
+
+
+def model_efforts(entry: dict[str, Any]) -> list[str]:
+    return [str(e) for e in entry.get("thinkingLevels") or []]
+
+
+def find_model(models: Any, alias: str) -> dict[str, Any]:
+    entries = _models(models)
+    entry = next((m for m in entries if m["alias"] == alias), None)
+    if entry is None:
+        raise ValueError(f"Vibe has no model {alias!r}. Choose one of: {', '.join(str(m['alias']) for m in entries)}.")
+    return entry
+
+
+def default_effort(entry: dict[str, Any]) -> str | None:
+    efforts = model_efforts(entry)
+    return str(entry["thinking"]) if entry.get("thinking") in efforts else efforts[0] if efforts else None
+
+
+def choose(config_view: dict[str, Any], model: str | None, effort: str | None) -> tuple[str, str | None]:
+    """The model and effort to use: what was asked for, else the operator's own configured ones.
+
+    Vibe accepts an effort the model does not have, so it is checked here.
+    """
+    entries = _models(config_view.get("models"))
+    if not entries:
+        raise ValueError("Vibe listed no models. Check that vibe is signed in.")
+    active = config_view.get("activeModel") if isinstance(config_view.get("activeModel"), dict) else {}
+    if model:
+        entry = find_model(entries, model)
+    else:
+        entry = next((m for m in entries if m["alias"] == active.get("alias")), entries[0])
+    efforts = model_efforts(entry)
+    if effort and effort not in efforts:
+        offered = f"Choose one of: {', '.join(efforts)}." if efforts else "It has none to choose."
+        raise ValueError(f"{entry['alias']} has no effort {effort!r}. {offered}")
+    return str(entry["alias"]), effort or default_effort(entry)
+
+
+def picker_options(models: Any, *, model: str, effort: str | None, mode: str) -> list[dict[str, Any]]:
+    entries = _models(models)
+    by_model = {str(m["alias"]): [{"value": e, "label": e.capitalize()} for e in model_efforts(m)] for m in entries}
+    return [
+        {
+            "name": "model",
+            "label": "Model",
+            "value": model,
+            "choices": [{"value": str(m["alias"]), "label": str(m.get("displayName") or m["alias"])} for m in entries],
+            "midsession": True,
+        },
+        {
+            "name": "effort",
+            "label": "Effort",
+            "value": effort or "",
+            "choices": by_model.get(model, []),
+            "choices_by_model": by_model,
+            "midsession": True,
+        },
+        {
+            "name": "mode",
+            "label": "Mode",
+            "value": mode,
+            "choices": [{"value": k, "label": label} for k, label in MODES.items()],
+            "midsession": True,
+        },
+    ]
+
+
+# ---- commands and turn input ----
+
+
+def skill_commands(skills: Any) -> list[dict[str, str]]:
+    commands = [{"name": "compact", "description": "Compact the conversation (summarise history)"}]
+    for skill in skills if isinstance(skills, list) else []:
+        if isinstance(skill, dict) and skill.get("name") and skill.get("enabled") is not False and skill.get("userInvocable") is not False:
+            commands.append({"name": str(skill["name"]), "description": str(skill.get("description") or "")})
+    return commands
+
+
+def blocks_to_message(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    texts: list[str] = []
+    files: list[str] = []
+    images: list[dict[str, Any]] = []
+    for block in blocks:
+        kind = block.get("type")
+        if kind == "text" and block.get("text"):
+            texts.append(str(block["text"]))
+        elif kind == "file" and block.get("path"):
+            files.append(f"Attached file: {block['path']}")
+        elif kind == "image":
+            media = str(block.get("media_type") or "image/png")
+            ending = media.rpartition("/")[2].replace("jpeg", "jpg")
+            source = {"kind": "inline", "data": str(block.get("data") or "")}
+            attachment = {"source": source, "alias": f"image-{len(images) + 1}.{ending}", "mimeType": media}
+            images.append({"type": "image", "attachment": attachment})
+    text = "\n".join([*texts, *files])
+    return [*([{"type": "text", "text": text}] if text or not images else []), *images]
