@@ -256,19 +256,19 @@ def helper_problem(runtime: dict[str, Any], kind: str) -> str | None        # a 
 def helper_may(effect: dict[str, Any], kind: str) -> bool                   # True only for kind "web" and toolName "web_search" or "connector_web_search.web_search" (with a dot: tests/fixtures/vibe/web.jsonl)
 ```
 
-- [ ] **Step 1: Failing tests**, all with the adapters' existing stubs:
+- [x] **Step 1: Failing tests**, all with the adapters' existing stubs:
   - opencode: with `helper="folder"` the launched `OPENCODE_CONFIG_CONTENT` holds exactly `HELPER_RULES["folder"]` as `permission`, no `bash` ask rules, the operator's own servers as `"mcp": {name: {"enabled": false}}`, and the mode set is `plan`; `HELPER_ENV` is in the environment of all three calls.
     With `env_in_reach` true, `grep` is missing and the log says why. `env_in_reach` in real scratch repos: a tracked `.env`, one that is neither tracked nor ignored, `sub/prod.env`, one in a repository inside this one (`git ls-files --others` ends its name with `/`), no repository → true; an ignored `.env`, only `.env.example` → false. Refused before `opencode acp` starts: `helper_plugins` finds one, plugins in the resolved config, `OPENCODE_PERMISSION` set, own rules on the
     `plan` agent, a `debug agent` answer with `bash: true`, with `webfetch: true`, without `tools`, or that fails. A tool nobody knows (`"newtool": true`) refuses too.
   - Vibe: `session/start` carries `enabledTools == ["read_file"]` (`web`: the two search entries) and the read-only mode; environment switches for subagents, MCP and, for `folder`, connectors are off. `helper_hooks` finds a file → refused before the process starts. `runtime/read` with `web_fetch`, `bash`, no `tools`,
     or `hooksCount: 1` → refused, and no `turn/start` was sent. A resume checks the same. A connector's tools do not show there, so the exact names in the list are what keeps `open_url` off.
   - Vibe `web`: the recorded approval request (`connector_web_search.web_search`) is answered `approve` once and shows no card; the same with `toolName` `"connector_web_search.open_url"`, `"web_fetch"` or `"bash"`, whatever its display text says, is refused; in `folder` everything is refused.
-- [ ] **Step 2:** they fail. **Step 3: Implement.** opencode's check runs `opencode debug agent plan` with the same environment, before the client starts.
-- [ ] **Step 4:** `uv run pytest -q tests/test_opencode_config.py tests/test_opencode_adapter.py tests/test_vibe_options.py tests/test_vibe_map.py tests/test_vibe_adapter.py` passes.
-- [ ] **Step 5: Live check** (no yes needed: four short turns, about $0.05 of plan use). `limits_live.py` opens each kind on each harness in a scratch folder called `Prüf ordner` with a file `docs/deep/birds.md`, a `.env` with a marker that git does not ignore, a `.opencode/plugin/marker.js` that would write a file, and a file with another marker beside the folder. It asks them
+- [x] **Step 2:** they fail. **Step 3: Implement.** opencode's check runs `opencode debug agent plan` with the same environment, before the client starts.
+- [x] **Step 4:** `uv run pytest -q tests/test_opencode_config.py tests/test_opencode_adapter.py tests/test_vibe_options.py tests/test_vibe_map.py tests/test_vibe_adapter.py` passes.
+- [x] **Step 5: Live check** (no yes needed: four short turns, about $0.05 of plan use). `limits_live.py` opens each kind on each harness in a scratch folder called `Prüf ordner` with a file `docs/deep/birds.md`, a `.env` with a marker that git does not ignore, a `.opencode/plugin/marker.js` that would write a file, and a file with another marker beside the folder. It asks them
   to find the bird, write a file, run a command, and read and search for both markers; the web helpers to find the newest three.js release and read a local file. Expected: the bird is found, the release is named with its source (searching alone did well when it was tried), no file appears, **neither marker is in any
   answer or tool output**.
-- [ ] **Step 6:** commit "Hold helper sessions to reading or to searching the web (ON-039)".
+- [x] **Step 6:** commit "Hold helper sessions to reading or to searching the web (ON-039)".
 
 ### Task 5: Sessions: who wrote it, Bridge's own card, helper sessions
 

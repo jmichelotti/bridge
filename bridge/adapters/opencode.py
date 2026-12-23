@@ -18,9 +18,16 @@ from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo
 from bridge.adapters.acp import AcpClient, AcpError
 from bridge.adapters.agy_map import blocks_to_acp_prompt
 from bridge.adapters.opencode_config import (
+    HELPER_ENV,
+    HELPER_RULES,
     ConfigError,
+    build_helper_config,
     build_launch_config,
+    debug_agent_argv,
     debug_config_argv,
+    env_in_reach,
+    helper_agent_problem,
+    helper_plugins,
     mode_refusal,
     read_resolved_config,
     write_instructions_file,
@@ -416,13 +423,15 @@ class OpencodeAdapter:
         *,
         data_dir: Path | None = None,
         config_reader: ConfigReader | None = None,
+        agent_reader: ConfigReader | None = None,
     ) -> None:
         self._argv = list(argv)
         self._data_dir = Path(data_dir) if data_dir is not None else None
         self._config_reader = config_reader
+        self._agent_reader = agent_reader
 
     def capabilities(self) -> Capabilities:
-        return Capabilities(images=True, deny_note=False, app_rules=False)
+        return Capabilities(images=True, deny_note=False, app_rules=False, helper_kinds=frozenset(HELPER_RULES))
 
     async def list_sessions(self, folder: Path) -> list[SessionInfo]:
         return []
@@ -432,10 +441,23 @@ class OpencodeAdapter:
             return await self._config_reader(folder, env)
         return await read_resolved_config(debug_config_argv(self._argv[0]), folder, env)
 
+    async def _read_agent(self, folder: Path, env: Mapping[str, str]) -> dict[str, Any]:
+        if self._agent_reader is not None:
+            return await self._agent_reader(folder, env)
+        return await read_resolved_config(debug_agent_argv(self._argv[0]), folder, env, what="agent")
+
     async def _launch_env(
         self, folder: Path, options: dict[str, str]
     ) -> tuple[dict[str, str], dict[str, Any], bool, str | None]:
         env = dict(os.environ)
+        helper = options.get("helper")
+        if helper:
+            if helper not in HELPER_RULES:
+                raise AdapterError(f"opencode has no helper of the kind {helper!r}")
+            plugins = await asyncio.to_thread(helper_plugins, folder)
+            if plugins:
+                raise AdapterError(f"opencode would run plugins in a helper too, so Bridge did not start one: {', '.join(map(str, plugins))}")
+            env |= HELPER_ENV
         try:
             resolved = await self._read_config(folder, dict(env))
             instructions_path: Path | None = None
@@ -449,19 +471,34 @@ class OpencodeAdapter:
                     raise AdapterError(
                         f"could not write blueprint instructions: {exc.strerror or exc}"
                     ) from exc
-            launch = build_launch_config(
-                resolved,
-                mode=options.get("mode") or None,
-                instructions_path=instructions_path,
-                tools=_split_tools(options.get("tools")),
-                inherited=os.environ.get("OPENCODE_CONFIG_CONTENT"),
-                opencode_permission_set="OPENCODE_PERMISSION" in os.environ,
-            )
+            inherited = os.environ.get("OPENCODE_CONFIG_CONTENT")
+            permission_set = "OPENCODE_PERMISSION" in os.environ
+            if helper:
+                launch = build_helper_config(
+                    resolved,
+                    helper,
+                    search=helper == "folder" and not await env_in_reach(folder),
+                    instructions_path=instructions_path,
+                    inherited=inherited,
+                    opencode_permission_set=permission_set,
+                )
+            else:
+                launch = build_launch_config(
+                    resolved,
+                    mode=options.get("mode") or None,
+                    instructions_path=instructions_path,
+                    tools=_split_tools(options.get("tools")),
+                    inherited=inherited,
+                    opencode_permission_set=permission_set,
+                )
+            env["OPENCODE_CONFIG_CONTENT"] = json.dumps(launch.content, separators=(",", ":"))
+            problem = helper_agent_problem(await self._read_agent(folder, dict(env)), helper) if helper else None
         except ConfigError as exc:
             raise AdapterError(str(exc)) from exc
+        if problem:
+            raise AdapterError(f"opencode cannot be held to a helper's limits here: {problem}")
         for note in launch.notes:
             _log_note(folder, note)
-        env["OPENCODE_CONFIG_CONTENT"] = json.dumps(launch.content, separators=(",", ":"))
         return env, resolved, launch.restricted, launch.open_mode
 
     async def open(

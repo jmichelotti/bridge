@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from bridge.adapters import vibe_options as vo
-from bridge.adapters.vibe_options import ToolLimits, mcp_conflict, tool_limits
+from bridge.adapters.vibe_options import HELPER_LIMITS, ToolLimits, helper_hooks, helper_problem, mcp_conflict, tool_limits
 from bridge.blueprints import BlueprintStore
 
 DETAILS = {"cwd": "x", "repoRoot": None, "repoDetectedFiles": [], "repoExplicitlyUntrusted": False}
@@ -385,3 +385,55 @@ def test_message_blocks() -> None:
     ]
     assert vo.blocks_to_message([]) == [{"type": "text", "text": ""}]
     assert [b["type"] for b in vo.blocks_to_message([{"type": "image", "data": "QUJD"}])] == ["image"]
+
+
+# ---- helpers (ON-039) ----
+
+
+def test_helper_limits_name_every_tool_exactly():
+    folder, web = HELPER_LIMITS["folder"], HELPER_LIMITS["web"]
+    assert folder.enabled == ["read_file"]
+    assert web.enabled == ["web_search", "connector_web_search_web_search"]  # not the connector's open_url
+    assert not [name for limits in (folder, web) for name in limits.enabled if "*" in name]
+    for limits in (folder, web):
+        assert (limits.subagents, limits.mcp, limits.skills) == (False, False, False)
+    assert (folder.connectors, web.connectors) == (False, True)  # Vibe's web search is a connector
+
+
+def test_helper_hooks(tmp_path):
+    home, folder = tmp_path / "home" / ".vibe", tmp_path / "a" / "b"
+    home.mkdir(parents=True)
+    folder.mkdir(parents=True)
+    (home / "config.toml").write_text("", encoding="utf-8")
+    (home / "plugins").mkdir()  # empty
+    assert helper_hooks(folder, home) == []
+
+    above = tmp_path / "a" / ".vibe" / "hooks.toml"
+    above.parent.mkdir()
+    above.write_text("", encoding="utf-8")
+    (home / "hooks.toml").write_text("", encoding="utf-8")
+    (home / "plugins" / "one").mkdir()
+    (folder / ".vibe" / "plugins" / "two").mkdir(parents=True)
+    assert set(helper_hooks(folder, home)) == {above, home / "hooks.toml", home / "plugins", folder / ".vibe" / "plugins"}
+
+
+def test_helper_hooks_counts_vibes_home_once(tmp_path):
+    home = tmp_path / ".vibe"
+    home.mkdir()
+    (home / "hooks.toml").write_text("", encoding="utf-8")
+    assert helper_hooks(tmp_path / "repo", home) == [home / "hooks.toml"]
+
+
+def test_helper_problem():
+    def runtime(*tools, hooks=0):
+        return {"tools": [{"name": t} for t in tools], "hooksCount": hooks}
+
+    assert helper_problem(runtime("read_file"), "folder") is None
+    assert helper_problem(runtime("web_search"), "web") is None
+    assert "web_search" in helper_problem(runtime("read_file", "web_search"), "folder")
+    assert "read_file" in helper_problem(runtime("read_file", "web_search"), "web")
+    for name in ("bash", "web_fetch", "new_tool"):
+        assert name in helper_problem(runtime("read_file", name), "folder")
+    assert "hook" in helper_problem(runtime("read_file", hooks=1), "folder")
+    for broken in ({}, {"tools": None, "hooksCount": 0}, {"tools": [], "hooksCount": 0}, {"tools": ["read_file"], "hooksCount": 0}, {"tools": [{"name": "read_file"}]}):
+        assert helper_problem(broken, "folder")

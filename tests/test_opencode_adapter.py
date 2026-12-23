@@ -11,8 +11,9 @@ from typing import Any
 import pytest
 
 from bridge.adapter import AdapterError, Capabilities
+from bridge.adapters import opencode as opencode_mod
 from bridge.adapters.opencode import OpencodeAdapter
-from bridge.adapters.opencode_config import ASK_PATTERNS, ConfigError, build_launch_config
+from bridge.adapters.opencode_config import ASK_PATTERNS, HELPER_ENV, HELPER_RULES, ConfigError, build_launch_config
 from bridge.events import Event
 
 FIXTURES = Path(__file__).parent / "fixtures" / "opencode"
@@ -70,6 +71,7 @@ def rec(obj):
         fh.write(json.dumps(obj) + "\\n")
 
 rec({"env": os.environ.get("OPENCODE_CONFIG_CONTENT"),
+     "helper_env": {k: v for k, v in os.environ.items() if k.startswith("OPENCODE_") and k != "OPENCODE_CONFIG_CONTENT"},
      "path_set": any(k.upper() == "PATH" for k in os.environ)})
 
 def reply(msg, result):
@@ -284,7 +286,7 @@ def _turn_done(turn_id: str) -> Any:
 def test_capabilities_and_list_sessions(tmp_path: Path) -> None:
     adapter = OpencodeAdapter(["opencode", "acp"], config_reader=_reader)
     assert adapter.name == "opencode"
-    assert adapter.capabilities() == Capabilities(images=True, deny_note=False, app_rules=False)
+    assert adapter.capabilities() == Capabilities(images=True, deny_note=False, app_rules=False, helper_kinds=frozenset({"folder", "web"}))
     assert asyncio.run(adapter.list_sessions(tmp_path)) == []
 
 
@@ -1297,3 +1299,110 @@ def test_unrestricted_open_sends_no_mode(tmp_path: Path) -> None:
             await sess.close()
 
     asyncio.run(run())
+
+
+# ---- helpers (ON-039) ----
+
+_AGENT_TOOLS = {"bash": False, "edit": False, "read": True, "glob": True, "grep": True, "webfetch": False, "websearch": False}
+
+
+def _open_helper(tmp_path: Path, log: Path, kind: str, *, agent: Any = None, seen: list[Any] | None = None, **options: str) -> Any:
+    """Open a helper session; `agent` is what opencode says about its tools, or an error to raise."""
+
+    async def config(folder: Path, env: Any) -> dict[str, Any]:
+        if seen is not None:
+            seen.append(("config", dict(env)))
+        return {**json.loads(json.dumps(RESOLVED)), "mcp": {"searx": {"type": "local"}}}
+
+    async def agents(folder: Path, env: Any) -> dict[str, Any]:
+        if seen is not None:
+            seen.append(("agent", dict(env)))
+        if isinstance(agent, Exception):
+            raise agent
+        tools = {name: name == "websearch" for name in _AGENT_TOOLS} if kind == "web" else _AGENT_TOOLS
+        return {"tools": tools} if agent is None else agent
+
+    adapter = OpencodeAdapter(_oc_stub(log, _MODE_STUB), data_dir=tmp_path / "data", config_reader=config, agent_reader=agents)
+    return adapter.open(tmp_path, {"helper": kind, **options}, None, _Recorder().emit)
+
+
+@pytest.mark.parametrize("kind", ["folder", "web"])
+def test_a_helper_is_held_to_its_list(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    async def nothing_there(_folder: Path) -> bool:
+        return False
+
+    monkeypatch.setattr(opencode_mod, "env_in_reach", nothing_there)
+    log = tmp_path / "log.jsonl"
+    seen: list[Any] = []
+
+    async def run() -> None:
+        sess = await _open_helper(tmp_path, log, kind, seen=seen, mode="build", model=GO_MODEL, append_system_prompt="Report.")
+        try:
+            assert [c["value"] for c in _mode_calls(log)] == ["plan"]
+        finally:
+            await sess.close()
+
+    asyncio.run(run())
+    content = _stub_env(log)
+    assert content is not None
+    assert content["permission"] == HELPER_RULES[kind]
+    assert content["mcp"] == {"searx": {"enabled": False}}
+    assert Path(content["instructions"][0]).read_text(encoding="utf-8") == "Report."
+    assert [what for what, _env in seen] == ["config", "agent"]
+    for _what, env in seen:
+        assert {name: env.get(name) for name in HELPER_ENV} == HELPER_ENV
+    assert json.loads(seen[1][1]["OPENCODE_CONFIG_CONTENT"]) == content  # what was checked is what runs
+    assert _log(log)[0]["helper_env"] == HELPER_ENV
+
+
+def test_a_folder_helper_has_no_search_where_an_env_file_is_in_reach(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    log = tmp_path / "log.jsonl"  # tmp_path is no git repository, so Bridge cannot tell
+
+    async def run() -> None:
+        await (await _open_helper(tmp_path, log, "folder")).close()
+
+    asyncio.run(run())
+    content = _stub_env(log)
+    assert content is not None and "grep" not in content["permission"]
+    assert ".env" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "agent",
+    [
+        {"tools": {**_AGENT_TOOLS, "bash": True}},
+        {"tools": {**_AGENT_TOOLS, "webfetch": True}},
+        {"tools": {**_AGENT_TOOLS, "newtool": True}},
+        {"name": "plan"},
+        ConfigError("opencode debug agent timed out after 15 s"),
+    ],
+)
+def test_a_helper_with_other_tools_never_starts(tmp_path: Path, agent: Any) -> None:
+    log = tmp_path / "log.jsonl"
+
+    async def run() -> None:
+        with pytest.raises(AdapterError):
+            await _open_helper(tmp_path, log, "folder", agent=agent)
+        with pytest.raises(AdapterError, match="both"):
+            await _open_helper(tmp_path, log, "both")
+
+    asyncio.run(run())
+    assert not log.exists()  # opencode was not started
+
+
+def test_a_plugin_in_the_folder_keeps_a_helper_from_starting(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+    seen: list[Any] = []
+    (tmp_path / ".opencode" / "plugin").mkdir(parents=True)
+    (tmp_path / ".opencode" / "plugin" / "x.js").write_text("", encoding="utf-8")
+
+    async def run() -> None:
+        with pytest.raises(AdapterError, match="plugin"):
+            await _open_helper(tmp_path, log, "folder", seen=seen)
+
+    asyncio.run(run())
+    assert not log.exists() and seen == []
+
+
+def test_helper_kinds(tmp_path: Path) -> None:
+    assert OpencodeAdapter(["x"]).capabilities().helper_kinds == {"folder", "web"}

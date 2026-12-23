@@ -122,6 +122,37 @@ class ToolLimits:
 
 NOTHING = ToolLimits([_NOTHING], subagents=False, connectors=False, mcp=False, skills=False)
 
+# What a helper gets (ON-039). Exact names: the search connector also has an `open_url`, which stays off.
+HELPER_LIMITS: dict[str, ToolLimits] = {
+    "folder": ToolLimits(["read_file"], subagents=False, connectors=False, mcp=False, skills=False),
+    "web": ToolLimits(["web_search", "connector_web_search_web_search"], subagents=False, connectors=True, mcp=False, skills=False),
+}
+HELPER_MODE = "read-only"
+# What `runtime/read` lists then. It never shows a connector's tools.
+_HELPER_TOOL = {"folder": "read_file", "web": "web_search"}
+
+
+def helper_hooks(folder: Path, home: Path) -> list[Path]:
+    """Hooks and plugins Vibe could run in a helper, in the folder, above it and in Vibe's own settings."""
+    places = dict.fromkeys([home, *(place / ".vibe" for place in (folder, *folder.parents))])
+    found = [place / "hooks.toml" for place in places if (place / "hooks.toml").exists()]
+    return found + [place / "plugins" for place in places if (place / "plugins").is_dir() and any((place / "plugins").iterdir())]
+
+
+def helper_problem(runtime: dict[str, Any], kind: str) -> str | None:
+    """What keeps an opened session from being a helper of this kind."""
+    tools = runtime.get("tools")
+    names = [t.get("name") if isinstance(t, dict) else None for t in tools] if isinstance(tools, list) else []
+    if not names or not all(isinstance(n, str) for n in names):
+        return "it did not say which tools it has"
+    extra = sorted({str(n) for n in names} - {_HELPER_TOOL[kind]})
+    if extra:
+        return f"it would also have {', '.join(extra)}"
+    hooks = runtime.get("hooksCount")
+    if hooks != 0:
+        return "it did not say whether it has hooks" if hooks is None else f"it would run hooks ({hooks})"
+    return None
+
 
 def _parse_mcp(entry: str, servers: list[str]) -> tuple[str, str | None]:
     """``mcp__server`` or ``mcp__server__tool`` as the server and the tool (None: all of them)."""

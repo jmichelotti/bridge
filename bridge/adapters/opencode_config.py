@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from bridge.gitinfo import run_git
+
 ASK_PATTERNS: dict[str, str] = {
     "git push*": "ask",
     "git merge*": "ask",
@@ -59,6 +61,37 @@ CLAUDE_TOOL_TO_KEY: dict[str, str] = {
 EDIT_GROUP: frozenset[str] = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 DEBUG_CONFIG_TIMEOUT: float = 15.0
 
+# ---- helpers (ON-039): what a session gets that answers another chat ----
+
+# Everything is off but this. The last rule that fits wins, so "*" comes first.
+HELPER_RULES: dict[str, dict[str, Any]] = {
+    "folder": {
+        "*": "deny",
+        "read": {"*": "allow", "*.env": "deny", "*.env.*": "deny", "*.env.example": "allow"},
+        "grep": "allow",
+        "glob": "allow",
+        "list": "allow",
+    },
+    "web": {"*": "deny", "websearch": "allow"},
+}
+HELPER_ON: dict[str, frozenset[str]] = {
+    "folder": frozenset({"read", "grep", "glob", "list"}),
+    "web": frozenset({"websearch"}),
+}
+# Nothing the folder brings along is loaded, and no CLAUDE.md or outside skill comes in. opencode needs them for its `debug`
+# commands too: without them it installs a folder's plugins before it answers. They do not keep plugins out of a
+# session's first turn (1.19.5), so `helper_plugins` looks for those.
+HELPER_ENV: dict[str, str] = {
+    "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
+    "OPENCODE_PURE": "1",
+    "OPENCODE_DISABLE_CLAUDE_CODE": "1",
+    "OPENCODE_DISABLE_EXTERNAL_SKILLS": "1",
+}
+HELPER_MODE = "plan"
+_ENV_FILES = tuple(f":(glob,icase)**/{name}" for name in (".env", ".env.*", "*.env", "*.env.*"))
+_GIT_TIMEOUT = 10.0
+_MAX_INNER_REPOS = 20
+
 
 class ConfigError(Exception):
     """The open is refused; the message is user-facing and never config or env text."""
@@ -94,12 +127,19 @@ def debug_config_argv(exe: str) -> list[str]:
     return [exe, "debug", "config"]
 
 
+def debug_agent_argv(exe: str) -> list[str]:
+    return [exe, "debug", "agent", HELPER_MODE]
+
+
 async def read_resolved_config(
     argv: list[str],
     folder: Path,
     env: Mapping[str, str] | None = None,
     timeout: float = DEBUG_CONFIG_TIMEOUT,
+    *,
+    what: str = "config",
 ) -> dict[str, Any]:
+    """What ``opencode debug config`` prints, or another of its debug commands named by ``what``."""
     creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -112,7 +152,7 @@ async def read_resolved_config(
             creationflags=creationflags,
         )
     except OSError:
-        raise ConfigError("opencode debug config could not be started") from None
+        raise ConfigError(f"opencode debug {what} could not be started") from None
     try:
         stdout, _ = await asyncio.wait_for(proc.communicate(), timeout)
     except asyncio.TimeoutError:
@@ -121,7 +161,7 @@ async def read_resolved_config(
         except ProcessLookupError:
             pass
         await proc.wait()
-        raise ConfigError(f"opencode debug config timed out after {timeout:g} s") from None
+        raise ConfigError(f"opencode debug {what} timed out after {timeout:g} s") from None
     except BaseException:
         try:
             proc.kill()
@@ -130,7 +170,7 @@ async def read_resolved_config(
         await proc.wait()
         raise
     if proc.returncode != 0:
-        raise ConfigError(f"opencode debug config failed (exit {proc.returncode})")
+        raise ConfigError(f"opencode debug {what} failed (exit {proc.returncode})")
     text = stdout.decode("utf-8", errors="replace")
     start = text.find("{")
     value: Any = None
@@ -140,7 +180,7 @@ async def read_resolved_config(
         except ValueError:
             value = None
     if not isinstance(value, dict):
-        raise ConfigError("opencode debug config did not print a JSON object")
+        raise ConfigError(f"opencode debug {what} did not print a JSON object")
     return value
 
 
@@ -232,6 +272,87 @@ def write_instructions_file(data_dir: Path, text: str) -> Path:
             pass
         raise
     return path
+
+
+def helper_plugins(folder: Path) -> list[Path]:
+    """Plugins in the folder or above it, which opencode would run in a helper with its first message."""
+    found: list[Path] = []
+    for place in (folder, *folder.parents):
+        own = place / ".opencode"
+        found += [d for d in (own / "plugin", own / "plugins") if d.is_dir() and any(d.iterdir())]
+        for config in (where / name for where in (place, own) for name in ("opencode.json", "opencode.jsonc")):
+            if config.is_file() and "plugin" in config.read_text(encoding="utf-8", errors="replace"):
+                found.append(config)
+    return found
+
+
+async def env_in_reach(folder: Path) -> bool:
+    """Whether opencode's search by content could print a ``.env`` file: it leaves out only what git ignores.
+
+    A repository inside this one is asked for itself. Where git cannot tell, the answer is yes.
+    """
+    ls = ["ls-files", "-z", "--exclude-standard"]
+    found, others, tracked = await asyncio.gather(
+        run_git(folder, [*ls, "--cached", "--others", "--", *_ENV_FILES], timeout=_GIT_TIMEOUT),
+        run_git(folder, [*ls, "--others"], timeout=_GIT_TIMEOUT),
+        run_git(folder, [*ls, "--cached", "--stage"], timeout=_GIT_TIMEOUT),
+    )
+    if any(code != 0 for code, _names in (found, others, tracked)):
+        return True
+    if any(name and not name.lower().endswith(".env.example") for name in found[1].split("\0")):
+        return True
+    inner = [name for name in others[1].split("\0") if name.endswith("/")]  # git shows a repository, not what is in it
+    inner += [line.partition("\t")[2] for line in tracked[1].split("\0") if line.startswith("160000 ")]  # submodules
+    if len(inner) > _MAX_INNER_REPOS:
+        return True
+    return any(await asyncio.gather(*(env_in_reach(Path(folder) / name) for name in inner)))
+
+
+def build_helper_config(
+    resolved: dict[str, Any],
+    kind: str,
+    *,
+    search: bool,
+    instructions_path: Path | None,
+    inherited: str | None,
+    opencode_permission_set: bool,
+) -> LaunchConfig:
+    """The launch of a helper of this kind, or a refusal when something in place could widen it."""
+    cannot = "opencode cannot be held to a helper's limits here: "
+    if opencode_permission_set:
+        raise ConfigError(f"{cannot}OPENCODE_PERMISSION is set in Bridge's environment")
+    if inherited is not None:
+        raise ConfigError(f"{cannot}OPENCODE_CONFIG_CONTENT is set in Bridge's environment")
+    if resolved.get("plugin"):
+        raise ConfigError(f"{cannot}opencode plugins are configured")
+    reason = mode_refusal(resolved, HELPER_MODE)
+    if reason:
+        raise ConfigError(f"{cannot}{reason}")
+
+    rules, notes = dict(HELPER_RULES[kind]), []
+    if not search and rules.pop("grep", None):
+        notes.append("search by content is off for a helper: git does not ignore every .env file here, and opencode's search would show them")
+    content: dict[str, Any] = {
+        "permission": rules,
+        "mcp": {name: {"enabled": False} for name in resolved.get("mcp") or {}},
+        # A helper only reads: no language servers or formatters run, and no copies of the folder are kept.
+        "lsp": False,
+        "formatter": False,
+        "snapshot": False,
+        "share": "disabled",
+    }
+    if instructions_path is not None:
+        content["instructions"] = [str(instructions_path)]
+    return LaunchConfig(content=content, notes=notes, restricted=True, open_mode=HELPER_MODE)
+
+
+def helper_agent_problem(agent: dict[str, Any], kind: str) -> str | None:
+    """What is wrong with the tools ``opencode debug agent`` lists for a helper of this kind."""
+    tools = agent.get("tools")
+    if not isinstance(tools, dict) or not tools:
+        return "it did not say which tools it has"
+    extra = sorted(str(name) for name, on in tools.items() if on is not False and name not in HELPER_ON[kind])
+    return f"it would also have {', '.join(extra)}" if extra else None
 
 
 def build_launch_config(

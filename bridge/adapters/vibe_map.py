@@ -578,5 +578,10 @@ def refuse_output(callback: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
+def helper_may(effect: dict[str, Any], kind: str) -> bool:
+    """Whether Bridge says yes to a helper's request by itself: only to a web helper's searches, by the tool's own name."""
+    return kind == "web" and effect.get("toolName") in ("web_search", "connector_web_search.web_search")
+
+
 def describe_unknown(callback: dict[str, Any]) -> str:
     return _short(str(callback.get("title") or json.dumps(callback.get("detail"), ensure_ascii=False)), 200)

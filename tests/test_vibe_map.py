@@ -18,6 +18,7 @@ from bridge.adapters.vibe_map import (
     close_open_tools,
     finish_checklists,
     finish_child,
+    helper_may,
     map_notification,
     refuse_output,
 )
@@ -462,3 +463,26 @@ def test_fixtures_hold_nothing_private() -> None:
         text = path.read_text(encoding="utf-8").lower()
         for word in ("thunderhead", "appdata", "apikey", "customer", "gmail", "atlassian", "@"):
             assert word not in text, (path.name, word)
+
+
+# ---- helpers (ON-039) ----
+
+
+def _asked_effect():
+    """The effect in the permission request Vibe really sent for a web search."""
+    for line in (FIXTURES / "web.jsonl").read_text(encoding="utf-8").splitlines():
+        msg = json.loads(line)
+        if msg.get("method") == "callback/call":
+            return msg["params"]["callback"]["detail"]["effect"]
+    raise AssertionError("no request in web.jsonl")
+
+
+def test_helper_may():
+    effect = _asked_effect()
+    assert effect["toolName"] == "connector_web_search.web_search"
+    assert helper_may(effect, "web") is True
+    assert helper_may({**effect, "toolName": "web_search"}, "web") is True
+    assert helper_may(effect, "folder") is False
+    for name in ("connector_web_search.open_url", "connector_web_search.web_search_x", "web_fetch", "bash", "file_system.bash", "", None):
+        assert helper_may({**effect, "toolName": name}, "web") is False  # whatever its display says
+    assert helper_may({}, "web") is False

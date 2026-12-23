@@ -27,11 +27,14 @@ from bridge.adapters.vibe_map import (
     closed_callback,
     describe_unknown,
     finish_checklists,
+    helper_may,
     map_notification,
     refuse_output,
 )
 from bridge.adapters.vibe_options import (
     DEFAULT_MODE,
+    HELPER_LIMITS,
+    HELPER_MODE,
     NOTHING,
     ToolLimits,
     blocks_to_message,
@@ -40,6 +43,8 @@ from bridge.adapters.vibe_options import (
     default_effort,
     find_model,
     forbidden_file_tools,
+    helper_hooks,
+    helper_problem,
     may_trust,
     mcp_conflict,
     model_efforts,
@@ -293,6 +298,7 @@ class VibeAdapterSession:
         self._elsewhere: set[str] = set()  # models the operator pays someone else for
         self._mode_names: dict[str, str] = {}
         self._mode = DEFAULT_MODE
+        self._helper: str | None = None  # "folder" or "web" when this session answers another chat
         self._model = ""
         self._effort: str | None = None
         self._titled = False
@@ -321,13 +327,22 @@ class VibeAdapterSession:
 
     async def open(self, argv: list[str], data_dir: Path, options: dict[str, str], resume_id: str | None) -> None:
         home, agents_dir = vibe_home(), data_dir / "vibe" / "agents"
-        tools = [t.strip() for t in (options.get("tools") or "").split(",") if t.strip()]
+        helper = self._helper = options.get("helper") or None
+        tools = [t.strip() for t in (options.get("tools") or "").split(",") if t.strip()] if helper is None else []
         try:
-            mode = normalise_mode(options.get("mode"))
+            if helper is not None and helper not in HELPER_LIMITS:
+                raise ValueError(f"Vibe has no helper of the kind {helper!r}.")
+            mode = normalise_mode(options.get("mode")) if helper is None else HELPER_MODE
             config = read_user_config(home)
-            limits = tool_limits(tools, config_servers(config)) if tools else None
+            if helper is not None:
+                limits: ToolLimits | None = HELPER_LIMITS[helper]
+            else:
+                limits = tool_limits(tools, config_servers(config)) if tools else None
         except ValueError as exc:
             raise AdapterError(str(exc)) from exc
+        hooks = await asyncio.to_thread(helper_hooks, self._folder, home) if helper is not None else []
+        if hooks:
+            raise AdapterError(f"Vibe would run hooks or plugins in a helper too, so Bridge did not start one: {', '.join(map(str, hooks))}")
         models = config.get("models")  # a list, or a table with a section for each alias
         rows = [{"alias": k, **v} for k, v in models.items() if isinstance(v, dict)] if isinstance(models, dict) else models
         self._elsewhere = {
@@ -380,6 +395,9 @@ class VibeAdapterSession:
         problem = self._mismatch(runtime, mode, model, effort)
         if problem:
             raise AdapterError(f"Vibe did not open the session as asked ({problem}), so Bridge stopped it.")
+        problem = helper_problem(runtime, helper) if helper is not None else None
+        if problem:
+            raise AdapterError(f"Vibe cannot be held to a helper's limits here: {problem}")
         self._mode, self._model, self._effort = mode, model, effort
         self._check_servers(tools, runtime)
         self._stats = _dict(runtime.get("stats"))
@@ -952,6 +970,12 @@ class VibeAdapterSession:
         main = session == self.harness_session_id
         working = turn is not None and not turn.compacting and (not turn.main_done if main else session in self._running)
         if self._ready and not self._dead and turn is not None and working:
+            if self._helper is not None and helper_may(_dict(_dict(callback.get("detail")).get("effect")), self._helper):
+                try:
+                    await self._reply(callback, {"output": callback_output(callback, {"allow": True})})
+                except AcpError as exc:
+                    logger.info("Vibe did not take the yes to a helper's search: %s", exc)
+                return
             if refuse_output(callback) is None:
                 await self._cannot_show(describe_unknown(callback), callback)
             else:
@@ -1078,7 +1102,7 @@ class VibeAdapter:
         self._limits = limits
 
     def capabilities(self) -> Capabilities:
-        return Capabilities(images=True, deny_note=False, app_rules=False)
+        return Capabilities(images=True, deny_note=False, app_rules=False, helper_kinds=frozenset(HELPER_LIMITS))
 
     def options_signature(self) -> str | None:
         """Identify the installed Vibe and its settings, so the model list is refreshed when either changes."""

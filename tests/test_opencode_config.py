@@ -2,6 +2,7 @@ import asyncio
 import functools
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -14,7 +15,11 @@ from bridge.adapters.opencode_config import (
     BlueprintRefused,
     ConfigError,
     ask_overlay,
+    build_helper_config,
     build_launch_config,
+    env_in_reach,
+    helper_agent_problem,
+    helper_plugins,
     map_blueprint_tools,
     mode_refusal,
     opencode_exe,
@@ -366,3 +371,139 @@ def test_write_instructions_file_rewrites_damaged_file(tmp_path):
     path.write_text("damaged", encoding="utf-8")
     assert write_instructions_file(tmp_path, "intact") == path
     assert path.read_text(encoding="utf-8") == "intact"
+
+
+# ---- helpers (ON-039) ----
+
+# What opencode 1.19.5 printed for `debug agent plan` with these rules and switches.
+_OFF = dict.fromkeys(("invalid", "question", "bash", "edit", "write", "task", "webfetch", "todowrite", "skill"), False)
+FOLDER_AGENT = {"name": "plan", "mode": "primary", "tools": {**_OFF, "read": True, "glob": True, "grep": True, "websearch": False}}
+WEB_AGENT = {"name": "plan", "mode": "primary", "tools": {**_OFF, "read": False, "glob": False, "grep": False, "websearch": True}}
+
+
+def _helper(kind="folder", res=None, **kw):
+    given = {"search": True, "instructions_path": None, "inherited": None, "opencode_permission_set": False} | kw
+    return build_helper_config(resolved() if res is None else res, kind, **given)
+
+
+def test_helper_config_is_a_closed_list():
+    launch = _helper(instructions_path=Path("C:/data/i.md"))
+    assert launch.content["permission"] == {
+        "*": "deny",
+        "read": {"*": "allow", "*.env": "deny", "*.env.*": "deny", "*.env.example": "allow"},
+        "grep": "allow", "glob": "allow", "list": "allow",
+    }
+    assert list(launch.content["permission"])[0] == "*"  # the last rule that fits wins
+    assert list(launch.content["permission"]["read"])[0] == "*"
+    assert launch.content["mcp"] == {"searx": {"enabled": False}}
+    assert launch.content["instructions"] == [str(Path("C:/data/i.md"))]
+    assert {k: launch.content[k] for k in ("lsp", "formatter", "snapshot", "share")} == {"lsp": False, "formatter": False, "snapshot": False, "share": "disabled"}
+    assert (launch.open_mode, launch.restricted, launch.notes) == ("plan", True, [])
+    assert _helper("web").content["permission"] == {"*": "deny", "websearch": "allow"}
+
+
+def test_helper_config_without_search_by_content():
+    launch = _helper(search=False)
+    assert "grep" not in launch.content["permission"] and launch.content["permission"]["glob"] == "allow"
+    assert len(launch.notes) == 1 and ".env" in launch.notes[0]
+    assert _helper("web", search=False).notes == []
+    assert "grep" in _helper().content["permission"]  # the shared rules were not changed
+
+
+@pytest.mark.parametrize(
+    ("kw", "word"),
+    [
+        ({"res": resolved(plugin=["x"])}, "plugins"),
+        ({"opencode_permission_set": True}, "OPENCODE_PERMISSION"),
+        ({"inherited": "{}"}, "OPENCODE_CONFIG_CONTENT"),
+        ({"res": resolved(agent={"plan": {"permission": {"bash": "allow"}}})}, "plan"),
+        ({"res": resolved(agent={"plan": {"tools": {"bash": True}}})}, "plan"),
+        ({"res": resolved(agent={})}, "plan"),
+    ],
+)
+def test_helper_config_refusals(kw, word):
+    with pytest.raises(ConfigError, match=word):
+        _helper(**kw)
+
+
+def test_helper_agent_problem():
+    assert helper_agent_problem(FOLDER_AGENT, "folder") is None
+    assert helper_agent_problem(WEB_AGENT, "web") is None
+    assert "websearch" in helper_agent_problem(WEB_AGENT, "folder")
+    for name, on in (("bash", True), ("webfetch", True), ("newtool", True), ("newtool", None)):
+        assert name in helper_agent_problem({**FOLDER_AGENT, "tools": {**FOLDER_AGENT["tools"], name: on}}, "folder")
+    for agent in ({}, {"tools": None}, {"tools": {}}, {"tools": ["read"]}):
+        assert helper_agent_problem(agent, "folder")
+
+
+def test_helper_plugins(tmp_path):
+    """opencode runs these with a session's first message, whatever its switches say (1.19.5)."""
+    repo = tmp_path / "repo"
+    folder = repo / "sub"
+    (folder / ".opencode" / "commands").mkdir(parents=True)
+    (folder / ".opencode" / "commands" / "x.md").write_text("use the plugin", encoding="utf-8")
+    (folder / ".opencode" / "plugin").mkdir()  # empty
+    (folder / "opencode.json").write_text('{"permission": {"bash": "allow"}}', encoding="utf-8")
+    assert helper_plugins(folder) == []
+
+    expected = [folder / ".opencode" / "plugin", repo / ".opencode" / "plugins", repo / ".opencode" / "opencode.jsonc", folder / "opencode.json"]
+    (expected[0] / "a.js").write_text("", encoding="utf-8")
+    (expected[1]).mkdir(parents=True)
+    (expected[1] / "b.ts").write_text("", encoding="utf-8")
+    expected[2].write_text('// mine\n{"plugin": ["./x.js"]}', encoding="utf-8")
+    expected[3].write_text('{"plugin": ["some-package"]}', encoding="utf-8")
+    assert sorted(helper_plugins(folder)) == sorted(expected)
+
+
+def _repo(path, ignore=""):
+    path.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    (path / ".gitignore").write_text(ignore, encoding="utf-8")
+    (path / "a.txt").write_text("x", encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("name", "ignore", "add", "reach"),
+    [
+        (None, "", False, False),
+        (".env", "", False, True),
+        (".env", ".env\n", False, False),
+        (".env", ".env\n", True, True),  # tracked although it is in .gitignore
+        ("sub/prod.env", "", False, True),
+        ("sub/deep/.env.local", "", False, True),
+        (".ENV", "", False, True),
+        (".env.example", "", False, False),
+        ("environment.md", "", False, False),
+        ("inner repo/.env", "", False, True),
+    ],
+)
+@arun
+async def test_env_in_reach(tmp_path, name, ignore, add, reach):
+    repo = _repo(tmp_path / "Prüf ordner", ignore)
+    if name and name.startswith("inner"):
+        _repo(repo / "inner repo")
+    if name:
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text("KEY=1", encoding="utf-8")
+    if add:
+        subprocess.run(["git", "-C", str(repo), "add", "-f", name], check=True, capture_output=True)
+    assert await env_in_reach(repo) is reach
+
+
+@arun
+async def test_env_in_reach_without_a_repository(tmp_path):
+    assert await env_in_reach(tmp_path) is True
+    assert await env_in_reach(tmp_path / "missing") is True
+
+
+@arun
+async def test_env_in_reach_inside_a_submodule(tmp_path):
+    outer, inner = _repo(tmp_path / "outer"), _repo(tmp_path / "inner")
+    for repo in (outer, inner):
+        for args in (["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "x"]):
+            subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(outer), "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(inner), "sub"], check=True, capture_output=True)
+    assert await env_in_reach(outer) is False
+    (outer / "sub" / ".env").write_text("KEY=1", encoding="utf-8")
+    assert await env_in_reach(outer) is True

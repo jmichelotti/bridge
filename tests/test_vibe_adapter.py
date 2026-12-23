@@ -1434,7 +1434,8 @@ def test_adapter_basics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     exe.write_text("one")
     monkeypatch.setenv("VIBE_HOME", str(tmp_path / "vh"))
     adapter = VibeAdapter(resolve_vibe_argv(str(exe)), tmp_path)
-    assert adapter.name == "vibe" and adapter.capabilities() == Capabilities(images=True, deny_note=False, app_rules=False)
+    assert adapter.name == "vibe"
+    assert adapter.capabilities() == Capabilities(images=True, deny_note=False, app_rules=False, helper_kinds=frozenset({"folder", "web"}))
     assert asyncio.run(adapter.list_sessions(tmp_path)) == []
     first = adapter.options_signature()
     exe.write_text("another build")
@@ -1444,3 +1445,104 @@ def test_adapter_basics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     third = adapter.options_signature()
     assert first and len({first, second, third}) == 3
     assert VibeAdapter([str(tmp_path / "gone.exe")], tmp_path).options_signature() is not None
+
+
+# ---- helpers (ON-039) ----
+
+_TOOLS = """
+_plain = runtime
+TOOLS, HOOKS = {tools!r}, {hooks!r}
+def runtime(): return {{**_plain(), "tools": [{{"name": t}} for t in TOOLS], "hooksCount": HOOKS}}
+"""
+
+
+def _tools(*names: str, hooks: Any = 0) -> str:
+    return _TOOLS.format(tools=list(names), hooks=hooks)
+
+
+@pytest.mark.parametrize(
+    ("kind", "tool", "enabled"),
+    [("folder", "read_file", ["read_file"]), ("web", "web_search", ["web_search", "connector_web_search_web_search"])],
+)
+def test_a_helper_is_held_to_its_list(tmp_path: Path, kind: str, tool: str, enabled: list[str]) -> None:
+    async def body(h: Harness) -> None:
+        await h.open(helper=kind, mode="accept-edits", append_system_prompt="Report.")
+        assert h.option("mode")["value"] == "read-only"
+        await h.turn("hello")
+        await h.session.close()
+        await h.open(SID, helper=kind, mode="accept-edits", append_system_prompt="Report.")
+
+    h = run(tmp_path, body, _tools(tool))
+    for method in ("session/start", "session/resume"):
+        [sent] = h.sent(method)
+        config = sent["params"]["agentConfig"]
+        assert config["enabledTools"] == enabled
+        assert "Report." in (h.data / "vibe" / "agents" / f"{config['agent']}.toml").read_text(encoding="utf-8")
+        assert config["agent"].endswith("-read-only")
+    for start in (m for m in h.logged() if "env" in m):
+        assert {start["env"][f"VIBE_ENABLE_{n}"] for n in ("SUBAGENTS", "MCP")} == {"false"}
+        assert (start["env"].get("VIBE_ENABLE_CONNECTORS") == "false") is (kind == "folder")
+
+
+@pytest.mark.parametrize(
+    "script",
+    [_tools("read_file", "web_fetch"), _tools("read_file", "bash"), _tools(), _tools("read_file", hooks=1), _tools("read_file", hooks=None)],
+    ids=["web_fetch", "bash", "no-list", "a-hook", "hooks-unknown"],
+)
+def test_a_helper_with_other_tools_gets_no_brief(tmp_path: Path, script: str) -> None:
+    async def body(h: Harness) -> None:
+        with pytest.raises(AdapterError, match="helper"):
+            await h.open(helper="folder")
+
+    h = run(tmp_path, body, script)
+    assert h.sent("turn/start") == [] and h.logged()[-1].get("eof") is True
+
+
+def test_a_resumed_helper_is_checked_again(tmp_path: Path) -> None:
+    async def body(h: Harness) -> None:
+        with pytest.raises(AdapterError, match="bash"):
+            await h.open(SID, helper="folder")
+
+    run(tmp_path, body, _tools("read_file", "bash"), saved={"id": SID, "agent": "x", "model": "glm", "effort": "low", "last": "completed", "stale": None})
+
+
+def test_hooks_keep_a_helper_from_starting(tmp_path: Path) -> None:
+    async def body(h: Harness) -> None:
+        (h.folder / ".vibe").mkdir()
+        (h.folder / ".vibe" / "hooks.toml").write_text("", encoding="utf-8")
+        with pytest.raises(AdapterError, match="hooks.toml"):
+            await h.open(helper="folder")
+        assert h.logged() == []  # Vibe was not started
+        with pytest.raises(AdapterError, match="both"):
+            await h.open(helper="both")
+        assert h.logged() == []
+
+    run(tmp_path, body, _tools("read_file"))
+
+
+_ASKS = """
+def request(name, kind, data):
+    cid = f"cb{next(cards)}"
+    detail = {"kind": "approval", "requiredPermissions": [], "reason": None, "choices": ["approve", "approve_for_session", "deny"],
+              "effect": {"toolName": name, "kind": kind, "input": data, "display": {"summary": "Searching the web: 'x'", "verb": "Searching"}}}
+    send({"jsonrpc": "2.0", "id": f"r-{cid}", "method": "callback/call", "params": {"callback": {"id": cid, "callbackId": cid, "sessionId": SID,
+          "turnId": now["turn"], "type": "callback", "title": "Approve", "detail": detail, "state": {"status": "open"}}}})
+    return wait_answer(cid, 1.5)
+def PLAY(text, tid):
+    got = [request("connector_web_search.web_search", "web_search", {"query": "x"}), request("connector_web_search.open_url", "web_fetch", {"url": "http://x"})]
+    say(json.dumps(got)); done()
+"""
+
+
+@pytest.mark.parametrize(("kind", "tool", "approved", "cards"), [("web", "web_search", 1, ["web_fetch"]), ("folder", "read_file", 0, ["web_search", "web_fetch"])])
+def test_only_a_web_helpers_searches_are_approved(tmp_path: Path, kind: str, tool: str, approved: int, cards: list[str]) -> None:
+    async def body(h: Harness) -> None:
+        await h.open(helper=kind)
+        await h.session.send([{"type": "text", "text": "x"}], "t1")
+        await h.event("turn_done")
+        # What is not approved goes to the session like any request, and that refuses it (test_session.py).
+        assert [e.data["tool"]["name"] for e in h.of("request_opened")] == cards
+        answers = json.loads(h.of("text")[0].data["text"])
+        assert [a and a["decision"]["type"] for a in answers] == ["approve" if n < approved else None for n in range(2)]
+
+    run(tmp_path, body, _tools(tool) + _ASKS)
