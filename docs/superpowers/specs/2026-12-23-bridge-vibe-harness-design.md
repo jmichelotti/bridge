@@ -297,6 +297,33 @@ Past sessions on a PC where Vibe was removed: as for opencode and Codex.
 
 AGENTS.md gets the text the operator approved (ON-037).
 
+## Live acceptance (2026-12-23, vibe 3.1.0, Windows 10 Pro 19045)
+
+Real Vibe in scratch git repos, `glm-5-3` at `low` unless said otherwise. "Window" means the real Bridge window through
+`bridge.testkit`; the rest drove the adapter directly.
+
+| Check | Result |
+|---|---|
+| Pickers: both models, efforts per model, three modes, the operator's own default model and effort | pass, window |
+| Edit with a diff; commit card denied (no commit), then allowed (one commit) | pass, window |
+| Question answered while Vibe waits | pass, window |
+| Interrupt: 0.05 s after sending; while text streams; a running command (0.5 s, its `sleep.exe` gone too); with a card open; a subagent whose parent had finished, with its card open | pass, the command also in the window |
+| Stop with a card open, then resume: context and mode kept, the unfinished turn not continued. After a Bridge restart: context and cost kept | pass, window |
+| Process killed with a card open, then resumed: the command never ran, the conversation was kept | pass |
+| Mode: a change is confirmed; Ask reaches a subagent already at work; a resumed session gets the mode asked for | pass |
+| The next new chat starts in Accept edits with no tool limit, whatever the last one used | pass, window |
+| Model changed between turns, and during one (cost unknown); image; typed skill; `/compact` | pass, the first in the window |
+| Blueprint instructions kept on resume. Code Reviewer: Read-only, found the planted bug, changed nothing | pass, window |
+| Tool-limited session: an edit is refused without a card | pass |
+| Usage: one row per turn, an interrupted or stopped one with an unknown cost | pass, window |
+| `config.toml` and `trusted_folders.toml` unchanged by every run; no Vibe or command process left after closing | pass |
+| `vibe-app-server` off PATH: no "vibe" in the window, the harness list, the figures or the log | pass, window |
+
+Not tried live: Windows 11, a used-up allowance (only against the stand-in server), pay-as-you-go, and connectors that need a sign-in.
+
+**Known limits.** Opening takes about 5 s, and about 10 s when the last turn did not finish. The dollars miss what Vibe does not report:
+an interrupted model call, a compaction, and describing an image to GLM-5.3. The percentage includes them. The steps of a subagent are not shown, only its cards and result.
+
 ## Not included
 
 Vibe's background processes, picking up sessions started in a terminal, steering a running turn, forking, rewind, voice, scheduled prompts, Smart Approve,
@@ -315,6 +342,7 @@ Vibe's own worktrees and projects, connector sign-in, and importing the cost of 
 
 ## Risks
 
+- An account without a monthly allowance pays per use, but Bridge would still show its cost as plan usage.
 - The app server is Vibe's internal interface. Every fact here is for 3.1.0. Its strict parsing means an update can stop sessions from opening, with the reason shown.
 - Allowed commands run with the operator's full rights; Vibe has no sandbox on Windows.
 - What the operator allows in Vibe itself (other allowlist entries, MCP permissions, trusted folders and their settings) applies in Bridge too, except auto-approve and `ssh`.

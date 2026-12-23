@@ -1100,10 +1100,10 @@ def test_unknown_and_unreadable_messages_do_not_stop_the_session(tmp_path: Path)
 # ---- together with Bridge's own session ----
 
 
-def make_session(h: Harness, tmp_path: Path) -> Session:
+def make_session(h: Harness, tmp_path: Path, on_turn: Callable[..., None] = lambda *_: None) -> Session:
     return Session(
         session_id="s1", folder=h.folder, harness="vibe", adapter=h.adapter, log=EventLog(tmp_path / "events.jsonl"),
-        meta_path=tmp_path / "session.json", app_dir=tmp_path, get_rules=lambda: Rules(), on_turn=lambda *_: None,
+        meta_path=tmp_path / "session.json", app_dir=tmp_path, get_rules=lambda: Rules(), on_turn=on_turn,
         on_change=lambda: None, on_needs_you=lambda _s: None, on_options=lambda *_: None,
     )
 
@@ -1140,19 +1140,22 @@ def test_a_failed_turn_keeps_the_queued_message_for_the_operator(tmp_path: Path)
 
 
 def test_stop_with_a_card_open_then_resume(tmp_path: Path) -> None:
+    turns: list[dict[str, Any]] = []
+
     async def body(h: Harness) -> None:
-        s = make_session(h, tmp_path)
+        s = make_session(h, tmp_path, lambda _s, usage: turns.append(usage))
         await s.start(dict(OPEN), None)
         await s.send(1, [{"type": "text", "text": "x"}])
         await h.until(lambda: s.state == "waiting")
         await s.stop()
         assert s.state == "stopped"
+        assert [(u["input"], u["dollars"]) for u in turns] == [(60, None)]  # counted once, at an unknown cost
         s.incarnation += 1
         await s.start(dict(s.options), s.harness_session_id)
         assert s.state == "idle" and s.options["mode"] == "ask"
         await s.stop()
 
-    h = run(tmp_path, body, "def PLAY(text, tid): ask()")
+    h = run(tmp_path, body, "def PLAY(text, tid): spend(100, 40, 10); ask()")
     assert not [m for m in h.logged() if "acted" in m]
 
 

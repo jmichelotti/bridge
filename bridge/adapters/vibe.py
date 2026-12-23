@@ -914,8 +914,12 @@ class VibeAdapterSession:
             await self._send_events(Event("error", {"message": message}), Event("turn_done", {"ended": "failed"}))
 
     async def close(self) -> None:
-        self._dead = self._closed = True
+        self._dead = True
         self._requests.clear()
+        turn, self._turn = self._turn, None
+        if turn is not None and self._ready:  # cut off, so its cost is not known, but it did run
+            await self._send_events(Event("usage", self._usage(turn, "interrupted", None), turn_id=turn.bridge_id))
+        self._closed = True
         current = asyncio.current_task()
         for task in list(self._tasks):
             if task is not current:

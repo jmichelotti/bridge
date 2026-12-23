@@ -21,6 +21,9 @@ reads it through `CLAUDE.md`; agy and others read it directly).
 - Codex harness (ON-036): design `docs/superpowers/specs/2026-12-22-bridge-codex-harness-design.md`,
   plan `docs/superpowers/plans/2026-12-22-bridge-codex-harness.md`. Codex is optional in the same way
   as opencode.
+- Mistral Vibe harness (ON-037): design `docs/superpowers/specs/2026-12-23-bridge-vibe-harness-design.md`,
+  plan `docs/superpowers/plans/2026-12-23-bridge-vibe-harness.md`. Vibe is optional in the same way as
+  opencode; `vibe-app-server` on PATH decides.
 - Codex usage tracking (ON-032): design `docs/superpowers/specs/2026-12-22-bridge-codex-usage-design.md`,
   plan `docs/superpowers/plans/2026-12-22-bridge-codex-usage.md`. Codex's own logs are the only source
   of its ledger rows, for sessions inside Bridge and outside it. `tools/backfill_codex.py` imports logs
@@ -59,8 +62,8 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   extra `ask` rules, blueprint instructions and tool limits at launch through
   `OPENCODE_CONFIG_CONTENT`. It writes nothing into opencode's folders or the session folder;
   blueprint instructions go only in a file under Bridge's own data folder.
-- Harnesses are driven only through claude-agent-sdk, `agy acp`, `opencode acp` and
-  `codex app-server`. No terminal scraping.
+- Harnesses are driven only through claude-agent-sdk, `agy acp`, `opencode acp`, `codex app-server`
+  and `vibe-app-server`. No terminal scraping.
 - agy may spend paid or shared org credits. Unit tests never call agy or Claude. Every step the
   plan marks **Gate** needs the operator's yes first; for agy, state the number of calls and a
   token estimate, use `gemini-4-hydrogen` at thinking level `low`, in a scratch repo.
@@ -75,6 +78,10 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   `~/.codex` (`tests/conftest.py` isolates `BRIDGE_CODEX_DIR`).
 - Always open or resume a Codex thread with `sandbox: "read-only"` and set the mode afterwards with
   `thread/settings/update`: opening one as writable makes Codex save a trust entry in its config.
+- Bridge may run Mistral Vibe through `vibe-app-server` only. It never edits anything in `~/.vibe` (Vibe saves
+  its own history and caches there), changes model and thinking for the session only, and never offers
+  auto-approve or sends a lasting approval. Small live checks in a scratch folder need no yes. Unit tests never
+  run Vibe.
 - "Cost unknown" is stored as unknown, never as zero.
 - The default "bridge" theme is original work: no Star Wars (or other film or game) names,
   logos, fonts, sounds or artwork.
