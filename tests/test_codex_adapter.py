@@ -582,6 +582,91 @@ def PLAY(text, tid):
     run(tmp_path, body, script)
 
 
+_ASYNC = """
+steers = []
+def question(tid=MAIN):
+    say_q = {"type": "agentMessage", "id": "call1", "text": "Pick\\n- Tabs", "delivery": "async",
+             "questions": [{"title": "Pick", "options": ["Tabs", "Spaces"]}]}
+    note("item/completed", threadId=tid, turnId="ct", item=say_q)
+def EXTRA(msg):
+    if msg.get("method") != "turn/steer": return False
+    if REFUSE: error(msg, -32600, "no active turn to steer")
+    else: steers.append(msg["params"]); reply(msg, {"turnId": msg["params"]["expectedTurnId"]})
+    return True
+REFUSE = False
+"""
+
+
+def test_a_question_asked_while_working_is_answered_into_the_running_turn(tmp_path: Path) -> None:
+    """Codex sleeps for up to 12 hours waiting for this answer, so it cannot wait for the turn to end."""
+    script = _ASYNC + """
+def PLAY(text, tid):
+    question(); item("started", type="sleep", id="z", durationMs=43200000)
+    while not steers: time.sleep(0.02)
+    say("got " + steers[0]["input"][0]["text"]); turn("completed", tid, status="completed")
+"""
+
+    async def body(h: Harness) -> None:
+        s = _bridge_session(h, tmp_path)
+        await s.start(dict(OPEN), None)
+        try:
+            await s.send(1, [{"type": "text", "text": "go"}])
+            await h.until(lambda: s.state == "waiting")
+            card = next(r["data"] for r in s.log.read() if r["kind"] == "request_opened")
+            await s.answer(1, card["request_id"], card["input_hash"], {"answers": {"Pick": "Spaces"}})
+            await h.until(lambda: s.state == "idle")
+            assert any(r["data"].get("text") == "got Spaces" for r in s.log.read() if r["kind"] == "text")
+        finally:
+            await s.stop()
+
+    h = run(tmp_path, body, script)
+    assert h.sent("turn/steer")[0]["params"] == {
+        "threadId": "11111111-aaaa", "expectedTurnId": "ct1", "input": [{"type": "text", "text": "Spaces"}],
+    }
+
+
+def test_a_question_left_open_at_the_end_of_the_turn_is_answered_by_message(tmp_path: Path) -> None:
+    script = _ASYNC + """
+def PLAY(text, tid):
+    if text == "go": question()
+    turn("completed", tid, status="completed")
+"""
+
+    async def body(h: Harness) -> None:
+        s = _bridge_session(h, tmp_path)
+        await s.start(dict(OPEN), None)
+        try:
+            await s.send(1, [{"type": "text", "text": "go"}])
+            await h.until(lambda: s._current_turn_id is None and s.state == "waiting")
+            cards = [r["data"] for r in s.log.read() if r["kind"] == "request_opened"]
+            assert [c["answer_by"] for c in cards] == ["request", "message"]
+            assert cards[0]["questions"] == cards[1]["questions"]
+            await s.send(1, [{"type": "text", "text": "Spaces"}])
+            await h.until(lambda: s.state == "idle")
+        finally:
+            await s.stop()
+
+    assert len(run(tmp_path, body, script).sent("turn/start")) == 2
+
+
+def test_an_answer_that_comes_too_late_shows_the_question_again(tmp_path: Path) -> None:
+    script = _ASYNC + """
+REFUSE = True
+def PLAY(text, tid): question(); time.sleep(0.6); turn("completed", tid, status="completed")
+"""
+
+    async def body(h: Harness) -> None:
+        await h.open()
+        await h.session.send([{"type": "text", "text": "go"}], "t1")
+        req = await h.event("request_opened")
+        await h.session.answer(req.data["request_id"], {"answers": {"Pick": "Tabs"}})
+        await h.event("turn_done")
+        assert "no active turn" in h.of("error")[0].data["message"]
+        assert [e.data["answer_by"] for e in h.of("request_opened")] == ["request", "message"]
+
+    run(tmp_path, body, script)
+
+
 # ---- interrupt ----
 
 _HANG = """

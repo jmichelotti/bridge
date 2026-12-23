@@ -88,11 +88,15 @@ With policy `untrusted`, file edits and `git push` both asked first. With `appro
 `serverRequest/resolved` follows every request, carrying its JSON-RPC id.
 
 **Interrupt.** `turn/interrupt` during an open request ended the turn as `interrupted` and withdrew
-the request.
+the request. A review is reported as started under one turn id and completed under another (the one in
+the `review/start` reply); `turn/interrupt` accepts only the started id.
+
+**Settings.** A settings change that changes nothing is not confirmed by a notification.
 
 **Plans and questions.** In collaboration mode `plan`, the plan is an item of type `plan`. A model
-can also ask without waiting: an `agentMessage` with `delivery: "async"` and
-`questions: [{title, options: [text]}]`, after which the turn ends normally.
+can also ask in passing: an `agentMessage` with `delivery: "async"` and
+`questions: [{title, options: [text]}]`. Codex then goes on working and ends its turn, or calls a sleep
+tool (43,200 s in one case) until it is answered. `turn/steer` with the answer woke it at once.
 
 **Subagents** run on their own thread in the same process. The parent gets `subAgentActivity`
 items (`started`, `completed`) naming the child's thread id. The child's items and its approval
@@ -126,8 +130,8 @@ all of these except `apply_patch` and view image.
 
 - `bridge/adapters/codex.py`: `CodexClient` (a small `AcpClient` subclass), `CodexAdapterSession`,
   `CodexAdapter`.
-- `bridge/adapters/codex_map.py`: pure mapping from items and requests to Bridge events, modes,
-  picker options, and blueprint tool limits.
+- `bridge/adapters/codex_map.py`: pure mapping from items and requests to Bridge events and replies.
+- `bridge/adapters/codex_options.py`: modes, settings, picker options, blueprint tool limits, turn input.
 - `acp.py`, `agy*.py`, `opencode*.py` are not changed.
 
 `CodexClient` overrides two things. It passes a request's JSON-RPC id to the session, which needs it for
@@ -182,7 +186,8 @@ Bridge's `mode` option sets four Codex settings together, always all four:
    approvalsReviewer: "user", developerInstructions?, config?}`, or `thread/resume` with the same
    safety fields plus `{threadId, excludeTurns: true, config?}`. Instructions are not passed on
    resume. `config` carries only a blueprint's tool limits.
-4. `thread/settings/update` with the mode, model and effort.
+4. `thread/settings/update` twice: first another read-only mode, then the wanted mode, model and effort.
+   The second is then always a change, so its confirmation always comes.
 5. Emit `options` and `commands`.
 
 If resume fails with "no rollout found", Codex has nothing saved. Bridge starts a new thread, with
@@ -223,7 +228,7 @@ the open's error.
 | `contextCompaction` | the "history compacted" divider |
 | `thread/tokenUsage/updated` | the context meter (last request's total over the window) |
 | `plan` item | a plan card answered by message |
-| async `questions` | a question card answered by message, instead of the repeated text |
+| async `questions` | a question card, instead of the repeated text |
 
 - **The shell wrapper.** Codex runs every command as `"…\powershell.exe" -Command '…'`. The card
   shows the inner command only when the whole string has exactly that form and the quoting undoes
@@ -231,6 +236,9 @@ the open's error.
 - **Plan approval.** Approve switches the session to the mode it had before Plan (`default` if none)
   and sends "Implement the plan." Reject, or any other message, stays in Plan. If the switch is refused,
   nothing is sent, the reason is shown, and the plan card appears again.
+- **Questions asked in passing** can be answered while Codex works. The answer goes into the running turn
+  with `turn/steer`. If the turn ends first, the card closes and the same question appears again as one
+  answered by message.
 - **Declined by the automatic reviewer:** the tool shows failed, with the reviewer's reason as its
   output.
 - **Titles:** the first line of the first message, cut to 60 characters. A blueprint or manual title

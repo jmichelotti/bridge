@@ -101,6 +101,14 @@ class _Turn:
 
 
 @dataclass
+class _Question:
+    """A question Codex asked in passing, answered by steering the turn of the thread that asked."""
+
+    thread: str
+    event: Event
+
+
+@dataclass
 class _Request:
     rpc_id: Any
     answer: asyncio.Future[dict[str, Any]]
@@ -208,6 +216,7 @@ class CodexAdapterSession:
         self._turn: _Turn | None = None
         self._children: dict[str, str] = {}  # running subagent thread -> its turn
         self._requests: dict[str, _Request] = {}
+        self._questions: dict[str, _Question] = {}
         self._withdrawn: set[Any] = set()
         self._ready = False
         self._early = False
@@ -518,8 +527,13 @@ class CodexAdapterSession:
         # Clear the turn first: reporting its end can send a queued message straight away.
         self._turn = None
         self._children.clear()
+        unanswered = list(self._questions.values()) if ended == "normal" else []
         self._drop_requests()
         turn_id = turn.bridge_id
+        for question in unanswered:
+            closed = {"request_id": question.event.data["request_id"], "outcome": "lost", "by": "auto"}
+            await self._send_event(Event("request_closed", closed, turn_id=turn_id))
+            await self._ask_by_message(question)
         if ended != "normal":
             for event in close_open_tools(self._state, turn_id):
                 await self._send_event(event)
@@ -589,6 +603,9 @@ class CodexAdapterSession:
         for event in map_notification(method, params, self._state, self._turn_id()):
             if event.kind == "request_opened" and event.data["kind"] == "plan":
                 self._plan = dict(event.data)
+            elif event.kind == "request_opened":
+                thread = str(params.get("threadId") or self.harness_session_id)
+                self._questions[event.data["request_id"]] = _Question(thread, event)
             await self._send_event(event)
 
     async def _on_malformed(self, line: str) -> None:
@@ -651,12 +668,50 @@ class CodexAdapterSession:
 
     async def answer(self, request_id: str, answer: dict[str, Any]) -> None:
         self._check_alive()
+        question = self._questions.pop(request_id, None)
+        if question is not None:
+            self._spawn(self._steer(question, dict(answer.get("answers") or {})))
+            return
         request = self._requests.get(request_id)
         if request is None or request.answer.done():
             raise AdapterError("That request is no longer open.")
         request.answer.set_result(dict(answer))
 
+    async def _steer(self, question: _Question, answers: dict[str, Any]) -> None:
+        """Put the operator's answer into the turn that is running."""
+        assert self._client is not None
+        lines = [str(a) if len(answers) == 1 else f"{q}: {a}" for q, a in answers.items()]
+        turn = self._turn
+        if question.thread == self.harness_session_id:
+            expected = turn.ids[-1] if turn is not None and turn.ids else ""
+        else:
+            expected = self._children.get(question.thread, "")
+        params = {
+            "threadId": question.thread,
+            "expectedTurnId": expected,
+            "input": [{"type": "text", "text": "\n".join(lines)}],
+        }
+        try:
+            await self._client.call("turn/steer", params, timeout=START_TIMEOUT)
+        except AcpError as exc:
+            if self._dead:
+                return
+            text = f"Codex did not take the answer, so the question is shown again: {exc}"
+            await self._send_event(Event("error", {"message": text}, turn_id=self._turn_id()))
+            if self._turn is not None:
+                self._questions[question.event.data["request_id"]] = question  # shown when the turn ends
+            else:
+                await self._ask_by_message(question)
+
+    async def _ask_by_message(self, question: _Question) -> None:
+        """Show a question again after its turn ended: the answer is now an ordinary message."""
+        if question.thread != self.harness_session_id:
+            return  # the subagent that asked is gone
+        data = {**question.event.data, "answer_by": "message", "request_id": f"question-{uuid.uuid4().hex[:10]}"}
+        await self._send_event(Event("request_opened", data, turn_id=question.event.turn_id))
+
     def _drop_requests(self) -> None:
+        self._questions.clear()
         requests = list(self._requests.values())
         self._requests.clear()
         for request in requests:

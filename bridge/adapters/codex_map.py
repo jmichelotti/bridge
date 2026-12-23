@@ -174,7 +174,7 @@ def _hunks(diff: str) -> list[dict[str, Any]]:
                 }
             )
         elif hunks and line[:1] in ("+", "-", " ", "\\"):
-            hunks[-1]["lines"].append(line)
+            hunks[-1]["lines"].append(line.rstrip("\r"))
     return hunks
 
 
@@ -342,11 +342,12 @@ def _message_events(
 ) -> list[Event]:
     item_id, text = str(item.get("id") or ""), str(item.get("text") or "")
     questions = item.get("questions")
-    if item.get("delivery") == "async" and questions and parent is None:
+    if item.get("delivery") == "async" and questions:
+        # Codex goes on working, or sleeps until it is answered, so the card can be answered at once.
         data = {
             "request_id": item_id,
             "kind": "question",
-            "answer_by": "message",
+            "answer_by": "request",
             "questions": [
                 {
                     "question": str(q.get("title") or q.get("question") or ""),
@@ -358,7 +359,7 @@ def _message_events(
             ],
             "outside_sandbox": False,
         }
-        return [Event("request_opened", data, turn_id=turn_id)]
+        return [Event("request_opened", data, turn_id=turn_id, parent_id=parent)]
     if not text or item_id in state.streamed:
         return []
     return [Event("text", {"text": text, "message_id": item_id}, turn_id=turn_id, parent_id=parent)]

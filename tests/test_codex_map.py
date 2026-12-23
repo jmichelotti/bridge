@@ -184,7 +184,7 @@ def test_unwrap_command_leaves_anything_else_alone(raw: str) -> None:
 def test_file_diffs() -> None:
     changes = [
         {"path": "C:\\r\\a.txt", "kind": {"type": "update", "move_path": None},
-         "diff": "@@ -2 +2,2 @@\n beta\n+gamma\n@@ -9,2 +10 @@\n-x\n y\n"},
+         "diff": "@@ -2 +2,2 @@\n beta\r\n+gamma\r\n@@ -9,2 +10 @@\n-x\n y\n"},
         {"path": "C:\\r\\new.txt", "kind": {"type": "add"}, "diff": "one\ntwo\n"},
         {"path": "C:\\r\\old.txt", "kind": {"type": "delete"}, "diff": "gone\n"},
         {"path": "C:\\r\\from.txt", "kind": {"type": "update", "move_path": "C:\\r\\to.txt"},
@@ -270,11 +270,12 @@ def test_question() -> None:
     }
 
 
-def test_async_question_is_a_message_card_without_the_repeated_text() -> None:
+def test_async_question_is_a_card_without_the_repeated_text() -> None:
     events, _ = _replay("async_question")
     req = _of(events, "request_opened")
     assert len(req) == 1
-    assert (req[0].data["kind"], req[0].data["answer_by"]) == ("question", "message")
+    # Codex may sleep until it is answered, so the card must not wait for the turn to end.
+    assert (req[0].data["kind"], req[0].data["answer_by"]) == ("question", "request")
     assert req[0].data["questions"] == [
         {"question": "Indentation", "options": [{"label": "Tabs"}, {"label": "Spaces"}], "multi": False}
     ]
