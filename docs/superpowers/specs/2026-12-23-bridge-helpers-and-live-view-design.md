@@ -54,11 +54,13 @@ Claude Code 2.1.356 (SDK 0.2.193), codex-cli 0.179.0, opencode 1.19.5, vibe 3.1.
 | | Claude Code | Codex | opencode | Vibe |
 |---|---|---|---|---|
 | Takes a tool server for one session, through | SDK `mcp_servers` | `config.mcp_servers` on `thread/start` and `thread/resume` | `mcpServers` on `session/new` and `session/resume` | `agentConfig.mcpServers` on `session/start` and `session/resume` |
-| Connected and listed the tool, also after a resume | yes; resume not tried | yes | yes | yes |
-| A model called it from a plain sentence | **not tried** | yes | yes | yes |
-| A card for the call | none in auto mode for other tool servers (99 calls in the operator's logs) | yes | no | yes |
-| Gives up on a slow call after | 5 minutes without progress (docs, not measured) | 60 s by default, can be set per server (docs) | 30 s, but 42 s worked when the server streamed progress | exactly 60 s, cannot be set per session; the model only sees "The provided tool call failed" |
+| Connected and listed the tool, also after a resume | yes | yes | yes | yes |
+| A model called it from a plain sentence | yes | yes | yes | yes |
+| A card for the call | none, in `auto` and in `default`, because Bridge answers for its own tools | yes | no | yes |
+| Gives up on a slow call after | not within 290 s, with progress every 10 s | 60 s by default, can be set per server (docs) | 30 s, but 42 s worked when the server streamed progress | exactly 60 s, cannot be set per session; the model only sees "The provided tool call failed" |
 
+- **Claude Code while it waits** (Haiku, seven short turns through Bridge's adapter, $0.05): two calls in one step run side by side. Interrupt sends a cancel message at once and ends the turn within a second, but leaves the connection open. Each call names the tool
+  step it belongs to.
 - **It works both ways.** DeepSeek (opencode) asked GLM (Vibe) and the reverse, each in about 19 s, of which 6 to 7 s was opening the helper. Both leads
   turned "GLM 5.3 medium through Vibe" into harness, model and effort, and wrote a brief that stood on its own. A helper turn cost $0.002 to $0.005 of plan use.
 - **A helper can be held to its job.** One turn each in a scratch folder. The first two were asked to find something, write a file, run a command and search the web, with every card denied. The last two
@@ -75,8 +77,9 @@ Claude Code 2.1.356 (SDK 0.2.193), codex-cli 0.179.0, opencode 1.19.5, vibe 3.1.
 
 - **With the closed lists of this design,** in a folder called `Prüf ordner`, both refused `.env` and a file beside the folder, and opencode also refused to search there. One hole: opencode's search by content printed a `.env` that git does not
   ignore. Neither of two ways to leave such files out had any effect. Files that git ignores are not searched.
-- **Nothing of the folder's setup has to come along.** With four switches on, opencode ignored a configuration, an agent, a skill and a plugin lying in the folder, and the operator's `CLAUDE.md`. Without them it took in the first three, and with the
-  plugin there it put 17 MB of packages into the folder and had not come back after 40 s. The operator's own tool server could be turned off for the session. Web search still worked.
+- **What a folder brings along stays out, except plugins.** With four switches on, opencode ignored a configuration that allows more tools, an agent, a skill, a tool server and other commands lying in the folder, and the operator's `CLAUDE.md`. But it
+  still **ran the folder's plugins** with a session's first message (`.opencode/plugin`, `.opencode/plugins`, and any that an `opencode.json` there names), although its own `debug` commands no longer showed them. The operator's own tool server could be turned off for
+  the session. Web search still worked.
 - **Vibe's web search is one of its connectors.** With connectors off there is none, although the tool list still shows it. The same connector has a second tool that opens pages; named exactly, only the search is on. What a connector offers does not
   show in `runtime/read`.
 
@@ -222,8 +225,8 @@ the hand-over shows, and what its harness adds by itself, such as that folder's 
   tell which files are searched, so search by content is off there too.
 - **It searches, but opens no pages.** Both searches run at the provider and bring back text from the pages. A harness's own tool for opening a page works on this PC, and it is not known that either one stops a page from redirecting to an address
   on this PC or the local network.
-- **Checked twice.** Before the harness is started, Bridge makes sure that nothing else runs in it. opencode is started with switches that load nothing from the folder and no plugins, also for the check itself, and with the operator's tool servers off. For Vibe
-  Bridge looks for hooks, in the folder and in Vibe's own settings, and refuses if there are any. Before the brief is sent, it asks the harness which tools the open session really has. One too many, a hook, another model than asked for, or no clear answer: nothing is sent, and the call says why. The same goes for a resume.
+- **Checked twice.** Before the harness is started, Bridge makes sure that nothing else runs in it. opencode is started with switches that load nothing from the folder, also for the check itself, and with the operator's tool servers off. Bridge looks for
+  what gets past that, opencode's plugins and Vibe's hooks and plugins, in the folder and in the harness's own settings, and refuses if there are any. Before the brief is sent, it asks the harness which tools the open session really has. One too many, a hook, another model than asked for, or no clear answer: nothing is sent, and the call says why. The same goes for a resume.
 - **Fixed.** Mode, model and effort of a helper cannot be changed, also when you open its chat later.
 - **No cards.** What a helper asks permission for is refused by Bridge at once. The one exception: a `web` helper on Vibe asks before every search, and Bridge says yes.
 - Codex, Claude Code and agy become helpers later, each after the same test. Codex keeps its shell, inside its sandbox. Claude Code needs `strict_mcp_config`.

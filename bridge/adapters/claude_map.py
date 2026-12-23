@@ -24,6 +24,7 @@ from claude_agent_sdk import (
 )
 
 from bridge.events import Event
+from bridge.toolserver import SERVER_NAME
 
 ALLOWED_MODES: tuple[tuple[str, str], ...] = (
     ("default", "Default"),
@@ -77,6 +78,8 @@ _IGNORED_SYSTEM_SUBTYPES = frozenset(
         "permission_denied",
     }
 )
+
+_OWN_TOOLS = f"mcp__{SERVER_NAME}__"
 
 _KNOWN_STREAM_EVENTS = frozenset(
     {
@@ -312,6 +315,15 @@ def _tool_title(name: str, norm: dict[str, Any]) -> str:
     return name
 
 
+def _own_tool_step(name: str, tool_input: dict[str, Any]) -> tuple[str, str] | None:
+    """Name and title of a call to Bridge's own tool server; None for any other tool."""
+    if not name.startswith(_OWN_TOOLS):
+        return None
+    if name.endswith("__helper_result"):
+        return "Helper", "Wait for the answer"
+    return "Helper", f"Ask {tool_input.get('model') or 'a model'}"
+
+
 def _format_tool_output(content: Any) -> str:
     if content is None:
         return ""
@@ -540,6 +552,7 @@ def _map_assistant(
                 )
         elif btype == "tool_use":
             norm = normalise_tool(name, tool_input)
+            shown, title = _own_tool_step(name, tool_input) or (name, _tool_title(name, norm))
             state.tool_names[tool_id] = name
             state.tool_inputs[tool_id] = dict(tool_input)
             events.append(
@@ -547,8 +560,8 @@ def _map_assistant(
                     "tool_started",
                     {
                         "tool_id": tool_id,
-                        "name": name,
-                        "title": _tool_title(name, norm),
+                        "name": shown,
+                        "title": title,
                         "shape": norm["shape"],
                         "input": dict(tool_input),
                     },

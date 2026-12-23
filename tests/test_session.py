@@ -1,8 +1,10 @@
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from bridge.adapter import AdapterError
 from bridge.adapters.fake import FakeAdapter
 from bridge.events import Event
 from bridge.manager import Manager
@@ -883,5 +885,92 @@ def test_a_self_started_turn_can_begin_while_a_message_card_waits(tmp_path):
             assert session.state == "waiting"  # the question is still open
         finally:
             await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+class _SlowToOpen(FakeAdapter):
+    """Opening waits for `gate`, or fails when `fails` is set."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.gate = asyncio.Event()
+        self.fails = False
+        self.sessions = []
+
+    async def open(self, *args, **kw):
+        await self.gate.wait()
+        if self.fails:
+            raise AdapterError("late failure")
+        self.sessions.append(await super().open(*args, **kw))
+        return self.sessions[-1]
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_stop_while_opening(tmp_path, fails):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        adapter = _SlowToOpen()
+        adapter.fails = fails
+        mgr = _make_manager(tmp_path, adapter)
+        opening = asyncio.create_task(mgr.create(repo, "fake", {}))
+        await _wait_for(lambda: mgr.summaries() and mgr.summaries()[0]["state"] == "starting")
+        session = mgr.get(mgr.summaries()[0]["session_id"])
+        await session.stop()
+        adapter.gate.set()
+        with pytest.raises(Refused, match="stopped"):
+            await opening
+        assert session.state == "stopped" and session._adapter_session is None
+        assert all(s._closed for s in adapter.sessions)
+        assert [r for r in session.log.read() if r["kind"] == "error"] == []
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_the_tool_server_is_asked_for_at_every_start(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        opened = []
+
+        class Lead(FakeAdapter):
+            asks = True
+
+            def capabilities(self):
+                return replace(super().capabilities(), asks_helpers=self.asks)
+
+            async def open(self, *args, **kw):
+                opened.append(kw)
+                return await super().open(*args, **{k: v for k, v in kw.items() if k != "tool_server"})
+
+        adapter = Lead()
+        mgr = _make_manager(tmp_path, adapter)
+        first = await mgr.create(repo, "fake", {})
+        assert opened.pop() == {}  # nobody offers one
+
+        given = []
+
+        def offer(session):
+            given.append(session)
+            return f"server {len(given)}"
+
+        mgr.tool_server_for = offer
+        await first.stop()
+        await mgr.resume(first.session_id)
+        assert opened.pop() == {"tool_server": "server 1"} and given == [first]
+        await first.stop()
+        await mgr.resume(first.session_id)
+        assert opened.pop() == {"tool_server": "server 2"}
+
+        mgr.tool_server_for = lambda _s: None
+        await mgr.create(repo, "fake", {})
+        assert opened.pop() == {}
+        mgr.tool_server_for = offer
+        adapter.asks = False
+        await mgr.create(repo, "fake", {})
+        assert opened.pop() == {} and len(given) == 2
+        await mgr.stop_all()
 
     asyncio.run(run())

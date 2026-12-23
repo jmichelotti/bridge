@@ -105,7 +105,7 @@ class ToolServer:
 # Manager.tool_server_for: Callable[[Session], ToolServer | None] | None = None
 ```
 
-- [ ] **Step 1: Failing tests** (extend the `StubClient` of `tests/test_blueprint_delivery.py` with `get_mcp_status`):
+- [x] **Step 1: Failing tests** (extend the `StubClient` of `tests/test_blueprint_delivery.py` with `get_mcp_status`):
   - `test_server_is_passed`: `opts.mcp_servers == {"bridge": {"type": "http", "url": URL, "headers": {"Authorization": "Bearer KEY"}, "alwaysLoad": True}}` and `opts.allowed_tools == []`. Without a tool server `opts.mcp_servers == {}`.
   - `test_own_tools_need_no_card`: status `[{"name": "bridge", "status": "connected"}]` and `seen()` true → `_can_use_tool("mcp__bridge__ask_helper", …)` returns `PermissionResultAllow` and no `request_opened`. `mcp__bridge__other` and
     `mcp__files__ask_helper` still open a card.
@@ -113,14 +113,14 @@ class ToolServer:
   - `test_first_turn_waits_for_the_check`: `_can_use_tool` for an own tool before the status is known waits for it, at most 15 s.
   - `test_tool_step_title`: `tool_started` for `mcp__bridge__ask_helper` with `model: "GLM 5.3"` has the name "Helper" and the title "Ask GLM 5.3"; for `helper_result` "Wait for the answer".
   - `tests/test_session.py`: `test_stop_while_opening`: `stop()` while `adapter.open` is still waiting; when it returns, its session is closed, the state is `stopped`, and `start` raises `Refused`.
-- [ ] **Step 2:** they fail. **Step 3: Implement.** The check is a task started after `connect()`: it reads `get_mcp_status()` every 0.5 s for up to 15 s and is done when exactly one server is called `bridge`, is `connected` at our URL, and `seen()` is true.
-- [ ] **Step 4:** `uv run pytest -q tests/test_claude_tool_server.py tests/test_blueprint_delivery.py tests/test_session.py tests/test_claude_map.py` passes.
-- [ ] **Step 5: Gate. How long does Claude Code wait?** `claude_wait.py` opens Bridge's own `ClaudeAdapter` on `haiku`, effort `low`, mode `auto` as the operator's chats have, in a scratch repo, with Task 1's server and a stub backend. Six turns, about 8 minutes, about $0.30 at list
+- [x] **Step 2:** they fail. **Step 3: Implement.** The check is a task started after `connect()`: it reads `get_mcp_status()` every 0.5 s for up to 15 s and is done when exactly one server is called `bridge`, is `connected` at our URL, and `seen()` is true.
+- [x] **Step 4:** `uv run pytest -q tests/test_claude_tool_server.py tests/test_blueprint_delivery.py tests/test_session.py tests/test_claude_map.py` passes.
+- [x] **Step 5: Gate. How long does Claude Code wait?** `claude_wait.py` opens Bridge's own `ClaudeAdapter` on `haiku`, effort `low`, mode `auto` as the operator's chats have, in a scratch repo, with Task 1's server and a stub backend. Six turns, about 8 minutes, about $0.30 at list
   price: (a) a call that answers at once, in `auto` and once more in `default`; (b) one that answers after 290 s; (c) two calls in one step, 20 s each; (d) Interrupt 5 s into a call; (e) stop, resume, and one more call. It prints for each: the seconds, whether Claude got the answer, whether a card came up, the `_meta` Claude sent, and
   whether the connection closed on Interrupt.
   - Expected: (b) arrives. If Claude gives up after N seconds, `CALL_SECONDS` in Task 6 becomes N − 30. **If N is under 75, stop and tell the operator.**
   - Write the results into the design's table "What was observed" (the row "Gives up on a slow call after" and "A model called it").
-- [ ] **Step 6:** commit "Give Claude chats Bridge's tool server (ON-039)".
+- [x] **Step 6:** commit "Give Claude chats Bridge's tool server (ON-039)".
 
 ### Task 3: The operator's own words
 
@@ -245,6 +245,7 @@ HELPER_RULES = {"folder": {"*": "deny", "read": {"*": "allow", "*.env": "deny", 
                 "web": {"*": "deny", "websearch": "allow"}}
 HELPER_ON = {"folder": frozenset({"read", "grep", "glob", "list"}), "web": frozenset({"websearch"})}
 HELPER_ENV = {name: "1" for name in ("OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_PURE", "OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_DISABLE_EXTERNAL_SKILLS")}  # for `debug config`, `debug agent` and `acp`
+def helper_plugins(folder: Path) -> list[Path] # .opencode/plugin(s) with a file in it, or an opencode.json(c) that names a plugin, in the folder and above it: they run in spite of HELPER_ENV
 async def env_in_reach(folder: Path) -> bool   # git lists a `.env`, `.env.*`, `*.env` or `*.env.*` there, tracked or not ignored (`.env.example` does not count), or a repository inside it does, or it is no git repository, or git fails
 def helper_agent_problem(agent: dict[str, Any], kind: str) -> str | None   # `opencode debug agent plan`: a tool that is on and not in HELPER_ON, or no tool list
 # vibe_options.py
@@ -257,7 +258,7 @@ def helper_may(effect: dict[str, Any], kind: str) -> bool                   # Tr
 
 - [ ] **Step 1: Failing tests**, all with the adapters' existing stubs:
   - opencode: with `helper="folder"` the launched `OPENCODE_CONFIG_CONTENT` holds exactly `HELPER_RULES["folder"]` as `permission`, no `bash` ask rules, the operator's own servers as `"mcp": {name: {"enabled": false}}`, and the mode set is `plan`; `HELPER_ENV` is in the environment of all three calls.
-    With `env_in_reach` true, `grep` is missing and the log says why. `env_in_reach` in real scratch repos: a tracked `.env`, one that is neither tracked nor ignored, `sub/prod.env`, one in a repository inside this one (`git ls-files --others` ends its name with `/`), no repository → true; an ignored `.env`, only `.env.example` → false. Refused before `opencode acp` starts: plugins in the resolved config, `OPENCODE_PERMISSION` set, own rules on the
+    With `env_in_reach` true, `grep` is missing and the log says why. `env_in_reach` in real scratch repos: a tracked `.env`, one that is neither tracked nor ignored, `sub/prod.env`, one in a repository inside this one (`git ls-files --others` ends its name with `/`), no repository → true; an ignored `.env`, only `.env.example` → false. Refused before `opencode acp` starts: `helper_plugins` finds one, plugins in the resolved config, `OPENCODE_PERMISSION` set, own rules on the
     `plan` agent, a `debug agent` answer with `bash: true`, with `webfetch: true`, without `tools`, or that fails. A tool nobody knows (`"newtool": true`) refuses too.
   - Vibe: `session/start` carries `enabledTools == ["read_file"]` (`web`: the two search entries) and the read-only mode; environment switches for subagents, MCP and, for `folder`, connectors are off. `helper_hooks` finds a file → refused before the process starts. `runtime/read` with `web_fetch`, `bash`, no `tools`,
     or `hooksCount: 1` → refused, and no `turn/start` was sent. A resume checks the same. A connector's tools do not show there, so the exact names in the list are what keeps `open_url` off.

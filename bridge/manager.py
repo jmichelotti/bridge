@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from bridge import rules as rules_mod
-from bridge.adapter import Adapter
+from bridge.adapter import Adapter, ToolServer
 from bridge.blueprints import (
     BlueprintError,
     BlueprintStore,
@@ -102,6 +102,8 @@ class Manager:
         self._failed_signatures: dict[str, str] = {}
         # Called when a harness's choices changed without the window asking.
         self.on_harness_options: Callable[[str, list[dict[str, Any]]], None] | None = None
+        # Bridge's own tool server for a session that is about to start, or None for no helpers in it (ON-039).
+        self.tool_server_for: Callable[[Session], ToolServer | None] | None = None
 
     def _load_options_cache(self) -> dict[str, list[dict[str, Any]]]:
         try:
@@ -228,6 +230,9 @@ class Manager:
         self._bg_tasks.add(task)
         task.add_done_callback(self._bg_tasks.discard)
 
+    def _tool_server(self, session: Session) -> ToolServer | None:
+        return self.tool_server_for(session) if self.tool_server_for is not None else None
+
     def _on_session_turn_done(self, session: Session) -> None:
         self._schedule_branch_refresh(session.folder, force=True)
 
@@ -265,6 +270,7 @@ class Manager:
             on_options=partial(self._record_session_options, session_id),
             on_turn_done=self._on_session_turn_done,
             on_activity=self._on_activity,
+            tool_server=self._tool_server,
             incarnation=1,
             state="starting",
             approval="auto",
@@ -546,6 +552,7 @@ class Manager:
                     on_options=partial(self._record_session_options, sid),
                     on_turn_done=self._on_session_turn_done,
                     on_activity=self._on_activity,
+                    tool_server=self._tool_server,
                     incarnation=incarnation,
                     state="stopped",
                     approval=str(raw.get("approval", "auto")),

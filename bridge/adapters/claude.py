@@ -27,7 +27,7 @@ from claude_agent_sdk import (
     ToolPermissionContext,
 )
 
-from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo
+from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo, ToolServer
 from bridge.adapters.claude_map import (
     ALLOWED_MODE_VALUES,
     DEFERRING_TASK_TYPES,
@@ -47,10 +47,14 @@ from bridge.claude_titles import (
     transcript_signature,
 )
 from bridge.events import Event
+from bridge.toolserver import SERVER_NAME
 
 _ENV_LOCK = asyncio.Lock()
 _FORBIDDEN_MODES = frozenset({"bypassPermissions", "dontAsk"})
 _TITLE_POLL_DELAYS: tuple[float, ...] = (1.0, 2.0, 3.0, 5.0, 8.0, 12.0)
+# How often and how long to ask Claude Code whether it reached Bridge's tool server.
+TOOL_SERVER_POLL = 0.5
+TOOL_SERVER_WAIT = 15.0
 
 
 def _read_title_if_changed(
@@ -148,8 +152,12 @@ class ClaudeAdapterSession:
         folder: Path | None = None,
         claude_dir: Path | None = None,
         title_poll_delays: tuple[float, ...] = _TITLE_POLL_DELAYS,
+        tool_server: ToolServer | None = None,
     ) -> None:
         self._client = client
+        self._tool_server = tool_server
+        self._own_tools = frozenset(f"mcp__{SERVER_NAME}__{t}" for t in tool_server.tools) if tool_server else frozenset()
+        self._tools_are_ours: asyncio.Task[bool] | None = None
         self.harness_session_id = harness_session_id
         self._emit = emit
         self._state = state
@@ -233,6 +241,41 @@ class ClaudeAdapterSession:
 
     def _start_reader(self) -> None:
         self._read_task = asyncio.create_task(self._read_loop())
+
+    def _start_tool_check(self) -> None:
+        if self._tool_server is not None:
+            self._tools_are_ours = asyncio.create_task(self._check_tool_server(self._tool_server))
+
+    async def _check_tool_server(self, server: ToolServer) -> bool:
+        problem = await self._tool_server_problem(server)
+        if problem is None:
+            return True
+        await self._emit_locked(Event("error", {"message": f"Helpers are off in this chat: {problem}"}))
+        return False
+
+    async def _tool_server_problem(self, server: ToolServer) -> str | None:
+        """None once Claude Code's only server with Bridge's name is this one. Until then its tools are like any other's."""
+        deadline = time.monotonic() + TOOL_SERVER_WAIT
+        while True:
+            try:
+                servers = (await self._client.get_mcp_status()).get("mcpServers") or []
+            except Exception as exc:
+                return f"Claude Code did not say which tool servers it has ({exc})."
+            named = [s for s in servers if s.get("name") == SERVER_NAME]
+            if len(named) > 1:
+                return f"Claude Code has more than one tool server called {SERVER_NAME!r}."
+            if named:
+                url = (named[0].get("config") or {}).get("url")
+                if url is not None and url != server.url:
+                    return f"another tool server is called {SERVER_NAME!r}."
+                status = named[0].get("status")
+                if status == "connected" and server.seen():
+                    return None
+                if status not in ("connected", "pending"):
+                    return f"Claude Code did not connect to Bridge's tool server ({status})."
+            if time.monotonic() >= deadline:
+                return "Claude Code did not connect to Bridge's tool server in time."
+            await asyncio.sleep(TOOL_SERVER_POLL)
 
     def _reset_transcript_cache(self, session_id: str | None) -> None:
         self._transcript_path = None
@@ -320,6 +363,9 @@ class ClaudeAdapterSession:
         tool_input: dict[str, Any],
         ctx: ToolPermissionContext,
     ) -> PermissionResult:
+        if tool_name in self._own_tools and self._tools_are_ours is not None and await asyncio.shield(self._tools_are_ours):
+            return PermissionResultAllow(updated_input=tool_input)  # Bridge asks the operator itself where it has to
+
         req_id = getattr(ctx, "tool_use_id", None) or f"req-{uuid.uuid4().hex[:8]}"
         turn_id = self._current_turn_id
 
@@ -749,6 +795,8 @@ class ClaudeAdapterSession:
             if not fut.done():
                 fut.cancel()
         self._pending.clear()
+        if self._tools_are_ours is not None:
+            self._tools_are_ours.cancel()
         current = asyncio.current_task()
         watch_task = self._title_watch_task
         self._title_watch_task = None
@@ -785,7 +833,7 @@ class ClaudeAdapter:
         self._cli_path = cli_path
 
     def capabilities(self) -> Capabilities:
-        return Capabilities(images=True, deny_note=True, app_rules=False)
+        return Capabilities(images=True, deny_note=True, app_rules=False, asks_helpers=True)
 
     def options_signature(self) -> str | None:
         """Identify the installed CLI build; its model list only changes with it.
@@ -819,6 +867,7 @@ class ClaudeAdapter:
         emit: Emit,
         *,
         on_activity: Callable[[dict[str, Any] | None], None] | None = None,
+        tool_server: ToolServer | None = None,
     ) -> ClaudeAdapterSession:
         cli_path = self._cli_path or shutil.which("claude")
         if not cli_path:
@@ -858,8 +907,18 @@ class ClaudeAdapter:
         ) -> PermissionResult:
             return await session_holder[0]._can_use_tool(tool_name, tool_input, ctx)
 
+        mcp_servers: dict[str, Any] = {}
+        if tool_server is not None:
+            mcp_servers[SERVER_NAME] = {
+                "type": "http",
+                "url": tool_server.url,
+                "headers": {"Authorization": f"Bearer {tool_server.key}"},
+                "alwaysLoad": True,  # the tools stay in view instead of behind Claude Code's tool search
+            }
+
         agent_opts = ClaudeAgentOptions(
             cwd=str(Path(folder)),
+            mcp_servers=mcp_servers,
             cli_path=cli_path,
             model=None if model in ("", "default") else model,
             effort=effort or None,  # type: ignore[arg-type]
@@ -889,6 +948,7 @@ class ClaudeAdapter:
             state=state,
             on_activity=on_activity,
             folder=Path(folder),
+            tool_server=tool_server,
         )
         session_holder.append(session)
 
@@ -925,6 +985,7 @@ class ClaudeAdapter:
             raise AdapterError(f"Failed to initialise Claude Code session: {exc}") from exc
 
         session._start_reader()
+        session._start_tool_check()
         return session
 
 

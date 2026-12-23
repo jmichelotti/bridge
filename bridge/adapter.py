@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -15,6 +15,18 @@ class Capabilities:
     images: bool
     deny_note: bool
     app_rules: bool
+    helper_kinds: frozenset[str] = frozenset()  # what a helper on this harness can be held to: "folder", "web"
+    asks_helpers: bool = False  # `open` takes Bridge's tool server
+
+
+@dataclass(frozen=True)
+class ToolServer:
+    """Bridge's own tool server, as one session is given it (ON-039)."""
+
+    url: str
+    key: str = field(repr=False)
+    tools: tuple[str, ...]
+    seen: Callable[[], bool]  # whether its tools were asked for with this key
 
 
 @dataclass(frozen=True)
@@ -38,6 +50,7 @@ class AdapterSession(Protocol):
     async def close(self) -> None: ...
 
 
+# `open` also gets `tool_server: ToolServer` when `capabilities().asks_helpers` is set and Bridge has one for the session.
 class Adapter(Protocol):
     name: str
 

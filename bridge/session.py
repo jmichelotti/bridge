@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from bridge.adapter import Adapter, AdapterSession
+from bridge.adapter import Adapter, AdapterSession, ToolServer
 from bridge.eventlog import EventLog
 from bridge.events import Event
 from bridge.requests import RequestBook, StaleAnswer, input_hash, request_payload
@@ -19,6 +19,9 @@ from bridge.rules import Rules, decide
 
 class Refused(Exception):
     """Operator-visible refusal message."""
+
+
+_STOPPED_WHILE_STARTING = "This session was stopped while it was starting."
 
 
 def _valid_ts(val: Any) -> float | None:
@@ -118,6 +121,7 @@ class Session:
         last_active_at: float | None = None,
         on_turn_done: Callable[[Session], None] | None = None,
         on_activity: Callable[[Session, dict[str, Any] | None], None] | None = None,
+        tool_server: Callable[[Session], ToolServer | None] | None = None,
     ) -> None:
         self.session_id = session_id
         self.folder = Path(folder)
@@ -133,6 +137,7 @@ class Session:
         self._on_options = on_options
         self._on_turn_done = on_turn_done
         self._on_activity = on_activity
+        self._tool_server = tool_server
 
         self.incarnation = incarnation
         self.state = state
@@ -305,15 +310,27 @@ class Session:
                 return
             self._emit_activity(payload)
 
+        extra: dict[str, Any] = {}
+        if self._tool_server is not None and self._adapter.capabilities().asks_helpers:
+            server = self._tool_server(self)
+            if server is not None:
+                extra["tool_server"] = server
+
         try:
             adapter_session = await self._adapter.open(
-                self.folder, dict(self.options), resume_id, _emit_for_incarnation
+                self.folder, dict(self.options), resume_id, _emit_for_incarnation, **extra
             )
         except Exception as exc:
+            if self.state != "starting" or self.incarnation != inc:
+                raise Refused(_STOPPED_WHILE_STARTING) from exc
             self._append(Event("error", {"message": str(exc)}))
             self._set_state("failed")
             self._save_meta()
             raise Refused(str(exc)) from exc
+
+        if self.state != "starting" or self.incarnation != inc:
+            await self._close_adapter_quietly(adapter_session)
+            raise Refused(_STOPPED_WHILE_STARTING)
 
         set_activity = getattr(adapter_session, "set_activity_callback", None)
         if callable(set_activity):
