@@ -68,7 +68,7 @@ class ToolBackend(Protocol):
 def add_tool_routes(app: web.Application, backend: ToolBackend) -> None  # every method on /tools/{chat}; add before the static route
 ```
 
-- [ ] **Step 1: Failing tests** (aiohttp `TestClient`, a stub backend with chats `c1`/`k1` and `c2`/`k2`):
+- [x] **Step 1: Failing tests** (aiohttp `TestClient`, a stub backend with chats `c1`/`k1` and `c2`/`k2`):
   - `test_recorded_requests`: every line of `docs/spikes/helpers/mcp-requests-2026-12-23.jsonl` (what the four harnesses really sent; the key there is `KEY`) gets the answer listed below for its method. `server/discover`, which Claude Code tries first, and
     `resources/list` are unknown methods; each harness went on after that.
   - `test_initialize_list_call`: `initialize` echoes the client's `protocolVersion` and names the server `bridge`; `tools/list` returns the backend's tools and calls `listed("c1")`; `tools/call` returns
@@ -80,10 +80,10 @@ def add_tool_routes(app: web.Application, backend: ToolBackend) -> None  # every
   - `test_lost_connection_does_not_end_the_call`: the client disconnects mid-call; the backend's coroutine still finishes.
   - `test_backend_error`: `call` raises `RuntimeError("boom")` → `isError`, text "Bridge could not do this: boom", no traceback.
   - `test_key_is_never_logged`: with `caplog` at DEBUG through all of the above, no record holds `k1`.
-- [ ] **Step 2:** `uv run pytest -q tests/test_toolserver.py` → fails, no module.
-- [ ] **Step 3: Implement.** Compare keys with `secrets.compare_digest`. Answer `tools/call` as an event stream (`event: message\ndata: <json>\n\n`), everything else as JSON; this is what all four harnesses accepted in the spike. Run
+- [x] **Step 2:** `uv run pytest -q tests/test_toolserver.py` → fails, no module.
+- [x] **Step 3: Implement.** Compare keys with `secrets.compare_digest`. Answer `tools/call` as an event stream (`event: message\ndata: <json>\n\n`), everything else as JSON; this is what all four harnesses accepted in the spike. Run
   `call` in a task of its own and wait with `asyncio.shield`, so a dropped connection leaves it alone.
-- [ ] **Step 4:** the same command passes. **Step 5:** commit "Add a small tool server to Bridge's web server (ON-039)".
+- [x] **Step 4:** the same command passes. **Step 5:** commit "Add a small tool server to Bridge's web server (ON-039)".
 
 ### Task 2: Claude chats get it, and how long Claude waits
 
