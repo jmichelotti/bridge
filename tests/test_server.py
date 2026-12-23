@@ -1031,7 +1031,7 @@ SUMMARY_KEYS_TODAY = {
     "session_id", "folder", "harness", "title", "state", "incarnation", "needs_you",
     "unseen_done", "model", "effort", "git_branch", "session_dollars",
     "session_unknown_turns", "parent_session_id", "blueprint", "approval", "app_rules",
-    "deny_note", "created_at", "last_active_at",
+    "deny_note", "created_at", "last_active_at", "relation", "helper",
 }
 USAGE_ROW_KEYS_TODAY = {
     "key", "input", "output", "cache_read", "cache_write", "thinking",
@@ -1145,6 +1145,8 @@ def test_replies_identical_without_opencode(tmp_path):
                             "deny_note": True,
                             "created_at": sess.created_at,
                             "last_active_at": sess.last_active_at,
+                            "relation": None,
+                            "helper": None,
                         }
                     ]
                 }
@@ -1812,3 +1814,21 @@ def test_one_codex_sessions_mode_is_not_the_next_ones_default(tmp_path):
         got = {o["name"]: o["value"] for o in manager.cached_options(harness)}
         assert got == {"model": "gpt-6-luna", "mode": mode}
     assert options[1]["value"] == "auto-review"  # the session's own list is not touched
+
+
+def test_the_window_says_what_a_chat_is_to_its_parent(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        app, manager, _ledger, _hooks, _data = _setup(tmp_path)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                made = {}
+                for given in ("handoff", "blueprint", "helper", None):
+                    extra = {} if given is None else {"relation": given}
+                    reply, _ = await _ws_call(ws, "create", f"c{given}", folder=str(repo), harness="fake", options={}, parent_session_id="p1", **extra)
+                    made[given] = manager.get(reply["result"]["session_id"]).relation
+                assert made == {"handoff": "handoff", "blueprint": "blueprint", "helper": None, None: None}  # only Bridge makes helpers
+        await manager.stop_all()
+
+    asyncio.run(run())

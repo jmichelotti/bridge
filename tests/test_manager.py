@@ -541,3 +541,19 @@ def test_harness_never_used_is_not_probed_in_the_background(tmp_path):
     mgr = _make_manager(tmp_path, adapter)
     asyncio.run(mgr.refresh_stale_options())
     assert adapter.probes == 0
+
+
+def test_a_blueprints_first_message_is_not_the_operators(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, FakeAdapter())
+        mgr.blueprints.save("---\nname: b1\ndescription: d\nbridge:\n  harness: fake\n  starter_prompt: ask GLM 5.3 about it\n---\nBe brief.\n")
+        session, sent = await mgr.launch_blueprint("library:b1", repo, parent_session_id="p1", relation="blueprint")
+        assert sent
+        [message] = [r for r in session.log.read() if r["kind"] == "user_message"]
+        assert message["data"]["origin"] == "blueprint"
+        assert mgr.summaries()[0]["relation"] == "blueprint"
+        await mgr.stop_all()
+
+    asyncio.run(run())

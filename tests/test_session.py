@@ -974,3 +974,278 @@ def test_the_tool_server_is_asked_for_at_every_start(tmp_path):
         await mgr.stop_all()
 
     asyncio.run(run())
+
+
+# ---- helpers (ON-039): who wrote a message, Bridge's own cards, sessions that answer another chat ----
+
+HELPER_CARD = {"name": "Helper", "shape": "helper", "raw": {"model": "GLM 5.3", "task": "Look at x"}}
+
+
+def _of(session, kind):
+    return [r for r in session.log.read() if r["kind"] == kind]
+
+
+async def _until_released(fake, turn_id):
+    """A turn that runs until the test sets `fake.release`, or it is interrupted."""
+    fake.release = asyncio.Event()
+    waits = [asyncio.create_task(e.wait()) for e in (fake.release, fake._interrupted)]
+    await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+    for w in waits:
+        w.cancel()
+    return [Event("turn_done", {"ended": "interrupted" if fake._interrupted.is_set() else getattr(fake, "ends", "normal")}, turn_id=turn_id)]
+
+
+async def _with_turn(tmp_path, body, *, on_ended=None, **create):
+    """Runs `body(manager, session, fake adapter session)` while a turn is running."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    mgr = _make_manager(tmp_path, FakeAdapter(script={"hold": [_until_released]}))
+    mgr.on_session_ended = on_ended
+    session = await mgr.create(repo, "fake", {}, **create)
+    await session.send(session.incarnation, _tb("hold"), origin="lead" if create.get("helper") else "operator")
+    fake = session._adapter_session
+    await _wait_for(lambda: hasattr(fake, "release"))
+    await body(mgr, session, fake)
+    await mgr.stop_all()
+
+
+def test_origin(tmp_path):
+    async def run():
+        async def body(_mgr, session, fake):
+            assert _of(session, "user_message")[-1]["data"]["origin"] == "operator"
+            await session.send(session.incarnation, _tb("later"), origin="lead")
+            assert len(_of(session, "user_message")) == 1  # it is only queued
+            fake.release.set()
+            await _wait_for(lambda: len(_of(session, "user_message")) == 2 and session.state == "idle")
+            assert _of(session, "user_message")[-1]["data"] == {"blocks": _tb("later"), "origin": "lead"}
+
+            await session.send(session.incarnation, _tb("hold"))
+            await _wait_for(lambda: session.state == "working")
+            await session.send(session.incarnation, _tb("now"))
+            await session.send_queued(session.incarnation)
+            await _wait_for(lambda: len(_of(session, "user_message")) == 4 and session.state == "idle")
+            assert _of(session, "user_message")[-1]["data"] == {"blocks": _tb("now"), "origin": "operator"}
+
+        await _with_turn(tmp_path, body)
+
+    asyncio.run(run())
+
+
+def test_own_card(tmp_path):
+    async def run():
+        async def body(_mgr, session, fake):
+            told = []
+
+            async def answer(*args):
+                told.append(args)
+
+            fake.answer = answer
+            request_id, waiting = session.open_own_card(HELPER_CARD)
+            assert session.state == "waiting" and not waiting.done()
+            opened = _of(session, "request_opened")[-1]
+            assert opened["data"]["answer_by"] == "bridge" and opened["data"]["tool"] == HELPER_CARD
+            assert opened["turn_id"] == session._current_turn_id
+            with pytest.raises(Refused, match="no longer open"):
+                await session.answer(session.incarnation, request_id, "0" * 64, {"allow": True, "note": None})
+            await session.answer(session.incarnation, request_id, opened["data"]["input_hash"], {"allow": True, "note": None})
+            assert await waiting == {"allow": True, "note": None}
+            assert (told, session.state) == ([], "working")
+            assert _of(session, "request_closed")[-1]["data"] == {"request_id": request_id, "outcome": "allowed", "by": "operator"}
+
+            other, waiting = session.open_own_card({**HELPER_CARD, "raw": {"model": "GLM 5.3", "task": "Look at y"}})
+            other_hash = _of(session, "request_opened")[-1]["data"]["input_hash"]
+            assert other_hash != opened["data"]["input_hash"]
+            session.close_own_card(other)
+            assert await waiting is None and session.state == "working"
+            assert _of(session, "request_closed")[-1]["data"]["outcome"] == "lost"
+            with pytest.raises(Refused, match="no longer open"):
+                await session.answer(session.incarnation, other, other_hash, {"allow": True, "note": None})
+            session.close_own_card(other)  # nothing happens
+            fake.release.set()
+
+        await _with_turn(tmp_path, body)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("how", ["normal", "failed", "interrupted", "stopped"])
+def test_own_card_closes_with_the_turn(tmp_path, how):
+    async def run():
+        async def body(_mgr, session, fake):
+            await session.send(session.incarnation, _tb("queued before"))
+            request_id, waiting = session.open_own_card(HELPER_CARD)
+            for call in (session.send(session.incarnation, _tb("x")), session.send_queued(session.incarnation)):
+                with pytest.raises(Refused, match="Answer the request first"):
+                    await call
+            if how == "interrupted":
+                await session.interrupt(session.incarnation)
+            elif how == "stopped":
+                await session.stop()
+            else:
+                fake.ends = how
+                fake.release.set()
+            assert await asyncio.wait_for(waiting, 2) is None
+            await _wait_for(lambda: session.state == {"normal": "idle", "interrupted": "idle"}.get(how, how))
+            records = session.log.read()
+            closed = [r for r in records if r["kind"] == "request_closed"]
+            assert [r["data"] for r in closed] == [{"request_id": request_id, "outcome": "lost", "by": "auto"}]
+            sent_later = [r["seq"] for r in records if r["kind"] == "user_message"][1:]
+            assert len(sent_later) == (1 if how == "normal" else 0)
+            assert all(seq > closed[0]["seq"] for seq in sent_later)
+
+        await _with_turn(tmp_path, body)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("how", ["normal", "failed", "interrupted", "stopped"])
+def test_on_ended(tmp_path, how):
+    async def run():
+        ended = []
+
+        def on_ended(session, turn_id, word):
+            ended.append((turn_id, word, len(_of(session, "user_message"))))
+
+        async def body(_mgr, session, fake):
+            turn_id = session._current_turn_id
+            await session.send(session.incarnation, _tb("queued"))
+            if how == "interrupted":
+                await session.interrupt(session.incarnation)
+            elif how == "stopped":
+                await session.stop()
+            else:
+                fake.ends = how
+                fake.release.set()
+            await _wait_for(lambda: ended)
+            assert ended.pop(0) == (None if how == "stopped" else turn_id, how, 1)  # the queued message had not gone out yet
+            if how == "normal":
+                await _wait_for(lambda: ended and session.state == "idle")
+                assert ended.pop()[1] == "normal"
+            assert ended == []
+            if how != "stopped":
+                await session.stop()  # a stop without a turn says so too
+                assert ended == [(None, "stopped", len(_of(session, "user_message")))]
+
+        await _with_turn(tmp_path, body, on_ended=on_ended)
+
+    asyncio.run(run())
+
+
+def test_on_ended_when_the_message_could_not_be_sent(tmp_path):
+    async def run():
+        ended = []
+
+        async def body(_mgr, session, fake):
+            fake.release.set()
+            await _wait_for(lambda: session.state == "idle")
+            ended.clear()
+
+            async def broken(_blocks, _turn_id):
+                raise AdapterError("no")
+
+            fake.send = broken
+            await session.send(session.incarnation, _tb("x"))
+            assert [word for _turn, word in ended] == ["failed"] and session.state == "idle"
+
+        await _with_turn(tmp_path, body, on_ended=lambda _s, turn, word: ended.append((turn, word)))
+
+    asyncio.run(run())
+
+
+HELPER = {"question": "h1", "kind": "folder", "lead": "lead1", "open": True}
+NO = "A helper cannot get permission for this. Work with the tools you have."
+
+
+def test_helper_session_rules(tmp_path):
+    async def run():
+        async def body(_mgr, session, fake):
+            with pytest.raises(Refused, match="This chat is answering another chat. You can write here when it is done."):
+                await session.send(session.incarnation, _tb("hi"))
+            for call in (session.set_option(session.incarnation, "model", "fake-2"), session.set_approval(session.incarnation, "ask")):
+                with pytest.raises(Refused, match="A helper's model, effort and mode are fixed."):
+                    await call
+            fake.release.set()
+            await _wait_for(lambda: session.state == "idle")
+
+            states = len(_of(session, "state"))
+            replies = {}
+            for prompt in ("perm", "question", "plan"):
+                asked = []
+                answer = fake.answer
+
+                async def spy(request_id, given, answer=answer, asked=asked):
+                    asked.append(given)
+                    await answer(request_id, given)
+
+                fake.answer = spy
+                ends = len(_of(session, "turn_done"))
+                await session.send(session.incarnation, _tb(prompt), origin="lead")
+                await _wait_for(lambda ends=ends: len(_of(session, "turn_done")) > ends and session.state == "idle")
+                fake.answer = answer
+                [replies[prompt]] = asked
+            assert replies == {
+                "perm": {"allow": False, "note": NO},
+                "question": {"answers": {}},
+                "plan": {"approve": False, "note": "Nobody can approve a plan here. Write your report."},
+            }
+            assert [r["data"]["by"] for r in _of(session, "request_closed")] == ["auto"] * 3
+            assert "waiting" not in [r["data"]["state"] for r in _of(session, "state")[states:]]
+
+            session.helper["open"] = False
+            await session.send(session.incarnation, _tb("thanks"))  # now the operator may write
+            assert _of(session, "user_message")[-1]["data"]["origin"] == "operator"
+
+        await _with_turn(tmp_path, body, helper=dict(HELPER))
+
+    asyncio.run(run())
+
+
+def test_helper_survives_restart(tmp_path):
+    async def run():
+        repo, work = tmp_path / "repo", tmp_path / "empty"
+        repo.mkdir()
+        work.mkdir()
+        opened = []
+
+        class Watching(FakeAdapter):
+            async def open(self, folder, options, *args, **kw):
+                opened.append((folder, dict(options)))
+                return await super().open(folder, options, *args, **kw)
+
+        options = {"model": "fake-1", "helper": "web"}
+        mgr = _make_manager(tmp_path, Watching())
+        session = await mgr.create(
+            repo, "fake", options, session_id="chosenbybridge", helper=dict(HELPER, kind="web"), work_dir=work, relation="helper", parent_session_id="lead1"
+        )
+        assert session.session_id == "chosenbybridge" and session.folder == repo
+        await mgr.stop_all()
+
+        again = _make_manager(tmp_path, Watching())
+        await again.recover_after_restart()
+        [summary] = again.summaries()
+        assert (summary["relation"], summary["helper"]["kind"], summary["folder"]) == ("helper", "web", str(repo))
+        back = await again.resume("chosenbybridge")
+        assert (back.helper, back.relation, back.work_dir) == (dict(HELPER, kind="web"), "helper", work)
+        assert [folder for folder, _o in opened] == [work, work]
+        assert all(o["helper"] == "web" and o["model"] == "fake-1" for _f, o in opened)
+        await again.stop_all()
+
+    asyncio.run(run())
+
+
+def test_note_takes_only_helper_records(tmp_path):
+    async def run():
+        async def body(_mgr, session, fake):
+            active = session.last_active_at
+            record = session.note("helper_report", {"question": "h1", "outcome": "done"})
+            assert (record["kind"], record["turn_id"]) == ("helper_report", session._current_turn_id)
+            assert session.last_active_at == active  # it does not move the chat up in the list
+            session.note("helper_call", {})
+            session.note("helper_rule", {})
+            with pytest.raises(ValueError):
+                session.note("text", {"text": "x"})
+            fake.release.set()
+
+        await _with_turn(tmp_path, body)
+
+    asyncio.run(run())

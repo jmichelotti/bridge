@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from bridge.adapter import Adapter, AdapterSession, ToolServer
+from bridge.adapter import Adapter, AdapterError, AdapterSession, ToolServer
 from bridge.eventlog import EventLog
 from bridge.events import Event
 from bridge.requests import RequestBook, StaleAnswer, input_hash, request_payload
@@ -22,6 +22,16 @@ class Refused(Exception):
 
 
 _STOPPED_WHILE_STARTING = "This session was stopped while it was starting."
+
+# A session that answers another chat (ON-039) gets no permission it was not started with.
+_HELPER_FIXED = "A helper's model, effort and mode are fixed."
+_HELPER_BUSY = "This chat is answering another chat. You can write here when it is done."
+_HELPER_ANSWERS: dict[str, tuple[dict[str, Any], str]] = {  # request kind -> Bridge's answer, and how the card closes
+    "permission": ({"allow": False, "note": "A helper cannot get permission for this. Work with the tools you have."}, "denied"),
+    "question": ({"answers": {}}, "lost"),
+    "plan": ({"approve": False, "note": "Nobody can approve a plan here. Write your report."}, "rejected"),
+}
+_HELPER_RECORDS = ("helper_call", "helper_report", "helper_rule")
 
 
 def _valid_ts(val: Any) -> float | None:
@@ -40,7 +50,7 @@ def is_activity_record(record: dict[str, Any]) -> bool:
     """
     kind = record.get("kind")
     data = record.get("data") if isinstance(record.get("data"), dict) else {}
-    if kind == "title":
+    if kind in ("title", "helper_report", "helper_rule"):
         return False
     if kind == "state" and data.get("state") == "stopped":
         return False
@@ -122,6 +132,10 @@ class Session:
         on_turn_done: Callable[[Session], None] | None = None,
         on_activity: Callable[[Session, dict[str, Any] | None], None] | None = None,
         tool_server: Callable[[Session], ToolServer | None] | None = None,
+        on_ended: Callable[[Session, str | None, str], None] | None = None,
+        relation: str | None = None,
+        helper: dict[str, Any] | None = None,
+        work_dir: Path | None = None,
     ) -> None:
         self.session_id = session_id
         self.folder = Path(folder)
@@ -138,6 +152,9 @@ class Session:
         self._on_turn_done = on_turn_done
         self._on_activity = on_activity
         self._tool_server = tool_server
+        # Told when a turn ends (session, turn id, "normal" | "interrupted" | "failed"), before a queued message goes
+        # out, and at every stop (session, None, "stopped").
+        self._on_ended = on_ended
 
         self.incarnation = incarnation
         self.state = state
@@ -147,6 +164,10 @@ class Session:
         self.title_custom = bool(title_custom)
         self.harness_session_id = harness_session_id
         self.parent_session_id = parent_session_id
+        self.relation = relation  # what it is to its parent: "helper", "handoff" or "blueprint"
+        # For a session that answers another chat: {"question", "kind": "folder" | "web", "lead", "open"}.
+        self.helper: dict[str, Any] | None = copy.deepcopy(helper) if isinstance(helper, dict) else None
+        self.work_dir: Path | None = Path(work_dir) if work_dir else None  # where it runs, when that is not `folder`
         self.started_by_tool_id = started_by_tool_id
         self.blueprint: dict[str, Any] | None = (
             copy.deepcopy(blueprint) if isinstance(blueprint, dict) else None
@@ -158,7 +179,9 @@ class Session:
         self._adapter_session: AdapterSession | None = None
         self._closing_tasks: set[asyncio.Task[None]] = set()
         self._requests = RequestBook()
+        self._own_cards: dict[str, asyncio.Future[dict[str, Any] | None]] = {}  # Bridge's own open cards
         self._queued_blocks: list[dict[str, Any]] | None = None
+        self._queued_origin = "operator"
         self._current_turn_id: str | None = None
         self._send_queued_after_interrupt_turn_id: str | None = None
         self._activity: dict[str, Any] | None = None
@@ -223,6 +246,9 @@ class Session:
             "title_custom": self.title_custom,
             "incarnation": self.incarnation,
             "parent_session_id": self.parent_session_id,
+            "relation": self.relation,
+            "helper": self.helper,
+            "work_dir": str(self.work_dir) if self.work_dir else None,
             "started_by_tool_id": self.started_by_tool_id,
             "blueprint": self.blueprint,
             "created_at": self.created_at,
@@ -266,7 +292,7 @@ class Session:
         return self._adapter_session
 
     def _has_blocking_request(self) -> bool:
-        return any(r.answer_by == "request" for r in self._requests.open_requests())
+        return any(r.answer_by in ("request", "bridge") for r in self._requests.open_requests())
 
     def _has_message_request(self) -> bool:
         return any(r.answer_by == "message" for r in self._requests.open_requests())
@@ -318,7 +344,7 @@ class Session:
 
         try:
             adapter_session = await self._adapter.open(
-                self.folder, dict(self.options), resume_id, _emit_for_incarnation, **extra
+                self.work_dir or self.folder, dict(self.options), resume_id, _emit_for_incarnation, **extra
             )
         except Exception as exc:
             if self.state != "starting" or self.incarnation != inc:
@@ -415,6 +441,16 @@ class Session:
         kind = str(completed["kind"])
         answer_by = str(completed.get("answer_by", "request"))
 
+        if self.helper is not None:
+            answer, outcome = _HELPER_ANSWERS.get(kind, _HELPER_ANSWERS["permission"])
+            self._lose(req_id, event.turn_id, outcome)
+            if answer_by == "request" and self._adapter_session is not None:
+                try:
+                    await self._adapter_session.answer(req_id, dict(answer))
+                except AdapterError:
+                    pass  # the harness took it back
+            return
+
         if (
             kind == "permission"
             and self._adapter is not None
@@ -463,6 +499,49 @@ class Session:
             self.harness_session_id = self._adapter_session.harness_session_id
             self._save_meta()
 
+    # ---- Bridge's own cards (ON-039) ----
+
+    def open_own_card(self, tool: dict[str, Any]) -> tuple[str, asyncio.Future[dict[str, Any] | None]]:
+        """Ask the operator something for Bridge itself. The harness knows nothing of this card.
+
+        The future gets the answer, or None when the card closed without one: its turn ended, or `close_own_card`.
+        """
+        request_id = f"bridge-{uuid.uuid4().hex[:10]}"
+        data = {"request_id": request_id, "kind": "permission", "answer_by": "bridge", "tool": tool, "outside_sandbox": False}
+        payload = request_payload(data)
+        self._append(Event("request_opened", {**data, "input_hash": input_hash(payload)}, turn_id=self._current_turn_id))
+        self._requests.open(request_id, "permission", "bridge", payload)
+        waiting: asyncio.Future[dict[str, Any] | None] = asyncio.get_running_loop().create_future()
+        self._own_cards[request_id] = waiting
+        self._set_state("waiting")
+        return request_id, waiting
+
+    def close_own_card(self, request_id: str) -> None:
+        if self._requests.close(request_id) is None:
+            return
+        self._lose(request_id, self._current_turn_id)
+        if self.state == "waiting" and not self._has_blocking_request():
+            self._set_state("working" if self._current_turn_id is not None else "idle")
+
+    def _lose(self, request_id: str, turn_id: str | None, outcome: str = "lost") -> None:
+        """Log that a request closed without the operator, and tell whoever waits for a card of Bridge's own."""
+        self._append(Event("request_closed", {"request_id": request_id, "outcome": outcome, "by": "auto"}, turn_id=turn_id))
+        waiting = self._own_cards.pop(request_id, None)
+        if waiting is not None and not waiting.done():
+            waiting.set_result(None)
+
+    def note(self, kind: str, data: dict[str, Any]) -> dict[str, Any]:
+        """Add one of the helper records to the log."""
+        if kind not in _HELPER_RECORDS:
+            raise ValueError(f"Not a helper record: {kind!r}")
+        record = self._append(Event(kind, data, turn_id=self._current_turn_id))
+        self._on_change()
+        return record
+
+    def _ended(self, turn_id: str | None, how: str) -> None:
+        if self._on_ended is not None:
+            self._on_ended(self, turn_id, how)
+
     async def _handle_turn_done(self, event: Event) -> None:
         self._sync_harness_session_id()
         if event.turn_id != self._current_turn_id:
@@ -479,11 +558,12 @@ class Session:
         ended = str(event.data.get("ended", "normal"))
 
         if ended == "normal":
+            for req in [r for r in self._requests.open_requests() if r.answer_by == "bridge"]:
+                self._requests.close(req.request_id)
+                self._lose(req.request_id, event.turn_id)
+            self._ended(event.turn_id, "normal")
             if not self._has_message_request() and self._queued_blocks is not None:
-                queued = self._queued_blocks
-                self._queued_blocks = None
-                self._append(Event("unqueued", {"reason": "sent"}))
-                await self._dispatch_send(queued)
+                await self._send_the_queued()
                 return
             if self._has_message_request():
                 self._set_state("waiting")
@@ -493,23 +573,15 @@ class Session:
 
         # interrupted or failed: close every remaining request as lost
         for req in self._requests.close_all():
-            self._append(
-                Event(
-                    "request_closed",
-                    {"request_id": req.request_id, "outcome": "lost", "by": "auto"},
-                    turn_id=event.turn_id,
-                )
-            )
+            self._lose(req.request_id, event.turn_id)
+        self._ended(event.turn_id, "interrupted" if ended == "interrupted" else "failed")
         if ended == "interrupted":
             if (
                 auto_send_after_interrupt
                 and self._queued_blocks is not None
                 and not self._has_blocking_request()
             ):
-                queued = self._queued_blocks
-                self._queued_blocks = None
-                self._append(Event("unqueued", {"reason": "sent"}))
-                await self._dispatch_send(queued)
+                await self._send_the_queued()
                 return
             self._set_state("idle")
         else:
@@ -527,7 +599,13 @@ class Session:
         except Exception:
             pass
 
-    async def _dispatch_send(self, blocks: list[dict[str, Any]]) -> None:
+    async def _send_the_queued(self) -> None:
+        blocks, self._queued_blocks = self._queued_blocks, None
+        assert blocks is not None
+        self._append(Event("unqueued", {"reason": "sent"}))
+        await self._dispatch_send(blocks, self._queued_origin)
+
+    async def _dispatch_send(self, blocks: list[dict[str, Any]], origin: str) -> None:
         adapter_session = self._adapter_session
         if adapter_session is None:
             self._append(Event("error", {"message": "Session is not running."}))
@@ -538,18 +616,22 @@ class Session:
         self._emit_activity(None)
         turn_id = f"turn-{uuid.uuid4().hex[:10]}"
         self._current_turn_id = turn_id
-        self._append(Event("user_message", {"blocks": blocks}, turn_id=turn_id))
+        self._append(Event("user_message", {"blocks": blocks, "origin": origin}, turn_id=turn_id))
         self._set_state("working")
         try:
             await adapter_session.send(blocks, turn_id)
         except Exception as exc:
             self._current_turn_id = None
             self._append(Event("error", {"message": str(exc)}, turn_id=turn_id))
+            self._ended(turn_id, "failed")
             self._set_state(prev_state if prev_state != "working" else "idle")
 
-    async def send(self, incarnation: int, blocks: list[dict[str, Any]]) -> None:
+    async def send(self, incarnation: int, blocks: list[dict[str, Any]], *, origin: str = "operator") -> None:
+        """``origin`` is who wrote it: "operator", "blueprint" (a starter text) or "lead" (another chat's brief)."""
         self._check_incarnation(incarnation)
         self._check_live()
+        if origin == "operator" and self.helper is not None and self.helper.get("open"):
+            raise Refused(_HELPER_BUSY)
 
         if self._has_blocking_request():
             raise Refused("Answer the request first.")
@@ -558,6 +640,7 @@ class Session:
             if self._queued_blocks is not None:
                 self._append(Event("unqueued", {"reason": "discarded"}))
             self._queued_blocks = blocks
+            self._queued_origin = origin
             self._append(Event("queued", {"blocks": blocks}))
             self._on_change()
             return
@@ -577,7 +660,7 @@ class Session:
                     )
                 )
 
-        await self._dispatch_send(blocks)
+        await self._dispatch_send(blocks, origin)
 
     async def answer(
         self,
@@ -625,6 +708,9 @@ class Session:
             and not self._has_blocking_request()
         ):
             self._set_state("working")
+        waiting = self._own_cards.pop(request_id, None)
+        if waiting is not None and not waiting.done():
+            waiting.set_result(answer)
 
     async def interrupt(self, incarnation: int) -> None:
         self._check_incarnation(incarnation)
@@ -633,11 +719,15 @@ class Session:
 
     async def set_option(self, incarnation: int, name: str, value: str) -> None:
         self._check_incarnation(incarnation)
+        if self.helper is not None:
+            raise Refused(_HELPER_FIXED)
         adapter_session = self._check_live()
         await adapter_session.set_option(name, value)
 
     async def set_approval(self, incarnation: int, approval: str) -> None:
         self._check_incarnation(incarnation)
+        if self.helper is not None:
+            raise Refused(_HELPER_FIXED)
         if approval not in {"auto", "ask"}:
             raise Refused(f"Invalid approval setting: {approval!r}")
         self.approval = approval
@@ -669,6 +759,7 @@ class Session:
         self._queued_blocks = None
         self._send_queued_after_interrupt_turn_id = None
         self._append(Event("unqueued", {"reason": "sent"}))
+        origin = self._queued_origin
 
         for req in list(self._requests.open_requests()):
             if req.answer_by == "message":
@@ -684,7 +775,7 @@ class Session:
                     )
                 )
 
-        await self._dispatch_send(blocks)
+        await self._dispatch_send(blocks, origin)
 
     async def discard_queued(self, incarnation: int) -> None:
         self._check_incarnation(incarnation)
@@ -699,13 +790,8 @@ class Session:
         self._send_queued_after_interrupt_turn_id = None
         self._emit_activity(None)
         for req in self._requests.close_all():
-            self._append(
-                Event(
-                    "request_closed",
-                    {"request_id": req.request_id, "outcome": "lost", "by": "auto"},
-                    turn_id=self._current_turn_id,
-                )
-            )
+            self._lose(req.request_id, self._current_turn_id)
+        self._ended(None, "stopped")
         adapter_session = self._adapter_session
         self._adapter_session = None
         self._current_turn_id = None

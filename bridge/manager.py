@@ -104,6 +104,8 @@ class Manager:
         self.on_harness_options: Callable[[str, list[dict[str, Any]]], None] | None = None
         # Bridge's own tool server for a session that is about to start, or None for no helpers in it (ON-039).
         self.tool_server_for: Callable[[Session], ToolServer | None] | None = None
+        # Told how each turn ended, and of every stop (`Session._on_ended`).
+        self.on_session_ended: Callable[[Session, str | None, str], None] | None = None
 
     def _load_options_cache(self) -> dict[str, list[dict[str, Any]]]:
         try:
@@ -230,6 +232,10 @@ class Manager:
         self._bg_tasks.add(task)
         task.add_done_callback(self._bg_tasks.discard)
 
+    def _on_ended(self, session: Session, turn_id: str | None, how: str) -> None:
+        if self.on_session_ended is not None:
+            self.on_session_ended(session, turn_id, how)
+
     def _tool_server(self, session: Session) -> ToolServer | None:
         return self.tool_server_for(session) if self.tool_server_for is not None else None
 
@@ -246,12 +252,16 @@ class Manager:
         parent_session_id: str | None = None,
         started_by_tool_id: str | None = None,
         blueprint: dict[str, Any] | None = None,
+        relation: str | None = None,
+        helper: dict[str, Any] | None = None,
+        work_dir: Path | None = None,
+        session_id: str | None = None,
     ) -> Session:
         adapter = self._adapters.get(harness)
         if adapter is None:
             raise Refused(f"Unknown harness: {harness}")
 
-        session_id = uuid.uuid4().hex[:12]
+        session_id = session_id or uuid.uuid4().hex[:12]
         sess_dir = self._data_dir / "sessions" / session_id
         log = EventLog(sess_dir / "events.jsonl")
         cleaned_title = title.strip() if isinstance(title, str) and title.strip() else None
@@ -271,6 +281,10 @@ class Manager:
             on_turn_done=self._on_session_turn_done,
             on_activity=self._on_activity,
             tool_server=self._tool_server,
+            on_ended=self._on_ended,
+            relation=relation,
+            helper=helper,
+            work_dir=work_dir,
             incarnation=1,
             state="starting",
             approval="auto",
@@ -299,6 +313,7 @@ class Manager:
         started_by_tool_id: str | None = None,
         auto_send: bool = True,
         title: str | None = None,
+        relation: str | None = None,
     ) -> tuple[Session, bool]:
         target_folder = Path(folder)
         try:
@@ -368,11 +383,12 @@ class Manager:
             parent_session_id=parent_session_id,
             started_by_tool_id=started_by_tool_id,
             blueprint=bp_summary,
+            relation=relation,
         )
 
         sent_starter = False
         if auto_send and starter_text:
-            await session.send(session.incarnation, [{"type": "text", "text": starter_text}])
+            await session.send(session.incarnation, [{"type": "text", "text": starter_text}], origin="blueprint")
             sent_starter = True
         return session, sent_starter
 
@@ -454,6 +470,8 @@ class Manager:
                 "session_dollars": session_dollars,
                 "session_unknown_turns": session_unknown,
                 "parent_session_id": s.parent_session_id,
+                "relation": s.relation,
+                "helper": copy.deepcopy(s.helper),
                 "blueprint": copy.deepcopy(s.blueprint) if isinstance(s.blueprint, dict) else None,
                 "approval": s.approval,
                 "app_rules": caps.app_rules if caps is not None else False,
@@ -553,6 +571,10 @@ class Manager:
                     on_turn_done=self._on_session_turn_done,
                     on_activity=self._on_activity,
                     tool_server=self._tool_server,
+                    on_ended=self._on_ended,
+                    relation=raw.get("relation"),
+                    helper=raw.get("helper"),
+                    work_dir=Path(raw["work_dir"]) if raw.get("work_dir") else None,
                     incarnation=incarnation,
                     state="stopped",
                     approval=str(raw.get("approval", "auto")),

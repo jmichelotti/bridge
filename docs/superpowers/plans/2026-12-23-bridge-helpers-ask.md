@@ -291,7 +291,7 @@ work_dir: Path | None              # where the harness runs when that is not `fo
 # Manager.on_session_ended: Callable[[Session, str | None, str], None] | None = None
 ```
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - `test_origin`: `send` from the window logs `origin: "operator"`; a blueprint's starter `"blueprint"`; a queued message gets its `user_message` only when it is sent. A session keeps the `relation` the window gave it: "handoff" from
     `handoffToFreshSession`, also with a blueprint, "blueprint" from `launchBlueprint` with a parent.
   - `test_own_card`: with a fake turn running, `open_own_card({...})` logs `request_opened` with `answer_by: "bridge"`, the state is `waiting`; `answer` with the right hash resolves the future with `{"allow": True, "note": None}`, the adapter's `answer` was **not** called, the state is `working`
@@ -302,8 +302,8 @@ work_dir: Path | None              # where the harness runs when that is not `fo
   - `test_helper_session_rules`: `send` by the operator while `helper["open"]` raises `Refused("This chat is answering another chat. You can write here when it is done.")`; `set_option` and `set_approval` raise `Refused("A helper's model, effort and mode are fixed.")`; a permission, question or plan
     request is answered no at once (`{"allow": False, "note": "A helper cannot get permission for this. Work with the tools you have."}`; `{"answers": {}}`; `{"approve": False, "note": "Nobody can approve a plan here. Write your report."}`), logged as closed by `auto`, and the state never becomes `waiting`.
   - `test_helper_survives_restart`: `helper`, `relation` and `work_dir` come back from `session.json`; `resume` opens in `work_dir` with the same options.
-- [ ] **Step 2:** they fail. **Step 3: Implement.** `_has_blocking_request` counts `answer_by` `"request"` and `"bridge"`. The helper card's payload goes into `tool`, so the existing hash covers all of it.
-- [ ] **Step 4:** `uv run pytest -q tests/test_session.py tests/test_session_stage2.py tests/test_manager.py tests/test_events.py tests/test_server.py tests/test_blueprint_delivery.py` passes. **Step 5:** commit "Let sessions carry Bridge's own cards and helpers (ON-039)".
+- [x] **Step 2:** they fail. **Step 3: Implement.** `_has_blocking_request` counts `answer_by` `"request"` and `"bridge"`. The helper card's payload goes into `tool`, so the existing hash covers all of it.
+- [x] **Step 4:** `uv run pytest -q tests/test_session.py tests/test_session_stage2.py tests/test_manager.py tests/test_events.py tests/test_server.py tests/test_blueprint_delivery.py` passes. **Step 5:** commit "Let sessions carry Bridge's own cards and helpers (ON-039)".
 
 ### Task 6: The desk
 

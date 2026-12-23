@@ -187,6 +187,12 @@ def _check_token(request: web.Request, token: str) -> None:
         raise web.HTTPForbidden(text="Invalid token")
 
 
+def _relation(msg: dict[str, Any]) -> str | None:
+    """What the window says a new chat is to its parent. Helpers are made by Bridge only."""
+    given = msg.get("relation")
+    return given if given in ("handoff", "blueprint") else None
+
+
 def _safe_filename(raw: str | None) -> str:
     decoded = unquote(raw or "file")
     base = decoded.replace("\\", "/").rsplit("/", 1)[-1]
@@ -346,6 +352,7 @@ def build_app(
                     title=str(title) if title is not None else None,
                     parent_session_id=str(parent_sid) if parent_sid else None,
                     blueprint=blueprint,
+                    relation=_relation(msg),
                 )
                 return {"session_id": sess.session_id, "incarnation": sess.incarnation}, None
 
@@ -653,6 +660,7 @@ def build_app(
                     parent_session_id=str(parent_sid) if parent_sid else None,
                     auto_send=auto_send,
                     title=str(title) if title is not None else None,
+                    relation=_relation(msg),
                 )
                 return {
                     "session_id": sess.session_id,

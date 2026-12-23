@@ -585,7 +585,8 @@ export async function boot() {
     },
     async launchBlueprint(params, placementOpts = {}) {
       if (params?.folder) saveLastFolder(params.folder);
-      const res = await ws.call("launch_blueprint", params);
+      const relation = params?.parent_session_id ? { relation: "blueprint" } : {};
+      const res = await ws.call("launch_blueprint", { ...params, ...relation });
       const sid = res.session_id;
       const listRes = await ws.call("list");
       setSessions(listRes.sessions);
@@ -632,6 +633,7 @@ export async function boot() {
             harness,
             options,
             parent_session_id: parentSessionId,
+            relation: "handoff",
             auto_send: false,
           })
         : await ws.call("create", {
@@ -639,6 +641,7 @@ export async function boot() {
             harness,
             options,
             parent_session_id: parentSessionId,
+            relation: "handoff",
           });
 
       const sid = res.session_id;

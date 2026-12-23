@@ -65,6 +65,9 @@ def test_kinds_contains_all_spec_kinds():
         "history_cleared",
         "state",
         "error",
+        "helper_call",
+        "helper_report",
+        "helper_rule",
     }
     assert KINDS == expected
 
