@@ -7227,3 +7227,201 @@ details.thinking-block summary:hover {
     background: var(--working);
   }
 }
+
+/* ---- Helpers (ON-039): the card in the chat that asked, Bridge's own card, rows under the lead ---- */
+.helper-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 12px 10px;
+  border-radius: var(--radius-m);
+  border: var(--border-w) solid var(--hairline-strong);
+  border-left: 3px solid var(--working);
+  background: var(--surface);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.helper-card[data-state="done"] { border-left-color: var(--ok); }
+.helper-card[data-state="failed"] { border-left-color: var(--warn); }
+.helper-card[data-state="stopped"] { border-left-color: var(--stopped); }
+
+.helper-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.helper-mark,
+.helper-row-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  transform: rotate(45deg);
+  flex-shrink: 0;
+  background: var(--accent);
+}
+
+.helper-mark { align-self: center; }
+
+.helper-mark.claude, .helper-row-dot.claude { background: var(--harness-claude); }
+.helper-mark.codex, .helper-row-dot.codex { background: var(--harness-codex); }
+.helper-mark.vibe, .helper-row-dot.vibe { background: var(--harness-vibe); }
+.helper-mark.agy, .helper-row-dot.agy { background: var(--harness-agy); }
+
+.helper-name {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.helper-meta,
+.helper-allowed,
+.helper-seen,
+.helper-now,
+.helper-note {
+  font-size: 12px;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+.helper-state {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-soft);
+  white-space: nowrap;
+}
+
+.helper-card[data-state="working"] .helper-state { color: var(--working); }
+.helper-card[data-state="done"] .helper-state { color: var(--ok); }
+.helper-card[data-state="failed"] .helper-state { color: var(--warn); }
+
+.helper-now { color: var(--text); }
+
+.helper-brief summary,
+.msg-more summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-soft);
+  width: fit-content;
+}
+
+.helper-brief-text,
+.msg-more-text {
+  margin: 5px 0 0;
+  padding: 7px 10px;
+  max-height: 260px;
+  overflow: auto;
+  border-radius: var(--radius-s);
+  background: var(--input-bg);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.msg-more-text { font-family: var(--mono); }
+
+.helper-report {
+  padding: 8px 10px;
+  max-height: 420px;
+  overflow: auto;
+  border-radius: var(--radius-s);
+  background: var(--surface-elevated);
+  overflow-wrap: anywhere;
+}
+
+.helper-report > .helper-note:not(:first-child) { margin-top: 8px; }
+
+.helper-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.btn.btn-small {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+
+.helper-card [hidden],
+.tool-item-wrap[hidden] { display: none; }
+
+.handover {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.handover-line { font-size: 14px; }
+
+.handover-may {
+  font-size: 12.5px;
+  color: var(--text-soft);
+}
+
+.msg-from {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.helper-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: -1px 0 3px 14px;
+  padding-left: 8px;
+  border-left: 2px solid var(--hairline-strong);
+}
+
+.helper-row,
+.helper-rows-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.helper-row:hover,
+.helper-rows-toggle:hover { background: var(--row-hover); }
+
+.helper-row.in-pane { background: var(--row-active); }
+
+.helper-row-dot { width: 7px; height: 7px; }
+
+.helper-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.helper-row-state { font-size: 11px; }
+
+.helper-row[data-state="working"] .helper-row-state { color: var(--working); }
+.helper-row[data-state="failed"] .helper-row-state { color: var(--warn); }
+
+/* "Waiting for DeepSeek V4.1 Flash" needs the whole line. */
+.session-row.waits-for-helper .session-last-active { display: none; }
+.session-row.waits-for-helper .state-badge {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 1;
+  min-width: 0;
+}

@@ -716,6 +716,7 @@ class HelperDesk:
         async for record in helper.log.subscribe(1):
             q.last_sign = _clock()
             q.doing = _doing(record) or q.doing
+            helper.report_activity({"kind": "helper", "description": q.doing})
 
     async def _until(self, q: _Question, waiting_for: Awaitable[Any], seconds: float | None = None) -> Any:
         """The result of something the question waits for. `_Ended` when it was ended meanwhile, `_TimeUp` when it took too long.

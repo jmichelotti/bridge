@@ -421,7 +421,8 @@ def resolve_adapters(
 ) -> tuple[dict[str, Adapter], dict[str, str]]:
     """Build registered adapters and map any missing harnesses to their reason."""
     if fake:
-        return {"fake": FakeAdapter()}, {}
+        # It asks and it helps, so the window can be tried without a real harness.
+        return {"fake": FakeAdapter(helper_kinds=frozenset({"folder", "web"}), asks_helpers=True)}, {}
 
     adapters: dict[str, Adapter] = {}
     unavailable: dict[str, str] = {}

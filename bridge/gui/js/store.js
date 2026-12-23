@@ -584,6 +584,8 @@ export function createEmptyLog() {
     version: 0,
     toolsById: new Map(),
     requestsById: new Map(),
+    helpersById: new Map(),
+    askFirst: new Set(), // "harness:model" the operator took the permission back for
     queued: null,
     options: [],
     commands: [],
@@ -639,6 +641,7 @@ export function resetLog(sessionId) {
 }
 
 const MERGE_BARRIERS = new Set([
+  "helper_call",
   "user_message",
   "tool_started",
   "request_opened",
@@ -763,6 +766,20 @@ export function applyRecord(session, record) {
       entry._closed = record;
       entry._updatedSeq = record.seq ?? (entry._updatedSeq || 0) + 1;
     }
+  } else if (kind === "helper_call") {
+    const entry = { ...record, data: { ...data }, _report: null, _updatedSeq: record.seq ?? 0 };
+    log.helpersById.set(String(data.question || ""), entry);
+    log.askFirst.delete(`${data.harness}:${data.model}`);
+    log.records.push(entry);
+  } else if (kind === "helper_report") {
+    const entry = log.helpersById.get(String(data.question || ""));
+    if (entry) {
+      entry._report = data;
+      entry._updatedSeq = record.seq ?? entry._updatedSeq + 1;
+    }
+  } else if (kind === "helper_rule") {
+    if (data.by === "ask_first") log.askFirst.add(`${data.harness}:${data.model}`);
+    else log.askFirst.delete(`${data.harness}:${data.model}`);
   } else if (kind === "queued") {
     log.queued = { blocks: Array.isArray(data.blocks) ? data.blocks : [], seq: record.seq ?? 0 };
   } else if (kind === "unqueued") {
@@ -1515,7 +1532,7 @@ export function getOpenBlockingRequest(sessionId) {
   const log = store.logs.get(sessionId);
   if (!log) return null;
   for (const entry of log.requestsById.values()) {
-    if (!entry._closed && entry.data.answer_by === "request") {
+    if (!entry._closed && (entry.data.answer_by === "request" || entry.data.answer_by === "bridge")) {
       return entry;
     }
   }

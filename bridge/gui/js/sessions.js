@@ -14,6 +14,7 @@ import {
   showToast,
 } from "./store.js";
 import { renderAvatar, isActiveAgentState } from "./avatar.js";
+import { helpersOf, openHelpersOf, waitingLabel } from "./helpers.js";
 
 const AGENTS_SHELF_COLLAPSED_KEY = "bridge.agentsShelfCollapsed";
 const FOLDER_MIME = "application/x-bridge-folder";
@@ -140,7 +141,7 @@ function stateBadgeText(summary) {
     case "waiting":
       return "Needs you";
     case "working":
-      return "Working";
+      return waitingLabel(summary) || "Working";
     case "starting":
       return "Starting";
     case "idle":
@@ -511,6 +512,67 @@ export function initSessions(actions) {
     return tags;
   }
 
+  const expandedHelpers = new Set(); // chats whose finished helpers are shown
+
+  function isNestedHelper(summary) {
+    return Boolean(summary?.helper && store.sessions.has(summary.helper.lead));
+  }
+
+  function buildHelperRow(summary) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "helper-row" + (paneLabelsFor(summary.session_id).length > 0 ? " in-pane" : "");
+    row.dataset.session = summary.session_id;
+    row.dataset.state = summary.state;
+    row.title = summary.title || "";
+    row.addEventListener("click", () => actions.openSessionInFocusedPane(summary.session_id));
+    row.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      openRowMenu(summary, e.clientX, e.clientY);
+    });
+    const dot = document.createElement("span");
+    dot.className = `helper-row-dot ${summary.harness}`;
+    dot.setAttribute("aria-hidden", "true");
+    const name = document.createElement("span");
+    name.className = "helper-row-name";
+    name.textContent = formatModelLabel(summary.harness, summary.model) || summary.title;
+    const state = document.createElement("span");
+    state.className = "helper-row-state";
+    state.textContent = summary.helper.open && summary.state !== "stopped" ? "Working" : summary.state === "failed" ? "Failed" : "Done";
+    row.append(dot, name, state);
+    return row;
+  }
+
+  /** A chat's row, and under it its helpers: those at work, and the finished ones behind one line. */
+  function appendSession(body, summary) {
+    body.appendChild(buildSessionRow(summary));
+    const helpers = helpersOf(summary.session_id);
+    if (helpers.length === 0) return;
+    const wrap = document.createElement("div");
+    wrap.className = "helper-rows";
+    wrap.dataset.lead = summary.session_id;
+    const atWork = openHelpersOf(summary.session_id);
+    for (const h of atWork) wrap.appendChild(buildHelperRow(h));
+    const finished = helpers.filter((h) => !atWork.includes(h));
+    if (finished.length > 0) {
+      const open = expandedHelpers.has(summary.session_id);
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "helper-rows-toggle";
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.textContent = `${open ? "▾" : "▸"} ${finished.length} ${finished.length === 1 ? "helper" : "helpers"}`;
+      toggle.addEventListener("click", () => {
+        if (open) expandedHelpers.delete(summary.session_id);
+        else expandedHelpers.add(summary.session_id);
+        lastListSig = "";
+        renderList();
+      });
+      wrap.appendChild(toggle);
+      if (open) for (const h of finished) wrap.appendChild(buildHelperRow(h));
+    }
+    body.appendChild(wrap);
+  }
+
   function buildSessionRow(summary, { compactNeeds = false } = {}) {
     const sid = summary.session_id;
     const isStoppedOrFailed = summary.state === "stopped" || summary.state === "failed";
@@ -524,6 +586,7 @@ export function initSessions(actions) {
       "session-row" +
       (paneTags.length > 0 ? " in-pane" : "") +
       (bp ? " has-blueprint" : "") +
+      (waitingLabel(summary) ? " waits-for-helper" : "") +
       (compactNeeds ? " needs-strip-row" : "");
     row.dataset.session = sid;
     row.dataset.state = summary.state;
@@ -1022,7 +1085,7 @@ export function initSessions(actions) {
         body.appendChild(emptyHint);
       } else {
         for (const s of visibleSessions) {
-          body.appendChild(buildSessionRow(s));
+          appendSession(body, s);
         }
       }
       section.appendChild(body);
@@ -1055,6 +1118,7 @@ export function initSessions(actions) {
         s.model,
         s.last_active_at ?? null,
         s.created_at ?? null,
+        s.helper ? [s.helper.lead, s.helper.open] : null,
         s.blueprint
           ? [
               s.blueprint.id,
@@ -1114,6 +1178,7 @@ export function initSessions(actions) {
     // Group sessions by normalised folder path
     const sessionsByFolder = new Map();
     for (const s of all) {
+      if (isNestedHelper(s)) continue; // it is shown under the chat that asked
       const k = normalizeFolderKey(s.folder);
       if (!sessionsByFolder.has(k)) sessionsByFolder.set(k, []);
       sessionsByFolder.get(k).push(s);
@@ -1305,7 +1370,7 @@ export function initSessions(actions) {
           const body = document.createElement("div");
           body.className = "folder-sessions" + (isCollapsed ? " folder-sessions--collapsed" : "");
           for (const s of visibleItems) {
-            body.appendChild(buildSessionRow(s));
+            appendSession(body, s);
           }
           fgWrap.appendChild(body);
         }

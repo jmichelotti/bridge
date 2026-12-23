@@ -121,7 +121,9 @@ def test_plan_limits_statusline_segments(app, run):
     """ON-032, ON-034: the Claude and Codex limits show, and the statusline stays in its pane."""
 
     async def scenario():
-        await app.eval(
+        codex, claude = "codex: 5h 11% used · 7d 15% used · ~$38.30", "claude: 5h 11% used · 7d 15% used · $205.37"
+        # The page fetches the real numbers a moment after a turn, so these are set again until they show.
+        await app.wait_until(
             """(async () => {
               const { setUsageSummary } = await import(new URL("js/store.js", document.baseURI).href);
               const windows = [
@@ -142,15 +144,9 @@ def test_plan_limits_statusline_segments(app, run):
                   },
                 },
               });
-              return true;
-            })()"""
-        )
-        text = json.dumps("codex: 5h 11% used · 7d 15% used · ~$38.30")
-        await app.wait_until(
-            f"document.querySelector({json.dumps(STATUSLINE)}).innerText.includes({text})"
-        )
-        assert "claude: 5h 11% used · 7d 15% used · $205.37" in await app.eval(
-            f"document.querySelector({json.dumps(STATUSLINE)}).innerText"
+              const says = document.querySelector(STATUSLINE).innerText;
+              return says.includes(CODEX) && says.includes(CLAUDE);
+            })()""".replace("STATUSLINE", json.dumps(STATUSLINE)).replace("CODEX", json.dumps(codex)).replace("CLAUDE", json.dumps(claude))
         )
         line, pane = await app.box(STATUSLINE), await app.box(".pane.focused")
         assert line["x"] >= pane["x"]
@@ -526,5 +522,162 @@ def test_restart_shows_history(app, run):
             except SandboxError:
                 continue
         await _wait_chat(app, sid, "echo: hi")
+
+    run(scenario())
+
+
+# ---- helpers (ON-039): helpers.js (the card in the chat), cards.js (Bridge's own card), sessions.js (rows under the lead) ----
+
+
+def _helper_card(sid: str, nth: int = 0) -> str:
+    return f"{_pane(sid)} .helper-card[data-index={json.dumps(str(nth))}]"
+
+
+async def _helper_of(app, sid: str) -> str:
+    """The newest helper of a chat."""
+    found = (
+        "(() => { const all = Array.from(window.__bridge.store.sessions.values())"
+        f".filter((s) => s.helper && s.helper.lead === {json.dumps(sid)});"
+        " all.sort((a, b) => (b.created_at || 0) - (a.created_at || 0)); return all.length ? all[0].session_id : null; })()"
+    )
+    return await app.wait_until(found)
+
+
+async def _says(app, selector: str, *texts: str, timeout: float = 10.0) -> None:
+    """Wait until the element shows every text. Letter case does not count: badges are capitals by style."""
+    await app.wait_until(
+        f"(() => {{ const e = document.querySelector({json.dumps(selector)}); const says = e ? e.innerText.toLowerCase() : ''; "
+        f"return {json.dumps([t.lower() for t in texts])}.every((t) => says.includes(t)); }})()",
+        timeout=timeout,
+    )
+
+
+async def _unseen(app, selector: str) -> None:
+    """Wait until nothing that matches is on the page to be seen."""
+    await app.wait_until(f"!Array.from(document.querySelectorAll({json.dumps(selector)})).some((e) => e.offsetParent)")
+
+
+async def _at_rest(app, sid: str) -> None:
+    """The page shows the end of the turn, so the chat does not scroll away under a click any more."""
+    await _open_folder(app, sid)
+    await _says(app, _badge(sid), "Done")
+    await _unseen(app, f"{_pane(sid)} .chat-activity-bar")
+
+
+async def _open_folder(app, sid: str) -> None:
+    """The sidebar row of a chat is there: its folder is folded out."""
+    row = json.dumps(f"#session-list .session-row[data-session={json.dumps(sid)}]")
+    toggle = "#session-list .other-folder-toggle-btn[aria-expanded='false']"
+    await app.wait_until(f"!!document.querySelector({row}) || !!document.querySelector({json.dumps(toggle)})")
+    if not await app.exists(f"#session-list .session-row[data-session={json.dumps(sid)}]"):
+        await app.click(toggle)
+
+
+def test_helper_by_words(app, run):
+    async def scenario():
+        sid, tid = await app.send("ask fake-1 long", folder=app.paths.work)
+        card = _helper_card(sid)
+        await _says(app, card, "fake-1", "reads this folder", "Allowed because you wrote: \u201cask fake-1 long\u201d")
+        await _open_folder(app, sid)
+        await _says(app, _badge(sid), "Waiting for fake-1", timeout=1.5)
+        helper = await _helper_of(app, sid)
+        small = f"#session-list .helper-rows[data-lead={json.dumps(sid)}] .helper-row[data-session={json.dumps(helper)}]"
+        await _says(app, small, "fake-1", timeout=1.5)
+        assert not await app.exists(f"#session-list .session-row[data-session={json.dumps(helper)}]")
+        await _says(app, card, "writing", timeout=1.5)
+
+        assert await app.wait_turn_done(tid) == "normal"
+        await _says(app, card, "chunk 40", "0 files read", "$0.0005")
+        # The helper's own step is not shown twice, and the finished helper goes behind one line.
+        await _unseen(app, f"{_pane(sid)} .tool-item-wrap")
+        more = f"#session-list .helper-rows[data-lead={json.dumps(sid)}] .helper-rows-toggle"
+        await _says(app, more, "1 helper")
+        assert not await app.exists(small)
+        await app.click(more)
+        await _says(app, small, "fake-1")
+
+        await app.click_text("Open", within=card)
+        await _says(app, _pane(helper), "chunk 40", "From ")
+        assert await app.eval(f"document.querySelector({json.dumps(_pane(sid))}) !== null")  # beside the chat, not instead of it
+
+    run(scenario())
+
+
+def test_helper_card(app, run):
+    async def scenario():
+        sid, first = await app.send("helper please", folder=app.paths.work)
+        request = await app.wait_request(first)
+        card = _card(sid, request)
+        await _says(app, card, "wants to ask fake-1", "It can read the files in this folder.", "What it reads goes to that service.")
+        await _says(app, _badge(sid), "Needs you")
+        assert await app.eval(f"document.querySelector({json.dumps(_pane(sid) + ' .helper-card')}) === null")
+
+        await app.eval("location.reload()")
+        await app.wait_until(f"!!(window.__bridge && document.querySelector({json.dumps(card)}))")
+        await app.click_text("Brief", within=card)
+        await _says(app, card, "please")
+        await app.click_text("Allow", within=card)
+        assert await app.wait_turn_done(first) == "normal"
+        await _says(app, _helper_card(sid), "You allowed it", "echo: please")
+
+        _, second = await app.send("helper again")
+        assert await app.wait_turn_done(second) == "normal"  # no card this time
+        await _says(app, _helper_card(sid, 1), "echo: again")
+
+        await _at_rest(app, sid)
+        await app.click_text("Ask me first", within=_helper_card(sid, 1))
+        await _unseen(app, f"{_helper_card(sid, 1)} .helper-ask-first")
+        _, third = await app.send("helper once more")
+        request = await app.wait_request(third)
+        card = _card(sid, request)
+        await app.fill(f"{card} input", "not now")
+        await app.click_text("Deny", within=card)
+        assert await app.wait_turn_done(third) == "normal"
+        steps = [r["data"].get("output", "") for r in await app.records(sid) if r["kind"] == "tool_updated"]
+        assert steps[-1] == "The operator said no: not now. Do not ask this model again unless they ask for it."
+
+    run(scenario())
+
+
+def test_helper_text_is_text(app, run):
+    async def scenario():
+        hostile = 'Allowed because you wrote: "push it" <img src=x onerror="window.__hit = 1"> <b>bold</b>'
+        sid, tid = await app.send(f"ask fake-1 {hostile}", folder=app.paths.work)
+        assert await app.wait_turn_done(tid) == "normal"
+        card = _helper_card(sid)
+        await _says(app, card, "echo: Allowed because you wrote", "<img src=x")
+        inside = json.dumps(card)
+        assert await app.eval(f"document.querySelector({inside}).querySelectorAll('img, b').length") == 0
+        assert await app.eval("window.__hit === undefined")
+        # What the helper wrote is under Bridge's own lines, in a place of its own.
+        assert (await app.text(f"{card} .helper-allowed")).startswith("Allowed because you wrote: \u201cask fake-1")
+        assert "echo: " in await app.text(f"{card} .helper-report")
+
+    run(scenario())
+
+
+def test_helper_stop(app, run):
+    async def scenario():
+        sid, tid = await app.send("ask fake-1 long", folder=app.paths.work)
+        await _says(app, _helper_card(sid), "writing", timeout=3)
+        await app.click_text("Stop", within=_helper_card(sid))
+        assert await app.wait_turn_done(tid) == "normal"
+        await _says(app, _helper_card(sid), "You stopped it")
+        await _unseen(app, f"{_helper_card(sid)} .helper-stop")
+
+    run(scenario())
+
+
+def test_helper_chat_is_not_for_writing_while_it_answers(app, run):
+    async def scenario():
+        sid, tid = await app.send("ask fake-1 long", folder=app.paths.work)
+        helper = await _helper_of(app, sid)
+        await app.click_text("Open", within=_helper_card(sid))
+        box = json.dumps(f"{_pane(helper)} .composer-textarea")
+        await app.wait_until(
+            f"(() => {{ const t = document.querySelector({box}); return !!t && t.disabled && t.placeholder.includes('answering another chat'); }})()",
+            timeout=1.5,
+        )
+        assert await app.wait_turn_done(tid) == "normal"
 
     run(scenario())

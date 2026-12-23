@@ -411,13 +411,13 @@ What the operator sees:
 | Below the lead | its running helpers as smaller rows; finished ones behind one line, "3 helpers", that opens on a click. A helper whose lead was deleted is an ordinary row |
 | A helper's chat | the brief is headed "From <the lead's title>"; what comes after its first block, the diff, is folded. The message box says "This chat is answering another chat" until it is done |
 
-- [ ] **Step 1: Failing e2e tests** (`uv run pytest -m e2e tests/e2e/test_scenarios.py -k helper`):
+- [x] **Step 1: Failing e2e tests** (`uv run pytest -m e2e tests/e2e/test_scenarios.py -k helper`):
   - `test_helper_by_words`: "ask fake-1 about the parser" → the helper card shows the sentence and the report "echo: …"; while it runs the lead's badge says "Waiting for fake-1" and the helper's row is below the lead's; afterwards the line "1 helper" opens to it; **Open** shows its chat.
   - `test_helper_card`: "helper please" → the card with the brief; `location.reload()` → the card is still there (Review Focus 2); Allow → the report; the same again → no card; **Ask me first**, again → a card; Deny with "not now" → "not now" is in the lead's tool step.
   - `test_helper_text_is_text` (3): a report with `<img src=x onerror=…>` and a fake "Allowed because you wrote" → no `img` element in the card, no page error.
   - `test_helper_stop`: **Stop** while it works → the card says "You stopped it".
-- [ ] **Step 2:** they fail. **Step 3:** implement. The chat's `update()` leaves early when nothing changed, so its signature must include the state and activity of the helpers that are open in this chat.
-- [ ] **Step 4:** `uv run pytest -m e2e` and `uv run pytest -q tests/test_gui_layout.py` pass; look at a screenshot in both a wide and a narrow pane. **Step 5:** commit "Show helpers in the chat and the sidebar (ON-039)".
+- [x] **Step 2:** they fail. **Step 3:** implement. The chat's `update()` leaves early when nothing changed, so its signature must include the state and activity of the helpers that are open in this chat.
+- [x] **Step 4:** `uv run pytest -m e2e` and `uv run pytest -q tests/test_gui_layout.py` pass; look at a screenshot in both a wide and a narrow pane. **Step 5:** commit "Show helpers in the chat and the sidebar (ON-039)".
 
 ### Task 9: Rules, and the real thing
 

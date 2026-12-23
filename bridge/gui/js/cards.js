@@ -3,6 +3,7 @@
 
 import { store, getIncarnation, showToast } from "./store.js";
 import { renderMarkdown } from "./markdown.js";
+import { buildHandOver } from "./helpers.js";
 
 function appendCardShortcutBadge(btn, keyLabel) {
   const kbd = document.createElement("kbd");
@@ -150,7 +151,9 @@ export function renderRequestCard(entry, sessionId, ctx, options = {}) {
   head.className = "req-card-head";
 
   const title = document.createElement("span");
-  if (kind === "permission") title.textContent = "Permission needed";
+  const isHandOver = kind === "permission" && data.tool?.shape === "helper";
+  if (isHandOver) title.textContent = "Ask another model?";
+  else if (kind === "permission") title.textContent = "Permission needed";
   else if (kind === "question") title.textContent = "Question";
   else if (kind === "plan") title.textContent = "Plan approval";
   else title.textContent = "Request";
@@ -234,10 +237,14 @@ export function renderRequestCard(entry, sessionId, ctx, options = {}) {
   /* ---- 1. Permission card ---- */
   if (kind === "permission") {
     const tool = data.tool || {};
-    const cmdBox = document.createElement("div");
-    cmdBox.className = "perm-command";
-    cmdBox.textContent = toolSummaryText(tool);
-    body.appendChild(cmdBox);
+    if (isHandOver) {
+      body.appendChild(buildHandOver(tool.raw || {}, summary?.harness));
+    } else {
+      const cmdBox = document.createElement("div");
+      cmdBox.className = "perm-command";
+      cmdBox.textContent = toolSummaryText(tool);
+      body.appendChild(cmdBox);
+    }
 
     if (data.reason) {
       const why = document.createElement("div");
@@ -246,7 +253,7 @@ export function renderRequestCard(entry, sessionId, ctx, options = {}) {
       body.appendChild(why);
     }
 
-    if (tool.shape && tool.shape !== "other") {
+    if (tool.shape && tool.shape !== "other" && !isHandOver) {
       const meta = document.createElement("div");
       meta.className = "perm-meta";
       if (tool.shape === "command") {
@@ -291,7 +298,7 @@ export function renderRequestCard(entry, sessionId, ctx, options = {}) {
       }
 
       let noteInput = null;
-      if (summary?.deny_note) {
+      if (summary?.deny_note || isHandOver) {
         noteInput = document.createElement("input");
         noteInput.type = "text";
         noteInput.className = "card-input";

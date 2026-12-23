@@ -11,6 +11,7 @@ import {
 import { renderMarkdown } from "./markdown.js";
 import { renderDiff, diffStats } from "./diff.js";
 import { renderRequestCard } from "./cards.js";
+import { buildHelperCard, helperSignature, leadMessageParts, waitingLabel } from "./helpers.js";
 import {
   renderAvatar,
   isActiveAgentState,
@@ -163,7 +164,10 @@ export function deriveLiveProgress(log, summary, activity = null, nowMs = Date.n
 
   let stepText = state === "starting" ? "Starting session…" : "Working…";
   const actLabel = formatActivityLabel(activity, runningTool);
-  if (actLabel) {
+  const helperLabel = waitingLabel(summary);
+  if (helperLabel) {
+    stepText = `${helperLabel}…`;
+  } else if (actLabel) {
     stepText = actLabel;
   } else if (runningTool) {
     stepText = formatToolStepLabel(runningTool);
@@ -201,7 +205,9 @@ export function deriveLiveProgress(log, summary, activity = null, nowMs = Date.n
   }
 
   let proofText = "";
-  if (activity?.kind === "tool_progress") {
+  if (helperLabel) {
+    proofText = "helper at work";
+  } else if (activity?.kind === "tool_progress") {
     const ageSec = Math.max(0, Math.floor((nowMs - (activity.receivedAt || nowMs)) / 1000));
     proofText =
       ageSec <= 1
@@ -313,10 +319,19 @@ function isSafeImageMediaType(mt) {
   return typeof mt === "string" && /^image\/[a-z0-9.+-]+$/i.test(mt);
 }
 
-function buildUserMessageEl(record) {
-  const blocks = Array.isArray(record.data?.blocks) ? record.data.blocks : [];
+function buildUserMessageEl(record, summary) {
+  let blocks = Array.isArray(record.data?.blocks) ? record.data.blocks : [];
   const wrap = document.createElement("div");
   wrap.className = "msg-user";
+
+  let folded = [];
+  if (record.data?.origin === "lead") {
+    const parts = leadMessageParts(summary, blocks);
+    wrap.classList.add("from-lead");
+    wrap.appendChild(parts.from);
+    folded = parts.rest;
+    blocks = blocks.slice(0, 1);
+  }
 
   const textParts = blocks.filter((b) => b.type === "text" && b.text).map((b) => String(b.text));
   const attachments = blocks.filter((b) => b.type === "image" || b.type === "file");
@@ -355,6 +370,7 @@ function buildUserMessageEl(record) {
     wrap.appendChild(row);
   }
 
+  for (const part of folded) wrap.appendChild(part);
   return wrap;
 }
 
@@ -723,6 +739,7 @@ export function mountChat(chatEl, sessionId, ctx) {
   let lastLogVersion = -1;
   let lastSummaryState = null;
   let lastActivitySig = "";
+  let lastHelperSig = "";
   let lastPromptOutput = null;
   let lastLogRef = null;
   let stickToBottom = true;
@@ -819,6 +836,7 @@ export function mountChat(chatEl, sessionId, ctx) {
 
   function clearAll() {
     chatEl.textContent = "";
+    for (const entry of rendered.values()) entry.dispose?.();
     rendered.clear();
     toolContainers.clear();
     stopSettling();
@@ -1252,6 +1270,8 @@ export function mountChat(chatEl, sessionId, ctx) {
       ? `${activity.kind || ""}:${activity.tool_use_id || ""}:${activity.tool_name || ""}:${activity.elapsed_seconds ?? ""}:${activity.status || ""}:${activity.description || ""}:${activity.last_tool_name || ""}:${activity.receivedAt || 0}`
       : "";
 
+    const helperSig = helperSignature(sessionId);
+
     const canMeasure = chatEl.isConnected && chatEl.clientHeight > 0;
 
     // Handle log reset (e.g. after gap)
@@ -1270,7 +1290,8 @@ export function mountChat(chatEl, sessionId, ctx) {
     if (
       version === lastLogVersion &&
       summaryState === lastSummaryState &&
-      activitySig === lastActivitySig
+      activitySig === lastActivitySig &&
+      helperSig === lastHelperSig
     ) {
       if (pendingScrollToBottom && canMeasure) {
         chatEl.scrollTop = chatEl.scrollHeight;
@@ -1282,6 +1303,7 @@ export function mountChat(chatEl, sessionId, ctx) {
     lastLogVersion = version;
     lastSummaryState = summaryState;
     lastActivitySig = activitySig;
+    lastHelperSig = helperSig;
 
     const wasNearBottom = canMeasure
       ? (pendingScrollToBottom || chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 64)
@@ -1327,6 +1349,11 @@ export function mountChat(chatEl, sessionId, ctx) {
       const existing = rendered.get(key);
       const updatedSeq = rec._updatedSeq ?? rec.seq ?? idx;
 
+      if (existing && rec.kind === "helper_call") {
+        existing.updatedSeq = updatedSeq;
+        existing.update(rec);
+        return;
+      }
       if (existing) {
         if (existing.updatedSeq === updatedSeq) {
           if (rec.kind === "text" && promptOutputChanged && typeof existing.updateText === "function") {
@@ -1372,7 +1399,15 @@ export function mountChat(chatEl, sessionId, ctx) {
       let extra = {};
 
       if (rec.kind === "user_message") {
-        el = buildUserMessageEl(rec);
+        el = buildUserMessageEl(rec, summary);
+      } else if (rec.kind === "helper_call") {
+        const index = Array.from(log.helpersById.values()).indexOf(rec);
+        const card = buildHelperCard(rec, sessionId, ctx, index);
+        el = card.el;
+        extra = { update: card.update, dispose: card.dispose };
+        // The card says everything the tool step would.
+        const step = toolContainers.get(rec.data?.tool_id)?.parentNode;
+        if (step) step.hidden = true;
       } else if (rec.kind === "text") {
         const built = buildTextEl(rec, mdOpts, onUniversalHandoff);
         el = built.el;

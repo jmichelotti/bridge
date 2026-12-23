@@ -203,6 +203,10 @@ class Session:
     def activity(self) -> dict[str, Any] | None:
         return dict(self._activity) if isinstance(self._activity, dict) else None
 
+    def report_activity(self, activity: dict[str, Any]) -> None:
+        """Say what this session is doing, for the windows. It is not logged."""
+        self._emit_activity(activity)
+
     def _emit_activity(self, activity: dict[str, Any] | None) -> None:
         if activity is None:
             if self._activity is None:

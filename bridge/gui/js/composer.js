@@ -1112,7 +1112,9 @@ export function mountComposer(composerEl, sessionId, ctx) {
     const summary = store.sessions.get(sessionId);
     const log = store.logs.get(sessionId);
     const state = summary ? summary.state : "stopped";
-    const disabled = !summary || state === "stopped" || state === "failed" || state === "starting";
+    const off = !summary || state === "stopped" || state === "failed" || state === "starting";
+    const answering = !off && Boolean(summary?.helper?.open); // it answers another chat and takes no messages meanwhile
+    const disabled = off || answering;
     const working = state === "working";
     const openBlocking = getOpenBlockingRequest(sessionId);
     const blocking = openBlocking !== null;
@@ -1125,11 +1127,15 @@ export function mountComposer(composerEl, sessionId, ctx) {
     btnSlash.disabled = disabled;
     btnFile.disabled = disabled;
     btnImg.disabled = disabled || (caps && caps.images === false);
-    actionBtn.disabled = disabled;
+    actionBtn.disabled = off || (answering && !working);
     btnStatusToggle.classList.toggle("active", showStatusline);
 
     const label = summary ? (summary.title || folderName(summary.folder)) : "session";
-    textarea.placeholder = disabled ? "Session stopped — resume to message…" : `Message ${label}…`;
+    textarea.placeholder = answering
+      ? "This chat is answering another chat. You can write here when it is done."
+      : disabled
+      ? "Session stopped — resume to message…"
+      : `Message ${label}…`;
 
     if (working) {
       actionBtn.className = "btn btn-danger";
