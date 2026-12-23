@@ -3,7 +3,7 @@ schema: rt/1
 thread: 2026-12-23-helpers-and-live-view-design
 topic: Pressure-test the design for models calling each other as helpers in Bridge and for the live view of it, 2D and 3D (ON-039), before anything is built
 opened: 2026-12-23
-state: collecting
+state: needs-operator
 resolution: pending
 coordinator: claude-coordinator
 coordinator_backup: null
@@ -88,7 +88,7 @@ stages:
     deadline: null
     dispatches:
       - {participant: codex-a, at: "2026-12-23T13:06:04-08:00", kind: initial}
-    released: []
+    released: [06-review-codex-a.md]
     independence: sequential
 
 objections:
@@ -106,12 +106,12 @@ objections:
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: sustained in 04; accepted in 05 but for how long a request in words lasts, which goes to the operator
+    disposition: sustained in 06, for the operator to decide: does a request in words last for the chat (coordinator) or for that one question (codex-a)
   - id: codex-a/O4
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: sustained in 04; accepted in 05, awaiting codex-a in 06
+    disposition: sustained in 06; codex-a's words taken into draft 4 (nothing executable before the start, then the check), not reviewed again
   - id: codex-a/O5
     class: safety
     raised_in: 02-review-codex-a.md
@@ -126,12 +126,12 @@ objections:
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: sustained in 04; accepted in 05, awaiting codex-a in 06
+    disposition: resolved in 06
   - id: codex-a/O8
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: sustained in 04; accepted in 05, awaiting codex-a in 06
+    disposition: resolved in 06
   - id: codex-a/O9
     class: factual
     raised_in: 02-review-codex-a.md
@@ -146,14 +146,23 @@ objections:
     class: safety
     raised_in: 04-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 05, awaiting codex-a in 06
+    disposition: sustained in 06; codex-a's words taken into draft 4 (a yes covers folder or web, the web needs its own word, searches only), not reviewed again
   - id: codex-a/O12
     class: safety
     raised_in: 04-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 05, awaiting codex-a in 06
+    disposition: resolved in 06
+  - id: codex-a/O13
+    class: safety
+    raised_in: 06-review-codex-a.md
+    risk_residual: false
+    disposition: codex-a's fix taken into draft 4 (reports are found only since the last /clear, several are listed), not reviewed again
 round_extensions: []
-escalations: []
+escalations:
+  - at: "2026-12-23T13:10:05-08:00"
+    transition: T8
+    reason: stage 06 released with O3, O4 and O11 sustained and O13 new; the third and last review round and the round cap are reached
+    awaiting: the operator's ruling on O3, on whether web research is in the first step, and on taking codex-a's words for O4, O11 and O13
 rulings: []
 deferred: []
 distilled_to: []
