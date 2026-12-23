@@ -69,7 +69,7 @@ stages:
     deadline: 2026-12-24T06:00:00-08:00
     dispatches:
       - {participant: codex-a, at: "2026-12-23T07:40:23-08:00", kind: initial}
-    released: []
+    released: [04-review-codex-a.md]
     independence: sequential
 
 objections:
@@ -77,42 +77,62 @@ objections:
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted and fixed at 2798c52, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O2
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted and fixed at 2798c52, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O3
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted and fixed at 2798c52, awaiting 04
+    disposition: sustained in 04
   - id: codex-a/O4
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted and fixed at 2798c52, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O5
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted and fixed at 2798c52, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O6
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted and fixed at 2798c52, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O7
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted and fixed at 2798c52, awaiting 04
+    disposition: resolved in 04
   - id: codex-a/O8
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted and fixed at 2798c52, awaiting 04
+    disposition: sustained in 04
+  - id: codex-a/O9
+    class: safety
+    raised_in: 04-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O10
+    class: safety
+    raised_in: 04-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O11
+    class: factual
+    raised_in: 04-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O12
+    class: safety
+    raised_in: 04-review-codex-a.md
+    risk_residual: false
+    disposition: open
 round_extensions: []
 escalations: []
 rulings: []
