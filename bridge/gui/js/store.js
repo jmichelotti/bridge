@@ -1057,6 +1057,7 @@ export function normalizeModeForHarness(harness, mode) {
     return m;
   }
   if (h === "opencode") return m;
+  if (h === "codex") return m === "auto" || m === "acceptEdits" || m === "accept-edits" ? "default" : m;
   return m;
 }
 

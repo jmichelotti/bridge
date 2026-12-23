@@ -3350,6 +3350,13 @@ details.thinking-block summary:hover {
   color: var(--muted);
 }
 
+.perm-reason {
+  font-size: 13px;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .req-actions {
   display: flex;
   align-items: center;

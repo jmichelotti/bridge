@@ -7555,3 +7555,78 @@ process.exit(0);
     proc = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr
     assert json.loads(proc.stdout) == [["claude", [{"name": "model"}]]]
+
+
+def test_on036_codex_gui():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    uris = {name: (GUI_DIR / "js" / f"{name}.js").as_uri() for name in ("store", "composer", "cards")}
+    script = """
+class El {
+  constructor(tag) {
+    this.nodeType = 1; this.tagName = tag.toUpperCase(); this.children = []; this.className = "";
+    this.dataset = {}; this.style = {}; this.hidden = false; this._text = "";
+    this.classList = { add() {}, remove() {}, toggle() {}, contains() { return false; } };
+  }
+  set textContent(v) { this._text = String(v ?? ""); this.children = []; }
+  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("|") : this._text; }
+  appendChild(c) { this.children.push(c); return c; }
+  setAttribute() {}
+  addEventListener() {}
+  find(cls) {
+    if (this.className.split(" ").includes(cls)) return this;
+    for (const c of this.children) { const hit = c.find ? c.find(cls) : null; if (hit) return hit; }
+    return null;
+  }
+}
+class TextNode { constructor(t) { this.nodeType = 3; this.textContent = t; } }
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+globalThis.document = {
+  documentElement: { dataset: {} },
+  createElement: (tag) => new El(tag),
+  createTextNode: (t) => new TextNode(t),
+};
+const { normalizeModeForHarness } = await import(STORE);
+const { formatStatuslineSegments } = await import(COMPOSER);
+const { renderRequestCard } = await import(CARDS);
+const same = (got, want, what) => { if (got !== want) throw new Error(`${what}: got ${got}, want ${want}`); };
+
+// The pane's own cost: plan usage at list price, never plain dollars.
+const session = (extra) =>
+  formatStatuslineSegments({ folder: "C:\\\\x", harness: "codex", isDraft: false, ...extra }).find((s) => s.kind === "session");
+let s = session({ sessionQuotaDollars: 0.04 });
+same(s.text, "session: ~$0.04 plan", "session cost");
+if (!s.title.includes("subagents included")) throw new Error("title: " + s.title);
+same(session({ sessionQuotaDollars: 0.04, sessionUnknownTurns: 1 }).text, "session: ~$0.04 plan +1?", "unknown turns");
+same(session({ sessionUnknownTurns: 2 }).text, "session: — +2?", "all unknown");
+same(session({}).text, "session: ~$0.00 plan", "nothing yet");
+
+// A blueprint's Claude mode moves over, but never into auto-review.
+for (const m of ["auto", "acceptEdits", "accept-edits"]) same(normalizeModeForHarness("codex", m), "default", m);
+for (const m of ["plan", "ask", "read-only", "auto-review", "default"]) same(normalizeModeForHarness("codex", m), m, m);
+
+// Codex says why it asks; other harnesses send no reason and their card is unchanged.
+const card = (data) => renderRequestCard({ data: { request_id: "r", kind: "permission", answer_by: "request", ...data }, _closed: null }, "s", {});
+const tool = { name: "shell", shape: "command", command: "git push", raw: {} };
+same(card({ tool, reason: "Push the branch?" }).find("perm-reason").textContent, "Push the branch?", "reason");
+same(card({ tool }).find("perm-reason"), null, "no reason");
+"""
+    for name, uri in uris.items():
+        script = script.replace(f"import({name.upper()})", f"import({json.dumps(uri)})")
+    proc = subprocess.run(
+        [node, "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=15
+    )
+    assert proc.returncode == 0, f"node codex GUI check failed:\n{proc.stdout}\n{proc.stderr}"
+
+    for name in ("header.js", "sessions.js"):
+        text = (GUI_DIR / "js" / name).read_text(encoding="utf-8")
+        assert 'codex: "Codex"' in text, name
+        assert 'harness === "codex"' in text, name
+    assert "Codex needs Read and Bash" in (GUI_DIR / "js" / "blueprints.js").read_text(encoding="utf-8")
+
+
+def test_only_codex_sends_a_reason_with_a_permission_request():
+    adapters = Path(GUI_DIR).parent / "adapters"
+    for name in ("claude.py", "claude_map.py", "agy.py", "agy_map.py", "opencode.py", "opencode_map.py"):
+        assert '"reason"' not in (adapters / name).read_text(encoding="utf-8"), name

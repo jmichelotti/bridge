@@ -1670,9 +1670,17 @@ export function initBlueprints(viewEl, actions) {
 
       const toolsHint = document.createElement("div");
       toolsHint.className = "settings-help";
-      toolsHint.textContent =
-        "opencode removes tools by group. List all of Edit, Write, MultiEdit and NotebookEdit or none, and whole MCP servers as mcp__<server>. Read also allows MCP resource reads.";
-      toolsHint.hidden = draft.harness !== "opencode";
+      const TOOLS_HINTS = {
+        opencode:
+          "opencode removes tools by group. List all of Edit, Write, MultiEdit and NotebookEdit or none, and whole MCP servers as mcp__<server>. Read also allows MCP resource reads.",
+        codex:
+          "Codex needs Read and Bash. List all of Edit, Write, MultiEdit and NotebookEdit, or none to keep the session read-only. List WebSearch and WebFetch together, and whole MCP servers as mcp__<server>.",
+      };
+      function syncToolsHint() {
+        toolsHint.textContent = TOOLS_HINTS[draft.harness] || "";
+        toolsHint.hidden = !TOOLS_HINTS[draft.harness];
+      }
+      syncToolsHint();
       const harnessNames = Array.from(
         new Set(["claude", "agy", ...Object.keys(store.harnesses || {}), ...(draft.harness ? [draft.harness] : [])])
       );
@@ -1687,7 +1695,7 @@ export function initBlueprints(viewEl, actions) {
           }
           sel.addEventListener("change", () => {
             draft.harness = sel.value;
-            toolsHint.hidden = draft.harness !== "opencode";
+            syncToolsHint();
           });
           return sel;
         })

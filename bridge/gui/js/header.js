@@ -22,6 +22,7 @@ const HARNESS_LABELS = {
   claude: "Claude Code",
   agy: "Antigravity (agy)",
   opencode: "OpenCode",
+  codex: "Codex",
   fake: "Fake adapter",
 };
 
@@ -31,7 +32,7 @@ function needsDraftProbe(harness) {
   const info = store.harnesses[harness];
   if (!info) return false;
   if (info.options == null) return true;
-  if (harness === "agy" || harness === "claude" || harness === "opencode") {
+  if (harness === "agy" || harness === "claude" || harness === "opencode" || harness === "codex") {
     const effort = Array.isArray(info.options)
       ? info.options.find((o) => o.name === "effort")
       : null;

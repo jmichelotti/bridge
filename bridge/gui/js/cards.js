@@ -239,6 +239,13 @@ export function renderRequestCard(entry, sessionId, ctx, options = {}) {
     cmdBox.textContent = toolSummaryText(tool);
     body.appendChild(cmdBox);
 
+    if (data.reason) {
+      const why = document.createElement("div");
+      why.className = "perm-reason";
+      why.textContent = data.reason;
+      body.appendChild(why);
+    }
+
     if (tool.shape && tool.shape !== "other") {
       const meta = document.createElement("div");
       meta.className = "perm-meta";
