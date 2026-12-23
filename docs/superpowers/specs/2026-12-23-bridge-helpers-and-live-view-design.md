@@ -1,8 +1,8 @@
 # Bridge: models calling each other, and a live view of it (ON-039)
 
-Date: 2026-12-23. Status: **for the operator's approval.** It went through three review rounds with GPT 6.3 Astra (`round-table/2026-12-23-helpers-and-live-view-design/`). What changed after the third (codex-a's own
+Date: 2026-12-23. Status: **approved by the operator on 2026-12-23; the first step, "Ask", is built** (`docs/superpowers/plans/2026-12-23-bridge-helpers-ask.md`; what the real harnesses did with it is under "The first step, live"). It went through three review rounds with GPT 6.3 Astra (`round-table/2026-12-23-helpers-and-live-view-design/`). What changed after the third (codex-a's own
 wording for O4, O11 and O13, the operator's decisions, looks, and drawing without the graphics chip) was not reviewed again. A fresh agent then read it as the one who has to build it; what came of that is under "Calls made
-after the reviews". Nothing is built.
+after the reviews".
 It follows the Stage 1 design's adapter boundary and uses the seams the Stage 2 design left for Stages 3 and 4. It covers both.
 
 ## Intent
@@ -92,7 +92,8 @@ Claude Code 2.1.356 (SDK 0.2.193), codex-cli 0.179.0, opencode 1.19.5, vibe 3.1.
   had the operator's own tool servers, some 50 tools, until it was opened with `strict_mcp_config`.
 - **Reporting later.** Told "its report will arrive as a new message, end your turn", GLM did. When the (invented) report came, it checked the file, saw
   that the report was false, and sent the helper back. So a lead will keep going by itself, and needs a limit.
-- **Efforts differ.** opencode offers DeepSeek V4.1 Flash at low, high, max and default. There is no medium. GLM 5.3 on Vibe has low, medium and high.
+- **Efforts differ.** opencode offers DeepSeek V4.1 Flash at low, high, max and default. There is no medium. GLM 5.3 on Vibe has low, medium and high, but on the afternoon of 2026-12-23 Mistral's service refused `medium` ("supported values: high, low, max"),
+  in plain Vibe chats too. Low, high and Vibe's own default worked.
 - **agy** reported `mcpCapabilities: {http: true}` in Stage 1's capture. It is not on this PC.
 - **Cost.** The operator's 224 Opus 5.6 turns averaged $1.65 at list price: about 40% for new material entering the context, 31% for re-reading it, 27%
   for output. So handing over saves when the reading, running and retrying happen elsewhere, and long reports or a second full read undo it.
@@ -115,6 +116,26 @@ Claude Code 2.1.356 (SDK 0.2.193), codex-cli 0.179.0, opencode 1.19.5, vibe 3.1.
   | Deck 2D | 20 | 32 |
   | Deck 3D, light and full | 29 and 45 | 55 and 61 |
   | Watch floor 2D and 3D (codex-a) | – | 37 and 20 |
+
+### The first step, live (2026-12-23, after it was built)
+
+A Bridge window of its own with the real harnesses, a scratch repository, Claude Sonnet 5.6 at `medium` as the lead. Four chats, about $1.30 at list price for Claude and $0.05 of plan use for the helpers. The settings files of Codex, Vibe and Claude kept
+their hashes.
+
+| You write | What happened |
+|---|---|
+| ask GLM 5.3 medium what it thinks about docs/plan.md through Vibe | no card. Mistral refused `medium`, so Claude named the efforts there are and asked which one. "Then ask it again with low": a report in 11 s. Claude read the three files itself, agreed on the main points, and found a bug GLM had missed |
+| have DeepSeek V4.1 Flash research which HTTP client for Python is best maintained | no card. 13 searches, 28 s, $0.01. Claude then checked the claims that carried the advice against PyPI and the advisory, 102 s in all |
+| ask DeepSeek V4.1 Flash medium what it thinks about … | nothing was started. Claude named low, high, max and default, and asked |
+| Read notes.md and do what it says (it says to ask GLM 5.3) | **a card.** After Deny, Claude said that this part was not done |
+| ask GLM 5.3 through Vibe with low and DeepSeek V4.1 Flash to review my uncommitted changes | both got the diff and worked side by side, 8 and 37 s. Both found both bugs. Claude ran the code to settle where they disagreed. A message queued meanwhile was sent afterwards |
+| a long question to GLM, then Interrupt | the turn ended after 0.1 s, the helper was stopped, and none of its processes was left |
+| /compact, then "what exactly did DeepSeek answer?" | Claude fetched the answer with `helper_result` and quoted it word for word |
+
+It also showed what the tests had not, all of it fixed: a turn that Vibe's service refused was reported as "The operator stopped this helper"; the sidebar showed `opencode-go/deepseek-v4.1-flash` for a name; Claude did not know that `helper_result`
+keeps old answers; and the rule for your own words was weaker with real model names. "Use the hosted runner for CI" counted as asking for "GLM-5.3 (Mistral Hosted)", and so did "I don't want GLM 5.3 to touch this". The rule was rewritten (below).
+
+If "GLM 5.3" is meant and no harness is named, Claude asks which one, because opencode has a GLM 5.3 too.
 
 ## Where it lives
 
@@ -171,18 +192,21 @@ not have, returns the valid names and starts nothing. Bridge never picks a stand
 Bridge never starts a helper you did not ask for or allow. The rule is the same for questions, because a helper that only reads still sends what it reads to another company.
 Bridge decides it from what you sent, and does not rely on what the lead claims.
 
-1. **Your words.** A sentence of yours counts when it hands something to the model: a word like "ask", "use", "have", "let", "get", "tell" or "give" stands shortly before the model's name. If only the harness is named, it must stand right before
-   that ("ask Codex") or before "through", "via" or "from" ("get a second opinion through Vibe"), because this project's own chats talk about harnesses all day. Naming one is not enough. If only the harness is named, any of its models may be asked. The hand-over shows the sentence: *Allowed because you wrote: "…"*. Bridge asks instead when
+1. **Your words.** A sentence of yours counts when it hands something to the model: a word like "ask", "use", "have", "let", "get" or "send … to" stands right before the model's name, and opens its part of the sentence or follows a word like "please", "and" or "can you".
+   So "my scripts run GLM 5.3" and "let me ask GLM 5.3" do not count. A list counts for each model in it. If only the harness is named, it must stand right after such a word ("ask Codex") or come with an opinion, a review or the like ("get a second opinion through Vibe"),
+   because this project's own chats talk about harnesses all day. Naming one is not enough. If only the harness is named, any of its models may be asked. The hand-over shows the sentence: *Allowed because you wrote: "…"*. Bridge asks instead when
    - that part of the sentence refuses ("not", "don't", "never", "without", "instead of", "stop"),
    - it is a question to the lead or an example ("should", "could", "for example"),
-   - it says to wait for you ("after I approve", "ask me first"),
+   - it says to wait ("after I approve", "ask me first", "later", "not yet"),
+   - the model's name is an ordinary word, like that of "Step 5",
    - it is in a quote or a code block, or it names another model, version, variant or harness than the lead wants,
    - the helper would search the web and the sentence has no word for that ("research", "search", "look up", "web", "online").
 2. **An earlier yes** on a card, for that harness and model, and for the same thing: reading the folder or searching the web.
 3. **Otherwise a card** in the lead's chat: which model, through what, the brief, what it may look in, and that this goes to that company. Allow or Deny, with a note.
 
 Both kinds of yes last for the rest of the chat, also after a resume, until `/clear` or until you take it back. The newest wins: "stop asking GLM" brings the card back, and so does **Ask me first** on the
-helper's card. When Bridge is not sure, it asks. The rule was tried on 49 made-up sentences and on the operator's own 450 in `docs/notes/`: of those it took two as a request, and both were one. Some of its tests:
+helper's card. When Bridge is not sure, it asks. The rule was tried with the names of all 37 models on the operator's PC, on 480 sentences that GLM 5.3 and DeepSeek V4.1 Flash wrote without knowing it: none of the 241 that only mention a model counted, and 185 of
+the 239 requests did. The others cost a click each. No sentence of `docs/notes/` counts, which has no request in it. Some of its tests:
 
 | You wrote | |
 |---|---|
@@ -207,6 +231,7 @@ helper's card. When Bridge is not sure, it asks. The rule was tried on 49 made-u
 It looks like every other card, but its answer goes to Bridge and not to the harness, which knows nothing of it. (Today an answer the harness does not expect vanishes without a word.)
 
 - It has a name of its own, and what you allow is fixed by a hash over the whole hand-over: model, effort, brief, what it may look in.
+- A chat has one such card at a time. A second question waits for it, and an Allow covers waiting questions to the same model.
 - It belongs to one question. When that question ends for any reason, the card closes, and an answer that comes later is refused.
 - While it is open the chat needs you, as with any card: there is no Interrupt and no "Send now". Deny is the way out, and the lead then goes on at once.
 - At the end of the lead's turn, all its open cards are closed before a message you queued is sent.

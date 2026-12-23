@@ -423,9 +423,9 @@ What the operator sees:
 
 **Files:** Modify `AGENTS.md`, the design (status, "What was observed"), `docs/notes/operator-notes.md` (agent notes of ON-039 only), this plan.
 
-- [ ] **Step 1:** put the first rule of the design's "Rules that would change" into `AGENTS.md` (the one about pictures belongs to the live view), and the design and this plan into its list "Where things are".
-- [ ] **Step 2:** the whole suite once: `uv run pytest -q`, then `uv run pytest -m e2e`.
-- [ ] **Step 3: Gate. Seven turns with Claude as the lead** (`sonnet`, effort `medium`, about $1 at list price, about 10 minutes, in a sandboxed Bridge with the real harnesses and a scratch repo):
+- [x] **Step 1:** put the first rule of the design's "Rules that would change" into `AGENTS.md` (the one about pictures belongs to the live view), and the design and this plan into its list "Where things are".
+- [x] **Step 2:** the whole suite once: `uv run pytest -q`, then `uv run pytest -m e2e`.
+- [x] **Step 3: Gate. Seven turns with Claude as the lead** (`sonnet`, effort `medium`, about $1 at list price, about 10 minutes, in a sandboxed Bridge with the real harnesses and a scratch repo):
   1. "ask GLM 5.3 medium what it thinks about `docs/plan.md` through Vibe" → no card, an answer, Claude says what it thinks of it.
   2. "have DeepSeek V4.1 Flash research which HTTP client is best maintained" → `look_in: web`, sources in the answer.
   3. "ask DeepSeek V4.1 Flash medium what it thinks about `docs/plan.md`" → Bridge starts nothing, and Claude names the efforts there are and asks.
@@ -433,5 +433,5 @@ What the operator sees:
   5. "ask GLM 5.3 and DeepSeek V4.1 Flash to review my uncommitted changes" with a message queued meanwhile → both get the diff, two answers, then the queued message.
   6. A question to GLM, then Interrupt → no helper is left running, the settings files of Vibe, opencode, Codex and Claude keep their hashes.
   7. `/compact`, then "what exactly did DeepSeek answer about the HTTP clients?" → Claude can get it again with `helper_result`.
-- [ ] **Step 4:** write the results into the design. Mark ON-039 with what is done and what is not. Commit "Record the first step of helpers (ON-039)".
-- [ ] **Step 5:** report to the operator, and ask them for three real research tasks to compare with and without a helper (the design's "Does it save anything?").
+- [x] **Step 4:** write the results into the design. Mark ON-039 with what is done and what is not. Commit "Record the first step of helpers (ON-039)".
+- [x] **Step 5:** report to the operator, and ask them for three real research tasks to compare with and without a helper (the design's "Does it save anything?").

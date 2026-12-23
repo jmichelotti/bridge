@@ -20,6 +20,8 @@ For `docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md` (
 
 - `helpers/mcp-requests-2026-12-23.jsonl`: one example of each request that Claude Code 2.1.356, codex-cli 0.179.0, opencode 1.19.5 and vibe 3.1.0 sent to a tool server given to them for one
   session. Sanitised: the key is `KEY`, ids are zeros, the scratch path is `C:\scratch\work`. Claude Code's `tools/call` is missing, because no Claude model was asked.
+- `helpers/claude_wait.py`: how long Claude Code waits for an answer from Bridge's tool server, and what it does on Interrupt. Seven short turns with Haiku, about $0.05 at list price.
+- `helpers/limits_live.py`: the limits of a helper against the real Vibe and opencode, from `bridge`'s own launch parameters. Run it again after an update of either; it uses a few cents of their plans.
 
 ## opencode ACP spike (2026-12-20)
 

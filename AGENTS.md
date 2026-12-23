@@ -28,6 +28,11 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   plan `docs/superpowers/plans/2026-12-22-bridge-codex-usage.md`. Codex's own logs are the only source
   of its ledger rows, for sessions inside Bridge and outside it. `tools/backfill_codex.py` imports logs
   Codex has already compressed.
+- Helpers and the live view (ON-039): design
+  `docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md`, plan of the first step
+  `docs/superpowers/plans/2026-12-23-bridge-helpers-ask.md`. A Claude chat asks a model on Vibe or
+  opencode; `bridge/helpers.py` runs the question, `bridge/helper_words.py` decides whether the
+  operator asked for it, `bridge/toolserver.py` is the tool server.
 - Claude plan limits (ON-034): design `docs/superpowers/specs/2026-12-22-bridge-claude-limits-design.md`,
   plan `docs/superpowers/plans/2026-12-22-bridge-claude-limits.md`. `bridge/claude_limits.py` asks
   Claude Code for `get_usage` over a short SDK connection; it must never send a prompt.
@@ -82,6 +87,13 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   its own history and caches there), changes model and thinking for the session only, and never offers
   auto-approve or sends a lasting approval. Small live checks in a scratch folder need no yes. Unit tests never
   run Vibe.
+- Bridge gives a harness session one tool server of its own (helpers, ON-039), only through that
+  session's launch parameters, never through a config file. It answers the harness's permission
+  request for its own tools itself. A helper starts only when the operator asked for it in their own
+  words in that chat or allowed it on a card. A helper that reads files has no web access, and one
+  with web access sees no files. Bridge refuses whatever else a helper asks permission for, except
+  the web searches of a web helper on Vibe. This is not auto-approve: it is one answer per request,
+  and no other session gets it.
 - "Cost unknown" is stored as unknown, never as zero.
 - The default "bridge" theme is original work: no Star Wars (or other film or game) names,
   logos, fonts, sounds or artwork.
