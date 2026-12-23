@@ -743,3 +743,13 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 - **Agent notes:**
   - The four approvals asked for: (1) build the design without stopping for the operator to review the design, plan or milestones; (2) replace the `AGENTS.md` rule "Codex is not a harness" with "Bridge may run Codex sessions through `codex app-server` only, never edits Codex's config, login or rules files, and never offers full access. Small live checks in a scratch folder need no yes. Unit tests never run Codex."; (3) two round tables with GPT-6.3-Astra medium, moving through the turns without a nudge and committing the threads locally; (4) small live Codex turns in scratch folders.
   - Also told to the operator before approval: nothing is merged or pushed; where the agent and GPT still disagree, or a test contradicts the design, take the safer option or leave that part out and list it; stop using Codex at 35% of the weekly limit.
+  - Spec: `docs/superpowers/specs/2026-12-22-bridge-codex-harness-design.md` (what was observed, the design, the live acceptance table). Plan: `docs/superpowers/plans/2026-12-22-bridge-codex-harness.md`. Round tables: `round-table/2026-12-22-codex-harness-design/` and `round-table/2026-12-22-codex-harness-code/` (gpt-6.3-astra, medium).
+  - Built on the local branch `worktree-codex-harness` in `.claude/worktrees/codex-harness`. Not merged, not pushed. Stays `in-progress` until the operator has tried it.
+  - Decided under the "take the safer option and list it" agreement:
+    1. A blueprint whose tool list leaves out `Read` or `Bash` is refused on Codex, because Codex cannot switch off its shell or image viewer.
+    2. On Codex, `tools` given at launch can only narrow a blueprint's list.
+    3. If Codex does not confirm a mode change within 5 s, or does not stop within 10 s of Interrupt, the session ends with a card and can be resumed.
+    4. A plan that was interrupted can no longer be approved.
+    5. A request to allow a whole folder for the rest of the session is refused with a card. It was never seen live.
+  - Live testing found what the protocol did not show. Opening a folder as writable makes Codex save a trust entry in `config.toml`, so Bridge opens read-only and switches. Codex can sleep up to 12 hours waiting for a question's answer, so the answer goes into the running turn. A review starts and ends under different ids. Codex's sandbox refuses a folder given by its Windows short name.
+  - Shared code that changed: `bridge/session.py` (a turn a harness starts by itself may begin while a message-answered card waits; such a card is no longer accepted by `answer`), and `bridge/gui/js/markdown.js` (links to `C:/dir/file:12` open the file, in every harness).

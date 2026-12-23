@@ -340,12 +340,12 @@ means the real Bridge window through `bridge.testkit`; the rest drove the adapte
 | Model changed mid-session; image; skill; `/review`; `/compact`; blueprint instructions kept on resume | pass, model change in the window |
 | Code Reviewer blueprint: pinned to Read-only, found a planted bug, changed nothing | pass, window |
 | Tool-limited session: a patch is refused without a card; no web, subagent or MCP server tools listed | pass |
-| Ask first asks before an edit; Auto-review shows no card | pass |
+| Ask first asks before an edit; Auto-review shows no card, for a subagent either | pass |
 | Usage: two turns gave exactly two ledger rows; the pane showed the cost about a second after the turn | pass, window |
 | `config.toml` and `rules/` unchanged by every run | pass |
 | `codex` off PATH: no "codex" text in the window, the usage figures or the logs | pass, window |
 
-Not tried live: Auto-review with a subagent, an npm install of Codex (only a standalone one is on this PC),
+Not tried live: an npm install of Codex (only a standalone one is on this PC),
 Windows 11, and a session that reaches the usage limit (tested against the stand-in server only).
 
 **Known limits.** Codex's automatic reviewer runs its own model (`codex-auto-review`), which OpenAI lists no
