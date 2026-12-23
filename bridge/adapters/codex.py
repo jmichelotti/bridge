@@ -22,6 +22,8 @@ from bridge.adapters.acp import AcpClient, AcpError
 from bridge.adapters.codex_map import (
     CodexMapState,
     close_open_tools,
+    finish_agent,
+    finish_checklists,
     map_notification,
     refuse_reply,
     request_event,
@@ -118,7 +120,7 @@ class _Request:
 
 
 def _full_name(folder: Path) -> Path:
-    """The folder without Windows short names: codex's sandbox refuses to write in ``THUNDE~1``."""
+    """The folder without Windows short names: codex's sandbox refuses to write in ``LONGNA~1``."""
     if os.name != "nt" or "~" not in str(folder):
         return folder
     buffer = ctypes.create_unicode_buffer(32768)
@@ -270,7 +272,9 @@ class CodexAdapterSession:
         )
 
         found = await self._open_thread(options.get("append_system_prompt"), resume_id)
-        self._titled = resume_id is not None
+        self._titled = resume_id is not None and found
+        if resume_id is not None and self._before_plan == "default":
+            self._before_plan = "ask"  # it may have been stricter than Default, and is not known any more
         # Codex reports only settings that change. Going through another read-only mode first means the
         # wanted one is always a change, so its confirmation always comes.
         other = "read-only" if mode == "plan" else "plan"
@@ -353,6 +357,7 @@ class CodexAdapterSession:
             for entry in reply.get("data") or []
             for s in entry.get("skills") or []
             if isinstance(s, dict) and s.get("name") and s.get("path") and s.get("enabled") is not False
+            and (self._limits is None or not s.get("pluginId"))  # plugins are off when tools are limited
         ]
         self._skills = {str(s["name"]): str(s["path"]) for s in skills}
         return skill_commands(skills)
@@ -399,7 +404,6 @@ class CodexAdapterSession:
             model=self._model,
             effort=self._effort,
             mode=self._mode,
-            read_only=self._limits is not None and self._limits.read_only,
         )
         await self._send_event(Event("options", {"options": options}, turn_id=self._turn_id()))
 
@@ -508,6 +512,8 @@ class CodexAdapterSession:
                     if question.thread == thread:
                         self._questions.pop(request_id)
                         await self._close_card(request_id)
+                for event in finish_agent(self._state, thread, info.get("status") == "completed", self._turn_id()):
+                    await self._send_event(event)
                 if turn is not None and turn.main_done and not self._children:
                     await self._finish(turn, "interrupted" if turn.interrupted else "normal")
             return
@@ -554,6 +560,8 @@ class CodexAdapterSession:
                 await self._close_card(request_id, turn_id)
             for question in unanswered:
                 await self._ask_by_message(question)
+            for event in finish_checklists(self._state, turn_id):
+                await self._send_event(event)
         else:
             self._plan = None
             for event in close_open_tools(self._state, turn_id):

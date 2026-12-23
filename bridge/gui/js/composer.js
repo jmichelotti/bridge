@@ -203,7 +203,10 @@ export function formatStatuslineSegments({
     } else if (harness === "codex" && (sessionQuotaDollars != null || sUnk === 0)) {
       segs.push({
         kind: "session",
-        text: `session: ~${formatDollars(sessionQuotaDollars ?? 0)} plan${sUnkSuffix}`,
+        // A turn has run but its cost has not come in from Codex's log: unknown, not zero.
+        text: `session: ${
+          sessionQuotaDollars == null && context ? "—" : `~${formatDollars(sessionQuotaDollars ?? 0)}`
+        } plan${sUnkSuffix}`,
         title:
           "This session at OpenAI's list prices, subagents included, counted against your Codex limits; not billed per turn",
         tone: sUnk > 0 ? "warn" : "",

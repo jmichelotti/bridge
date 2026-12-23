@@ -68,7 +68,7 @@ rules file. Leaving them out took the config's values, full access included.
 echoed `workspaceWrite`. `windowsSandbox/readiness` answers `ready` on this PC.
 
 **Short names.** Codex's sandbox refused every write in a folder given by its Windows short name
-(`C:\Users\THUNDE~1\...`) and allowed the same folder by its full name, so Bridge always passes the full name.
+(`C:\Users\LONGNA~1\...`) and allowed the same folder by its full name, so Bridge always passes the full name.
 
 **Asking.** With `workspaceWrite`, no network, and approval policy `on-request`:
 
@@ -162,7 +162,7 @@ Bridge's `mode` option sets four Codex settings together, always all four:
 | `read-only` | Read-only | on-request | readOnly | user | default |
 | `auto-review` | Auto-review | on-request | workspaceWrite, no network | auto_review | default |
 
-- A new session starts in `default`, whatever the operator's Codex config says.
+- A new session starts in `default`, whatever the operator's Codex config or the last session used.
 - Claude's names are accepted so a blueprint can move over: `acceptEdits`, `accept-edits` and `auto`
   become `default` (never `auto-review`, which must be chosen on purpose). Any other unknown mode
   refuses the open.
@@ -236,7 +236,8 @@ the open's error.
 - **The shell wrapper.** Codex runs every command as `"…\powershell.exe" -Command '…'`. The card
   shows the inner command only when the whole string has exactly that form and the quoting undoes
   cleanly. Otherwise it shows the string as Codex sent it. `raw` always keeps the original.
-- **Plan approval.** Approve switches the session to the mode it had before Plan (`default` if none)
+- **Plan approval.** Approve switches the session to the mode it had before Plan (`default` if none, `ask`
+  after a resume, when it is not known any more)
   and sends "Implement the plan." Reject, or any other message, stays in Plan. If the switch is refused,
   nothing is sent, the reason is shown, and the plan card appears again.
 - **Questions asked in passing** can be answered while Codex works. The answer goes into the running turn
@@ -283,9 +284,10 @@ the open's error.
     permissions are refused, because a granted write would last for the rest of the turn;
   - some but not all of those four → refused, as for opencode;
   - `WebSearch` and `WebFetch` both or neither (Codex has one web tool); neither → web search off;
-  - no `Task`/`Agent` → subagents off; no `Skill` → plugins, apps and skill commands off;
+  - no `Task`/`Agent` → subagents off; no `Skill` → no skill commands. `Skill` allows the operator's own
+    skills only: plugins and apps bring tools of their own, so they are off whenever there is a list;
   - MCP servers from `config/read` that are not listed as `mcp__<server>` are off; a single tool of a
-    server is refused; plugins and apps are off unless listed through `Skill`;
+    server is refused;
   - image generation off, always, because Claude has no name for it;
   - `Read` (which covers viewing an image), `Grep`, `Glob`, `LS`, `TodoWrite` and `AskUserQuestion` need
     nothing; any other name is refused.

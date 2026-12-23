@@ -105,8 +105,10 @@ def _effort_choices(entry: dict[str, Any]) -> list[dict[str, str]]:
 
 
 def picker_options(
-    models: list[dict[str, Any]], *, model: str, effort: str | None, mode: str, read_only: bool = False
+    models: list[dict[str, Any]], *, model: str, effort: str | None, mode: str
 ) -> list[dict[str, Any]]:
+    # Always every mode, also in a session a blueprint pins to read-only: Bridge offers the choices of
+    # the last session opened to the next new one. The session refuses a mode it may not use.
     entries = visible_models(models)
     by_model = {str(m["model"]): _effort_choices(m) for m in entries}
     return [
@@ -132,9 +134,7 @@ def picker_options(
             "name": "mode",
             "label": "Mode",
             "value": mode,
-            "choices": [
-                {"value": k, "label": m.label} for k, m in MODES.items() if not (read_only and writes(k))
-            ],
+            "choices": [{"value": k, "label": m.label} for k, m in MODES.items()],
             "midsession": True,
         },
     ]
@@ -190,17 +190,19 @@ def tool_limits(tools: list[str], mcp_servers: list[str]) -> ToolLimits:
         else:
             raise ValueError(f"Codex has no MCP server for {tool!r}. Remove it, or add the server to Codex.")
 
-    config: dict[str, Any] = {}
+    # Plugins and apps bring tools of their own, and Claude has no name for making images, so no list
+    # can allow them. Skill still allows the operator's own skills.
+    config: dict[str, Any] = {
+        "features.plugins": False,
+        "features.apps": False,
+        "features.image_generation": False,
+    }
     if not listed.intersection(_WEB_TOOLS):
         config["web_search"] = "disabled"
     if not listed.intersection(_AGENT_TOOLS):
         config["agents.enabled"] = False
         config["features.multi_agent"] = False
         config["features.multi_agent_v2"] = False
-    if "Skill" not in listed:
-        config["features.plugins"] = False
-        config["features.apps"] = False
-    config["features.image_generation"] = False  # Claude has no name for it, so a list never allows it
     for server in mcp_servers:
         if server not in kept_servers:
             config[f"mcp_servers.{server}.enabled"] = False

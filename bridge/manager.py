@@ -185,6 +185,9 @@ class Manager:
     ) -> None:
         if harness == "opencode":
             options = _merge_effort_choices_by_model(self._options_cache.get(harness), options)
+        if harness == "codex":
+            # A new chat never starts in the last one's mode: Auto-review must be chosen each time.
+            options = [{**o, "value": "default"} if o.get("name") == "mode" else o for o in options]
         self._options_cache[harness] = list(options)
         if signature is not None:
             self._options_signatures[harness] = signature

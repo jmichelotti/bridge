@@ -1674,7 +1674,7 @@ export function initBlueprints(viewEl, actions) {
         opencode:
           "opencode removes tools by group. List all of Edit, Write, MultiEdit and NotebookEdit or none, and whole MCP servers as mcp__<server>. Read also allows MCP resource reads.",
         codex:
-          "Codex needs Read and Bash. List all of Edit, Write, MultiEdit and NotebookEdit, or none to keep the session read-only. List WebSearch and WebFetch together, and whole MCP servers as mcp__<server>.",
+          "Codex needs Read and Bash. List all of Edit, Write, MultiEdit and NotebookEdit, or none to keep the session read-only. List WebSearch and WebFetch together, and whole MCP servers as mcp__<server>. Skill allows your own skills; plugins and apps stay off.",
       };
       function syncToolsHint() {
         toolsHint.textContent = TOOLS_HINTS[draft.harness] || "";
@@ -1765,12 +1765,20 @@ export function initBlueprints(viewEl, actions) {
           const sel = document.createElement("select");
           sel.id = id;
           sel.disabled = isRepo;
+          const codexModes = [
+            ["ask", "Ask first"],
+            ["read-only", "Read-only"],
+            ["auto-review", "Auto-review"],
+          ];
           for (const [v, lbl] of [
             ["", "Any"],
             ["default", "Default"],
             ["acceptEdits", "Accept edits"],
             ["auto", "Auto"],
             ["plan", "Plan"],
+            ...codexModes.map(([v, lbl]) => [v, `${lbl} (Codex)`]).filter(
+              ([v]) => store.harnesses?.codex || draft.mode === v
+            ),
           ]) {
             addSelectOpt(sel, v, lbl, draft.mode === v);
           }

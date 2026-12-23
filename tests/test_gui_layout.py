@@ -7601,10 +7601,15 @@ if (!s.title.includes("subagents included")) throw new Error("title: " + s.title
 same(session({ sessionQuotaDollars: 0.04, sessionUnknownTurns: 1 }).text, "session: ~$0.04 plan +1?", "unknown turns");
 same(session({ sessionUnknownTurns: 2 }).text, "session: — +2?", "all unknown");
 same(session({}).text, "session: ~$0.00 plan", "nothing yet");
+// A turn has run but no figure has come in: unknown, never zero.
+same(session({ context: { used: 5, size: 10 } }).text, "session: — plan", "cost not known");
 
 // A blueprint's Claude mode moves over, but never into auto-review.
 for (const m of ["auto", "acceptEdits", "accept-edits"]) same(normalizeModeForHarness("codex", m), "default", m);
 for (const m of ["plan", "ask", "read-only", "auto-review", "default"]) same(normalizeModeForHarness("codex", m), m, m);
+// And back: a Codex mode elsewhere becomes the nearest one that is no looser.
+for (const h of ["claude", "agy", "opencode"]) same(normalizeModeForHarness(h, "read-only"), "plan", h);
+for (const h of ["claude", "agy"]) for (const m of ["ask", "auto-review"]) same(normalizeModeForHarness(h, m), "default", h + m);
 
 // Codex says why it asks; other harnesses send no reason and their card is unchanged.
 const card = (data) => renderRequestCard({ data: { request_id: "r", kind: "permission", answer_by: "request", ...data }, _closed: null }, "s", {});
@@ -7623,7 +7628,10 @@ same(card({ tool }).find("perm-reason"), null, "no reason");
         text = (GUI_DIR / "js" / name).read_text(encoding="utf-8")
         assert 'codex: "Codex"' in text, name
         assert 'harness === "codex"' in text, name
-    assert "Codex needs Read and Bash" in (GUI_DIR / "js" / "blueprints.js").read_text(encoding="utf-8")
+    editor = (GUI_DIR / "js" / "blueprints.js").read_text(encoding="utf-8")
+    assert "Codex needs Read and Bash" in editor
+    for mode in ('"ask", "Ask first"', '"read-only", "Read-only"', '"auto-review", "Auto-review"'):
+        assert mode in editor
 
 
 def test_on036_plain_windows_path_links_open_as_files():

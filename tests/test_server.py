@@ -1712,3 +1712,20 @@ def test_codex_blueprint_tools_can_only_be_narrowed(tmp_path):
             await manager.stop_all()
 
     asyncio.run(run())
+
+
+def test_one_codex_sessions_mode_is_not_the_next_ones_default(tmp_path):
+    """Auto-review lets commits through without a card, so it is only ever chosen on purpose."""
+    options = [
+        {"name": "model", "value": "gpt-6-luna", "choices": []},
+        {"name": "mode", "value": "auto-review", "choices": [{"value": "default"}, {"value": "auto-review"}]},
+    ]
+    manager = make_manager(
+        tmp_path / "app", {"codex": FakeAdapter(name="codex"), "claude": FakeAdapter(name="claude")},
+        Ledger(tmp_path / "app" / "ledger.sqlite", PRICES), Hooks(),
+    )
+    for harness, mode in (("codex", "default"), ("claude", "auto-review")):  # the others keep the last one
+        manager._record_options(harness, options)
+        got = {o["name"]: o["value"] for o in manager.cached_options(harness)}
+        assert got == {"model": "gpt-6-luna", "mode": mode}
+    assert options[1]["value"] == "auto-review"  # the session's own list is not touched

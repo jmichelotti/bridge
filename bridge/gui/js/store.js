@@ -1047,6 +1047,9 @@ export function normalizeModeForHarness(harness, mode) {
   const h = String(harness || "").trim().toLowerCase();
   const m = String(mode || "").trim();
   if (!m) return "";
+  // Codex's own modes elsewhere: the nearest one that is no looser.
+  if (h !== "codex" && m === "read-only") return "plan";
+  if ((h === "claude" || h === "agy") && (m === "ask" || m === "auto-review")) return "default";
   if (h === "claude") {
     if (m === "accept-edits") return "acceptEdits";
     return m;

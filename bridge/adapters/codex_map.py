@@ -263,12 +263,11 @@ def _describe(item: dict[str, Any]) -> _Tool | None:
         path = str(item.get("path") or "")
         return _Tool("view_image", _name(path), "read", {"file_path": path})
     if kind == "imageGeneration":
-        failure = item.get("failure")
-        note = str(failure.get("message") or failure) if isinstance(failure, dict) else None
-        saved = item.get("savedPath")
-        return _Tool(
-            "image_generation", "image", "other", {"file_path": str(saved)} if saved else {}, note
-        )
+        failure, saved = item.get("failure"), item.get("savedPath")
+        note = f"Saved to {saved}" if saved else None
+        if isinstance(failure, dict):
+            note = str(failure.get("message") or failure.get("type") or "failed")
+        return _Tool("image_generation", "image", "other", {}, note)
     if kind == "sleep":
         seconds = int(item.get("durationMs") or 0) / 1000
         return _Tool("sleep", f"{seconds:g} s", "other", {})
@@ -428,6 +427,8 @@ def _item_events(
         state.items[item_id] = item
         return _file_events(item, state, turn_id, parent, done=done)
 
+    if kind == "webSearch" and not done:
+        return []  # what it searched for may only be known at the end
     tool = _describe(item)
     if tool is None:
         return _unknown(state, f"item type {kind!r}", item, turn_id)
@@ -534,6 +535,23 @@ def map_notification(
         data = {"text": delta, "message_id": item_id}
         events.append(Event(kind, data, turn_id=turn_id, parent_id=parent))
     return events
+
+
+def finish_checklists(state: CodexMapState, turn_id: str | None) -> list[Event]:
+    """Codex can end a turn without ticking every step, and the row must not run on."""
+    return [
+        _update(state, tool_id, "done", turn_id, parent)
+        for tool_id, parent in list(state.open_tools.items())
+        if tool_id.startswith("checklist-")
+    ]
+
+
+def finish_agent(state: CodexMapState, thread: str, ok: bool, turn_id: str | None) -> list[Event]:
+    """A subagent's turn ended. Codex does not always say so on the parent's thread as well."""
+    tool_id = state.children.get(thread, "")
+    if tool_id not in state.open_tools:
+        return []
+    return [_update(state, tool_id, "done" if ok else "failed", turn_id, state.open_tools[tool_id])]
 
 
 def close_open_tools(state: CodexMapState, turn_id: str | None) -> list[Event]:

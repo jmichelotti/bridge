@@ -252,7 +252,7 @@ def test_open_is_read_only_first_then_sets_the_mode(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows short names")
 def test_codex_gets_the_folders_full_name(tmp_path: Path) -> None:
-    """Codex's sandbox refuses every write in a folder named the short way, like C:\\Users\\THUNDE~1."""
+    """Codex's sandbox refuses every write in a folder named the short way, like C:\\Users\\LONGNA~1."""
     buffer = ctypes.create_unicode_buffer(600)
 
     async def body(h: Harness) -> None:
@@ -351,6 +351,8 @@ def test_resume_with_nothing_saved_starts_again_and_says_so(tmp_path: Path) -> N
         await h.open("22222222-gone", append_system_prompt="Be brief.")
         assert h.session.harness_session_id == "11111111-aaaa"
         assert "not found" in h.of("error")[0].data["message"]
+        await h.turn("First words")
+        assert h.of("title")[0].data["title"] == "First words"
 
     h = run(tmp_path, body)
     assert h.sent("thread/start")[0]["params"]["developerInstructions"] == "Be brief."
@@ -923,6 +925,25 @@ def PLAY(text, tid): time.sleep(0.2); say("echo " + text, "m" + tid); turn("comp
     run(tmp_path, body, script)
 
 
+def test_nothing_is_left_running_after_a_normal_end(tmp_path: Path) -> None:
+    """A checklist with a step not ticked off, and a subagent Codex never reports as completed."""
+    script = """
+KID = "33333333-kid"
+def PLAY(text, tid):
+    note("turn/plan/updated", threadId=MAIN, turnId=tid, plan=[{"step": "a", "status": "completed"}, {"step": "b", "status": "pending"}])
+    item("started", type="subAgentActivity", id="a1", kind="started", agentThreadId=KID, agentPath="/root/kid")
+    turn("started", "k1", KID); turn("completed", "k1", KID, status="completed"); turn("completed", tid, status="completed")
+"""
+
+    async def body(h: Harness) -> None:
+        await h.open()
+        await h.turn("go")
+        last = {e.data["tool_id"]: e.data["status"] for e in h.of("tool_updated")}
+        assert last == {"checklist-ct1": "done", "a1": "done"}
+
+    run(tmp_path, body, script)
+
+
 # ---- options and plans ----
 
 
@@ -1043,6 +1064,18 @@ def test_plan_approval_switches_mode_then_implements(tmp_path: Path) -> None:
     assert order[order.index(("turn/start", None)) + 1] == ("thread/settings/update", "untrusted")
 
 
+def test_plan_approved_after_a_resume_asks_first(tmp_path: Path) -> None:
+    """The mode before Plan is not known any more, so the strictest one that can write is used."""
+
+    async def body(h: Harness) -> None:
+        await h.open("11111111-aaaa", mode="plan")
+        await h.turn("plan it")
+        await h.turn("Approved.", "t2")
+        assert h.option("mode")["value"] == "ask"
+
+    run(tmp_path, body, _PLAN)
+
+
 def test_plan_approval_that_cannot_switch_shows_the_plan_again(tmp_path: Path) -> None:
     script = _PLAN + """
 def EXTRA(msg):
@@ -1135,7 +1168,8 @@ def PLAY(text, tid):
     async def body(h: Harness) -> None:
         await h.open(tools="Read,Grep,Glob,Bash")
         assert h.option("mode")["value"] == "read-only"
-        assert [c["value"] for c in h.option("mode")["choices"]] == ["plan", "read-only"]
+        # The full list: these choices are also what the next, unrestricted chat is offered.
+        assert len(h.option("mode")["choices"]) == 5
         assert [c["name"] for c in h.of("commands")[0].data["commands"]] == ["compact", "review"]
         for mode in ("default", "ask", "auto-review", "acceptEdits"):
             with pytest.raises(AdapterError, match="blueprint"):
@@ -1165,6 +1199,19 @@ def test_limits_are_applied_again_on_resume(tmp_path: Path) -> None:
 
 
 # ---- picker, process ----
+
+
+def test_plugin_skills_are_not_offered_when_tools_are_limited(tmp_path: Path) -> None:
+    script = """
+SKILLS = [{"name": "pdf:pdf", "description": "", "path": "p", "enabled": True, "pluginId": "pdf@x"},
+          {"name": "mine", "description": "", "path": "m", "enabled": True, "pluginId": None}]
+"""
+
+    async def body(h: Harness) -> None:
+        await h.open(tools="Read,Bash,Skill")
+        assert [c["name"] for c in h.of("commands")[0].data["commands"]] == ["compact", "review", "mine"]
+
+    run(tmp_path, body, script)
 
 
 def test_probe_options_opens_no_thread(tmp_path: Path) -> None:

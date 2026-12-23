@@ -147,8 +147,6 @@ def test_picker_options() -> None:
     assert effort["choices_by_model"]["gpt-6.3-astra"][-1] == {"value": "xhigh", "label": "Extra High"}
     assert (mode["name"], mode["value"]) == ("mode", "ask")
     assert [c["value"] for c in mode["choices"]] == list(MODES)
-    only = picker_options(MODELS, model="gpt-6-luna", effort="low", mode="plan", read_only=True)[2]
-    assert [c["value"] for c in only["choices"]] == ["plan", "read-only"]
 
 
 # ---- commands and diffs ----
@@ -419,12 +417,18 @@ def test_other_items_are_generic_tools() -> None:
         got = map_notification("item/started", {"threadId": "main", "item": kw}, state, "t")
         return got + map_notification("item/completed", {"threadId": "main", "item": kw}, state, "t")
 
+    blank = {"threadId": "main", "item": {"type": "webSearch", "id": "w", "query": "", "action": None}}
+    assert map_notification("item/started", blank, state, "t") == []  # its query is only known at the end
     web = item(type="webSearch", id="w", query="bridge", action={"type": "openPage", "url": "https://x.invalid"})
     assert (web[0].data["name"], web[0].data["title"]) == ("web_search", "https://x.invalid")
     img = item(type="imageView", id="i", path="C:\\r\\a.png")
     assert (img[0].data["shape"], img[0].data["input"]) == ("read", {"file_path": "C:\\r\\a.png"})
     gen = item(type="imageGeneration", id="g", result="QUJD" * 1000, status="completed")
     assert "QUJDQUJD" not in json.dumps([e.data for e in gen])  # never the image bytes
+    map_notification("item/started", {"threadId": "main", "item": {"type": "imageGeneration", "id": "g2"}}, state, "t")
+    done = {"type": "imageGeneration", "id": "g2", "savedPath": "C:\\r\\cat.png", "status": "completed"}
+    saved = map_notification("item/completed", {"threadId": "main", "item": done}, state, "t")
+    assert saved[0].data["output"] == "Saved to C:\\r\\cat.png"
     failed = item(type="mcpToolCall", id="m", server="s", tool="t", status="failed", arguments={},
                   error={"message": "boom"})
     assert (failed[-1].data["status"], failed[-1].data["output"]) == ("failed", "boom")
@@ -590,8 +594,10 @@ def test_tool_limits_full_list_keeps_what_it_names() -> None:
              "Task", "Skill", "TodoWrite", "LS", "mcp__searx__*"]
     limits = tool_limits(tools, SERVERS)
     assert not limits.read_only and limits.skills
+    # Skill means the operator's own skills. Plugins and apps bring tools of their own, so they stay off.
     assert limits.config == {
-        "features.image_generation": False, "mcp_servers.playwright.enabled": False,
+        "features.plugins": False, "features.apps": False, "features.image_generation": False,
+        "mcp_servers.playwright.enabled": False,
     }
     assert "mcp_servers.searx.enabled" not in tool_limits(["Read", "Bash", "mcp__searx"], SERVERS).config
 
