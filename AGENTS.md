@@ -18,9 +18,13 @@ reads it through `CLAUDE.md`; agy and others read it directly).
 - opencode harness (ON-024): design `docs/superpowers/specs/2026-12-20-bridge-opencode-design.md`,
   plan `docs/superpowers/plans/2026-12-20-bridge-opencode.md`. opencode is optional: Bridge
   registers it only on a machine where `opencode` is on PATH and otherwise hides it entirely.
+- Codex harness (ON-036): design `docs/superpowers/specs/2026-12-22-bridge-codex-harness-design.md`,
+  plan `docs/superpowers/plans/2026-12-22-bridge-codex-harness.md`. Codex is optional in the same way
+  as opencode.
 - Codex usage tracking (ON-032): design `docs/superpowers/specs/2026-12-22-bridge-codex-usage-design.md`,
-  plan `docs/superpowers/plans/2026-12-22-bridge-codex-usage.md`. Usage and limits only; Bridge does
-  not run Codex sessions. `tools/backfill_codex.py` imports logs Codex has already compressed.
+  plan `docs/superpowers/plans/2026-12-22-bridge-codex-usage.md`. Codex's own logs are the only source
+  of its ledger rows, for sessions inside Bridge and outside it. `tools/backfill_codex.py` imports logs
+  Codex has already compressed.
 - Claude plan limits (ON-034): design `docs/superpowers/specs/2026-12-22-bridge-claude-limits-design.md`,
   plan `docs/superpowers/plans/2026-12-22-bridge-claude-limits.md`. `bridge/claude_limits.py` asks
   Claude Code for `get_usage` over a short SDK connection; it must never send a prompt.
@@ -55,8 +59,8 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   extra `ask` rules, blueprint instructions and tool limits at launch through
   `OPENCODE_CONFIG_CONTENT`. It writes nothing into opencode's folders or the session folder;
   blueprint instructions go only in a file under Bridge's own data folder.
-- Harnesses are driven only through claude-agent-sdk, `agy acp` and `opencode acp`. No
-  terminal scraping.
+- Harnesses are driven only through claude-agent-sdk, `agy acp`, `opencode acp` and
+  `codex app-server`. No terminal scraping.
 - agy may spend paid or shared org credits. Unit tests never call agy or Claude. Every step the
   plan marks **Gate** needs the operator's yes first; for agy, state the number of calls and a
   token estimate, use `gemini-4-hydrogen` at thinking level `low`, in a scratch repo.
@@ -64,10 +68,13 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   against `opencode acp` in a scratch folder outside this repo need no yes; anything long or
   multi-turn-heavy needs the operator's yes first. Unit tests never call opencode; use the
   recorded fixtures under `tests/fixtures/opencode/`.
-- Codex is not a harness. Where `codex` is on PATH, Bridge may read its session logs
-  (`~/.codex/sessions/`) read-only and run `codex app-server` for `account/rateLimits/read` only.
-  It never starts a Codex thread or turn and never writes to Codex's folder. Unit tests never run
-  codex or read the real `~/.codex` (`tests/conftest.py` isolates `BRIDGE_CODEX_DIR`).
+- Bridge may run Codex sessions through `codex app-server` only, never edits Codex's config, login or
+  rules files, and never offers full access. Small live checks in a scratch folder need no yes. Unit
+  tests never run Codex. Where `codex` is on PATH, Bridge also reads its session logs
+  (`~/.codex/sessions/`) read-only and asks for `account/rateLimits/read`; tests never read the real
+  `~/.codex` (`tests/conftest.py` isolates `BRIDGE_CODEX_DIR`).
+- Always open or resume a Codex thread with `sandbox: "read-only"` and set the mode afterwards with
+  `thread/settings/update`: opening one as writable makes Codex save a trust entry in its config.
 - "Cost unknown" is stored as unknown, never as zero.
 - The default "bridge" theme is original work: no Star Wars (or other film or game) names,
   logos, fonts, sounds or artwork.

@@ -59,20 +59,20 @@ table check the finished branch.
 - `blocks_to_input(blocks, skills) -> list[dict]`, `skill_commands(skills) -> list[dict]`
 - `IGNORED_NOTIFICATIONS: frozenset[str]`
 
-- [ ] Write failing tests: modes and their four settings; Claude's mode names; commands unwrapped
+- [x] Write failing tests: modes and their four settings; Claude's mode names; commands unwrapped
   (`-Command 'x'`, `''` inside, `"x"`), and left alone when anything else follows; diffs for add,
   update, delete, move and several files; each fixture gives the events in the spec's table; every
   method in 0.179.0's schema is mapped or ignored; request replies never hold a standing permission.
-- [ ] See them fail, implement, see them pass, commit.
+- [x] See them fail, implement, see them pass, commit.
 
-### Task 2: Blueprint tool limits (`codex_map.py`)
+### Task 2: Blueprint tool limits (`codex_options.py`, with modes, settings and picker options)
 
 **Interfaces, produced:** `ToolLimits(config: dict, read_only: bool, skills: bool)`;
 `tool_limits(tools: list[str], mcp_servers: list[str]) -> ToolLimits` (raises `ValueError` naming the item).
 
-- [ ] Failing tests for every rule in the spec's Blueprints list, including the three built-in
+- [x] Failing tests for every rule in the spec's Blueprints list, including the three built-in
   blueprints (`Read, Grep, Glob, Bash`, with and without `AskUserQuestion`).
-- [ ] Implement, pass, commit.
+- [x] Implement, pass, commit.
 
 ### Task 3: Adapter (`codex.py`)
 
@@ -83,11 +83,11 @@ table check the finished branch.
 `open`, `probe_options(folder)`, `options_signature()`, `list_sessions` → `[]`; `CodexAdapterSession`
 with the `AdapterSession` methods, `set_activity_callback`, and `harness_session_id` = thread id.
 
-- [ ] Write a scripted stand-in app-server (a Python child, as in `test_opencode_adapter.py`) that logs
+- [x] Write a scripted stand-in app-server (a Python child, as in `test_opencode_adapter.py`) that logs
   every message it receives and enforces the order initialize → initialized → thread → settings.
-- [ ] Failing tests for the spec's "Adapter tests" list and the Review Focus lines above. One test
+- [x] Failing tests for the spec's "Adapter tests" list and the Review Focus lines above. One test
   scans every message sent in every scenario for the forbidden values in Global Constraints.
-- [ ] Implement, pass, commit.
+- [x] Implement, pass, commit.
 
 ### Task 4: Session states, registration and usage
 
@@ -104,9 +104,9 @@ with the `AdapterSession` methods, `set_activity_callback`, and `harness_session
   `thread_totals`; an import that changed something pushes the session list.
 - `CODEX_PRICES` gains the seven missing models.
 
-- [ ] Failing tests: registration with and without codex; replies without codex unchanged; one Codex
+- [x] Failing tests: registration with and without codex; replies without codex unchanged; one Codex
   turn in Bridge gives exactly one row; the import runs soon after a turn; prices.
-- [ ] Implement, pass, commit.
+- [x] Implement, pass, commit.
 
 ### Task 5: Page
 
@@ -116,15 +116,15 @@ with the `AdapterSession` methods, `set_activity_callback`, and `harness_session
 - Label `codex: "Codex"`; the effort-probe check covers codex; the pane's session figure reads
   `session: ~$0.04 plan`; a permission card shows `reason`; the blueprint editor's hint for Codex.
 
-- [ ] Failing tests, implement, pass, `-m e2e`, commit.
+- [x] Failing tests, implement, pass, `-m e2e`, commit.
 
 ### Task 6: Live acceptance through the real window
 
-- [ ] The spec's live list, in a scratch repo, through `bridge.testkit` with the real adapter. Record
+- [x] The spec's live list, in a scratch repo, through `bridge.testkit` with the real adapter. Record
   versions and results in the spec. Fix what fails, test-first.
 
 ### Task 7: Documents and review
 
-- [ ] AGENTS.md rule and pointers, the spike notes, ON-036's agent notes, memory.
-- [ ] Second round table with gpt-6.3-astra (medium) on the finished diff, and a fresh reviewer.
-- [ ] Whole suite, `-m e2e`, final commit. Nothing is merged or pushed.
+- [x] AGENTS.md rule and pointers, the spike notes, ON-036's agent notes, memory.
+- [x] Second round table with gpt-6.3-astra (medium) on the finished diff, and a fresh reviewer.
+- [x] Whole suite, `-m e2e`, final commit. Nothing is merged or pushed.

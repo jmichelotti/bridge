@@ -1,6 +1,6 @@
 # Bridge: Codex as a harness (ON-036)
 
-Date: 2026-12-22. Status: **approved** by the operator in chat on 2026-12-22 (design outline, rule
+Date: 2026-12-22. Status: **built**, not yet tried by the operator. **Approved** by the operator in chat on 2026-12-22 (design outline, rule
 change, round tables and live checks; see ON-036), reviewed in the round table
 `round-table/2026-12-22-codex-harness-design/` (gpt-6.3-astra, medium) before building. It follows the Stage 1 design's adapter boundary and the
 opencode design (`2026-12-20-bridge-opencode-design.md`), and replaces "Codex is not a harness" in
@@ -324,6 +324,33 @@ AGENTS.md: the harness line gains `codex app-server`; the Codex bullet becomes: 
 sessions through `codex app-server` only, never edits Codex's config, login or rules files, and never
 offers full access. Small live checks in a scratch folder need no yes. Unit tests never run Codex."
 The log and limits wording stays.
+
+## Live acceptance (2026-12-22, codex-cli 0.179.0, Windows 10 Pro 19045)
+
+Real Codex in scratch git repos, mostly `gpt-6-luna` at `low`, some `gpt-6.3-astra` and `gpt-6.2-sol`. "Window"
+means the real Bridge window through `bridge.testkit`; the rest drove the adapter directly.
+
+| Check | Result |
+|---|---|
+| Pickers: 9 models, efforts per model, 5 modes, defaults from Codex's config | pass, window |
+| Edit with a diff; commit card denied (no commit), then allowed (one commit) | pass, both |
+| Question answered while Codex waits; plan approved, then carried out in Default | pass, question also in the window |
+| Interrupt a running command (0.2 s), and a subagent whose parent had finished, with its card open | pass |
+| Stop and resume: context kept, nothing shown twice. After a Bridge restart: context and cost kept | pass, window |
+| Model changed mid-session; image; skill; `/review`; `/compact`; blueprint instructions kept on resume | pass, model change in the window |
+| Code Reviewer blueprint: pinned to Read-only, found a planted bug, changed nothing | pass, window |
+| Tool-limited session: a patch is refused without a card; no web, subagent or MCP server tools listed | pass |
+| Ask first asks before an edit; Auto-review shows no card | pass |
+| Usage: two turns gave exactly two ledger rows; the pane showed the cost about a second after the turn | pass, window |
+| `config.toml` and `rules/` unchanged by every run | pass |
+| `codex` off PATH: no "codex" text in the window, the usage figures or the logs | pass, window |
+
+Not tried live: Auto-review with a subagent, an npm install of Codex (only a standalone one is on this PC),
+Windows 11, and a session that reaches the usage limit (tested against the stand-in server only).
+
+**Known limits.** Codex's automatic reviewer runs its own model (`codex-auto-review`), which OpenAI lists no
+price for, so each review counts as one unknown turn. These models send no readable thinking text, so
+none is shown.
 
 ## Not included
 
