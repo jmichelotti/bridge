@@ -4,8 +4,9 @@ Message shapes are codex-cli 0.179.0's; see the harness design for what was obse
 """
 from __future__ import annotations
 
+import json
+import ntpath
 import re
-import shlex
 from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 from typing import Any
@@ -123,11 +124,17 @@ _SHELLS = re.compile(
     r"|program files\\powershell\\\d+\\pwsh)\.exe$",
     re.IGNORECASE,
 )
+# "<shell>" -Command <one quoted string>, and nothing else. Codex quotes the way sh does.
+_WRAPPED = re.compile(
+    r"""^"((?:[^"\\]|\\.)*)" -Command (?:'([^']*)'|"((?:[^"\\]|\\.)*)")$""", re.DOTALL
+)
+_ESCAPED = re.compile(r"""\\([\\"$`])""")
 
 
 @dataclass
 class CodexMapState:
     thread_id: str
+    folder: str = ""
     # item id -> the item as last seen, so a request can say which files it is about
     items: dict[str, dict[str, Any]] = field(default_factory=dict)
     streamed: set[str] = field(default_factory=set)
@@ -149,13 +156,10 @@ def unwrap_command(command: str) -> str:
     Only that exact form, from a Windows or Program Files shell, is shortened. Anything else is
     shown as Codex sent it, so a card never hides part of what will run.
     """
-    try:
-        parts = shlex.split(command)
-    except ValueError:
+    match = _WRAPPED.match(command)
+    if match is None or not _SHELLS.match(_ESCAPED.sub(r"\1", match[1])):
         return command
-    if len(parts) == 3 and parts[1] == "-Command" and _SHELLS.match(parts[0]):
-        return parts[2]
-    return command
+    return match[2] if match[2] is not None else _ESCAPED.sub(r"\1", match[3])
 
 
 def _hunks(diff: str) -> list[dict[str, Any]]:
@@ -587,6 +591,7 @@ def request_event(
             data["questions"].append(entry)
         return Event("request_opened", data, turn_id=turn_id, parent_id=parent)
 
+    notes: list[str] = []
     if method == "item/commandExecution/requestApproval":
         command = params.get("command")
         tool: dict[str, Any] = {"name": "shell", "shape": "other", "raw": {}}
@@ -597,15 +602,21 @@ def request_event(
                 "command": unwrap_command(command),
                 "raw": {"command": command, "cwd": params.get("cwd")},
             }
+        # Everything that changes what an Allow means goes on the card, not only into the raw data.
+        if params.get("kind") == "writeStdin":
+            notes.append("Codex wants to type this into a running command.")
         network = params.get("networkApprovalContext")
         if isinstance(network, dict):
-            tool["raw"]["network"] = network
-            reason = reason or f"Network access to {network.get('host')} ({network.get('protocol')})"
-        if params.get("additionalPermissions"):
-            tool["raw"]["permissions"] = params["additionalPermissions"]
-        if params.get("kind") == "writeStdin":
-            reason = reason or "Codex wants to type this into a running command."
+            notes.append(f"Network access to {network.get('host')} ({network.get('protocol')})")
+        extra = _compact(params.get("additionalPermissions"))
+        if extra:
+            notes.append(f"Extra access: {json.dumps(extra, ensure_ascii=False)}")
+        cwd = str(params.get("cwd") or "")
+        if cwd and ntpath.normcase(ntpath.normpath(cwd)) != ntpath.normcase(ntpath.normpath(state.folder)):
+            notes.append(f"Runs in {cwd}")
     elif method == "item/fileChange/requestApproval":
+        if params.get("grantRoot"):  # would allow a whole folder for the rest of the session
+            return None
         item = state.items.get(str(params.get("itemId")), {})
         paths = [d["path"] for d in file_diffs(item.get("changes") or [])]
         tool = {"name": "edit", "shape": "edit", "raw": {"paths": paths}}
@@ -627,9 +638,18 @@ def request_event(
         return None
 
     data |= {"kind": "permission", "tool": tool, "outside_sandbox": outside}
-    if reason:
-        data["reason"] = reason
+    lines = [line for line in (reason, *notes) if line]
+    if lines:
+        data["reason"] = "\n".join(lines)
     return Event("request_opened", data, turn_id=turn_id, parent_id=parent)
+
+
+def _compact(value: Any) -> Any:
+    """A copy without the empty parts."""
+    if isinstance(value, dict):
+        kept = {k: _compact(v) for k, v in value.items()}
+        return {k: v for k, v in kept.items() if v not in (None, {}, [])}
+    return value
 
 
 def _asked(params: dict[str, Any]) -> dict[str, Any]:

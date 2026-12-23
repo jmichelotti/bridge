@@ -413,8 +413,8 @@ class Manager:
             caps = adapter.capabilities() if adapter is not None else None
             has_quota = False
             if self._ledger is not None:
-                has_quota = s.harness in ("opencode", "codex") and adapter is not None
-                if s.harness == "codex" and has_quota:
+                has_quota = s.harness == "codex" or (s.harness == "opencode" and adapter is not None)
+                if s.harness == "codex":
                     # Codex's rows come from its own logs, so they carry its session id, not Bridge's.
                     totals = self._ledger.thread_totals("codex", s.harness_session_id or "")
                 else:

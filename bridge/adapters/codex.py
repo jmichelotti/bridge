@@ -102,9 +102,10 @@ class _Turn:
 
 @dataclass
 class _Question:
-    """A question Codex asked in passing, answered by steering the turn of the thread that asked."""
+    """A question Codex asked in passing, answered by steering the turn that asked it."""
 
     thread: str
+    codex_turn: str
     event: Event
 
 
@@ -194,7 +195,7 @@ class CodexAdapterSession:
         self._emit = emit
         self._emit_lock = asyncio.Lock()
         self._client: CodexClient | None = None
-        self._state = CodexMapState(thread_id="")
+        self._state = CodexMapState(thread_id="", folder=str(folder))
         self._tasks: set[asyncio.Task[None]] = set()
 
         self._models: list[dict[str, Any]] = []
@@ -356,6 +357,8 @@ class CodexAdapterSession:
     async def _apply(self, mode: str, model: str, effort: str | None) -> None:
         """Change the settings and wait until codex reports exactly them. Hold ``_change_lock``."""
         assert self._client is not None
+        if writes(mode) and not self._sandbox_ready:
+            raise AdapterError(_NO_SANDBOX)
         self._settings_changed.clear()
         problem = "Codex did not confirm the change of mode, model or effort."
         try:
@@ -399,8 +402,6 @@ class CodexAdapterSession:
                     raise AdapterError(
                         "This session's blueprint does not list the edit tools, so it stays read-only."
                     )
-                if writes(mode) and not self._sandbox_ready:
-                    raise AdapterError(_NO_SANDBOX)
             elif name == "model":
                 entry = _find_model(self._models, value)
                 model = value
@@ -438,6 +439,8 @@ class CodexAdapterSession:
 
         try:
             async with self._change_lock:
+                if self._dead or self._turn is not turn:
+                    return  # the change this waited for failed, so the mode in force is unknown
                 if plan is not None and text.strip() == _APPROVED:
                     if self._mode == "plan":
                         await self._apply(self._before_plan, self._model, self._effort)
@@ -488,8 +491,12 @@ class CodexAdapterSession:
                     assert self._turn is not None
                     self._turn.main_done = True
                     self._turn.named.set()
-            else:
-                self._children.pop(thread, None)
+            elif self._children.get(thread) == codex_id:
+                self._children.pop(thread)
+                for request_id, question in list(self._questions.items()):
+                    if question.thread == thread:
+                        self._questions.pop(request_id)
+                        await self._close_card(request_id)
                 if turn is not None and turn.main_done and not self._children:
                     await self._finish(turn, "interrupted" if turn.interrupted else "normal")
             return
@@ -527,14 +534,16 @@ class CodexAdapterSession:
         # Clear the turn first: reporting its end can send a queued message straight away.
         self._turn = None
         self._children.clear()
-        unanswered = list(self._questions.values()) if ended == "normal" else []
+        unanswered = list(self._questions.values())
+        cards = [*self._requests, *self._questions]
         self._drop_requests()
         turn_id = turn.bridge_id
-        for question in unanswered:
-            closed = {"request_id": question.event.data["request_id"], "outcome": "lost", "by": "auto"}
-            await self._send_event(Event("request_closed", closed, turn_id=turn_id))
-            await self._ask_by_message(question)
-        if ended != "normal":
+        if ended == "normal":  # otherwise the session closes every open card itself
+            for request_id in cards:
+                await self._close_card(request_id, turn_id)
+            for question in unanswered:
+                await self._ask_by_message(question)
+        else:
             for event in close_open_tools(self._state, turn_id):
                 await self._send_event(event)
         # Tokens and cost come from Codex's own log (codex_usage.py); this only marks the turn.
@@ -605,7 +614,8 @@ class CodexAdapterSession:
                 self._plan = dict(event.data)
             elif event.kind == "request_opened":
                 thread = str(params.get("threadId") or self.harness_session_id)
-                self._questions[event.data["request_id"]] = _Question(thread, event)
+                asked_in = str(params.get("turnId") or "")
+                self._questions[event.data["request_id"]] = _Question(thread, asked_in, event)
             await self._send_event(event)
 
     async def _on_malformed(self, line: str) -> None:
@@ -661,10 +671,13 @@ class CodexAdapterSession:
             if not request.answer.done():
                 self._requests.pop(request_id, None)
                 request.answer.cancel()
-                closed = {"request_id": request_id, "outcome": "lost", "by": "auto"}
-                await self._send_event(Event("request_closed", closed, turn_id=self._turn_id()))
+                await self._close_card(request_id, self._turn_id())
             return
         self._withdrawn.add(rpc_id)
+
+    async def _close_card(self, request_id: str, turn_id: str | None = None) -> None:
+        closed = {"request_id": request_id, "outcome": "lost", "by": "auto"}
+        await self._send_event(Event("request_closed", closed, turn_id=turn_id or self._turn_id()))
 
     async def answer(self, request_id: str, answer: dict[str, Any]) -> None:
         self._check_alive()
@@ -681,14 +694,9 @@ class CodexAdapterSession:
         """Put the operator's answer into the turn that is running."""
         assert self._client is not None
         lines = [str(a) if len(answers) == 1 else f"{q}: {a}" for q, a in answers.items()]
-        turn = self._turn
-        if question.thread == self.harness_session_id:
-            expected = turn.ids[-1] if turn is not None and turn.ids else ""
-        else:
-            expected = self._children.get(question.thread, "")
         params = {
             "threadId": question.thread,
-            "expectedTurnId": expected,
+            "expectedTurnId": question.codex_turn,  # codex refuses it in any later turn
             "input": [{"type": "text", "text": "\n".join(lines)}],
         }
         try:

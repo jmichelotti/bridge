@@ -41,7 +41,7 @@ def _messages(name: str) -> list[dict[str, Any]]:
 
 def _replay(name: str) -> tuple[list[Event], CodexMapState]:
     """Map a fixture's notifications and requests in order, as the session would."""
-    state = CodexMapState(thread_id="main")
+    state = CodexMapState(thread_id="main", folder="C:\\scratch\\repo")
     events: list[Event] = []
     for msg in _messages(name):
         if "id" in msg:
@@ -173,6 +173,9 @@ def test_unwrap_command(raw: str, want: str) -> None:
         f"{PS} -NoProfile -Command 'git status'",
         f"{PS} -Command 'unclosed",
         '"C:\\\\evil\\\\powershell.exe" -Command \'git status\'',
+        f"{PS} -Command C:\\work\\run.ps1",  # not quoted: undoing it would eat the backslashes
+        f"{PS} -Command 'git status' 'x'",
+        f"{PS} -Command 'a'\\''b'",
         "git status",
         "",
     ],
@@ -480,6 +483,33 @@ def test_stdin_and_network_requests_say_what_they_are() -> None:
     stdin = {"threadId": "main", "itemId": "i", "kind": "writeStdin", "command": "y"}
     ev = request_event(method, stdin, state, request_id="r", turn_id="t", outside=True)
     assert ev is not None and "running command" in ev.data["reason"]
+
+
+def test_a_card_never_hides_where_or_with_what_a_command_runs() -> None:
+    """GPT's O4: two requests that differ only in folder or extra access must not look the same."""
+    method = "item/commandExecution/requestApproval"
+    state = CodexMapState(thread_id="main", folder="C:\\r")
+
+    def reason(**extra: Any) -> str:
+        params = {"threadId": "main", "itemId": "i", "command": "x", "cwd": "c:\\R", "reason": "Why", **extra}
+        ev = request_event(method, params, state, request_id="r", turn_id="t", outside=True)
+        assert ev is not None
+        return ev.data["reason"]
+
+    assert reason() == "Why"
+    assert reason(cwd="C:\\other") == "Why\nRuns in C:\\other"
+    asked = {"fileSystem": {"write": ["C:\\Windows"], "read": None}, "network": {"enabled": True}}
+    got = reason(additionalPermissions=asked)
+    assert "Extra access:" in got and "C:\\\\Windows" in got and "network" in got
+    host = reason(networkApprovalContext={"host": "x.invalid", "protocol": "https"})
+    assert host == "Why\nNetwork access to x.invalid (https)"
+
+
+def test_a_file_change_that_asks_for_a_whole_folder_for_the_session_is_not_offered() -> None:
+    params = {"threadId": "main", "itemId": "i", "grantRoot": "C:\\"}
+    state = CodexMapState(thread_id="main")
+    ev = request_event("item/fileChange/requestApproval", params, state, request_id="r", turn_id="t", outside=True)
+    assert ev is None
 
 
 REQUESTS = {

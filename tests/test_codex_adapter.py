@@ -587,7 +587,7 @@ steers = []
 def question(tid=MAIN):
     say_q = {"type": "agentMessage", "id": "call1", "text": "Pick\\n- Tabs", "delivery": "async",
              "questions": [{"title": "Pick", "options": ["Tabs", "Spaces"]}]}
-    note("item/completed", threadId=tid, turnId="ct", item=say_q)
+    note("item/completed", threadId=tid, turnId="ct1", item=say_q)
 def EXTRA(msg):
     if msg.get("method") != "turn/steer": return False
     if REFUSE: error(msg, -32600, "no active turn to steer")
@@ -786,6 +786,74 @@ def test_turn_stays_open_while_a_subagent_runs(tmp_path: Path) -> None:
     run(tmp_path, body, _CHILD)
 
 
+def test_a_late_end_of_an_earlier_child_turn_does_not_end_the_newer_one(tmp_path: Path) -> None:
+    """GPT's O5."""
+    script = """
+KID = "33333333-kid"
+def PLAY(text, tid):
+    item("started", type="subAgentActivity", id="a1", kind="started", agentThreadId=KID, agentPath="/root/kid")
+    turn("started", "k1", KID); turn("completed", "k1", KID, status="completed"); turn("started", "k2", KID)
+    turn("completed", tid, status="completed"); turn("completed", "k1", KID, status="completed")
+    time.sleep(0.4); say("still here", "m2", KID); turn("completed", "k2", KID, status="completed")
+"""
+
+    async def body(h: Harness) -> None:
+        await h.open()
+        await h.turn("go")
+        assert [e.data["text"] for e in h.of("text")] == ["still here"]
+        assert h.of("text")[0].turn_id == "t1"
+
+    run(tmp_path, body, script)
+
+
+def test_a_childs_question_ends_with_the_turn_that_asked_it(tmp_path: Path) -> None:
+    """GPT's O6: the answer must not go into the child's next turn."""
+    script = """
+KID = "33333333-kid"
+def PLAY(text, tid):
+    turn("started", "k1", KID)
+    note("item/completed", threadId=KID, turnId="k1", item={"type": "agentMessage", "id": "c1", "text": "Pick",
+         "delivery": "async", "questions": [{"title": "Pick", "options": ["A"]}]})
+    turn("completed", "k1", KID, status="completed"); turn("started", "k2", KID)
+    time.sleep(1.5); turn("completed", "k2", KID, status="completed"); turn("completed", tid, status="completed")
+"""
+
+    async def body(h: Harness) -> None:
+        await h.open()
+        await h.session.send([{"type": "text", "text": "go"}], "t1")
+        await h.until(lambda: h.of("request_closed"), timeout=0.9)  # at once, not when everything ends
+        closed = h.of("request_closed")[0]
+        assert closed.data["request_id"] == h.of("request_opened")[0].data["request_id"]
+        with pytest.raises(AdapterError):
+            await h.session.answer(closed.data["request_id"], {"answers": {"Pick": "A"}})
+        await h.event("turn_done")
+
+    assert not run(tmp_path, body, script).sent("turn/steer")
+
+
+def test_a_card_left_open_by_a_finished_turn_is_closed(tmp_path: Path) -> None:
+    """GPT's O7: otherwise the session waits for ever on a card nobody can answer."""
+    script = """
+def PLAY(text, tid):
+    if text == "go": ask("item/commandExecution/requestApproval", itemId="x", command="one"); time.sleep(0.3)
+    turn("completed", tid, status="completed")
+"""
+
+    async def body(h: Harness) -> None:
+        s = _bridge_session(h, tmp_path)
+        await s.start(dict(OPEN), None)
+        try:
+            await s.send(1, [{"type": "text", "text": "go"}])
+            await h.until(lambda: s.state == "waiting")
+            await h.until(lambda: s.state == "idle")
+            await s.send(1, [{"type": "text", "text": "next"}])
+            await h.until(lambda: s.state == "idle")
+        finally:
+            await s.stop()
+
+    run(tmp_path, body, script)
+
+
 def _bridge_session(h: Harness, tmp_path: Path) -> Session:
     return Session(
         session_id="s", folder=h.folder, harness="codex", adapter=h.adapter,
@@ -885,8 +953,10 @@ def test_no_turn_starts_while_a_change_is_waiting(tmp_path: Path) -> None:
 def EXTRA(msg):
     global settings
     if (msg.get("params") or {}).get("approvalPolicy") == "untrusted":
-        reply(msg, {}); time.sleep(0.4); rec({"confirmed": True})
-        settings = {**settings, **msg["params"]}; note("thread/settings/updated", threadId=MAIN, threadSettings=settings); return True
+        settings = {**settings, **msg["params"]}; reply(msg, {})
+        def later():  # on its own thread, so an early turn/start would be logged first
+            time.sleep(0.5); rec({"confirmed": True}); note("thread/settings/updated", threadId=MAIN, threadSettings=settings)
+        threading.Thread(target=later, daemon=True).start(); return True
     return False
 """
 
@@ -900,6 +970,31 @@ def EXTRA(msg):
     h = run(tmp_path, body, script)
     log = h.sent()
     assert log.index({"confirmed": True}) < next(i for i, m in enumerate(log) if m.get("method") == "turn/start")
+
+
+def test_a_message_waiting_behind_a_failed_change_is_never_sent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GPT's O1: the mode in force is unknown, so the waiting turn must not start."""
+    script = """
+def EXTRA(msg):
+    global CONFIRM
+    if (msg.get("params") or {}).get("approvalPolicy") == "untrusted": CONFIRM = False
+    return False
+"""
+
+    async def body(h: Harness) -> None:
+        await h.open()
+        monkeypatch.setattr(codex_mod, "SETTINGS_TIMEOUT", 0.4)
+        change = asyncio.create_task(h.session.set_option("mode", "ask"))
+        await asyncio.sleep(0.1)
+        await h.session.send([{"type": "text", "text": "go"}], "t1")
+        with pytest.raises(AdapterError):
+            await change
+        await asyncio.sleep(0.3)
+        assert [e.data["ended"] for e in h.of("turn_done")] == ["failed"]
+
+    assert not run(tmp_path, body, script).sent("turn/start")
 
 
 _PLAN = """
@@ -955,6 +1050,21 @@ def EXTRA(msg):
 
     h = run(tmp_path, body, script)
     assert len(h.sent("turn/start")) == 1
+
+
+def test_plan_approval_cannot_write_without_the_sandbox(tmp_path: Path) -> None:
+    """GPT's O2: a session opened in Plan skipped the check that its next mode may write."""
+
+    async def body(h: Harness) -> None:
+        await h.open(mode="plan")
+        await h.turn("plan it")
+        assert (await h.turn("Approved.", "t2")).data["ended"] == "interrupted"
+        await h.event("request_opened", 2)
+        assert "sandbox" in h.of("error")[0].data["message"]
+
+    h = run(tmp_path, body, 'READINESS = "notConfigured"\n' + _PLAN)
+    assert len(h.sent("turn/start")) == 1
+    assert all(m["params"]["sandboxPolicy"]["type"] == "readOnly" for m in h.sent("thread/settings/update"))
 
 
 # ---- blueprint limits ----

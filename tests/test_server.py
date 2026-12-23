@@ -1662,12 +1662,22 @@ def test_retained_codex_session_without_codex(tmp_path):
         ledger = Ledger(data_dir / "ledger.sqlite", PRICES)
         first = make_manager(data_dir, {"codex": FakeAdapter(name="codex")}, ledger, Hooks())
         sess = await first.create(repo, "codex", {})
+        ledger.import_turns(
+            [
+                {
+                    "import_key": "codex:k:t1", "ts": 1.0, "session_id": "k", "folder": str(repo), "harness": "codex",
+                    "model": "gpt-6-luna", "effort": "low", "input": 1, "output": 1, "cache_read": 0, "cache_write": 0,
+                    "thinking": 0, "dollars": 0.04, "dollars_source": "subscription",
+                    "harness_session_id": sess.harness_session_id,
+                }
+            ]
+        )
         await first.stop_all()
         later = make_manager(data_dir, {"claude": FakeAdapter(name="claude")}, ledger, Hooks())
         try:
             await later.recover_after_restart()
             item = later.summaries()[0]
-            assert item["harness"] == "codex" and "session_quota_dollars" not in item
+            assert item["harness"] == "codex" and item["session_quota_dollars"] == pytest.approx(0.04)
             with pytest.raises(Refused, match=r"Harness 'codex' is not available"):
                 await later.resume(sess.session_id)
         finally:
