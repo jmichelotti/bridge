@@ -64,7 +64,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-033](#on-033--label-the-weekly-codex-limit-7d-instead-of-wk) | 2026-12-22 | `done` | Label the weekly Codex limit `7d` instead of `wk` |
 | [ON-034](#on-034--show-claudes-5h-and-7d-usage-limits-in-the-statusline) | 2026-12-22 | `done` | Show Claude's 5h and 7d usage limits in the statusline |
 | [ON-035](#on-035--bridge-uses-too-much-cpu-and-ram) | 2026-12-22 | `done` | Bridge uses too much CPU and RAM |
-| [ON-036](#on-036--add-codex-to-bridge-as-a-harness) | 2026-12-22 | `in-progress` | Add Codex to Bridge as a harness, at parity with Claude Code and opencode |
+| [ON-036](#on-036--add-codex-to-bridge-as-a-harness) | 2026-12-22 | `done` | Add Codex to Bridge as a harness, at parity with Claude Code and opencode |
+| [ON-037](#on-037--add-mistral-vibe-to-bridge-as-a-harness) | 2026-12-23 | `open` | Add Mistral Vibe to Bridge as a harness, at parity with the others |
 
 ---
 
@@ -726,7 +727,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 
 ### ON-036 — Add Codex to Bridge as a harness
 - **Captured:** 2026-12-22
-- **Status:** `in-progress`
+- **Status:** `done`
 - **Operator (verbatim):**
   > # Add Codex to Bridge
   >
@@ -740,11 +741,13 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > 2. Yes, we are adding codex to be at parity with claude code and opencode in Bridge
   > 3. Yes, approved
   > 4. Yes, approved you can run codex tests as much as needed to get it working by the time I wake up tomorrow morning
+- **Operator (verbatim, 2026-12-23 follow-up):**
+  > ok I'm awake now. So did all your tests pass and now we have codex at parity with claude code and opencode? Are we good to end this session here and you merge and push? I'm also thinking of having you write me a prompt to feed to a fresh session to do the same thing you just did but with MistralVibe to bring it up to parity with now claude code, opencode, and codex.
 - **Agent notes:**
   - The four approvals asked for: (1) build the design without stopping for the operator to review the design, plan or milestones; (2) replace the `AGENTS.md` rule "Codex is not a harness" with "Bridge may run Codex sessions through `codex app-server` only, never edits Codex's config, login or rules files, and never offers full access. Small live checks in a scratch folder need no yes. Unit tests never run Codex."; (3) two round tables with GPT-6.3-Astra medium, moving through the turns without a nudge and committing the threads locally; (4) small live Codex turns in scratch folders.
   - Also told to the operator before approval: nothing is merged or pushed; where the agent and GPT still disagree, or a test contradicts the design, take the safer option or leave that part out and list it; stop using Codex at 35% of the weekly limit.
   - Spec: `docs/superpowers/specs/2026-12-22-bridge-codex-harness-design.md` (what was observed, the design, the live acceptance table). Plan: `docs/superpowers/plans/2026-12-22-bridge-codex-harness.md`. Round tables: `round-table/2026-12-22-codex-harness-design/` and `round-table/2026-12-22-codex-harness-code/` (gpt-6.3-astra, medium).
-  - Built on the local branch `worktree-codex-harness` in `.claude/worktrees/codex-harness`. Not merged, not pushed. Stays `in-progress` until the operator has tried it.
+  - Built on the local branch `worktree-codex-harness`, merged into `main` and pushed on 2026-12-23 with the operator's go-ahead (above). The operator had not yet said they had tried it.
   - Decided under the "take the safer option and list it" agreement:
     1. A blueprint whose tool list leaves out `Read` or `Bash` is refused on Codex, because Codex cannot switch off its shell or image viewer.
     2. On Codex, `tools` given at launch can only narrow a blueprint's list.
@@ -755,3 +758,12 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Shared code that changed: `bridge/session.py` (a turn a harness starts by itself may begin while a message-answered card waits; such a card is no longer accepted by `answer`), and `bridge/gui/js/markdown.js` (links to `C:/dir/file:12` open the file, in every harness).
   - Reviews: gpt-6.3-astra found 12 design and 11 code problems over two round tables; a fresh Claude reviewer then found 11 more (among them: one tool-limited session cut the modes offered to every later Codex chat, and Auto-review stuck as the default after one use). All were fixed or answered; the last two GPT findings and the fresh reviewer's were fixed without another review.
   - Verified 2026-12-22 (Windows 10): 761 passed with the two known hangs deselected; `-m e2e` 12 passed; live acceptance table in the spec. `~/.codex/config.toml` and `rules/` had the same hashes before and after every live run.
+
+### ON-037 — Add Mistral Vibe to Bridge as a harness
+- **Captured:** 2026-12-23
+- **Status:** `open`
+- **Operator (verbatim):**
+  > I'm also thinking of having you write me a prompt to feed to a fresh session to do the same thing you just did but with MistralVibe to bring it up to parity with now claude code, opencode, and codex.
+- **Agent notes:**
+  - Prompt for a fresh session given to the operator on 2026-12-23. Work starts when they start that session.
+  - On this PC (2026-12-23): `vibe`, `vibe-acp` and `vibe-app-server` 3.1.0, installed with `uv tool` as `mistral-vibe`.

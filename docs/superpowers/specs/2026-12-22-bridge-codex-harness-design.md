@@ -1,6 +1,6 @@
 # Bridge: Codex as a harness (ON-036)
 
-Date: 2026-12-22. Status: **built**, not yet tried by the operator. **Approved** by the operator in chat on 2026-12-22 (design outline, rule
+Date: 2026-12-22. Status: **built** and merged on 2026-12-23. **Approved** by the operator in chat on 2026-12-22 (design outline, rule
 change, round tables and live checks; see ON-036), reviewed in the round table
 `round-table/2026-12-22-codex-harness-design/` (gpt-6.3-astra, medium) before building. It follows the Stage 1 design's adapter boundary and the
 opencode design (`2026-12-20-bridge-opencode-design.md`), and replaces "Codex is not a harness" in
