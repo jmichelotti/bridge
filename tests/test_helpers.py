@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import sqlite3
 import subprocess
 import time
 from collections.abc import Awaitable, Callable
@@ -900,3 +901,107 @@ def test_tools():
     assert ask["inputSchema"]["properties"]["look_in"]["enum"] == ["folder", "web"]
     assert all(t["annotations"] == {"readOnlyHint": True} for t in (ask, result))
     assert not re.search(r"\{[a-z_]+\}", ask["description"] + result["description"])  # no unfilled placeholder
+
+
+# ---- records that outlive Bridge ----
+
+
+def _rows(w: World) -> list[dict[str, Any]]:
+    with sqlite3.connect(w.data / "ledger.sqlite") as conn:
+        conn.row_factory = sqlite3.Row
+        return [dict(r) for r in conn.execute("SELECT * FROM helper_calls ORDER BY asked_at, rowid")]
+
+
+def test_the_row_is_there_before_the_helper(tmp_path):
+    async def body(w: World) -> None:
+        w.vibe.gate = asyncio.Event()
+        await w.open("Fix the parser.")
+        asking = w.ask("One.", effort="low")
+        card = await w.card()
+        [row] = _rows(w)
+        assert (row["outcome"], row["started_at"], row["lead_session"], row["lead_turn"]) == (None, None, w.lead.session_id, w.lead.turn_id)
+        assert (row["harness"], row["model"], row["effort"], row["look_in"], row["kind"], row["lead_harness"]) == ("vibe", "glm-5-3", "low", "folder", "question", "claude")
+        await w.answer(card, True)
+        await w.until(lambda: w.vibe.starts)
+        [row] = _rows(w)
+        assert row["allowed_by"] == "card" and row["started_at"] >= row["asked_at"] and row["ended_at"] is None
+        w.vibe.gate.set()
+        await asking
+        await w.until(lambda: _rows(w)[0]["outcome"])
+        [row] = _rows(w)
+        assert row["helper_session"] == w.helpers()[0].session_id
+        assert (row["outcome"], row["report_chars"], row["files_read"], row["searches"], row["dollars"], row["dollars_source"]) == ("done", len("echo: One."), 0, 0, 0.0005, "reported")
+        assert row["ended_at"] >= row["started_at"] and row["commands"] is None
+
+    run(tmp_path, body)
+
+
+def test_every_end_closes_the_row(tmp_path, monkeypatch):
+    monkeypatch.setattr(helpers, "HELPER_SECONDS", 0.2)
+
+    async def body(w: World) -> None:
+        w.vibe._script["silent"] = [Event("turn_done", {"ended": "normal"})]
+        w.opencode.fails = "no"
+        await w.open(ASK)
+        await w.ask("silent")
+        await w.ask("slow")  # over its time
+        denied = w.ask("One.", harness="opencode", model="DeepSeek V4.1 Flash")
+        await w.answer(await w.card(), False)
+        await denied
+        failing = w.ask("One.", look_in="web", harness="opencode", model="DeepSeek V4.1 Flash")
+        await w.answer(await w.card(2), True)
+        await failing
+        unanswered = w.ask("One.", look_in="web")
+        await w.card(3)
+        await w.lead.interrupt(w.lead.incarnation)
+        await unanswered
+        await w.until(lambda: all(r["ended_at"] for r in _rows(w)))
+        assert [r["outcome"] for r in _rows(w)] == ["done", "stopped", "denied", "failed", "stopped"]
+        assert [r["dollars"] for r in _rows(w)] == [None] * 5  # nobody knows, which is not zero
+        assert [r["started_at"] is None for r in _rows(w)] == [False, False, True, False, True]
+
+    run(tmp_path, body)
+
+
+def test_a_helpers_turns_count_under_the_leads_folder(tmp_path):
+    async def body(w: World) -> None:
+        w.manager._on_turn = lambda s, u: w.ledger.record(s.session_id, str(s.folder), s.harness, None, u, 1.0)
+        await w.open("have GLM 5.3 research it")
+        await w.ask(look_in="web")
+        [helper] = w.helpers()
+        with sqlite3.connect(w.data / "ledger.sqlite") as conn:
+            assert conn.execute("SELECT folder, harness FROM turns WHERE session_id = ?", (helper.session_id,)).fetchall() == [(str(w.folder), "vibe")]
+
+    run(tmp_path, body)
+
+
+def test_recover_after_a_kill(tmp_path):
+    async def body(w: World) -> None:
+        await w.open(ASK)
+        asking = w.ask("slow")
+        await w.working()
+        lead_id, [helper] = w.lead.session_id, w.helpers()
+
+        # Bridge is killed here: another one starts on the same files, and the old one writes nothing more.
+        again = World(tmp_path)
+        await again.manager.recover_after_restart()
+        again.lead = again.manager.get(lead_id)
+        again.desk.recover()
+        [report] = again.of("helper_report")
+        assert (report["outcome"], report["cut"], report["text"]) == ("stopped", False, "") and report["reason"].startswith("Bridge was closed")
+        assert again.manager.get(helper.session_id).helper["open"] is False
+        [row] = _rows(again)
+        assert row["outcome"] == "stopped" and row["ended_at"]
+        assert again.ledger.open_helper_calls() == []
+
+        before = len(again.lead.log.read())
+        again.desk.recover()
+        assert len(again.lead.log.read()) == before
+
+        again.ledger.helper_opened({**{k: row[k] for k in ("kind", "look_in", "harness", "model")}, "id": "gone", "lead_session": "deleted", "asked_at": 1.0})
+        again.desk.recover()  # a chat that is no more
+        assert again.ledger.open_helper_calls() == []
+        w.vibe.sessions[0].release.set()
+        await asking
+
+    run(tmp_path, body)

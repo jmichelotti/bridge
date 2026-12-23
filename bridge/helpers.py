@@ -521,6 +521,21 @@ class HelperDesk:
             return "Three helpers are already at work in Bridge. Wait for one of them, or go on without."
         if self._asked_since_the_operator_wrote(lead) >= MAX_PER_MESSAGE:
             return "You have asked ten questions since the operator's last message. Tell them what you have, and let them decide."
+        self._ledger.helper_opened(
+            {
+                "id": q.id,
+                "kind": "question",
+                "look_in": look_in,
+                "lead_session": lead.session_id,
+                "lead_turn": turn_id,
+                "lead_harness": lead.harness,
+                "lead_model": lead.options.get("model"),
+                "harness": target.harness,
+                "model": target.model,
+                "effort": target.effort,
+                "asked_at": q.asked_at,
+            }
+        )
         self._questions.append(q)
         runner = asyncio.get_running_loop().create_task(self._run(q))
         self._runners.add(runner)
@@ -572,7 +587,7 @@ class HelperDesk:
             try:
                 diff = await self._until(q, read_diff(q.lead.folder, q.diff))
             except ValueError as exc:
-                self._end(q, str(exc), True)
+                self._end(q, "failed", str(exc), is_error=True)
                 return
         allowed = await self._allowed(q, diff)
         if allowed is None:
@@ -599,6 +614,7 @@ class HelperDesk:
             "sentence": sentence,
         }
         q.lead.note("helper_call", q.call)
+        self._ledger.helper_updated(q.id, allowed_by=by, helper_session=q.helper_id, started_at=time.time())
         helper = await self._until(q, self._open(q), HELPER_SECONDS)
 
         q.state, q.doing, q.last_sign = "working", "reading the brief", _clock()
@@ -627,7 +643,7 @@ class HelperDesk:
             raise _Ended
         place = (q.turn_id, target.harness, target.model, q.look_in)
         if place in self._denied:
-            self._end(q, DENIED.format(note=""))
+            self._end(q, "denied", DENIED.format(note=""))
             return None
         verdict, by, sentence = newest_rule(lead.log.read(), target, q.look_in, self._other_models(target))
         if verdict:
@@ -649,7 +665,7 @@ class HelperDesk:
         try:
             answer = await self._until(q, waiting, CARD_SECONDS)
         except _TimeUp:
-            self._end(q, UNANSWERED)
+            self._end(q, "unanswered", UNANSWERED)
             return None
         finally:
             lead.close_own_card(request_id)
@@ -662,7 +678,7 @@ class HelperDesk:
         if not rule["allow"]:
             self._denied.add(place)
             note = " ".join(str(answer.get("note") or "").split())
-            self._end(q, DENIED.format(note=f": {note}" if note else ""))
+            self._end(q, "denied", DENIED.format(note=f": {note}" if note else ""))
             return None
         lead.note("helper_rule", rule)
         return "card", ""
@@ -725,7 +741,7 @@ class HelperDesk:
     async def _finish(self, q: _Question, outcome: str, reason: str | None, *, cut: bool = False) -> None:
         """The one end of a question that may have started: its report, then the helper's process."""
         if q.call is None:
-            self._end(q, _sentence(reason or "This question could not be asked"), outcome == "failed")
+            self._end(q, outcome, _sentence(reason or "This question could not be asked"), is_error=outcome == "failed")
             return
         try:
             helper: Session | None = self._manager.get(q.helper_id)
@@ -744,7 +760,8 @@ class HelperDesk:
         }
         if helper is not None and helper.helper is not None:
             helper.end_helping()
-        self._end(q, *answer_text(q.call, report))
+        answer, is_error = answer_text(q.call, report)
+        self._end(q, outcome, answer, is_error=is_error, report=report)
         try:
             q.lead.note("helper_report", report)
         except OSError:
@@ -752,10 +769,34 @@ class HelperDesk:
         if helper is not None and helper.state not in ("stopped", "failed"):
             await helper.stop()
 
-    @staticmethod
-    def _end(q: _Question, text: str, is_error: bool = False) -> None:
+    def _end(self, q: _Question, outcome: str, text: str, *, is_error: bool = False, report: dict[str, Any] | None = None) -> None:
         q.state, q.text, q.is_error = "ended", text, is_error
         q.ended.set()
+        seen: dict[str, Any] = {}
+        if report is not None:
+            seen = {"report_chars": len(report["text"]), "files_read": report["seen"]["files"], "searches": report["seen"]["searches"]}
+            seen |= {"dollars": report["seen"]["dollars"], "dollars_source": report["seen"]["dollars_source"]}
+        self._ledger.helper_updated(q.id, ended_at=time.time(), outcome=outcome, **seen)
+
+    def recover(self) -> None:
+        """Close the questions an earlier Bridge left open when it was killed. Call it once the saved sessions are back."""
+        for row in self._ledger.open_helper_calls():
+            number = row["id"]
+            for session_id in (row["lead_session"], row["helper_session"]):
+                try:
+                    session = self._manager.get(str(session_id))
+                except KeyError:
+                    continue  # deleted since
+                if session.helper is not None and session.helper.get("question") == number:
+                    session.end_helping()
+                    continue
+                ours = [r["kind"] for r in session.log.read() if r["kind"] in ("helper_call", "helper_report") and r["data"].get("question") == number]
+                if ours == ["helper_call"]:
+                    session.note(
+                        "helper_report",
+                        {"question": number, "outcome": "stopped", "text": "", "cut": False, "reason": BRIDGE_CLOSED, "seconds": None, "seen": None},
+                    )
+            self._ledger.helper_updated(number, ended_at=time.time(), outcome="stopped")
 
     # ---- what happens around it ----
 

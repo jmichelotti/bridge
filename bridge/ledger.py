@@ -58,6 +58,44 @@ def _safe_nonneg_float(raw: Any, default: float | None = 0.0) -> float | None:
     return val
 
 
+# One row for every question to another model, or later piece of work (ON-039). What nobody counted stays NULL.
+_HELPER_COLUMNS: dict[str, str] = {
+    "id": "TEXT PRIMARY KEY",
+    "kind": "TEXT",
+    "look_in": "TEXT",
+    "lead_session": "TEXT",
+    "lead_turn": "TEXT",
+    "lead_harness": "TEXT",
+    "lead_model": "TEXT",
+    "helper_session": "TEXT",
+    "harness": "TEXT",
+    "model": "TEXT",
+    "effort": "TEXT",
+    "allowed_by": "TEXT",
+    "asked_at": "REAL NOT NULL",
+    "started_at": "REAL",
+    "ended_at": "REAL",
+    "outcome": "TEXT",
+    "report_chars": "INTEGER",
+    "files_read": "INTEGER",
+    "searches": "INTEGER",
+    "files_changed": "INTEGER",
+    "lines_added": "INTEGER",
+    "lines_removed": "INTEGER",
+    "commands": "INTEGER",
+    "commands_failed": "INTEGER",
+    "dollars": "REAL",
+    "dollars_source": "TEXT",
+}
+
+
+def _helper_fields(given: dict[str, Any]) -> tuple[list[str], list[Any]]:
+    unknown = [name for name in given if name not in _HELPER_COLUMNS]
+    if unknown:
+        raise ValueError(f"helper_calls has no column {', '.join(unknown)}")
+    return list(given), list(given.values())
+
+
 class Ledger:
     def __init__(self, path: Path, prices_path: Path) -> None:
         self._path = Path(path)
@@ -132,6 +170,33 @@ class Ledger:
             )
             conn.execute("CREATE INDEX IF NOT EXISTS idx_turns_ts ON turns (ts)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_turns_session ON turns (session_id)")
+            columns = ", ".join(f"{name} {kind}" for name, kind in _HELPER_COLUMNS.items())
+            conn.execute(f"CREATE TABLE IF NOT EXISTS helper_calls ({columns})")
+            conn.commit()
+        finally:
+            conn.close()
+
+    def helper_opened(self, row: dict[str, Any]) -> None:
+        names, values = _helper_fields(row)
+        self._write(f"INSERT INTO helper_calls ({', '.join(names)}) VALUES ({', '.join('?' * len(names))})", values)
+
+    def helper_updated(self, call_id: str, **fields: Any) -> None:
+        names, values = _helper_fields(fields)
+        self._write(f"UPDATE helper_calls SET {', '.join(f'{name} = ?' for name in names)} WHERE id = ?", [*values, call_id])
+
+    def open_helper_calls(self) -> list[dict[str, Any]]:
+        """The questions that have no outcome yet."""
+        conn = self._connect()
+        try:
+            conn.row_factory = sqlite3.Row
+            return [dict(r) for r in conn.execute("SELECT * FROM helper_calls WHERE outcome IS NULL ORDER BY asked_at")]
+        finally:
+            conn.close()
+
+    def _write(self, sql: str, values: list[Any]) -> None:
+        conn = self._connect()
+        try:
+            conn.execute(sql, values)
             conn.commit()
         finally:
             conn.close()

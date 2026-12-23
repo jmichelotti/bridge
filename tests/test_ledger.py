@@ -581,3 +581,40 @@ def test_thread_totals_include_subagent_rows(tmp_path):
     assert totals["quota_dollars"] == pytest.approx(0.75)
     assert (totals["dollars"], totals["turns"], totals["unknown_turns"]) == (None, 3, 1)
     assert ledger.thread_totals("claude", "main")["turns"] == 0
+
+
+# ---- helper calls (ON-039) ----
+
+CALL = {
+    "id": "h1", "kind": "question", "look_in": "folder", "lead_session": "s1", "lead_turn": "t1", "lead_harness": "claude", "lead_model": "opus",
+    "helper_session": "s2", "harness": "vibe", "model": "glm-5-3", "effort": None, "asked_at": 100.0,
+}
+
+
+def test_an_older_ledger_gets_the_helper_table(tmp_path):
+    path = tmp_path / "ledger.sqlite"
+    Ledger(path, PRICES)
+    with sqlite3.connect(path) as conn:
+        conn.execute("DROP TABLE helper_calls")
+        conn.execute("INSERT INTO turns (ts, session_id, folder, harness, model, dollars_source) VALUES (1, 's', 'f', 'claude', 'm', 'unknown')")
+    ledger = Ledger(path, PRICES)
+    assert ledger.open_helper_calls() == []
+    assert ledger.session_totals("s")["turns"] == 1
+
+
+def test_helper_calls(tmp_path):
+    ledger = Ledger(tmp_path / "ledger.sqlite", PRICES)
+    ledger.helper_opened(CALL)
+    [row] = ledger.open_helper_calls()
+    assert {k: row[k] for k in CALL} == CALL
+    assert all(row[k] is None for k in ("started_at", "ended_at", "outcome", "dollars", "files_changed", "commands"))  # unknown is not zero
+    ledger.helper_updated("h1", started_at=101.0, allowed_by="words")
+    assert ledger.open_helper_calls()[0]["allowed_by"] == "words"
+    ledger.helper_updated("h1", ended_at=140.0, outcome="done", report_chars=12, files_read=3, searches=0, dollars=0.25, dollars_source="subscription")
+    assert ledger.open_helper_calls() == []
+    with pytest.raises(ValueError, match="colour"):
+        ledger.helper_updated("h1", colour="red")
+    with pytest.raises(ValueError, match="colour"):
+        ledger.helper_opened({**CALL, "id": "h2", "colour": "red"})
+    with pytest.raises(sqlite3.IntegrityError):
+        ledger.helper_opened(CALL)  # one row per question

@@ -391,9 +391,9 @@ HELPER_RESULT = "Go on waiting for a helper that was still working, or get its a
 files_changed INTEGER, lines_added INTEGER, lines_removed INTEGER, commands INTEGER, commands_failed INTEGER, dollars REAL, dollars_source` (the last five counts stay NULL in this step). `Ledger.helper_opened(row: dict)`, `helper_updated(id: str, **fields)`, `open_helper_calls() -> list[dict]`.
 `HelperDesk.recover() -> None`, called in `app.py` after `recover_after_restart`.
 
-- [ ] **Step 1: Failing tests:** an existing `ledger.sqlite` without the table opens and gets it; the row is there **before** the helper session is created; every outcome of Task 6 closes it with times, `outcome`, `report_chars` and cost, and an unknown cost is NULL; a helper's turns are counted in `turns` under the lead's folder; an unknown
+- [x] **Step 1: Failing tests:** an existing `ledger.sqlite` without the table opens and gets it; the row is there **before** the helper session is created; every outcome of Task 6 closes it with times, `outcome`, `report_chars` and cost, and an unknown cost is NULL; a helper's turns are counted in `turns` under the lead's folder; an unknown
   field name raises. `recover()`: a row left open becomes `stopped`, the lead's log gets one `helper_report` with `reason: "Bridge was closed"`, the helper's `open` is false, and a second `recover()` changes nothing.
-- [ ] **Step 2:** they fail. **Step 3:** implement. **Step 4:** `uv run pytest -q tests/test_ledger.py tests/test_helpers.py tests/test_app.py` passes. **Step 5:** commit "Keep a record of every question to a helper (ON-039)".
+- [x] **Step 2:** they fail. **Step 3:** implement. **Step 4:** `uv run pytest -q tests/test_ledger.py tests/test_helpers.py tests/test_app.py` passes. **Step 5:** commit "Keep a record of every question to a helper (ON-039)".
 
 ### Task 8: The window
 
