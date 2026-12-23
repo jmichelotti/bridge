@@ -437,3 +437,41 @@ def test_acp_client_env_mapping_replaces(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setenv("BRIDGE_ACP_ENV_PROBE", "inherit")
     env = {**os.environ, "BRIDGE_ACP_ENV_PROBE": "given"}
     assert _probe_env_value(tmp_path, env=env) == "given"
+
+
+
+
+def test_acp_client_process_hook_defaults_change_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, Any] = {}
+
+    async def fake_exec(*_argv: str, **kwargs: Any) -> Any:
+        seen.update(kwargs)
+        raise OSError("stop here")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    client = AcpClient(["x"], tmp_path, _noop_notify, _noop_request, _noop_malformed)
+    with pytest.raises(AcpError):
+        asyncio.run(client.start())
+    assert seen["creationflags"] == (0x08000000 if os.name == "nt" else 0)
+    assert AcpClient.extra_creationflags == 0
+    assert client.on_spawned(object()) is None  # type: ignore[arg-type]
+
+
+def test_acp_client_process_hook_failure_ends_the_process(tmp_path: Path) -> None:
+    spawned: list[Any] = []
+
+    class Client(AcpClient):
+        def on_spawned(self, proc: asyncio.subprocess.Process) -> None:
+            spawned.append(proc)
+            raise OSError("no job")
+
+    async def run() -> None:
+        client = Client(_stub_argv("import time; time.sleep(30)"), tmp_path, _noop_notify, _noop_request, _noop_malformed)
+        with pytest.raises(AcpError, match="no job"):
+            await client.start()
+        assert spawned[0].returncode is not None
+        with pytest.raises(AcpError):
+            await client.call("ping", {}, timeout=1)
+        await client.close()
+
+    asyncio.run(run())

@@ -31,6 +31,9 @@ class AcpError(Exception):
 
 
 class AcpClient:
+    # For a subclass that has to do something with the process before it runs (see on_spawned).
+    extra_creationflags = 0
+
     def __init__(
         self,
         argv: list[str],
@@ -70,7 +73,7 @@ class AcpClient:
         self._closing = False
 
     async def start(self) -> None:
-        creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        creationflags = (subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0) | self.extra_creationflags
         try:
             self._proc = await asyncio.create_subprocess_exec(
                 *self._argv,
@@ -85,10 +88,20 @@ class AcpClient:
         except OSError as exc:
             self._dead = True
             raise AcpError(f"Failed to start ACP process {self._argv!r}: {exc}") from exc
+        try:
+            self.on_spawned(self._proc)
+        except Exception as exc:
+            self._dead = True
+            self._proc.kill()
+            await self._proc.wait()
+            raise AcpError(f"Failed to start ACP process {self._argv!r}: {exc}") from exc
 
         self._reader_task = asyncio.create_task(self._reader_loop())
         self._stderr_task = asyncio.create_task(self._stderr_loop())
         self._consumer_task = asyncio.create_task(self._consumer_loop())
+
+    def on_spawned(self, proc: asyncio.subprocess.Process) -> None:
+        """Called right after the process is created. An exception ends it and fails ``start``."""
 
     async def _stderr_loop(self) -> None:
         proc = self._proc
