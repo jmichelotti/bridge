@@ -136,6 +136,7 @@ class Session:
         relation: str | None = None,
         helper: dict[str, Any] | None = None,
         work_dir: Path | None = None,
+        on_record: Callable[[Session, dict[str, Any]], None] | None = None,
     ) -> None:
         self.session_id = session_id
         self.folder = Path(folder)
@@ -151,6 +152,7 @@ class Session:
         self._on_options = on_options
         self._on_turn_done = on_turn_done
         self._on_activity = on_activity
+        self._on_record = on_record
         self._tool_server = tool_server
         # Told when a turn ends (session, turn id, "normal" | "interrupted" | "failed"), before a queued message goes
         # out, and at every stop (session, None, "stopped").
@@ -248,6 +250,8 @@ class Session:
             if is_activity_record(record):
                 if self.last_active_at is None or ts > self.last_active_at:
                     self.last_active_at = ts
+        if self._on_record is not None:
+            self._on_record(self, record)
         return record
 
     def _save_meta(self) -> None:

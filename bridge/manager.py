@@ -108,6 +108,8 @@ class Manager:
         self.tool_server_for: Callable[[Session], ToolServer | None] | None = None
         # Told how each turn ended, and of every stop (`Session._on_ended`).
         self.on_session_ended: Callable[[Session, str | None, str], None] | None = None
+        # Told every record of every session as it is logged (ON-039).
+        self.on_record: Callable[[Session, dict[str, Any]], None] | None = None
 
     def _load_options_cache(self) -> dict[str, list[dict[str, Any]]]:
         try:
@@ -234,6 +236,17 @@ class Manager:
         self._bg_tasks.add(task)
         task.add_done_callback(self._bg_tasks.discard)
 
+    def _told(self, session: Session, record: dict[str, Any]) -> None:
+        if self.on_record is None:
+            return
+        try:
+            self.on_record(session, record)
+        except Exception:  # a picture of a chat must never stop the chat
+            logger.exception("Following a chat for the deck failed")
+
+    def sessions(self) -> list[Session]:
+        return list(self._sessions.values())
+
     def _on_ended(self, session: Session, turn_id: str | None, how: str) -> None:
         if self.on_session_ended is not None:
             self.on_session_ended(session, turn_id, how)
@@ -282,6 +295,7 @@ class Manager:
             on_options=partial(self._record_session_options, session_id),
             on_turn_done=self._on_session_turn_done,
             on_activity=self._on_activity,
+            on_record=self._told,
             tool_server=self._tool_server,
             on_ended=self._on_ended,
             relation=relation,
@@ -573,6 +587,7 @@ class Manager:
                     on_options=partial(self._record_session_options, sid),
                     on_turn_done=self._on_session_turn_done,
                     on_activity=self._on_activity,
+                    on_record=self._told,
                     tool_server=self._tool_server,
                     on_ended=self._on_ended,
                     relation=raw.get("relation"),

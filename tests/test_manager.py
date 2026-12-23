@@ -557,3 +557,66 @@ def test_a_blueprints_first_message_is_not_the_operators(tmp_path):
         await mgr.stop_all()
 
     asyncio.run(run())
+
+
+def test_every_record_is_told_and_a_broken_listener_harms_no_chat(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, FakeAdapter())
+        heard = []
+
+        def listen(session, record):
+            heard.append((session.session_id, record["kind"], record["seq"]))
+            raise RuntimeError("the picture is broken")
+
+        mgr.on_record = listen
+        session = await mgr.create(repo, "fake", {})
+        await session.send(session.incarnation, _tb("hello"))
+        await _wait_for(lambda: session.state == "idle" and any(r["kind"] == "turn_done" for r in session.log.read()))
+        assert heard == [(session.session_id, r["kind"], r["seq"]) for r in session.log.read()]
+        await mgr.stop_all()
+
+        again = _make_manager(tmp_path, FakeAdapter())  # sessions that are loaded again tell too
+        heard.clear()
+        again.on_record = listen
+        await again.recover_after_restart()
+        await again.resume(session.session_id)
+        assert heard and heard[-1][1] == "state"
+        await again.stop_all()
+
+    asyncio.run(run())
+
+
+def test_the_deck_of_a_real_session(tmp_path):
+    """The feed with a real session, manager and fake harness: a card, its answer, the end."""
+    from bridge.deck import DeckFeed
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, FakeAdapter())
+        feed = DeckFeed(mgr.sessions, lambda harness, model: model.upper())
+        mgr.on_record = feed.on_record
+
+        def now():
+            feed.take_changes()
+            return [(a["state"], a["doing"], a["model"]) for a in feed.snapshot()["agents"]]
+
+        try:
+            session = await mgr.create(repo, "fake", {})
+            assert now() == [("new", "Nothing sent yet", "FAKE-1")]
+            await session.send(session.incarnation, _tb("perm"))
+            await _wait_for(lambda: session.state == "waiting")
+            assert now() == [("needs_you", "Wants to run: git push origin main", "FAKE-1")]
+            request = next(r for r in session.log.read() if r["kind"] == "request_opened")["data"]
+            await session.answer(session.incarnation, request["request_id"], request["input_hash"], {"allow": True, "note": None})
+            await _wait_for(lambda: session.state == "idle")
+            assert now() == [("done", "Done. Waiting for your next message", "FAKE-1")]
+            assert [(m["kind"], m["text"]) for m in feed.snapshot()["messages"]] == [("ask", "Wants to run: git push origin main"), ("answer", "Allowed")]
+            await session.stop()
+            assert now() == []
+        finally:
+            await mgr.stop_all()
+
+    asyncio.run(run())

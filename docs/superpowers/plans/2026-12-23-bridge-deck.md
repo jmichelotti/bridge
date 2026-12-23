@@ -79,7 +79,7 @@
 - An agent: `{id, kind: "chat"|"helper"|"subagent"|"reviewer", session, folder, harness, model, title, state, doing, since, of, seq, fresh, round}`; `state` one of `needs_you failed working waiting done stopped new`. A message: `{id, ts, kind: "handover"|"report"|"task"|"result"|"turn"|"ask"|"answer", from, to, from_name, to_name, from_harness, to_harness, text, session, seq}`; "you" is an id too.
 - `snapshot()`: `{"seq": n, "full": true, "agents": [...], "messages": [...]}`. `take_changes()`: `{"seq": n + 1, "full": false, "agents": [changed or new], "gone": [ids], "messages": [new]}`.
 
-- [ ] **Step 1: Failing tests** in `tests/test_deck.py`, driven by real `Session` objects with the fake adapter where a session's own state matters, and by records elsewhere:
+- [x] **Step 1: Failing tests** in `tests/test_deck.py`, driven by real `Session` objects with the fake adapter where a session's own state matters, and by records elsewhere:
   - states: new, working with `doing`, needs you with the ask as `doing`, answered, done (`fresh` until seen), stopped early, failed, waiting (helper open, reviewer in the background, command in the background), and the order when several fit
   - a stopped session leaves the list; a helper stays 60 s after its report although its session has stopped
   - a subagent in the foreground (its step), in the background (its task), and one inside another
@@ -87,7 +87,7 @@
   - messages: hand-over, report, failed report, task, result, both turns, ask, answer; one per event; 60 kept; text on one line, 300 characters at most
   - `take_changes()`: only what changed, `None` when nothing did, numbers without gaps; streamed text records change nothing after the first
   - a session resumed from an old log starts as done, not as new
-- [ ] **Step 2:** they fail. **Step 3:** implement. **Step 4:** run them with `tests/test_manager.py`; commit "Keep a list of who is at work and what they hand each other (ON-039)".
+- [x] **Step 2:** they fail. **Step 3:** implement. **Step 4:** run them with `tests/test_manager.py`; commit "Keep a list of who is at work and what they hand each other (ON-039)".
 
 ### Task 3: The feed reaches the windows
 
