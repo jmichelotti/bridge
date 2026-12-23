@@ -7626,6 +7626,46 @@ same(card({ tool }).find("perm-reason"), null, "no reason");
     assert "Codex needs Read and Bash" in (GUI_DIR / "js" / "blueprints.js").read_text(encoding="utf-8")
 
 
+def test_on036_plain_windows_path_links_open_as_files():
+    """Codex links files as [a.py:2](C:/r/a.py:2); they must be links, not raw text."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    script = """
+class Node {}
+globalThis.Node = Node;
+class El extends Node {
+  constructor(tag) { super(); this.nodeType = 1; this.tagName = tag.toUpperCase(); this.children = []; this.dataset = {}; this.style = {}; this.className = ""; this._text = "";
+    this.classList = { add() {}, remove() {}, toggle() {}, contains() { return false; } }; }
+  set textContent(v) { this._text = String(v ?? ""); this.children = []; }
+  get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; }
+  get childNodes() { return this.children; }
+  appendChild(c) { if (c.tagName === "#FRAG") this.children.push(...c.children); else this.children.push(c); return c; }
+  append(...cs) { cs.forEach((c) => this.appendChild(c)); }
+  setAttribute() {} addEventListener() {}
+  links() { return [...(this.tagName === "A" ? [this] : []), ...this.children.flatMap((c) => (c.links ? c.links() : []))]; }
+}
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+globalThis.document = {
+  documentElement: { dataset: {} }, createElement: (t) => new El(t), createDocumentFragment: () => new El("#frag"),
+  createTextNode: (t) => Object.assign(new Node(), { nodeType: 3, textContent: t }),
+};
+const { renderMarkdown } = await import(MARKDOWN);
+const link = (md) => { const el = renderMarkdown(md); const a = el.links(); return a.length === 1 ? [a[0].dataset.fileUri, a[0].textContent] : a.length; };
+const same = (md, want) => { const got = JSON.stringify(link(md)); if (got !== JSON.stringify(want)) throw new Error(`${md}: got ${got}, want ${JSON.stringify(want)}`); };
+same("[a.py:2](C:/r/a.py:2)", ["file:///C:/r/a.py#L2", "a.py:2"]);
+same("[a.py](/C:/my%20repo/a.py)", ["file:///C:/my%20repo/a.py", "a.py"]);
+same("[a.py](<C:/my repo/a.py:12:5>)", ["file:///C:/my%20repo/a.py#L12", "a.py"]);
+same("[a.py](C:\\\\r\\\\a#1.py)", ["file:///C:/r/a%231.py", "a.py"]);
+same("[a.py](file:///C:/r/a.py#L3)", ["file:///C:/r/a.py#L3", "a.py"]);
+for (const bad of ["[x](//server/share/a.py)", "[x](a.py:2)", "[x](javascript:alert)", "[x](C:)"]) same(bad, 0);
+""".replace("MARKDOWN", json.dumps((GUI_DIR / "js" / "markdown.js").as_uri()))
+    proc = subprocess.run(
+        [node, "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=15
+    )
+    assert proc.returncode == 0, f"node link check failed:\n{proc.stdout}\n{proc.stderr}"
+
+
 def test_only_codex_sends_a_reason_with_a_permission_request():
     adapters = Path(GUI_DIR).parent / "adapters"
     for name in ("claude.py", "claude_map.py", "agy.py", "agy_map.py", "opencode.py", "opencode_map.py"):
