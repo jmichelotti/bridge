@@ -65,7 +65,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-034](#on-034--show-claudes-5h-and-7d-usage-limits-in-the-statusline) | 2026-12-22 | `done` | Show Claude's 5h and 7d usage limits in the statusline |
 | [ON-035](#on-035--bridge-uses-too-much-cpu-and-ram) | 2026-12-22 | `done` | Bridge uses too much CPU and RAM |
 | [ON-036](#on-036--add-codex-to-bridge-as-a-harness) | 2026-12-22 | `done` | Add Codex to Bridge as a harness, at parity with Claude Code and opencode |
-| [ON-037](#on-037--add-mistral-vibe-to-bridge-as-a-harness) | 2026-12-23 | `open` | Add Mistral Vibe to Bridge as a harness, at parity with the others |
+| [ON-037](#on-037--add-mistral-vibe-to-bridge-as-a-harness) | 2026-12-23 | `in-progress` | Add Mistral Vibe to Bridge as a harness, at parity with the others |
 
 ---
 
@@ -761,9 +761,46 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 
 ### ON-037 — Add Mistral Vibe to Bridge as a harness
 - **Captured:** 2026-12-23
-- **Status:** `open`
+- **Status:** `in-progress`
 - **Operator (verbatim):**
   > I'm also thinking of having you write me a prompt to feed to a fresh session to do the same thing you just did but with MistralVibe to bring it up to parity with now claude code, opencode, and codex.
+- **Operator (verbatim, 2026-12-23 follow-up, the prompt for this work):**
+  > # Add Mistral Vibe to Bridge (ON-037)
+  >
+  > I want full Mistral Vibe parity with Claude Code, opencode and Codex in Bridge: pick the Vibe harness, pick the model, and use it in any folder I need. Same process as the Codex work (ON-036), which went well.
+  >
+  > Repo: C:\dev\bridge. Before planning, read:
+  > - AGENTS.md and docs/notes/operator-notes.md (ON-024, ON-036 and ON-037)
+  > - docs/superpowers/specs/2026-12-22-bridge-codex-harness-design.md, including its live acceptance table, which is what "parity" means here
+  > - docs/superpowers/specs/2026-12-20-bridge-opencode-design.md, the closest existing design if you use ACP
+  > - both round-table/2026-12-22-codex-harness-* threads, for the mistakes reviewers caught
+  >
+  > Known on this PC (2026-12-23): vibe, vibe-acp and vibe-app-server 3.1.0, installed with uv tool. vibe-acp answers `initialize` in about 5 s and reports loadSession, images, and session list/fork/close, but not resume. vibe-app-server also exists; I haven't looked into it. My default model is glm-5-3, and my account shows an EDU plan.
+  >
+  > First, investigate and don't build yet:
+  > 1. Compare vibe-acp and vibe-app-server, and recommend one.
+  > 2. Find out how my plan is billed and limited, before running any model turns.
+  > 3. Then send me one message with your findings, the design in plain words, and every approval you need, including a spending cap and the AGENTS.md rule change. After my yes, work without stopping.
+  >
+  > Then: work in a separate worktree; design; round table with gpt-6.3-astra medium; plan; build test-first; live checks with real Vibe, including through the real window; a second GPT round table on the code; a fresh reviewer; fix what they find. Where you and a reviewer still disagree, take the safer option and list it for me. Don't merge or push until I say so.
+  >
+  > Rules: hide Vibe completely where it isn't installed. Never edit anything in ~/.vibe, never offer its auto-approve agent, and add no new dependency.
+  >
+  > Test these live, because they bit us with Codex and its documentation didn't show them:
+  > - Does opening a folder or changing mode write to the harness's own config or trusted folders?
+  > - Is a mode change confirmed, and do subagents follow it?
+  > - Can it ask a question mid-turn and then wait for the answer?
+  > - Do interrupt, stop, resume and a Bridge restart work at awkward moments, such as the first second or with a card open?
+  > - Is each turn counted once, with unknown cost never shown as zero?
+  > - Does one session's mode or limited tool list leak into the next new chat?
+  > - Does closing a session leave helper processes running?
+  >
+  > Known test hangs on this PC, not caused by new work: the two tests the opencode design says to deselect, and now and then tests/test_agy_adapter.py under load. Give every test run a time limit and fix broken tests if you see a way.
 - **Agent notes:**
   - Prompt for a fresh session given to the operator on 2026-12-23. Work starts when they start that session.
   - On this PC (2026-12-23): `vibe`, `vibe-acp` and `vibe-app-server` 3.1.0, installed with `uv tool` as `mistral-vibe`.
+  - Investigated 2026-12-23 without a model turn, in throwaway Vibe homes (`VIBE_HOME`); every file in the real `~/.vibe` kept its hash through the first probe, and later probes used throwaway homes only.
+    - `vibe-acp` saves a model or thinking change into `config.toml`. `vibe-app-server` with `sessionOnly` does not, and confirms each change with `runtime/updated`. It also takes per-session tool limits, which ACP does not.
+    - The app server accepts an effort the model does not have, so Bridge must check it.
+    - `account/read` gives the plan, the share of the monthly allowance used, its reset time, and whether pay-as-you-go is on, without a model turn.
+    - A trusted repo's own `.vibe/config.toml` can turn off every approval.
