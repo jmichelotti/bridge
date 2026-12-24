@@ -554,6 +554,8 @@ The operator was away. Everything the coordinator decided without them is here, 
 | In `look.json` only the picture, its size and one seat must be there | easier to make one | – |
 | The choice of a look shows only when there is one, and a broken one stays chosen | it works again once it is repaired | a wording to change |
 
+Calls without any effect the operator could notice are not in the tables: a few names and signatures that differ from the plans, one scene that draws both kinds of look, a made-up list for pictures and measurements, and four older window and adapter tests that were made steadier.
+
 **Known and left as it is**
 
 - If you name no harness and one of the two cannot load its models, a model that only the other has cannot be asked. Naming the harness helps.
