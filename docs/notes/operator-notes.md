@@ -907,6 +907,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > Use Vibe and opencode freely. Apart from the comparison in step 1, keep Claude checks small and ask before anything bigger. Leave out the window's engine restart (task 496) and 3D.
 - **Operator (verbatim, 2026-12-24; answer to the four tasks proposed for the comparison, Vikunja 474, 498, 488 to 490 and a small change from Bridge's history, with GPT 6.3 Astra as the blind grader and a guess of $30 to $50 at list price):**
   > that plan sounds good, you have my approval to proceed with all four with Astra as the grader and you can use $30-$50 that is not an issue at all, you can even go up to $100 if necessary and I could potentially approve more spend than that if you truly need it
+- **Operator (verbatim, 2026-12-24; on how to count the usage in the comparison):**
+  > ok, we might have to also consider how much these sessions are draining the plan instead of the dollar cost because if a deepseek session uses $2 in theoretical tokens but only $0.07 of the Go plan that is something to consider when comparing the savings against claude for everything
 - **Operator (verbatim, earlier text of the same request, 2026-12-06; the task's title, its description, then two comments):**
   > Look into getting github repo set up for specific logic to have claude code be main orchestrator for other services like Codex, OpenCode, Mistral, local ai through our llm tool, etc.
   >
