@@ -1,7 +1,8 @@
 // Where everybody sits on the deck (ON-039). Pure: no page and no clock, so that any drawing can use it.
 //
 // Two columns of sunken areas, one per folder, with the walkway between them. A chat sits nearest the walkway, its
-// helpers and reviewers beside it. Whoever finds no place is in `strip`; nobody is dropped.
+// helpers and reviewers beside it. On a look of one's own (docs/looks.md) the places are the look's. Whoever finds no
+// place is in `strip`; nobody is dropped.
 
 const FULL_FOLDERS = 6;
 const FULL_SEATS = 12;
@@ -15,7 +16,12 @@ const LARGEST = 1.42;
 const SLOT = 138; // the narrowest seat a plate can be read in
 const TALLEST_ROW = 236;
 const STRIP = 40;
+const PLATE_W = { narrowest: 84, widest: 236, you: 110, edge: 62 }; // on a look's picture; the last keeps them off its sides
 const QUIET = new Set(["done", "new", "stopped"]);
+
+/** 0 for whoever needs you, 2 for whoever is quiet: they give up their places first. */
+const urgency = (a) => (a.state === "needs_you" || a.state === "failed" ? 0 : QUIET.has(a.state) && !a.fresh ? 2 : 1);
+const mostUrgent = (list) => Math.min(...list.map(urgency));
 
 /** Rows of seats: a chat with those that work for it, as many as fit side by side. */
 function rowsOf(agents, perRow) {
@@ -34,9 +40,11 @@ function rowsOf(agents, perRow) {
   return rows;
 }
 
-function weight(row) {
-  if (row.some((a) => a.state === "needs_you" || a.state === "failed")) return 0;
-  return row.every((a) => QUIET.has(a.state) && !a.fresh) ? 2 : 1;
+/** Chat -> how many subagents work for it. */
+function countSubagents(agents) {
+  const count = new Map();
+  for (const a of agents) if (a.kind === "subagent" && a.of) count.set(a.of, (count.get(a.of) || 0) + 1);
+  return count;
 }
 
 export function layoutDeck({ agents, folders, width, height }) {
@@ -47,8 +55,7 @@ export function layoutDeck({ agents, folders, width, height }) {
   const colW = Math.max(60, Math.min(470, (W - walk) / 2 - 18));
   const top = Math.max(64, Math.min(150, H * 0.165));
   const seated = agents.filter((a) => a.kind !== "subagent");
-  const subagents = new Map();
-  for (const a of agents) if (a.kind === "subagent" && a.of) subagents.set(a.of, (subagents.get(a.of) || 0) + 1);
+  const subagents = countSubagents(agents);
 
   const perRow = Math.max(1, Math.min(3, Math.floor(colW / SLOT)));
   const groups = folders
@@ -68,7 +75,7 @@ export function layoutDeck({ agents, folders, width, height }) {
     }
     // Take away one row and try again: the last of the quiet ones first, whoever needs you last.
     let worst = null;
-    for (const g of groups) for (const row of g.rows) if (!worst || weight(row) >= weight(worst.row)) worst = { g, row };
+    for (const g of groups) for (const row of g.rows) if (!worst || mostUrgent(row) >= mostUrgent(worst.row)) worst = { g, row };
     if (!worst) {
       plan = { sides: [[], []], k: SMALLEST.compact, rowH: 0, compact: true, bottom };
       break;
@@ -123,4 +130,137 @@ function fit(groups, height, colW, crowded) {
     if (k >= SMALLEST[mode] || groups.length === 0) return { sides, k: Math.max(k, SMALLEST[mode]), rowH, compact };
   }
   return null;
+}
+
+/** Places on the picture of a look, a cleaned description from bridge/looks.py. They are fixed, so there may be too few. */
+export function layoutLook(look, { agents, folders, width, height }) {
+  const W = Math.max(200, width);
+  const H = Math.max(160, height);
+  const seated = agents.filter((a) => a.kind !== "subagent");
+  const all = { look, folders, seated, crowded: seated.length > FULL_SEATS, W };
+  let plan = seatOnLook(all, H);
+  if (plan.strip.length > 0) plan = seatOnLook(all, H - STRIP);
+  return { width: W, height: H, straight: true, subagents: countSubagents(agents), ...plan };
+}
+
+function seatOnLook({ look, folders, seated, crowded, W }, bottom) {
+  // As large as it can be with every place on the screen. The picture's edges may be cut off.
+  const [w, h] = look.size;
+  const s = look.crew_size;
+  const spots = [look.you, ...(look.table?.seats || []), ...look.areas.flatMap((a) => a.seats)];
+  const span = (n) => {
+    const at = spots.flatMap((p) => [p.at[n] - s / 2, p.at[n] + s / 2, p.plate[n] - s * 0.4, p.plate[n] + s * 0.4]);
+    return [Math.min(...at), Math.max(...at)];
+  };
+  const [[x0, x1], [y0, y1]] = [span(0), span(1)];
+  const k = Math.min(Math.max(W / w, bottom / h), W / (x1 - x0), bottom / (y1 - y0));
+  const shift = (room, full, from, to) => Math.max(-from * k, Math.min(room - to * k, (room - full * k) / 2));
+  const [ox, oy] = [shift(W, w, x0, x1), shift(bottom, h, y0, y1)];
+  const on = (p) => ({ x: ox + p[0] * k, y: oy + p[1] * k });
+  const r = (s * k) / 2;
+  const pitOf = (name, folder, count, x, y, right, low) => {
+    const [left, top] = [Math.max(1, x), Math.max(1, y)];
+    return { folder, name, count, x: left, y: top, w: Math.max(1, Math.min(W - 1, right) - left), h: Math.max(1, Math.min(bottom - 1, low) - top), side: 0 };
+  };
+
+  // A round table sits at the look's own, the first one there is. The others take the areas, a folder each: whoever
+  // needs you first, and each folder the smallest area it fits in.
+  const reviewer = look.table ? seated.find((a) => a.kind === "reviewer" && seated.some((b) => b.id === a.of)) : null;
+  const pair = reviewer ? [seated.find((a) => a.id === reviewer.of), reviewer] : [];
+  const pits = [];
+  const wanted = [];
+  if (reviewer) {
+    const [a, b, t] = [...look.table.seats.map((p) => on(p.at)), on(look.table.at)];
+    const [xs, ys] = [[a.x, b.x, t.x], [a.y, b.y, t.y]];
+    const name = folders.find((f) => f.key === pair[0].folder)?.name || "";
+    const pit = pitOf(name, pair[0].folder, 2, Math.min(...xs) - r, Math.min(...ys) - r, Math.max(...xs) + r, Math.max(...ys) + r);
+    pit.label = { x: t.x - 60, y: pit.y - 14 };
+    pits.push(pit);
+    pair.forEach((agent, n) => wanted.push({ agent, place: look.table.seats[n], pit }));
+  }
+  const free = look.areas.filter((a) => a.seats.length > 0);
+  const groups = folders.map((f) => ({ ...f, agents: seated.filter((a) => a.folder === f.key && !pair.includes(a)) })).filter((g) => g.agents.length > 0);
+  const chosen = groups.slice().sort((a, b) => mostUrgent(a.agents) - mostUrgent(b.agents)).slice(0, free.length);
+  for (const g of groups.filter((one) => chosen.includes(one))) {
+    const enough = free.filter((a) => a.seats.length >= g.agents.length);
+    const size = enough.length > 0 ? Math.min(...enough.map((a) => a.seats.length)) : Math.max(...free.map((a) => a.seats.length));
+    const [area] = free.splice(free.findIndex((a) => a.seats.length === size), 1);
+    const [from, to] = [on(area.box), on(area.box.slice(2))];
+    const pit = pitOf(g.name, g.key, g.agents.length, from.x, from.y, to.x, to.y);
+    pit.label = on(area.name);
+    pits.push(pit);
+    const inOrder = rowsOf(g.agents, Infinity).flat();
+    const first = inOrder.slice().sort((a, b) => urgency(a) - urgency(b)).slice(0, area.seats.length);
+    inOrder.filter((a) => first.includes(a)).forEach((agent, n) => wanted.push({ agent, place: area.seats[n], pit }));
+  }
+
+  // Plates are as large as text has to be, so in a small window not every place can have one.
+  const tight = wanted.some(({ place }) => Math.abs(place.plate[1] - place.at[1]) * k < r + PLATE.full / 2 && Math.abs(place.plate[0] - place.at[0]) * k < r + PLATE_W.narrowest / 2);
+  const compact = crowded || tight;
+  const plate = compact ? PLATE.compact : PLATE.full;
+  const you = { ...on(look.you.at), plate: on(look.you.plate), faces: look.you.faces };
+  const taken = [];
+  const beside = (a, b) => Math.abs(a.y - b.y) < plate + 4;
+  const widthOf = (one, others) =>
+    Math.min(
+      PLATE_W.widest,
+      2 * one.plate.x - 4,
+      2 * (W - one.plate.x) - 4,
+      beside(one.plate, you.plate) ? 2 * (Math.abs(one.plate.x - you.plate.x) - PLATE_W.you / 2 - 4) : Infinity,
+      ...others.filter((o) => o !== one && beside(one.plate, o.plate)).map((o) => Math.abs(one.plate.x - o.plate.x) - 6)
+    );
+  for (const { agent, place, pit } of wanted.slice().sort((a, b) => urgency(a.agent) - urgency(b.agent))) {
+    const at = on(place.plate);
+    const edge = Math.min(PLATE_W.edge, W / 2);
+    const mine = { x: Math.max(edge, Math.min(W - edge, at.x)), y: Math.max(plate / 2 + 1, Math.min(bottom - plate / 2 - 1, at.y)) };
+    const seat = { agent, ...on(place.at), plate: mine, works: place.works, pit, side: 0 };
+    if (widthOf(seat, taken) >= PLATE_W.narrowest) taken.push(seat);
+  }
+  for (const seat of taken) seat.w = widthOf(seat, taken);
+  const seats = new Map();
+  for (const { agent } of wanted) {
+    const seat = taken.find((t) => t.agent === agent);
+    if (!seat) continue;
+    const lead = agent.of && taken.some((t) => t.agent.id === agent.of) ? agent.of : null;
+    seats.set(agent.id, { x: seat.x, y: seat.y, w: seat.w, top: seat.plate.y - plate / 2, bottom: seat.plate.y + plate / 2, plate: seat.plate, works: seat.works, pit: seat.pit, side: 0, lead });
+  }
+  const tables = [];
+  for (const a of seated) {
+    const [mine, leads] = [seats.get(a.id), seats.get(a.of)];
+    if (a.kind !== "reviewer" || !mine || !leads) continue;
+    const at = a === reviewer ? on(look.table.at) : { x: (mine.x + leads.x) / 2, y: (mine.y + leads.y) / 2 };
+    tables.push({ id: a.id, lead: a.of, ...at });
+  }
+  const used = pits.filter((p) => Array.from(seats.values()).some((s) => s.pit === p));
+  nameTheAreas(used, taken, { r, plate, bottom, W, you });
+  return {
+    mid: you.x, walk: PLATE_W.you, top: 0, bottom, k: (2 * r) / ART, compact, plate, tall: PLATE.full, seats, tables, you, look: { x: ox, y: oy, k, figure: 2 * r },
+    pits: used,
+    strip: seated.filter((a) => !seats.has(a.id)).map((a) => a.id),
+  };
+}
+
+/** Put each folder's name where the look wants it, or beside its area when a plate, a figure or another name is there. */
+function nameTheAreas(pits, taken, { r, plate, bottom, W, you }) {
+  const full = [
+    [you.x - r, you.y - r, you.x + r, you.y + r],
+    [you.plate.x - PLATE_W.you / 2, you.plate.y - 18, you.plate.x + PLATE_W.you / 2, you.plate.y + 18],
+  ];
+  for (const s of taken) {
+    // The plate of whoever needs you always has both lines, and it grows upwards.
+    const low = s.plate.y + plate / 2;
+    full.push([s.x - r, s.y - r, s.x + r, s.y + r], [s.plate.x - s.w / 2, low - (s.agent.state === "needs_you" ? PLATE.full : plate), s.plate.x + s.w / 2, low]);
+  }
+  for (const p of pits) {
+    const wide = Math.min(7 * p.name.length + 62, W - 8);
+    const [left, right, low] = [p.x + 6, p.x + p.w - wide - 6, p.y + p.h];
+    const rows = [p.y - 12, low + 12, p.y + 12, low - 12, p.y - 34, low + 34];
+    const tries = [[p.label.x, p.label.y], ...rows.flatMap((y) => [[left, y], [right, y], [(left + right) / 2, y]])];
+    const rect = ([x, y]) => [x, y - 9, x + wide, y + 9];
+    const inside = ([x, y]) => x >= 2 && x + wide <= W - 2 && y >= 11 && y <= bottom - 11;
+    const free = (at) => full.every(([a, b, c, d]) => rect(at)[2] <= a || c <= rect(at)[0] || rect(at)[3] <= b || d <= rect(at)[1]);
+    const [x, y] = tries.find((at) => inside(at) && free(at)) || [Math.max(2, Math.min(W - wide - 2, p.label.x)), Math.max(11, Math.min(bottom - 11, p.label.y))];
+    p.label = { x, y, w: wide };
+    full.push(rect([x, y]));
+  }
 }

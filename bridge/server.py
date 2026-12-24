@@ -17,6 +17,7 @@ from urllib.parse import unquote
 
 from aiohttp import WSMsgType, web
 
+from bridge import looks
 from bridge.adapter import Adapter
 from bridge.backlog import BacklogError, BacklogStore
 from bridge.blueprints import (
@@ -503,6 +504,13 @@ def build_app(
                 if hooks.deck is not None:
                     hooks.deck.close(ws)
                 return {}, None
+
+            if op == "looks":
+                return {"looks": await asyncio.to_thread(looks.list_looks, data_root)}, None
+
+            if op == "look_get":
+                look = await asyncio.to_thread(looks.read_look, data_root, str(msg["name"]))
+                return ({"problem": look} if isinstance(look, str) else {"look": look}), None
 
             if op == "helper_ask_first":
                 desk.ask_first(str(msg["session"]), str(msg["harness"]), str(msg["model"]))
@@ -1011,6 +1019,14 @@ def build_app(
             raise web.HTTPNotFound()
         return web.FileResponse(index_path)
 
+    async def handle_look(request: web.Request) -> web.StreamResponse:
+        """A picture of one of the operator's own looks for the deck."""
+        _check_token(request, token)
+        path = await asyncio.to_thread(looks.picture, data_root, request.match_info["name"], request.match_info["file"])
+        if path is None:
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Content-Type": looks.PICTURES[path.suffix.lower()], "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache"})
+
     async def handle_static(request: web.Request) -> web.StreamResponse:
         rel = request.match_info.get("tail", "")
         candidate = (gui_root / rel).resolve()
@@ -1132,6 +1148,7 @@ def build_app(
     add_tool_routes(app, desk)
     app.router.add_get("/ws", handle_ws)
     app.router.add_post("/upload", handle_upload)
+    app.router.add_get("/look/{name}/{file}", handle_look)
     app.router.add_get("/", handle_index)
     app.router.add_get("/{tail:.*}", handle_static)
     return app

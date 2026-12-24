@@ -2,7 +2,10 @@
 // is at work. An original drawing, all of it made here. It shows only what the feed says, and says nothing of its own.
 //
 // Three canvases: what never moves is drawn once per layout, the crew at a calm rate, and what is on its way from one
-// agent to another more often, alone in its layer. deck.js owns the clock.
+// agent to another more often, alone in its layer. deck.js owns the clock. With a look of the operator's own (decklook.js)
+// the ship and the figures are pictures, and the rest stays as it is.
+
+import { createFigures } from "./decklook.js";
 
 export const HARNESS_COLOR = { claude: "#e5905c", codex: "#7fd1ae", opencode: "#7da7ff", vibe: "#f08cb8", agy: "#c9d2df", you: "#ffb04d" };
 export const STATE_COLOR = { working: "#8fd8ff", needs_you: "#ff8a1f", done: "#4ade80", waiting: "#b9c4ff", failed: "#ff7b72", stopped: "#7c8592", new: "#7c8592" };
@@ -31,13 +34,13 @@ function oval(c, x, y, rx, ry, fill) {
   c.fill();
 }
 
-/** The way between two places: straight inside an area, otherwise over the walkway. */
+/** The way between two places: straight inside an area or on a look's picture, otherwise over the walkway. */
 export function wayBetween(layout, from, to) {
   const place = (id) => (id === "you" ? { x: layout.you.x, y: layout.you.y, pit: null } : layout.seats.get(id) || null);
   const a = place(from);
   const b = place(to);
   if (!a || !b) return null;
-  if (a.pit && a.pit === b.pit) return [[a.x, a.y], [b.x, b.y]];
+  if (layout.straight || (a.pit && a.pit === b.pit)) return [[a.x, a.y], [b.x, b.y]];
   const rim = (s) => (s.side ? s.pit.x - 6 : s.pit.x + s.pit.w + 6);
   const way = [[a.x, a.y]];
   if (a.pit) way.push([rim(a), a.y]);
@@ -60,7 +63,7 @@ function along(points, p) {
   return points[0];
 }
 
-export function createScene(stage) {
+export function createScene(stage, look = null) {
   const still = document.createElement("canvas");
   const live = document.createElement("canvas");
   const air = document.createElement("canvas");
@@ -72,8 +75,12 @@ export function createScene(stage) {
   let g = live.getContext("2d"); // what the functions below draw on
   const halos = new Map(); // soft lights and robots, drawn once per colour: far cheaper than shadows on every frame
   const sprites = new Map();
+  const figures = look ? createFigures(look) : null;
   let L = null;
   let dpr = 1;
+  let last = 0; // when the crew was drawn
+  let step = null; // the seconds since then, null when nothing moves by itself
+  let turning = false; // a figure of the look is on its way round
 
   function halo(color, x, y, r, alpha, squash = 1) {
     let c = halos.get(color);
@@ -99,6 +106,13 @@ export function createScene(stage) {
     const c = still.getContext("2d");
     const { width: W, height: H, mid, walk, top } = L;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (figures) {
+      figures.ship(c, L);
+      c.strokeStyle = "rgba(190,220,245,.5)";
+      c.lineWidth = 1.8;
+      for (const s of L.seats.values()) if (s.lead) line(c, L.seats.get(s.lead).x, L.seats.get(s.lead).y, s.x, s.y);
+      return;
+    }
     c.fillStyle = "#020305";
     c.fillRect(0, 0, W, H);
     let seed = 7;
@@ -368,6 +382,13 @@ export function createScene(stage) {
     g.save();
     g.translate(seat.x, seat.y);
     g.scale(L.k, L.k);
+    if (figures) {
+      figure(agent.id, agent, seat, dim);
+      const helpers = L.subagents.get(agent.id) || 0;
+      if (helpers > 0) instrument(helpers, colorOf(agent), time, 31, -31);
+      g.restore();
+      return;
+    }
     halo(busy ? "#4aa8dc" : light, 0, -2, 62, (busy ? 0.3 : 0.42) * dim, 0.42);
     g.globalAlpha = dim;
     g.drawImage(console_(light), -52, -62, 104, 72);
@@ -382,14 +403,38 @@ export function createScene(stage) {
     g.globalAlpha = 1;
     robot(colorOf(agent), POSE[agent.state] || "sit", time, seat.x);
     const crew = L.subagents.get(agent.id) || 0;
-    if (crew > 0) instrument(crew, colorOf(agent), time);
+    if (crew > 0) instrument(crew, colorOf(agent), time, 43, -52);
     g.restore();
   }
 
-  /** The subagents of a chat: a small instrument over its console, with their number. */
-  function instrument(count, color, time) {
+  /** A figure of the look around (0, 0), 74 wide, in its harness's ring and its state's light. Without a picture it is a robot. */
+  function figure(who, agent, seat, dim) {
+    const light = who === "you" ? (agent.state === "needs_you" ? NEEDS : "#dfe9f2") : STATE_COLOR[agent.state] || STATE_COLOR.new;
+    const ring = who === "you" ? (agent.state === "needs_you" ? "#ffa63d" : IVORY) : colorOf(agent);
+    halo(light, 0, 0, agent.state === "working" ? 56 : 66, (agent.state === "working" ? 0.45 : 0.75) * dim);
+    oval(g, 2.5, 4, 27, 25, "rgba(0,0,0,.45)");
+    const angle = seat.face ? figures.towards(seat, seat.face) : figures.way(seat.works);
+    g.globalAlpha = 0.4 + 0.6 * dim;
+    const how = figures.draw(g, who, agent, angle, 74, step);
+    if (how === "none") {
+      g.save();
+      g.translate(0, 27);
+      robot(ring, seat.face ? "face" : "sit", 0, 0);
+      g.restore();
+    }
+    if (how === "turning") turning = true;
+    g.globalAlpha = 1;
+    g.strokeStyle = rgba(ring, dim < 1 ? 0.6 : 0.95);
+    g.lineWidth = who === "you" ? 3 : 2.4;
+    g.beginPath();
+    g.arc(0, 0, 37, 0, TAU);
+    g.stroke();
+  }
+
+  /** The subagents of a chat: a small instrument beside it, with their number. */
+  function instrument(count, color, time, x, y) {
     g.save();
-    g.translate(43, -52 + 1.4 * Math.sin(time * 1.7));
+    g.translate(x, y + 1.4 * Math.sin(time * 1.7));
     halo(color, 0, 0, 15, 0.5);
     oval(g, 0, 0, 8.6, 8.6, "#101821");
     g.strokeStyle = color;
@@ -411,6 +456,26 @@ export function createScene(stage) {
     const lead = agents.get(t.lead);
     const turn = reviewer.state === "working" ? t.id : t.lead;
     const right = L.seats.get(turn).x > t.x;
+    if (figures) { // the look has a table of its own, or none
+      const light = colorOf(turn === t.id ? reviewer : lead);
+      g.save();
+      g.translate(t.x, t.y);
+      g.scale(L.k, L.k);
+      halo(light, 0, 0, 42, 0.5);
+      oval(g, 0, 0, 14, 14, "rgba(8,12,17,.92)");
+      g.strokeStyle = light;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(0, 0, 14, 0, TAU);
+      g.stroke();
+      g.fillStyle = "#eaf6ff";
+      g.font = '600 14px "Segoe UI"';
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(String(reviewer.round || "").slice(0, 3), 0, 0.5);
+      g.restore();
+      return;
+    }
     g.save();
     g.translate(t.x, t.y - 4 * L.k);
     g.scale(L.k, L.k);
@@ -465,6 +530,7 @@ export function createScene(stage) {
       const a = L.seats.get(m.from);
       const b = L.seats.get(m.to);
       if (!a || !b || (a.lead !== m.to && b.lead !== m.from) || L.tables.some((t) => t.id === m.from || t.id === m.to)) continue;
+      if (Math.abs(a.y - b.y) > 9) continue; // on a look's picture they may sit anywhere
       const text = b.x > a.x ? `${PASSED[m.kind] || m.kind}  ›` : `‹  ${PASSED[m.kind] || m.kind}`;
       if (Math.abs(a.x - b.x) < 78 * L.k + g.measureText(text).width) continue; // no room between the consoles
       g.fillStyle = rgba(colorOf(agents.get(m.from)), 0.95);
@@ -506,6 +572,7 @@ export function createScene(stage) {
       L = layout;
       dpr = Math.min(2, window.devicePixelRatio || 1);
       sprites.clear();
+      figures?.clear();
       for (const c of [still, live, air]) {
         c.width = Math.round(L.width * dpr);
         c.height = Math.round(L.height * dpr);
@@ -520,9 +587,13 @@ export function createScene(stage) {
       g.clearRect(0, 0, L.width, L.height);
       for (const f of passing) capsule(f, agents);
     },
-    /** The crew, you, and the lines to whoever needs you. */
+    /** The crew, you, and the lines to whoever needs you. Says whether a figure is still turning round. */
     draw(agents, messages, passing, time) {
-      if (!L) return;
+      if (!L) return false;
+      step = time > 0 ? Math.min(0.12, time - last) : null;
+      last = time;
+      turning = false;
+      figures?.keep(agents);
       g = live.getContext("2d");
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, L.width, L.height);
@@ -544,10 +615,20 @@ export function createScene(stage) {
         g.setLineDash([]);
       }
       for (const t of L.tables) if (agents.has(t.id) && agents.has(t.lead)) table(t, agents, time);
-      for (const [id, seat] of L.seats) if (agents.has(id)) station(agents.get(id), seat, time);
+      for (const [id, seat] of L.seats) {
+        const agent = agents.get(id);
+        if (agent) station(agent, figures?.looksAtYou(agent.state) ? { ...seat, face: L.you } : seat, time);
+      }
       g.save();
       g.translate(L.you.x, L.you.y);
       g.scale(L.k * 1.06, L.k * 1.06);
+      if (figures) {
+        const first = asking.length > 0 ? asking[0][1] : null;
+        figure("you", { harness: "you", state: first ? "needs_you" : "sit" }, { ...L.you, works: L.you.faces, face: first }, 1);
+        g.restore();
+        lastPassed(messages, passing, agents);
+        return turning;
+      }
       if (asking.length > 0) halo(NEEDS, 0, 0, 44, 0.35, 0.42);
       g.strokeStyle = asking.length > 0 ? "#ffa63d" : "rgba(214,232,245,.6)";
       g.lineWidth = 2.6;
@@ -557,6 +638,11 @@ export function createScene(stage) {
       robot("#edf2f6", "sit", time, 0);
       g.restore();
       lastPassed(messages, passing, agents);
+      return false;
+    },
+    /** Take it off the page, for another look. */
+    remove() {
+      for (const c of [still, live, air]) c.remove();
     },
   };
 }

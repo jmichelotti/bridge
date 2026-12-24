@@ -135,9 +135,9 @@ The model is `mockups/2026-12-23-deck/combined-deck-2d.html`: hull, forward wind
 - Route `GET /look/<name>/<file>?token=…`: only `.png .jpg .jpeg .webp` directly in that look's folder, at most 20 MB, named in its description. Ops `looks`, `look_get`. Setting `deck_look` ("" is the built-in one).
 - With a look the seats are the look's; more folders than areas or more agents than seats go to the strip. Plates, rings in the harness's colour, state lights, the line to you, capsules, counts and the list are Bridge's own.
 
-- [ ] **Step 1:** `tests/test_looks.py`: the mockup's file passes; missing picture, wrong types, numbers out of range, no areas, a path in a picture name, a 30 MB picture, broken JSON: one sentence each, never an exception; the route refuses `..`, other endings, other folders and a wrong token.
-- [ ] **Step 2:** e2e `test_deck_with_a_look_of_ones_own`: a small look made of drawn pictures in the sandbox's data folder; choosing it moves the seats and keeps every plate; a broken one falls back and says why.
-- [ ] **Step 3:** fail, implement, pass. **Step 4:** put the operator's own look, made of their art, into their data folder only (`%LOCALAPPDATA%\Bridge\looks\`), not chosen. **Step 5:** commit "Let the deck wear a look of your own (ON-039)".
+- [x] **Step 1:** `tests/test_looks.py`: the mockup's file passes; missing picture, wrong types, numbers out of range, no areas, a path in a picture name, a 30 MB picture, broken JSON: one sentence each, never an exception; the route refuses `..`, other endings, other folders and a wrong token.
+- [x] **Step 2:** e2e `test_deck_with_a_look_of_ones_own`: a small look made of drawn pictures in the sandbox's data folder; choosing it moves the seats and keeps every plate; a broken one falls back and says why.
+- [x] **Step 3:** fail, implement, pass. **Step 4:** put the operator's own look, made of their art, into their data folder only (`%LOCALAPPDATA%\Bridge\looks\`), not chosen. **Step 5:** commit "Let the deck wear a look of your own (ON-039)".
 
 ### Task 7: Rules and records
 

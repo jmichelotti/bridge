@@ -20,7 +20,7 @@ const folders = (...names) => names.map((n) => ({ key: n, name: n }));
 function check(agents, l, w, h, what) {
   const seated = [...l.seats.keys()], everyone = agents.filter((a) => a.kind !== "subagent").map((a) => a.id);
   same([...seated, ...l.strip].sort(), everyone.sort(), `${what}: everybody once`);
-  const boxes = [...l.seats.entries()];
+  const boxes = [...l.seats.entries()].map(([id, s]) => [id, { ...s, x: s.plate?.x ?? s.x }]); // on a look the plate has a place of its own
   for (const [id, s] of boxes) {
     ok(s.x - s.w / 2 >= -0.5 && s.x + s.w / 2 <= w + 0.5 && s.top >= 0 && s.bottom <= h + 0.5, `${what}: ${id} is outside: ${JSON.stringify(s)}`);
     for (const [other, o] of boxes) {
@@ -34,11 +34,17 @@ function check(agents, l, w, h, what) {
 """
 
 
+def _look() -> dict:
+    """The mockups' look, as bridge/looks.py hands it to the page."""
+    look = json.loads((LAYOUT.parents[3] / "mockups" / "2026-12-23-deck" / "look" / "look.json").read_text(encoding="utf-8"))
+    return look | {"figures_from": "above"}
+
+
 def _node(script: str) -> None:
     node = shutil.which("node")
     if not node:
         pytest.skip("node not installed")
-    source = f"import {{ layoutDeck }} from {json.dumps(LAYOUT.as_uri())};\n{TOOLS}\n{script}"
+    source = f"import {{ layoutDeck, layoutLook }} from {json.dumps(LAYOUT.as_uri())};\nconst LOOK = {json.dumps(_look())};\n{TOOLS}\n{script}"
     proc = subprocess.run([node, "--input-type=module", "-e", source], capture_output=True, text=True, encoding="utf-8", timeout=20)
     assert proc.returncode == 0, proc.stderr[-1500:]
 
@@ -105,4 +111,92 @@ const agents = [chat("c", "one"), kid("h", "two", "c"), kid("g", "one", "nobody"
 const l = layoutDeck({ agents, folders: folders("one", "two"), width: 1050, height: 760 });
 check(agents, l, 1050, 760, "elsewhere");
 same([l.seats.get("h").lead, l.seats.get("g").lead, l.seats.get("c").lead], [null, null, null], "no light channel to a seat that is not beside it");
+""")
+
+
+# ---- a look of one's own: its places are fixed ----
+
+
+def test_a_look_seats_the_example_of_the_design():
+    _node("""
+const agents = [chat("c1", "harbor"), kid("r1", "harbor", "c1", "reviewer"), chat("c2", "harbor"), chat("c3", "film-lab"), kid("h1", "film-lab", "c3"), chat("c4", "tile-app"),
+  { id: "t1", kind: "subagent", folder: "harbor", state: "working", of: "c2" }];
+const l = layoutLook(LOOK, { agents, folders: folders("harbor", "film-lab", "tile-app"), width: 1050, height: 760 });
+check(agents, l, 1050, 760, "look");
+same(l.strip, [], "strip"); same(l.subagents.get("c2"), 1, "subagents");
+const on = (p) => [l.look.x + p[0] * l.look.k, l.look.y + p[1] * l.look.k].map((v) => Math.round(v * 10) / 10);
+const at = (id) => [l.seats.get(id).x, l.seats.get(id).y].map((v) => Math.round(v * 10) / 10);
+same([at("c1"), at("r1")], LOOK.table.seats.map((s) => on(s.at)), "the round table is the look's own");
+same(l.tables.map((t) => [t.id, t.lead, Math.round(t.x), Math.round(t.y)]), [["r1", "c1", ...on(LOOK.table.at).map(Math.round)]], "tables");
+const places = LOOK.areas.flatMap((a) => a.seats.map((s) => String(on(s.at))));
+for (const id of ["c2", "c3", "h1", "c4"]) ok(places.includes(String(at(id))), `${id} sits on one of the look's places`);
+ok(l.seats.get("c3").pit === l.seats.get("h1").pit && l.seats.get("h1").lead === "c3", "a helper sits in its chat's area");
+same(l.pits.map((p) => [p.name, p.count]).sort(), [["film-lab", 2], ["harbor", 1], ["harbor", 2], ["tile-app", 1]], "every area says whose it is");
+same([l.you.x, l.you.y].map(Math.round), on(LOOK.you.at).map(Math.round), "you");
+ok(l.straight === true, "things are passed straight from one to the other");
+""")
+
+
+def test_a_folders_name_on_a_look_is_covered_by_nothing():
+    """The plates are as large as their text, so at another size of the window they reach the names. The names give way."""
+    _node("""
+const agents = [chat("c1", "harbor"), kid("r1", "harbor", "c1", "reviewer"), chat("c2", "harbor", { state: "done", fresh: true }), chat("c3", "film-lab"), kid("h1", "film-lab", "c3"), chat("c4", "tile-app", { state: "needs_you" })];
+for (const [w, h] of [[1050, 760], [778, 755], [720, 590], [1500, 1000], [900, 500], [2000, 900]]) {
+  const l = layoutLook(LOOK, { agents, folders: folders("harbor", "film-lab", "tile-app"), width: w, height: h });
+  check(agents, l, w, h, `${w}x${h}`);
+  same(l.strip, [], `${w}x${h}: strip`);
+  ok(l.look.k >= Math.min(Math.max(w / LOOK.size[0], h / LOOK.size[1]), w / 1345, h / 1160) - 0.001, `${w}x${h}: the ship is as large as its seats allow: ${l.look.k}`);
+  const r = l.look.figure / 2, rects = [];
+  for (const [id, s] of l.seats) rects.push([id, s.plate.x - s.w / 2, l.compact && id === "c4" ? s.bottom - l.tall : s.top, s.plate.x + s.w / 2, s.bottom], [`figure ${id}`, s.x - r, s.y - r, s.x + r, s.y + r]);
+  for (const p of l.pits) {
+    const [x0, y0, x1, y1] = [p.label.x, p.label.y - 9, p.label.x + Math.min(p.label.w, 7 * p.name.length + 62), p.label.y + 9];
+    ok(x0 >= 0 && y0 >= 0 && x1 <= w && y1 <= h, `${w}x${h}: the name ${p.name} is outside`);
+    for (const [id, a, b, c, d] of rects) ok(x1 <= a || c <= x0 || y1 <= b || d <= y0, `${w}x${h}: ${id} covers the name ${p.name}`);
+    rects.push([`name ${p.name}`, x0, y0, x1, y1]);
+  }
+}
+""")
+
+
+def test_a_look_never_loses_anybody():
+    """More folders than areas, more agents than seats, and windows of every size: the strip takes the rest, and whoever needs you comes first."""
+    _node("""
+const crowd = [];
+for (let f = 0; f < 9; f++) for (let n = 0; n < 1 + (f * 7) % 5; n++) crowd.push(n && n % 2 ? kid(`f${f}n${n}`, `folder${f}`, `f${f}n0`, n === 1 && f % 3 === 0 ? "reviewer" : "helper") : chat(`f${f}n${n}`, `folder${f}`, { state: "done" }));
+crowd.find((a) => a.id === "f8n0").state = "needs_you";
+const names = folders(...Array.from({ length: 9 }, (_, i) => `folder${i}`));
+for (const [w, h] of [[1050, 760], [1500, 1000], [700, 500], [420, 640], [320, 240], [200, 160], [2400, 700]]) {
+  const l = layoutLook(LOOK, { agents: crowd, folders: names, width: w, height: h });
+  check(crowd, l, w, h, `${w}x${h}`);
+  ok(l.seats.size === 0 || l.seats.has("f8n0"), `${w}x${h}: whoever needs you has a seat`);
+  ok(w < 700 || l.seats.size >= 5, `${w}x${h}: the seats are used: ${l.seats.size}`);
+  const inside = (x, y) => x >= 0 && x <= w && y >= 0 && y <= h;
+  ok(inside(l.you.x, l.you.y), `${w}x${h}: you are in the picture`);
+}
+const none = layoutLook(LOOK, { agents: [], folders: names, width: 1050, height: 760 });
+same([none.seats.size, none.strip, none.pits.length], [0, [], 0], "nobody there");
+""")
+
+
+def test_a_look_without_a_table_keeps_the_reviewer_beside_the_chat():
+    _node("""
+const agents = [chat("c1", "harbor"), kid("r1", "harbor", "c1", "reviewer"), chat("c9", "other")];
+const l = layoutLook({ ...LOOK, table: null }, { agents, folders: folders("harbor", "other"), width: 1050, height: 760 });
+check(agents, l, 1050, 760, "no table");
+ok(l.seats.get("c1").pit === l.seats.get("r1").pit, "both in the folder's area");
+const [a, b] = [l.seats.get("c1"), l.seats.get("r1")];
+same(l.tables.map((t) => [t.id, t.lead, t.x, t.y]), [["r1", "c1", (a.x + b.x) / 2, (a.y + b.y) / 2]], "the round is shown between them");
+const one = { ...LOOK, table: null, areas: [{ ...LOOK.areas[0], seats: LOOK.areas[0].seats.slice(0, 1) }] };
+const few = layoutLook(one, { agents, folders: folders("harbor", "other"), width: 1050, height: 760 });
+check(agents, few, 1050, 760, "one seat");
+same([few.seats.size, few.strip.length, few.tables], [1, 2, []], "one seat, and no table with nobody at it");
+""")
+
+
+def test_a_look_gives_a_large_folder_the_area_it_fits_in():
+    _node("""
+const agents = [chat("a1", "a"), chat("b1", "b"), chat("b2", "b"), chat("b3", "b")];
+const l = layoutLook(LOOK, { agents, folders: folders("a", "b"), width: 1500, height: 1000 });
+check(agents, l, 1500, 1000, "sizes");
+same(l.strip, [], "the folder with three gets the area with three seats");
 """)

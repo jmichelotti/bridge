@@ -4,7 +4,8 @@
 // messages are page elements; the picture behind them says the same once more and nothing else.
 
 import { folderName, normalizeFolderKey, showToast, store } from "./store.js";
-import { layoutDeck } from "./decklayout.js";
+import { layoutDeck, layoutLook } from "./decklayout.js";
+import { loadLook } from "./decklook.js";
 import { createScene } from "./deckscene.js";
 
 const WORDS = { needs_you: "Needs you", failed: "Failed", working: "Working", waiting: "Waiting", done: "Done", stopped: "Stopped early", new: "New" };
@@ -20,6 +21,7 @@ const KEEP_MESSAGES = 60;
 const PASS_SECONDS = 3.2; // for a capsule from one agent to another
 const CALM = 1000 / 10; // milliseconds between two frames while somebody works
 const BUSY = 1000 / 25; // and while something is passed; thirty cost more than the budget
+const LOOK_WAIT = 1500; // milliseconds the deck waits for the pictures of a chosen look before it shows its own
 const MOVES = new Set(["working", "needs_you"]);
 const HARNESS_CLASSES = new Set(["claude", "codex", "opencode", "vibe", "agy", "you"]);
 
@@ -85,7 +87,12 @@ export function initDeck(el, ctx) {
   let before = 0;
   let crewDrawn = 0;
   let airDrawn = false; // something is on the layer of what is passed
+  let turning = false; // a figure of a look is on its way round
   let frames = 0;
+
+  let look = null; // one of the operator's own, with its pictures; null is Bridge's own ship and crew
+  let wearing = 0; // counts the choices, so that a slow one does not undo a later one
+  let dressing = false; // the deck has just opened, and its look is still on its way
 
   el.textContent = "";
   el.classList.add("deck");
@@ -93,6 +100,15 @@ export function initDeck(el, ctx) {
   head.appendChild(make("h1", "deck-title", "Deck"));
   const counts = make("div", "deck-counts");
   head.appendChild(counts);
+  const wardrobe = make("div", "deck-wardrobe");
+  wardrobe.hidden = true;
+  const problem = make("span", "deck-look-problem");
+  problem.setAttribute("role", "status");
+  const label = make("label", "deck-look", "Look");
+  const pick = make("select");
+  label.appendChild(pick);
+  wardrobe.append(problem, label);
+  head.appendChild(wardrobe);
   const body = make("div", "deck-body");
   const stage = make("div", "deck-stage");
   const areas = make("div", "deck-areas");
@@ -104,7 +120,7 @@ export function initDeck(el, ctx) {
   const empty = make("p", "deck-empty", "No chat is running. Start one, and it takes a seat here.");
   empty.hidden = true;
   stage.append(areas, you, seats, strip, empty);
-  const scene = createScene(stage);
+  let scene = createScene(stage);
   const aside = make("aside", "deck-side");
   aside.appendChild(make("h2", "", "Passed between agents"));
   const list = make("div", "deck-messages");
@@ -147,6 +163,61 @@ export function initDeck(el, ctx) {
     if (open) render();
   }
 
+  // ---- looks ----
+
+  /** The looks in Bridge's data folder, and the chosen one. Asked for each time the deck opens, so that a changed file shows. */
+  async function loadLooks() {
+    let found;
+    try {
+      found = (await ctx.ws.call("looks")).looks;
+    } catch (_) {
+      return; // the deck has its own
+    }
+    const chosen = store.settings?.deck_look || "";
+    const names = [["", "Bridge's own"], ...found.map((l) => [l.name, l.title])];
+    if (chosen && !found.some((l) => l.name === chosen)) names.push([chosen, chosen]);
+    pick.replaceChildren(
+      ...names.map(([value, text]) => {
+        const option = make("option", "", text);
+        option.value = value;
+        return option;
+      })
+    );
+    pick.value = chosen;
+    wardrobe.hidden = names.length === 1;
+    await wear(chosen);
+  }
+
+  /** Show the deck in this look. When it cannot be shown, Bridge's own stays, and the top line says why. */
+  async function wear(name) {
+    const mine = ++wearing;
+    let next = null;
+    let wrong = "";
+    if (name) {
+      try {
+        const got = await ctx.ws.call("look_get", { name });
+        if (got.problem) wrong = got.problem;
+        else next = look && look.name === name && look.version === got.look.version ? look : await loadLook(got.look, ctx.ws.getToken());
+      } catch (err) {
+        wrong = err?.message || "It could not be loaded.";
+      }
+    }
+    if (mine !== wearing) return;
+    setText(problem, wrong ? `This look cannot be shown. ${wrong}` : "");
+    problem.title = problem.textContent;
+    if (next === look) return;
+    look = next;
+    scene.remove();
+    scene = createScene(stage, look);
+    drawn = "";
+    render();
+  }
+
+  pick.addEventListener("change", () => {
+    wear(pick.value);
+    ctx.saveSettings({ deck_look: pick.value }).catch((err) => showToast(err?.message || "The look could not be saved", "error"));
+  });
+
   function frame(msg) {
     if (!open || madeUp) return;
     if (asking) {
@@ -173,14 +244,14 @@ export function initDeck(el, ctx) {
     passing = passing.filter((f) => f.p < 1);
     if (!tick || (now - crewDrawn) * 1000 >= CALM - 5) {
       crewDrawn = now;
-      scene.draw(agents, messages, passing, motion === "full" ? now : 0);
+      turning = scene.draw(agents, messages, passing, motion === "full" ? now : 0);
     }
     if (passing.length > 0 || airDrawn) scene.drawPassing(agents, passing);
     airDrawn = passing.length > 0;
     frames += 1;
     clearTimeout(timer);
     timer = null;
-    const moves = motion === "full" && (passing.length > 0 || Array.from(layout.seats.keys()).some((id) => MOVES.has(agents.get(id)?.state)));
+    const moves = motion === "full" && (passing.length > 0 || turning || Array.from(layout.seats.keys()).some((id) => MOVES.has(agents.get(id)?.state)));
     if (moves) timer = setTimeout(paint, passing.length > 0 ? BUSY : CALM, true);
   }
 
@@ -295,7 +366,9 @@ export function initDeck(el, ctx) {
   function renderStage() {
     const all = Array.from(agents.values(), (a) => ({ ...a, folder: normalizeFolderKey(a.folder) }));
     empty.hidden = agents.size > 0;
-    layout = layoutDeck({ agents: all, folders: foldersOf(agents.values()), width: stage.clientWidth, height: stage.clientHeight });
+    const given = { agents: all, folders: foldersOf(agents.values()), width: stage.clientWidth, height: stage.clientHeight };
+    layout = look ? layoutLook(look, given) : layoutDeck(given);
+    stage.dataset.look = look ? look.name : "";
     stage.dataset.compact = String(layout.compact);
     stage.style.setProperty("--deck-k", String(Math.round(layout.k * 100) / 100));
 
@@ -310,17 +383,26 @@ export function initDeck(el, ctx) {
       }
       setText(label.children[0], p.name);
       setText(label.children[1], p.count === 1 ? "1 agent" : `${p.count} agents`);
-      px(label.style, "left", p.x + 12);
-      px(label.style, "top", p.y + 6);
-      px(label.style, "width", p.w - 24);
+      px(label.style, "left", p.label ? p.label.x : p.x + 12);
+      px(label.style, "top", p.label ? p.label.y - 10 : p.y + 6);
+      px(label.style, "width", p.label ? p.label.w : p.w - 24);
     });
 
     keep(seats, layout.seats.keys(), "deck-seat", (btn, id) => {
       const s = layout.seats.get(id);
-      px(btn.style, "left", s.x - s.w / 2);
+      const left = (s.plate ? s.plate.x : s.x) - s.w / 2;
+      px(btn.style, "left", left);
       px(btn.style, "top", s.top);
       px(btn.style, "width", s.w);
       px(btn.style, "height", s.bottom - s.top);
+      let spot = btn.children[1]; // on a look the figure is not where its plate is, but a click on it counts as well
+      if (!s.plate) return spot?.remove();
+      if (!spot) btn.appendChild((spot = make("span", "deck-spot")));
+      const size = layout.look.figure;
+      px(spot.style, "left", s.x - size / 2 - left);
+      px(spot.style, "top", s.y - size / 2 - s.top);
+      px(spot.style, "width", size);
+      px(spot.style, "height", size);
     });
     keep(strip, layout.strip, "deck-chip");
     strip.hidden = layout.strip.length === 0;
@@ -328,10 +410,10 @@ export function initDeck(el, ctx) {
     const asking = Array.from(agents.values()).filter((a) => a.state === "needs_you").length;
     you.dataset.asked = String(asking > 0);
     setText(you.lastChild, asking > 0 ? `${asking} waiting` : "");
-    px(you.style, "left", layout.you.x - layout.walk / 2);
-    px(you.style, "top", layout.you.y + 12 * layout.k);
+    px(you.style, "left", (layout.you.plate || layout.you).x - layout.walk / 2);
+    px(you.style, "top", layout.you.plate ? layout.you.plate.y - 16 : layout.you.y + 12 * layout.k);
     px(you.style, "width", layout.walk);
-    const shape = JSON.stringify([layout.width, layout.height, layout.k, layout.pits, Array.from(layout.seats, ([id, s]) => [id, s.x, s.y, s.lead])]);
+    const shape = JSON.stringify([layout.width, layout.height, layout.k, layout.look, layout.pits, Array.from(layout.seats, ([id, s]) => [id, s.x, s.y, s.lead])]);
     if (shape !== drawn) {
       drawn = shape;
       scene.resize(layout); // the ship is drawn anew only when somebody comes, goes or moves
@@ -362,7 +444,7 @@ export function initDeck(el, ctx) {
   }
 
   function render() {
-    if (!open || el.hidden) return;
+    if (!open || el.hidden || dressing) return;
     renderStage();
     renderCounts();
     renderMessages();
@@ -398,6 +480,14 @@ export function initDeck(el, ctx) {
       el.dataset.ready = "false";
       motion = hasGraphicsChip() ? "full" : "still"; // asked once each time the view opens
       stage.dataset.motion = motion;
+      dressing = Boolean(store.settings?.deck_look) && !look;
+      const ready = () => {
+        if (!dressing) return;
+        dressing = false;
+        render();
+      };
+      loadLooks().then(ready, ready);
+      if (dressing) setTimeout(ready, LOOK_WAIT);
       load();
     },
     hide() {

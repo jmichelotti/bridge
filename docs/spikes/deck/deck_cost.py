@@ -1,6 +1,6 @@
 """What the deck costs, in percent of one core for all processes of the window (ON-039).
 
-    uv run python docs/spikes/deck/deck_cost.py [seconds per case]
+    uv run python docs/spikes/deck/deck_cost.py [seconds per case] [the folder of a look (docs/looks.md)]
 
 A sandboxed window of Bridge's own, off the screen, with a made-up list: the design's example. Prints one line of JSON per
 case: Bridge without the deck, calm, passing something, needing nobody, the same without the graphics chip, and the view
@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import json
+import shutil
 import subprocess
 import sys
 import time
@@ -21,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from bridge.testkit import Sandbox  # noqa: E402
 
 SECONDS = float(sys.argv[1]) if len(sys.argv) > 1 else 6.0
+LOOK = Path(sys.argv[2]) if len(sys.argv) > 2 else None
 KERNEL = ctypes.windll.kernel32
 KERNEL.OpenProcess.restype = wintypes.HANDLE
 KERNEL.GetProcessTimes.argtypes = [wintypes.HANDLE, *[ctypes.POINTER(wintypes.FILETIME)] * 4]
@@ -87,9 +89,12 @@ async def main() -> None:
 
         message = {"id": 1, "ts": 1, "kind": "report", "from": "h1", "to": "c3", "from_name": "GLM 5.3", "to_name": "Pick", "from_harness": "vibe", "to_harness": "claude", "text": "x", "session": "c3", "seq": 1}
         passing = f"window.__bridge.deckCtrl.demo({json.dumps({'seq': 2, 'full': False, 'agents': [], 'gone': [], 'messages': [message]})})"
+        if LOOK is not None:
+            shutil.copytree(LOOK, app.paths.data / "looks" / LOOK.name)
+            await app.eval(f"window.__bridge.actions.saveSettings({{ deck_look: {json.dumps(LOOK.name)} }}).then(() => true)")
         await case("Bridge, no deck")
         await app.click("#btn-nav-deck")
-        await app.wait_until("document.querySelector('#deck-view').dataset.ready === 'true'")
+        await app.wait_until(f"document.querySelector('#deck-view').dataset.ready === 'true' && document.querySelector('.deck-stage').dataset.look === {json.dumps(LOOK.name if LOOK else '')}")
         chip = await app.eval("(() => { const g = document.createElement('canvas').getContext('webgl'); const i = g && g.getExtension('WEBGL_debug_renderer_info'); return i ? g.getParameter(i.UNMASKED_RENDERER_WEBGL) : null; })()")
         print(json.dumps({"drawn_by": chip, "motion_chosen": await app.eval("window.__bridge.deckCtrl.motion()")}), flush=True)
         await app.eval(show("full", AGENTS))

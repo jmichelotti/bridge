@@ -25,6 +25,7 @@ def _default_settings() -> dict[str, Any]:
         "show_statusline": True,
         "monthly_spend_cap": None,
         "model_aliases": {},
+        "deck_look": "",  # the folder of a look for the deck (bridge/looks.py); "" is Bridge's own
     }
 
 
@@ -238,6 +239,12 @@ def _merge_settings(
             aliases = _normalize_model_aliases(value, strict=strict)
             if aliases is not None:
                 merged["model_aliases"] = aliases
+        elif key == "deck_look":
+            if not isinstance(value, str) or len(value) > 255:
+                if strict:
+                    raise ValueError("deck_look must be the name of a look's folder.")
+                continue
+            merged["deck_look"] = value
         else:
             merged[key] = value
     return merged

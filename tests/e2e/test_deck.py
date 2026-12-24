@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import json
+import struct
+import zlib
+from pathlib import Path
 
 import pytest
 
@@ -49,7 +52,7 @@ def _back_to_the_chats(app, run, fresh_pane):
 
 def test_deck_shows_a_working_chat_and_its_helper(app, run):
     async def scenario():
-        sid, tid = await app.send("ask fake-1 long", folder=app.paths.work)
+        sid, tid = await app.send("ask fake-1: long", folder=app.paths.work)
         await _open_deck(app)
         await _says(app, _seat(sid), "work", "fake-1", "Waiting for fake-1", "Working")
         helper = await app.wait_until("Array.from(document.querySelectorAll('#deck-view .deck-seat[data-kind=helper]')).map((e) => e.dataset.agent.slice(2))[0]")
@@ -103,7 +106,7 @@ def test_deck_click_opens_the_chat(app, run):
 def test_deck_text_is_text(app, run):
     async def scenario():
         hostile = "<img src=x onerror='window.__deckhit = 1'><b>bold</b> " + "x" * 5000
-        sid, tid = await app.send(f"ask fake-1 {hostile}", folder=app.paths.work)
+        sid, tid = await app.send(f"ask fake-1 to check this. {hostile}", folder=app.paths.work)
         assert await app.wait_turn_done(tid) == "normal"
         await app.eval(f"window.__bridge.actions.renameSession({json.dumps(sid)}, '<i>title</i>')")
         await _open_deck(app)
@@ -207,5 +210,88 @@ def test_deck_moves_only_while_something_moves(app, run):
         await app.eval("window.__bridge.actions.showWorkspace()")
         await _frames_in(app, 0.3)
         assert await _frames_in(app, 0.8) == 0
+
+    run(scenario())
+
+
+# ---- a look of one's own ----
+
+
+def _png(path: Path, color: tuple[int, int, int], size: int = 64) -> None:
+    """A picture of one colour, with a dark lower half, which is its front."""
+    dark = tuple(c // 3 for c in color)
+    rows = b"".join(b"\0" + bytes(color if y < size // 2 else dark) * size for y in range(size))
+    parts = [(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)), (b"IDAT", zlib.compress(rows)), (b"IEND", b"")]
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"".join(struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d)) for k, d in parts))
+
+
+def _write_look(data: Path, name: str, title: str) -> None:
+    folder = data / "looks" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    _png(folder / "ship.png", (0, 150, 60))
+    _png(folder / "robot.png", (200, 60, 200))
+    look = {
+        "name": title, "picture": "ship.png", "size": [1000, 700], "crew_size": 90, "crew": {"fake": "robot.png", "you": "robot.png"},
+        "areas": [{"seats": [{"at": [200, 200], "plate": [200, 280]}, {"at": [500, 200], "plate": [500, 280]}, {"at": [800, 200], "works": "left", "plate": [800, 280]}]}],
+        "you": {"at": [500, 550], "plate": [620, 550]},
+    }  # fmt: skip
+    (folder / "look.json").write_text(json.dumps(look), encoding="utf-8")
+
+
+async def _choose_look(app, name: str) -> None:
+    await app.eval(f"(() => {{ const s = document.querySelector('#deck-view .deck-look select'); s.value = {json.dumps(name)}; s.dispatchEvent(new Event('change')); }})()")
+
+
+def test_deck_with_a_look_of_ones_own(app, run):
+    """The seats move to the look's places. Every name, state and question stays, also when the look is broken."""
+
+    async def scenario():
+        _write_look(app.paths.data, "Green ship", "A green ship")
+        _write_look(app.paths.data, "Broken", "A broken ship")
+        (app.paths.data / "looks" / "Broken" / "robot.png").unlink()
+        _write_look(app.paths.data, "No picture", "Text for a ship")
+        (app.paths.data / "looks" / "No picture" / "ship.png").write_text("this is no picture", encoding="utf-8")
+        done, tid = await app.send("hi", folder=app.paths.work)
+        await app.wait_turn_done(tid)
+        asks, tid = await app.send("perm", folder=app.paths.work)
+        await _open_deck(app)
+        await _state_is(app, asks, "needs_you")
+        look = "document.querySelector('#deck-view .deck-stage').dataset.look"
+        try:
+            await _says(app, f"{DECK} .deck-look", "Bridge's own", "A green ship", "Broken")
+            await _choose_look(app, "Green ship")
+            await app.wait_until(f"{look} === 'Green ship'")
+            for sid, state, words in ((done, "done", ("Done",)), (asks, "needs_you", ("Needs you", "Wants to run: git push origin main"))):
+                await _state_is(app, sid, state)
+                await _says(app, _seat(sid), *words)
+            # The first seat of the look, 200 of 1000 from its left edge: its plate is 80 below it, and the figure can be clicked too.
+            places = await app.eval(
+                f"[{json.dumps(done)}, {json.dumps(asks)}].map((sid) => {{ const b = document.querySelector(`#deck-view .deck-seat[data-agent='s:${{sid}}']`); const [p, f] = [b, b.querySelector('.deck-spot')].map((e) => e.getBoundingClientRect()); "
+                "return [p.x + p.width / 2, p.y + p.height / 2, f.x + f.width / 2, f.y + f.height / 2, f.width]; })"
+            )
+            (px, py, fx, fy, size), (qx, _qy, gx, gy, _) = sorted(places)
+            k = size / 90
+            assert abs(px - fx) < 2 and abs(py - fy - 80 * k) < 2 and abs(gx - fx - 300 * k) < 2 and abs(gy - fy) < 2 and abs(qx - gx) < 2
+            green = await app.eval("Array.from(document.querySelector('#deck-view canvas').getContext('2d').getImageData(20, 60, 1, 1).data)")
+            assert green[1] > 100 > green[0], green  # the picture is there, and drawn on a page that may read it
+
+            await app.eval("location.reload()")  # the choice is a setting
+            await app.wait_until("!!(window.__bridge && window.__bridge.boot && window.__bridge.boot.ok && window.__bridge.deckCtrl)")
+            await _open_deck(app)
+            await app.wait_until(f"{look} === 'Green ship'")
+            await _state_is(app, asks, "needs_you")
+
+            for name, why in (("Broken", "robot.png"), ("No picture", "ship.png")):
+                await _choose_look(app, name)
+                await app.wait_until(f"{look} === ''")
+                await _says(app, f"{DECK} .deck-look-problem", "cannot be shown", why)
+                await _state_is(app, asks, "needs_you")
+                await _says(app, _seat(asks), "Needs you")
+            await _choose_look(app, "Green ship")
+            await app.wait_until(f"{look} === 'Green ship' && document.querySelector('#deck-view .deck-look-problem').textContent === ''")
+            await app.click(f"{_seat(done)} .deck-spot")
+            await app.wait_until(f"document.querySelector({json.dumps(DECK)}).hidden && !!document.querySelector({json.dumps(_pane(done))})")
+        finally:
+            await app.eval("window.__bridge.actions.ws.call('save_settings', { patch: { deck_look: '' } }).then(() => window.__bridge.actions.loadSettings())")
 
     run(scenario())

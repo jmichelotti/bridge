@@ -102,6 +102,7 @@ def test_load_settings_missing_and_corrupt_return_defaults(tmp_path):
         "show_statusline": True,
         "monthly_spend_cap": None,
         "model_aliases": {},
+        "deck_look": "",
     }
     (tmp_path / "settings.json").write_text("{not json", encoding="utf-8")
     assert load_settings(tmp_path) == defaults
