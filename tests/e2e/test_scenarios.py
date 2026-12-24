@@ -500,11 +500,102 @@ def test_layout_geometry_one_two_three_panes(app, run):
 
 
 # Last in the module: it restarts the shared window.
+async def _reload_page(app) -> None:
+    """What the window does after its engine died: load the page anew from the same Bridge."""
+    await app.eval("window.__old = true")
+    await app.cdp.call("Page.reload", {"ignoreCache": True})
+    for _ in range(100):
+        await asyncio.sleep(0.1)
+        try:
+            if await app.eval("!window.__old && !!(window.__bridge && window.__bridge.boot && window.__bridge.boot.ok)"):
+                return
+        except SandboxError:
+            continue  # between two documents
+    raise AssertionError("the page did not come back")
+
+
+def test_unsent_text_survives_a_reload_and_another_chat(app, run):
+    """A window that lost its engine loads the page anew: what was typed must still be there (ON-040)."""
+
+    async def scenario():
+        sid, tid = await app.send("hi", folder=app.paths.work)
+        assert await app.wait_turn_done(tid) == "normal"
+        other, tid = await app.send("ho", folder=app.paths.work)
+        assert await app.wait_turn_done(tid) == "normal"
+        box = f"{_pane(sid)} .composer-textarea"
+        value = f"(document.querySelector({json.dumps(box)}) || {{}}).value"
+        half = "half a thought\nand a second line\nand a third"
+
+        await app.fill(box, half)
+        await app.wait_until(f"window.__bridge.unsent({json.dumps(sid)}) === {json.dumps(half)}")
+        await asyncio.sleep(0.6)  # it is told to Bridge in short pauses, not at every key
+        await _reload_page(app)
+        await app.wait_until(f"{value} === {json.dumps(half)}")
+        # All of it can be read, not only its first line.
+        await app.wait_until(f"document.querySelector({json.dumps(box)}).offsetHeight > 40")
+
+        # Another chat in the same pane, and back: until now that lost it too.
+        index = await app.eval(f"Number(document.querySelector({json.dumps(_pane(sid))}).dataset.paneIndex)")
+        show = "(sid) => { window.__bridge.actions.assignSessionToPane(%d, sid); }" % index
+        await app.eval(f"({show})(null)")
+        await app.wait_until(f"!document.querySelector({json.dumps(_pane(sid))})")
+        await app.eval(f"({show})({json.dumps(sid)})")
+        await app.wait_until(f"{value} === {json.dumps(half)}")
+
+        # Once sent it is gone, also after another reload.
+        await app.eval(f"document.querySelector({json.dumps(box)}).focus()")
+        await app.press("Enter")
+        await _wait_chat(app, sid, "echo: half a thought")
+        assert await app.eval(value) == ""
+        await asyncio.sleep(0.6)
+        await _reload_page(app)
+        await app.wait_until(f"!!document.querySelector({json.dumps(box)})")
+        await asyncio.sleep(0.3)
+        assert await app.eval(value) == ""
+
+    run(scenario())
+
+
+def test_unsent_text_for_a_new_chat(app, run):
+    """The box of a chat that does not exist yet keeps its text too, until it is sent or its pane is closed (ON-040)."""
+
+    async def scenario():
+        sid, tid = await app.send("hi", folder=app.paths.work)
+        assert await app.wait_turn_done(tid) == "normal"
+        do = "window.__bridge.actions"
+        if await app.eval("window.__bridge.store.panes.length") < 2:
+            await app.eval(f"{do}.splitPane ? {do}.splitPane(null) : {do}.openDraftInFolder('')")
+        new = "(window.__bridge.store.panes.findIndex((p) => !p.session))"
+        await app.wait_until(f"{new} >= 0")
+        index = await app.eval(new)
+        box = f'.pane[data-pane-index="{index}"] .composer-textarea'
+        value = f"(document.querySelector({json.dumps(box)}) || {{}}).value"
+        await app.wait_until(f"(document.querySelector({json.dumps(box)}) || {{ disabled: true }}).disabled === false")
+        await app.fill(box, "for a chat to come")
+        await asyncio.sleep(0.6)
+        await _reload_page(app)
+        await app.wait_until(f"{value} === 'for a chat to come'")
+
+        # Looking something up in another chat, in the same pane.
+        await app.eval(f"{do}.assignSessionToPane({index}, {json.dumps(sid)})")
+        await app.wait_until(f"{value} === ''")
+        await app.eval(f"{do}.assignSessionToPane({index}, null)")
+        await app.wait_until(f"{value} === 'for a chat to come'")
+
+        # Closing the pane throws it away.
+        await app.eval(f"{do}.closePane({index})")
+        await app.wait_until(f"window.__bridge.unsent('new:{index}') === ''")
+
+    run(scenario())
+
+
 def test_restart_shows_history(app, run):
     async def scenario():
         sid, tid = await app.send("hi", folder=app.paths.work)
         assert await app.wait_turn_done(tid) == "normal"
         await _wait_chat(app, sid, "echo: hi")
+        await app.fill(f"{_pane(sid)} .composer-textarea", "not sent yet")
+        await asyncio.sleep(0.6)
 
         await app.restart()
 
@@ -527,6 +618,8 @@ def test_restart_shows_history(app, run):
             except SandboxError:
                 continue
         await _wait_chat(app, sid, "echo: hi")
+        typed = f"document.querySelector({json.dumps(_pane(sid) + ' .composer-textarea')}).value"
+        await app.wait_until(f"{typed} === 'not sent yet'")  # ON-040
 
     run(scenario())
 

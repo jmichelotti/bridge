@@ -33,9 +33,21 @@ async def _crash_the_engine(app: Sandbox) -> None:
         await engine.close()
 
 
+# A Bridge that has been running since before it knew this request: its window loads the page of today.
+_AN_OLDER_BRIDGE = """
+(() => {
+  const send = WebSocket.prototype.send;
+  WebSocket.prototype.send = function (data) {
+    return send.call(this, String(data).replace('"op":"unsent"', '"op":"no-such-op"'));
+  };
+})();
+"""
+
+
 def test_the_window_gets_a_new_engine_when_its_engine_dies(run):
     async def scenario():
-        async with Sandbox.launch() as app:
+        async with Sandbox.launch(init_script=_AN_OLDER_BRIDGE) as app:  # fails unless the page starts
+            assert await app.eval("window.__bridge.unsent('new:0')") == ""
             log = app.paths.data / "logs" / "crashes.jsonl"
 
             def kinds() -> list[str]:

@@ -38,6 +38,7 @@ from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings, save_settings
 from bridge.session import Refused, Session
 from bridge.toolserver import add_tool_routes
+from bridge.unsent import Unsent, is_new_chat
 from bridge.vibe_limits import VibeLimits
 
 logger = logging.getLogger(__name__)
@@ -305,6 +306,7 @@ def build_app(
     manager.tool_server_for = desk.server_for
     manager.on_session_ended = desk.on_session_ended
     backlog_store = backlog if backlog is not None else BacklogStore(data_root / "backlog.sqlite")
+    unsent = Unsent(data_root / "unsent.json")
 
     def _has_plan_usage() -> bool:
         """Whether a harness here counts against a plan rather than costing money per turn."""
@@ -660,7 +662,20 @@ def build_app(
                 sid = str(msg["session"])
                 await _cancel_sub(sid)
                 await manager.delete_session(sid)
+                unsent.keep(sid, "")
                 return {"deleted": True}, None
+
+            if op == "unsent":
+                return {"texts": unsent.texts({str(s["session_id"]) for s in manager.summaries()})}, None
+
+            if op == "keep_unsent":
+                key, text = str(msg["key"]), msg["text"]
+                if not isinstance(text, str):
+                    raise Refused("Unsent text must be text.")
+                if not is_new_chat(key):
+                    manager.get(key)  # refused unless there is such a chat
+                unsent.keep(key, text)
+                return {}, None
 
             if op == "get_settings":
                 return {"settings": load_settings(data_root)}, None

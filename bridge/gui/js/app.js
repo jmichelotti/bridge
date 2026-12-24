@@ -41,6 +41,7 @@ import { initSessions } from "./sessions.js";
 import { initPanes, registerPaneSlots } from "./panes.js";
 import { mountChat } from "./chat.js";
 import { mountComposer, mountDraftComposer } from "./composer.js";
+import { startUnsent, unsentText } from "./unsent.js";
 import { mountHeader, mountDraftHeader } from "./header.js";
 import { initUsage } from "./usage.js";
 import { initDeck } from "./deck.js";
@@ -1098,15 +1099,17 @@ export async function boot() {
 
   // Expose minimal debug/extension hook for Tasks 12 & 13 and the test driver;
   // `boot` is added once the initial load settles.
-  window.__bridge = { actions, store, deckCtrl, panesCtrl, backlogCtrl, blueprintsCtrl, handoffCtrl, setUsageController(c) { usageCtrl = c; } };
+  window.__bridge = { actions, store, deckCtrl, panesCtrl, backlogCtrl, blueprintsCtrl, handoffCtrl, unsent: unsentText, setUsageController(c) { usageCtrl = c; } };
 
   // Initial state load
   try {
-    const [harnessesInfo, listInfo, settingsInfo] = await Promise.all([
+    const [harnessesInfo, listInfo, settingsInfo, unsentInfo] = await Promise.all([
       ws.call("harnesses"),
       ws.call("list"),
       ws.call("get_settings"),
+      ws.call("unsent").catch(() => ({ texts: {} })), // no reason not to start, least of all for a page newer than its Bridge
     ]);
+    startUnsent(unsentInfo.texts, (key, text) => ws.call("keep_unsent", { key, text }));
     setHarnesses(harnessesInfo);
     setSessions(listInfo.sessions);
     if (settingsInfo && settingsInfo.settings) {

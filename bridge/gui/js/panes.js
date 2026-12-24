@@ -536,9 +536,9 @@ export function mountPane(el, sessionId, options = {}) {
       scrollToOpenRequest() {
         return false;
       },
-      unmount() {
+      unmount(how) {
         if (headerCtrl && headerCtrl.unmount) headerCtrl.unmount();
-        if (composerCtrl && composerCtrl.unmount) composerCtrl.unmount();
+        if (composerCtrl && composerCtrl.unmount) composerCtrl.unmount(how);
       },
     };
     return draftCtrl;
@@ -655,10 +655,10 @@ export function mountPane(el, sessionId, options = {}) {
       if (chatCtrl && chatCtrl.scrollToOpenRequest) return chatCtrl.scrollToOpenRequest(opts);
       return false;
     },
-    unmount() {
+    unmount(how) {
       if (headerCtrl && headerCtrl.unmount) headerCtrl.unmount();
       if (chatCtrl && chatCtrl.unmount) chatCtrl.unmount();
-      if (composerCtrl && composerCtrl.unmount) composerCtrl.unmount();
+      if (composerCtrl && composerCtrl.unmount) composerCtrl.unmount(how);
     },
   };
 
@@ -1344,7 +1344,7 @@ export function initPanes(ctx) {
 
     // Unmount removed panes
     for (const removed of prevByUid.values()) {
-      removed.unmount();
+      removed.unmount({ closed: true });
     }
 
     mounted = nextMounted;
