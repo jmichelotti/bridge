@@ -579,6 +579,10 @@ export function createScene(stage, look = null) {
       }
       drawShip();
     },
+    /** The same places as before, but something about them has changed, such as how many subagents a chat has. */
+    place(layout) {
+      L = layout;
+    },
     /** What is on its way. */
     drawPassing(agents, passing) {
       if (!L) return;

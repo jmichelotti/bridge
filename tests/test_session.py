@@ -929,6 +929,27 @@ def test_stop_while_opening(tmp_path, fails):
     asyncio.run(run())
 
 
+def test_the_window_is_told_when_nobody_waits_for_a_command_any_more(tmp_path, monkeypatch):
+    """A chat waits for a command for an hour at most. In a quiet Bridge nothing else would tell the sidebar."""
+    monkeypatch.setattr("bridge.session.WAIT_SECONDS", -0.8)  # Bridge looks a second later
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        told = []
+        mgr = _make_manager(tmp_path, FakeAdapter(), on_change=lambda: told.append(1))
+        try:
+            session = await mgr.create(repo, "fake", {})
+            await session.send(session.incarnation, _tb("background"))
+            await _wait_for(lambda: session.state == "idle")
+            before = len(told)
+            await _wait_for(lambda: len(told) > before)
+        finally:
+            await mgr.stop_all()
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("opens_anyway", [False, True])
 def test_a_program_that_dies_while_it_starts_says_why(tmp_path, opens_anyway):
     """It was not stopped by anybody, and the operator needs its own reason."""

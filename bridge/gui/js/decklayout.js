@@ -22,6 +22,7 @@ const QUIET = new Set(["done", "new", "stopped"]);
 /** 0 for whoever needs you, 2 for whoever is quiet: they give up their places first. */
 const urgency = (a) => (a.state === "needs_you" || a.state === "failed" ? 0 : QUIET.has(a.state) && !a.fresh ? 2 : 1);
 const mostUrgent = (list) => Math.min(...list.map(urgency));
+const byUrgency = (list) => list.slice().sort((a, b) => urgency(a) - urgency(b)); // the strip can be longer than the window is wide
 
 /** Rows of seats: a chat with those that work for it, as many as fit side by side. */
 function rowsOf(agents, perRow) {
@@ -111,7 +112,7 @@ export function layoutDeck({ agents, folders, width, height }) {
     }
     if (bottom - y > 70) pits.push({ folder: null, name: "", count: 0, x, y, w: colW, h: bottom - y, side }); // unused
   });
-  return { width: W, height: H, mid, walk, top, bottom, k, compact, plate, pits, seats, tables, subagents, strip: out.map((a) => a.id), you: { x: mid, y: top + (bottom - top) * 0.62 } };
+  return { width: W, height: H, mid, walk, top, bottom, k, compact, plate, pits, seats, tables, subagents, strip: byUrgency(out).map((a) => a.id), you: { x: mid, y: top + (bottom - top) * 0.62 } };
 }
 
 /** The largest scale at which all rows fit, or null. Folders go to the side with less on it, the left one first. */
@@ -149,7 +150,7 @@ function seatOnLook({ look, folders, seated, crowded, W }, bottom) {
   const s = look.crew_size;
   const spots = [look.you, ...(look.table?.seats || []), ...look.areas.flatMap((a) => a.seats)];
   const span = (n) => {
-    const at = spots.flatMap((p) => [p.at[n] - s / 2, p.at[n] + s / 2, p.plate[n] - s * 0.4, p.plate[n] + s * 0.4]);
+    const at = spots.flatMap((p) => [p.at[n] - s * 0.55, p.at[n] + s * 0.55, p.plate[n] - s * 0.4, p.plate[n] + s * 0.4]); // a little more than the figures, for their rings
     return [Math.min(...at), Math.max(...at)];
   };
   const [[x0, x1], [y0, y1]] = [span(0), span(1)];
@@ -190,7 +191,7 @@ function seatOnLook({ look, folders, seated, crowded, W }, bottom) {
     pit.label = on(area.name);
     pits.push(pit);
     const inOrder = rowsOf(g.agents, Infinity).flat();
-    const first = inOrder.slice().sort((a, b) => urgency(a) - urgency(b)).slice(0, area.seats.length);
+    const first = byUrgency(inOrder).slice(0, area.seats.length);
     inOrder.filter((a) => first.includes(a)).forEach((agent, n) => wanted.push({ agent, place: area.seats[n], pit }));
   }
 
@@ -236,7 +237,7 @@ function seatOnLook({ look, folders, seated, crowded, W }, bottom) {
   return {
     mid: you.x, walk: PLATE_W.you, top: 0, bottom, k: (2 * r) / ART, compact, plate, tall: PLATE.full, seats, tables, you, look: { x: ox, y: oy, k, figure: 2 * r },
     pits: used,
-    strip: seated.filter((a) => !seats.has(a.id)).map((a) => a.id),
+    strip: byUrgency(seated.filter((a) => !seats.has(a.id))).map((a) => a.id),
   };
 }
 
@@ -252,7 +253,7 @@ function nameTheAreas(pits, taken, { r, plate, bottom, W, you }) {
     full.push([s.x - r, s.y - r, s.x + r, s.y + r], [s.plate.x - s.w / 2, low - (s.agent.state === "needs_you" ? PLATE.full : plate), s.plate.x + s.w / 2, low]);
   }
   for (const p of pits) {
-    const wide = Math.min(7 * p.name.length + 62, W - 8);
+    const wide = Math.min(7 * p.name.length + 76, W - 8); // with the dark ground it stands on
     const [left, right, low] = [p.x + 6, p.x + p.w - wide - 6, p.y + p.h];
     const rows = [p.y - 12, low + 12, p.y + 12, low - 12, p.y - 34, low + 34];
     const tries = [[p.label.x, p.label.y], ...rows.flatMap((y) => [[left, y], [right, y], [(left + right) / 2, y]])];

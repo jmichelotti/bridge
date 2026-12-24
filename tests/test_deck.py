@@ -37,9 +37,15 @@ class Chat(SimpleNamespace):
         return self
 
     def done(self, ended: str = "normal", fresh: bool = True) -> None:
-        self.state = "idle"
         self.unseen_done = fresh
         self.rec("turn_done", ended=ended)
+        self.goes("idle")
+
+    def goes(self, *states: str) -> None:
+        """Bridge writes every state into the log."""
+        for state in states:
+            self.state = state
+            self.rec("state", state=state, incarnation=1)
 
     def step(self, tool_id: str, name: str, parent: str | None = None, **input_: Any) -> None:
         shape = "command" if name == "Bash" else "read" if name == "Read" else "other"
@@ -131,8 +137,35 @@ def test_what_a_chat_needs(w, request_, text):
 def test_a_card_that_goes_away_by_itself_is_no_answer(w):
     a = w.chat().turn()
     a.rec("request_opened", request_id="r", kind="question", questions=[{"question": "Which?"}])
-    a.rec("request_closed", request_id="r", outcome="lost", by="session")
+    a.rec("request_closed", request_id="r", outcome="lost", by="auto")
     assert [m[0] for m in w.messages()] == ["ask"]
+
+
+def _asks(chat: Chat, number: str, command: str) -> None:
+    chat.rec("request_opened", request_id=number, kind="permission", tool={"name": "Bash", "shape": "command", "command": command})
+
+
+def test_with_two_cards_the_plate_names_one_that_is_open(w):
+    a = w.chat().turn()
+    a.goes("waiting")
+    _asks(a, "1", "git push")
+    _asks(a, "2", "rm -r build")
+    assert w.one() == ("needs_you", "Wants to run: git push (and 1 more)")
+    a.rec("request_closed", request_id="2", outcome="denied", by="operator")
+    assert w.one() == ("needs_you", "Wants to run: git push")
+    a.rec("request_closed", request_id="1", outcome="rejected", by="operator")
+    a.goes("working")
+    assert [m[3] for m in w.messages()] == ["Wants to run: git push", "Wants to run: rm -r build", "Denied", "Sent back"]
+
+
+def test_what_bridge_answers_itself_never_needed_you(w):
+    a = w.chat().turn()
+    _asks(a, "1", "git status")
+    a.rec("request_closed", request_id="1", outcome="allowed", by="auto", rule="git status")  # by the operator's own rules
+    h = _helper(w, a)
+    _asks(h, "2", "git push")
+    h.rec("request_closed", request_id="2", outcome="denied", by="auto")
+    assert [m[0] for m in w.messages()] == ["handover"]
 
 
 def test_ends_that_are_not_done(w):
@@ -143,6 +176,52 @@ def test_ends_that_are_not_done(w):
     b.state = "failed"
     b.rec("turn_done", ended="failed")
     assert w.one("s:b") == ("failed", "The harness has died. Traceback …")
+
+
+def test_a_turn_the_service_refused_has_failed(w):
+    """Vibe and Codex end such a turn as interrupted, right after the error."""
+    a = w.chat().turn()
+    a.rec("error", message="Your plan's limit is used up.")
+    a.done("interrupted")
+    assert w.one() == ("failed", "Your plan's limit is used up.")
+    a.turn()
+    a.rec("error", message="A tool could not be loaded.")
+    a.rec("text", text="I will go on without it.")
+    a.done("interrupted")
+    assert w.one() == ("stopped", "Stopped early")  # by you: the error was not what ended it
+    a.turn()
+    a.rec("error", message="A tool could not be loaded.")
+    a.done()
+    assert w.one()[0] == "done"
+
+
+def test_a_message_that_could_not_be_sent(w):
+    a = w.chat()
+    a.turn()
+    a.rec("error", message="The connection is gone.")  # and no end of a turn
+    a.goes("idle")
+    assert w.one() == ("failed", "The connection is gone.")
+    a.turn()
+    a.done()
+    assert w.one()[0] == "done"
+
+
+def test_a_turn_that_was_cut_off_is_neither_new_nor_done(w):
+    a = w.chat().turn()
+    a.goes("stopped", "starting", "idle")  # Stop, then Resume
+    assert w.one() == ("stopped", "Stopped early")
+    a.turn()
+    a.rec("error", message="It exited unexpectedly.")
+    a.rec("turn_done", ended="failed")
+    a.goes("failed")
+    assert w.one() == ("failed", "It exited unexpectedly.")
+    a.goes("starting", "idle")
+    assert w.one() == ("stopped", "Stopped early")
+    said = {"seq": 1, "ts": 1.0, "kind": "user_message", "data": {}, "turn_id": "t", "parent_id": None}
+    w.chat("b", old=[said])  # Bridge was closed in the middle of its first turn
+    assert w.one("s:b") == ("stopped", "Stopped early")
+    w.chat("c", old=[{**said, "kind": "turn_done", "data": {"ended": "normal"}}, {**said, "seq": 2}, {**said, "seq": 3, "kind": "error", "data": {"message": "No room"}}, {**said, "seq": 4, "kind": "turn_done", "data": {"ended": "interrupted"}}])
+    assert w.one("s:c") == ("failed", "No room")
 
 
 def test_a_stopped_chat_is_not_shown(w):
@@ -168,6 +247,15 @@ def test_background_work_makes_a_chat_wait(w):
     a.background = {}
     w.feed.on_change()
     assert w.one()[0] == "done"
+
+
+def test_the_wait_ends_after_an_hour_by_itself(w):
+    a = w.chat().turn()
+    a.background = {"b1": {"what": "command", "background": True, "command": "python train.py", "ts": w.now}}
+    a.done()
+    assert w.one()[0] == "waiting"
+    w.now = w.feed.next_due() + 0.05  # when the windows are told again
+    assert w.one()[0] == "done" and w.feed.next_due() is None
 
 
 # ---- helpers ----
@@ -211,6 +299,21 @@ def test_a_helper_that_failed_or_was_stopped(w):
     assert w.messages()[-1] == ("report", "s:h", "s:a", "Your plan is used up.")
 
 
+def test_a_helper_opened_again_that_dies_is_shown(w):
+    a = w.chat().turn()
+    h = _helper(w, a)
+    h.helper = {**h.helper, "open": False}
+    a.rec("helper_report", question="q", outcome="done", text="x", reason=None)
+    h.goes("stopped")
+    w.now += deck.STAYS_AFTER_REPORT + 5
+    assert "s:h" not in w.agents()
+    h.goes("starting", "idle")
+    h.turn()
+    h.rec("error", message="It has died.")
+    h.goes("failed")
+    assert w.one("s:h") == ("failed", "It has died.")
+
+
 def test_a_chat_whose_turn_ended_before_its_helper(w):
     a = w.chat().turn()
     _helper(w, a)
@@ -245,6 +348,54 @@ def test_a_subagent_in_the_background_ends_with_its_task(w):
     a.step("t2", "SubagentHandback", parent="t1", message="20")
     a.rec("task_ended", task_id="k", tool_id="t1", what="agent", status="completed", summary="delivered", report="", output_file="")
     assert w.one("t:a:t1")[0] == "done" and w.messages()[-1] == ("result", "t:a:t1", "s:a", "20")
+
+
+@pytest.mark.parametrize(
+    ("status", "report", "state", "says"),
+    [
+        ("completed", "20", "done", "20"),
+        ("completed", "", "done", "Ended. What it said is not known."),
+        ("unknown", "", "done", "Ended. What it said is not known."),
+        ("unknown", "20", "done", "20"),
+        ("killed", "", "stopped", "Stopped"),
+        ("killed", "20 so far", "done", "20 so far"),
+        ("failed", "", "failed", "Failed"),
+    ],
+)
+def test_how_a_subagent_in_the_background_can_end(w, status, report, state, says):
+    a = w.chat().turn()
+    a.step("t1", "Agent", description="Count the files")
+    a.rec("task_started", task_id="k", tool_id="t1", what="agent", background=True)
+    a.rec("task_ended", task_id="k", tool_id="t1", what="agent", status=status, summary="", report=report, output_file="")
+    assert w.one("t:a:t1")[0] == state and w.messages()[-1][3] == says
+
+
+@pytest.mark.parametrize("how", [("stopped", "starting", "idle"), ("failed", "starting", "idle"), ("starting", "idle")])
+def test_whoever_worked_for_a_chat_ends_with_its_harness(w, how):
+    """Also when no window showed the deck meanwhile."""
+    a = w.chat().turn()
+    a.step("t1", "Agent", description="Count the files")
+    a.step("t2", "Bash", command=DRIVER, run_in_background=True)
+    a.rec("task_started", task_id="k", tool_id="t2", what="command", background=True, command=DRIVER)
+    a.goes(*how)
+    assert list(w.agents()) == ["s:a"]
+
+
+def test_nothing_piles_up_while_nobody_looks(w):
+    """Bridge runs for days, and the deck may never be opened."""
+    a, b = w.chat("a").turn(), w.chat("b").turn()
+    for n in range(300):
+        a.step(f"t{n}", "Agent", description="Count", prompt="x" * 5000)
+        a.rec("tool_updated", tool_id=f"t{n}", status="done", output="y" * 5000)
+        w.now += 30
+    b.turn()
+    w.chats.remove(b)
+    a.rec("helper_call", question="gone", helper_id="h", harness="vibe", model_label="GLM", task="x" * 20_000)
+    for _ in range(3):
+        w.now += 61
+        a.rec("text", text="x")
+    assert len(w.feed._chats["a"].steps) < 10 and set(w.feed._chats) == {"a"}
+    assert len(str(w.feed._asked)) < 1000
 
 
 def test_a_subagent_of_a_subagent_belongs_to_the_chat(w):
@@ -300,6 +451,24 @@ def test_a_round_table_turn_in_the_background(w, tmp_path):
     assert w.messages()[-1][3] == "Ended. What it said is not known."
 
 
+@pytest.mark.parametrize("first", ["the move", "the step's own result"])
+def test_a_review_that_outlasts_its_time_limit_goes_on(w, tmp_path, first):
+    """Claude Code moves such a command to the background and ends its step (2.1.356: the move comes first)."""
+    a = w.chat().turn()
+    a.step("t1", "Bash", command=DRIVER, timeout=600000)
+    a.rec("task_started", task_id="k", tool_id="t1", what="command", background=False, command=DRIVER)
+    said = [("task_started", {"task_id": "k", "what": "command", "background": True, "command": DRIVER}), ("tool_updated", {"status": "done", "output": "Command did not complete within its 600s timeout and was moved to the background (ID: k)."})]
+    for kind, data in said if first == "the move" else said[::-1]:
+        a.rec(kind, tool_id="t1", **data)
+    a.background = {"k": {"what": "command", "background": True, "command": DRIVER, "ts": w.now}}
+    a.done()
+    assert w.one() == ("waiting", "Waiting for the reviewer") and w.one("t:a:t1") == ("working", "Writing its review")
+    out = tmp_path / "k.output"
+    out.write_text(_result(), encoding="utf-8")
+    a.rec("task_ended", task_id="k", tool_id="t1", what="command", status="completed", summary="", report="", output_file=str(out))
+    assert w.messages()[-1][3] == "Handed in. 2 objections still open."
+
+
 def test_only_a_real_run_is_a_reviewer(w):
     a = w.chat().turn()
     a.step("t1", "Bash", command="sed -n '1,430p' \"/c/x/rt-codex.py\"")
@@ -315,11 +484,14 @@ def test_only_a_real_run_is_a_reviewer(w):
         (_result(sustained_count=0, objections=[]), (True, "Handed in.")),
         (json.dumps({"ok": True, "state": "no-op", "reason": "turn already exists: x"}), (True, "That turn was already there.")),
         ("some warning\n" + _result(), (True, "Handed in. 2 objections still open.")),
+        ("a warning with { a brace\n" + _result() + "\nand {another}", (True, "Handed in. 2 objections still open.")),
+        (_result(ok=False, error="too early") + "\n" + _result(sustained_count=1), (True, "Handed in. 1 objection still open.")),  # the second try
+        ("{" * 200_000, (False, "Ended, and did not say that it handed in a turn.")),
         (json.dumps({"ok": False, "state": "needs-operator", "error": "no manifest"}), (False, "Ended without a turn: no manifest")),
         ('{"ok": "true"}', (False, "Ended without a turn.")),
-        ("Traceback (most recent call last)", (False, "Ended without a turn.")),
-        ("", (False, "Ended without a turn.")),
-        ("[1, 2]", (False, "Ended without a turn.")),
+        ("Traceback (most recent call last)", (False, "Ended, and did not say that it handed in a turn.")),
+        ("", (False, "Ended, and did not say that it handed in a turn.")),
+        ("[1, 2]", (False, "Ended, and did not say that it handed in a turn.")),
     ],
 )
 def test_turn_result(text, result):
@@ -389,6 +561,34 @@ def test_sixty_messages_are_kept(w):
     change = w.feed.take_changes()
     kept = w.feed.snapshot()["messages"]
     assert len(change["messages"]) == 60 and len(kept) == 60 and kept[-1]["text"] == "Asks: 69" and len({m["id"] for m in kept}) == 60
+
+
+def test_the_messages_of_a_deleted_chat_go_with_it(w):
+    a, b = w.chat("a").turn(), w.chat("b").turn()
+    _asks(a, "1", "git push")
+    _asks(b, "2", "git pull")
+    assert w.feed.take_changes()["forgotten"] == []
+    w.chats.remove(a)
+    assert w.feed.take_changes()["forgotten"] == ["a"]
+    assert [m["session"] for m in w.feed.snapshot()["messages"]] == ["b"]
+    _asks(a, "3", "a last word")
+    assert w.feed.take_changes() is None
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("## Findings\n\nThe folder has only `plan.md`, **nothing** else.\n\n# Assessment\nSound.", "The folder has only plan.md, nothing else. Sound."),
+        ("# Yes", "Yes"),
+        ("#12 is fixed, see __init__.py and a*b", "#12 is fixed, see __init__.py and a*b"),
+        ("", "It wrote no report."),
+    ],
+)
+def test_a_message_in_the_list_is_plain_text(w, text, shown):
+    a = w.chat().turn()
+    _helper(w, a)
+    a.rec("helper_report", question="q", outcome="done", text=text, reason=None)
+    assert w.messages()[-1][3] == shown
 
 
 def test_who_a_message_is_from_stays_known(w):

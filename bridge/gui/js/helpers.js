@@ -35,11 +35,12 @@ export function openHelpersOf(sessionId) {
   return helpersOf(sessionId).filter((s) => s.helper.open && s.state !== "stopped" && s.state !== "failed");
 }
 
-/** A helper's name: the operator's own name for the model, or else the one Bridge gave it when it was asked. */
+/** A helper's name: the operator's own name for the model, or else the one Bridge gave it when it was asked, without remarks like "(Mistral Hosted)". */
 export function helperName(summary) {
   const alias = formatModelLabel(summary.harness, summary.model, { settings: store.settings });
   if (alias && alias !== summary.model) return alias;
-  return summary.helper?.label || formatModelLabel(summary.harness, summary.model) || summary.title || "";
+  const label = summary.helper?.label || formatModelLabel(summary.harness, summary.model) || summary.title || "";
+  return label.replace(/(\S)\s*\([^)]*\)\s*$/, "$1");
 }
 
 /** "Waiting for GLM 5.3", for a chat that waits for its helpers; "" for any other. */

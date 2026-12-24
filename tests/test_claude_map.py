@@ -1640,6 +1640,24 @@ def test_background_tasks_from_a_recorded_turn():
     assert bad["summary"].endswith("failed with exit code 3")
 
 
+def test_a_command_that_outlasts_its_limit_goes_on_in_the_background():
+    """Claude Code 2.1.356, recorded: the step's own result comes right after the message that says so."""
+    path = Path(__file__).parent / "fixtures" / "claude" / "moved_to_background.jsonl"
+    state = MapState()
+    state.tool_inputs["toolu_01RHTgfs78dGqkgpPAThUe1X"] = {"command": "ping -n 14 127.0.0.1"}
+    events = _mapped([json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()], state)
+    assert [(e.kind, e.data.get("background"), e.data.get("status")) for e in events] == [("task_started", False, None), ("task_started", True, None), ("task_ended", None, "completed")]
+    assert {e.data["task_id"] for e in events} == {"bxwnzcpa0"} and events[1].data["command"] == "ping -n 14 127.0.0.1"
+    assert state.open_tasks == {}
+
+
+def test_a_moved_command_that_vanishes_ends_too():
+    begun = {**_start("a"), "is_backgrounded": False}
+    moved = {"subtype": "task_updated", "task_id": "a", "patch": {"is_backgrounded": True}}
+    events = _mapped([begun, moved, moved, {"subtype": "background_tasks_changed", "tasks": []}])
+    assert [(e.kind, e.data.get("status")) for e in events] == [("task_started", None), ("task_started", None), ("task_ended", "unknown")]
+
+
 def _start(task_id="a", task_type="local_bash"):
     return {"subtype": "task_started", "task_id": task_id, "tool_use_id": f"tool-{task_id}", "description": "d", "is_backgrounded": True, "task_type": task_type}
 

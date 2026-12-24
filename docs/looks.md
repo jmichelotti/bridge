@@ -62,6 +62,6 @@ Pictures can be `.png`, `.jpg` or `.webp`, up to 20 MB each, and must lie in the
 ## What stays Bridge's own
 
 A look can change how the Deck looks, never what it tells you. Bridge always draws the names, models and states, the ring in the harness's colour, the light in the state's colour, the orange line to you, what is being passed, the counts and the list. If there are more folders
-than areas, or more agents than seats, the line at the bottom takes the rest, and whoever needs you gets a seat first.
+than areas, or more agents than seats, the line at the bottom takes the rest. A folder where somebody needs you gets an area first, and whoever needs you a seat in it.
 
 If something is wrong with a look, the Deck shows Bridge's own and says why, for example: *This look cannot be shown. The picture 'ship.png' is missing.*

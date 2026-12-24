@@ -27,7 +27,7 @@ For `docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md` (
 
 For the same design, "The deck, as built".
 
-- `deck/claude_background.py`: what Claude Code 2.1.356 says when a command or a subagent runs in the background: `task_started`, `background_tasks_changed` and `task_notification`. One turn with Haiku, about $0.03 at list price. A cleaned capture is `tests/fixtures/claude/background_tasks.jsonl`.
+- `deck/claude_background.py`: what Claude Code 2.1.356 says when a command or a subagent runs in the background: `task_started`, `background_tasks_changed` and `task_notification`. One turn with Haiku, about $0.03 at list price. A cleaned capture is `tests/fixtures/claude/background_tasks.jsonl`; `moved_to_background.jsonl` beside it is the same for a command that ran past its time limit.
 - `deck/deck_cost.py`: what the deck costs in percent of one core, with the built-in look or one of your own. A sandboxed window with a made-up list; no harness and no model.
 
 ## opencode ACP spike (2026-12-20)

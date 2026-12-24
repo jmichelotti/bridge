@@ -741,6 +741,10 @@ def _map_system(
         ):
             state.inflight_tasks.discard(task_id)
             state.task_statuses[task_id] = status
+        task = state.open_tasks.get(str(task_id))
+        if task is not None and not task["background"] and isinstance(patch, dict) and patch.get("is_backgrounded"):
+            task["background"] = True  # it outlasted its time limit, or the model was told to go on without it
+            return [Event("task_started", dict(task), turn_id=turn_id)]
         return []
 
     if subtype in _IGNORED_SYSTEM_SUBTYPES:

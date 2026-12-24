@@ -7538,6 +7538,10 @@ details.thinking-block summary:hover {
 }
 
 .deck-area-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+/* On a picture of the operator's own, which may be light, names stand on a dark ground. */
+.deck-stage:not([data-look=""]) .deck-area { padding: 0 7px; border-radius: 4px; background: rgba(8, 10, 13, 0.72); width: fit-content !important; max-width: 60%; }
+.deck-stage:not([data-look=""]) .deck-you strong { padding: 0 7px; border-radius: 4px 4px 0 0; background: rgba(8, 10, 13, 0.72); }
+.deck-stage:not([data-look=""]) .deck-you span:not(:empty) { padding: 0 7px 1px; border-radius: 4px; background: rgba(8, 10, 13, 0.72); }
 .deck-area small { font-size: 12px; color: var(--deck-muted); flex-shrink: 0; }
 .deck-stage[data-compact="true"] .deck-area-name { font-size: 13px; }
 

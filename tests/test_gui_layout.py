@@ -7794,6 +7794,9 @@ same(waitingLabel(lead), "Waiting for DeepSeek V4.1 Flash");
 store.settings = { ...store.settings, model_aliases: { "opencode:opencode-go/deepseek-v4.1-flash": "Flash" } };
 same(helperName(store.sessions.get("a")), "Flash"); // the operator's own name for a model wins
 same(helperName({ harness: "vibe", model: "glm-5-3", title: "x", helper: { lead: "L" } }), "glm-5-3"); // from before the label
+same(helperName({ harness: "vibe", model: "glm-5-3", title: "x", helper: { lead: "L", label: "GLM-5.3 (Mistral Hosted)" } }), "GLM-5.3"); // a badge has no room for remarks
+store.settings = { ...store.settings, model_aliases: { "vibe:glm-5-3": "GLM (plan)" } };
+same(helperName({ harness: "vibe", model: "glm-5-3", title: "x", helper: { lead: "L", label: "GLM-5.3 (Mistral Hosted)" } }), "GLM (plan)"); // but the operator's own name stays whole
 """
     for name, file in (("STORE", "store.js"), ("HELPERS", "helpers.js")):
         script = script.replace(f"import({name})", f"import({json.dumps((GUI_DIR / 'js' / file).as_uri())})")

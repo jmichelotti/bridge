@@ -456,7 +456,9 @@ The operator was away and had said "you can plan and build the 2D deck while I'm
 
 **Built differently from what is written above, or not at all:**
 
-- **What a chat waits for.** Not every command in the background: one that is made to stay, such as a dev server, does not count, and nothing that has run for more than an hour does. Such a chat would never be done otherwise. The sidebar says "Waiting for a command", or for the reviewer.
+- **What a chat waits for.** Not every command in the background: one that is made to stay, such as a dev server, does not count, and nothing that has run for more than an hour does. Such a chat would never be done otherwise. `bridge/background.py` knows servers and watchers by the program a command starts ("npm run dev", "vite",
+  "tail -f"), so "npm install vite" and "npx vite build" count as work. What it does not know, it waits for. The sidebar says "Waiting for a command", or for the reviewer.
+- **"Failed"** also stands for a turn that ended right after an error, which is how Vibe and Codex end one that their service refused, and for a message that could not be sent. A turn that was cut off by Stop or by closing Bridge is "stopped early".
 - A chat whose harness died stays on the deck as "failed" for 30 minutes.
 - Folders go to the side with fewer rows, so that one large folder does not face an empty side.
 - A click on a message opens its chat, not the exact place in it.
@@ -466,6 +468,11 @@ The operator was away and had said "you can plan and build the 2D deck while I'm
 
 **Tried with real chats** (2026-12-23, a window of its own): Sonnet asked GLM 5.3 through Vibe, Haiku left a command running in the background, a second Haiku wanted to push. The deck said the right thing at every step: "Waiting for GLM 5.3", the helper from
 "Starting" over "Reading plan.md" and "Writing" to "Report sent", "Waiting for a command" as soon as that turn was over, and "Wants to run: git push origin main" with the line to you.
+
+**What its review changed.** A fresh agent read it before it was merged. The numbering, the looks, the safety of text and the cost held up. The list itself did not always: it could show somebody as working who had ended, or as done who had not. All of it is fixed, each with a test that failed first:
+subagents and reviewers that stayed after Stop and Resume; the plate of one of two open cards; "Needs you" for what Bridge's own rules had allowed; a wait that nothing ended after its hour; real work taken for a server; messages of deleted chats, whose click led nowhere; the number of subagents in the
+picture; 120 messages flying at once after the window had been hidden; and folder names that could not be read on a light picture. `tests/test_deck_sessions.py` now tests the list with real sessions behind it.
+One finding was about Claude Code, and a recording confirmed it (2.1.356): **a command that outlasts its time limit is moved to the background**, which is said only in a `task_updated` message with `is_backgrounded`, just before its step ends as "done". Without that, a review that ran into its limit counted as failed.
 
 **What it costs,** measured with `docs/spikes/deck/deck_cost.py` in a window of 1344 by 821 on the personal PC (Iris Xe), in percent of one core for all WebView2 processes:
 
@@ -505,6 +512,55 @@ The same deck, feed, places and rules, drawn with three.js. The toggle has three
 - Everything is drawn in code. No film or game names, designs, fonts or sounds.
 
 **Later:** replaying a finished session as a time-lapse, since the logs hold everything it needs.
+
+## Calls made while building
+
+The operator was away. Everything the coordinator decided without them is here, with what it costs if it is wrong. Strike what you do not want.
+
+**Helpers**
+
+| Call | Why | If it is wrong |
+|---|---|---|
+| Built in a copy of the project and merged forward at the end | the running Bridge serves its page from the main folder | one more step |
+| Search by content on opencode is off wherever a `.env` file lies in the repository | stricter than the approved plan, but git's list does not hold opencode's search back | DeepSeek opens files one by one in many web projects |
+| A yes must look like a request on both sides of the model's name. A no counts almost anywhere, and "later" or "not yet" makes Bridge ask, also after an earlier yes | a wrong yes starts a model nobody asked for, a missed one costs a click | about one written request in four shows a card first |
+| Models with nearly the same name are told apart by the names of all the others | opencode's list has GLM-5.3 and GLM-5.3 Fast | a card |
+| Cards of one chat come one after the other, and an Allow covers waiting questions to the same model | easier to answer | two models are asked for one after the other |
+| Another effort than in the operator's sentence, or reading the folder where the sentence speaks of research, needs no card | the model is what they allowed, and the hand-over shows both | a dearer effort than wished |
+| What a helper is not allowed to do is refused by its session and stands in its log | it can be counted | – |
+| opencode helpers are refused where the folder, or opencode itself, has plugins | they would run with the first message | no helper in a folder whose `opencode.json` only mentions plugins |
+| opencode helpers run without language servers, formatters, copies of the folder and sharing | they only read | – |
+| opencode's own folder of long outputs stays readable | opencode adds that rule last, and a helper needs it for its own long results | a helper quotes another opencode chat to the same provider |
+| A helper's turn that ends with an error counts as failed, and stays "failed" in the sidebar | Vibe calls such a turn interrupted | "failed" where "stopped" would be right |
+| The chat and its row say "Waiting for …" while a helper works, and the row leaves out its date for that time | the name has to fit | a wording to change |
+| `helper_result` with an unknown number lists the helpers there are | Claude guessed one after `/compact` | – |
+| At most three helpers in all of Bridge, and a new card in the next turn after a Deny | as designed | a wait, or a click |
+| Text pasted into a message that reads like a request counts as one, and a chat's key stands on its process's command line | as designed | one question to a model the operator did name; another program of theirs could ask in their name |
+
+**The Deck**
+
+| Call | Why | If it is wrong |
+|---|---|---|
+| Built without showing the plan first | "you can plan and build the 2D deck while I'm away" | changes now |
+| No window of its own, no 3D | the first is untested, the second a later step | one more step |
+| A server or watcher does not make a chat wait, and nothing older than an hour does. Bridge knows them by the program a command starts; what it does not know, it waits for | the chat would never be done | an unknown server keeps a chat "waiting" for up to an hour |
+| A turn that ended right after an error counts as failed, although Vibe and Codex call it interrupted | that is how they end a turn their service refused | "failed" where you pressed Interrupt just after an error |
+| A chat whose harness died stays as "failed" for 30 minutes | the design gives no end | a constant |
+| What an agent is doing comes from the log's records, not from the quick activity messages | those come many times a second | a little coarser |
+| Folders go to the side with fewer rows. Those that are not pinned come in the order their chats came, not in the sidebar's | a large folder would face an empty side; the sidebar sorts by use, and seats must not move | a folder is somewhere else than you look first |
+| A click on a message opens its chat, not the place in it | the chat cannot scroll to a record yet | a small addition |
+| 10 pictures a second when calm and 25 while something is passed | 12 and 30 went over the budget | two constants |
+| With a look, the ship is as large as its seats allow, its edges may be cut off, and a folder's name moves aside for a plate | it was a third smaller, and a name was hidden | the outer edge of a picture is not always seen |
+| In `look.json` only the picture, its size and one seat must be there | easier to make one | – |
+| The choice of a look shows only when there is one, and a broken one stays chosen | it works again once it is repaired | a wording to change |
+
+**Known and left as it is**
+
+- If you name no harness and one of the two cannot load its models, a model that only the other has cannot be asked. Naming the harness helps.
+- On opencode, Bridge does not check after opening that the model is the one asked for. On Vibe it does.
+- A model that came out after Bridge last loaded the list gives "no such model" until the list is loaded again.
+- Commands that Codex, Vibe or opencode leave running in the background are not known to Bridge, because they send no message about them. Such a chat counts as done.
+- When the graphics chip is lost while the Deck is open, it goes on moving until you open it again, which costs about a tenth of a processor core.
 
 ## Rules that would change (`AGENTS.md`)
 

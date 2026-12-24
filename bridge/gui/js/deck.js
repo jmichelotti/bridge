@@ -6,7 +6,7 @@
 import { folderName, normalizeFolderKey, showToast, store } from "./store.js";
 import { layoutDeck, layoutLook } from "./decklayout.js";
 import { loadLook } from "./decklook.js";
-import { createScene } from "./deckscene.js";
+import { createScene, wayBetween } from "./deckscene.js";
 
 const WORDS = { needs_you: "Needs you", failed: "Failed", working: "Working", waiting: "Waiting", done: "Done", stopped: "Stopped early", new: "New" };
 const KINDS = { handover: "Hand-over", report: "Report", task: "Task", result: "Result", turn: "Round-table turn", ask: "Needs you", answer: "Your answer" };
@@ -41,7 +41,9 @@ function harnessClass(harness) {
 }
 
 function clock(ts) {
-  return new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const at = new Date(ts * 1000);
+  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return at.toDateString() === new Date().toDateString() ? time : `${at.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
 }
 
 /** Whether the window draws with a graphics chip. After a few changes of Remote Desktop it does not, until it is closed. */
@@ -135,12 +137,13 @@ export function initDeck(el, ctx) {
       agents.clear();
       messages = [];
       passing = [];
-    } else if (motion === "full") {
+    } else if (motion === "full" && !document.hidden) {
       passing.push(...(msg.messages || []).slice(-6).map((m) => ({ from: m.from, to: m.to, kind: m.kind, harness: m.from_harness, p: 0 })));
     }
     for (const a of msg.agents || []) agents.set(a.id, a);
     for (const id of msg.gone || []) agents.delete(id);
-    messages = [...messages, ...(msg.messages || [])].slice(-KEEP_MESSAGES);
+    const forgotten = new Set(msg.forgotten || []); // chats that were deleted
+    messages = [...messages, ...(msg.messages || [])].filter((m) => !forgotten.has(m.session)).slice(-KEEP_MESSAGES);
     seq = msg.seq;
   }
 
@@ -241,7 +244,7 @@ export function initDeck(el, ctx) {
     const step = Math.min(0.1, now - before);
     before = now;
     for (const f of passing) f.p += step / PASS_SECONDS;
-    passing = passing.filter((f) => f.p < 1);
+    passing = passing.filter((f) => f.p < 1 && wayBetween(layout, f.from, f.to)); // a subagent has no seat, and neither has who is in the strip
     if (!tick || (now - crewDrawn) * 1000 >= CALM - 5) {
       crewDrawn = now;
       turning = scene.draw(agents, messages, passing, motion === "full" ? now : 0);
@@ -409,7 +412,7 @@ export function initDeck(el, ctx) {
 
     const asking = Array.from(agents.values()).filter((a) => a.state === "needs_you").length;
     you.dataset.asked = String(asking > 0);
-    setText(you.lastChild, asking > 0 ? `${asking} waiting` : "");
+    setText(you.lastChild, asking > 0 ? `${asking} ${asking === 1 ? "needs" : "need"} you` : "");
     px(you.style, "left", (layout.you.plate || layout.you).x - layout.walk / 2);
     px(you.style, "top", layout.you.plate ? layout.you.plate.y - 16 : layout.you.y + 12 * layout.k);
     px(you.style, "width", layout.walk);
@@ -417,6 +420,8 @@ export function initDeck(el, ctx) {
     if (shape !== drawn) {
       drawn = shape;
       scene.resize(layout); // the ship is drawn anew only when somebody comes, goes or moves
+    } else {
+      scene.place(layout);
     }
   }
 
@@ -460,6 +465,7 @@ export function initDeck(el, ctx) {
     frame,
     agents: () => Array.from(agents.values()),
     frames: () => frames,
+    onTheWay: () => passing.length,
     motion: () => motion,
     setMotion(next) {
       motion = next === "full" ? "full" : "still";

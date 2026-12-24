@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from bridge.adapter import Adapter, AdapterError, AdapterSession, ToolServer
+from bridge.background import WAIT_SECONDS
 from bridge.eventlog import EventLog
 from bridge.events import Event
 from bridge.requests import RequestBook, StaleAnswer, input_hash, request_payload
@@ -452,6 +453,8 @@ class Session:
 
         if event.kind == "task_started":
             self.background[str(event.data["task_id"])] = {**event.data, "ts": record["ts"]}
+            if event.data.get("background"):
+                asyncio.get_running_loop().call_later(WAIT_SECONDS + 1, self._on_change)  # nobody waits for it then, and the sidebar has to say so
             self._on_change()
             return
 

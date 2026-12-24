@@ -214,6 +214,68 @@ def test_deck_moves_only_while_something_moves(app, run):
     run(scenario())
 
 
+def test_deck_counts_subagents_in_the_picture_too(app, run):
+    """Nobody moves when a subagent comes, so the ship is not drawn anew. Its number still has to change."""
+
+    async def scenario():
+        await _open_deck(app)
+        await _show(app, "still", "working")
+        picture = "document.querySelectorAll('#deck-view canvas')[1].toDataURL()"
+        without = await app.eval(picture)
+        worker = {"id": "t:a:1", "session": "a", "kind": "subagent", "of": "s:a", "folder": "C:/dev/harbor", "harness": "claude", "model": "", "title": "Count", "state": "working", "doing": "x", "fresh": False, "round": "", "seq": 1, "since": 0}
+        change = {"seq": 2, "full": False, "agents": [worker], "gone": [], "messages": []}
+        await app.eval(f"window.__bridge.deckCtrl.demo({json.dumps(change)})")
+        assert await app.eval(picture) != without
+        await app.eval(f"window.__bridge.deckCtrl.demo({json.dumps({**change, 'seq': 3, 'agents': [], 'gone': ['t:a:1']})})")
+        assert await app.eval(picture) == without
+
+    run(scenario())
+
+
+def test_deck_passes_nothing_while_it_is_not_looked_at(app, run):
+    async def scenario():
+        await _open_deck(app)
+        await _show(app, "full", "done")
+        base = {"ts": 1, "from_name": "GLM", "to_name": "One", "from_harness": "vibe", "to_harness": "claude", "text": "x", "session": "a", "seq": 1}
+        to_chat = {**base, "id": 5, "kind": "report", "from": "s:h", "to": "s:a"}
+        to_subagent = {**base, "id": 6, "kind": "task", "from": "s:a", "to": "t:a:1"}
+
+        async def tell(*messages) -> int:
+            await app.eval(f"window.__bridge.deckCtrl.demo({json.dumps({'seq': 2, 'full': False, 'agents': [], 'gone': [], 'messages': list(messages)})})")
+            return await app.eval("window.__bridge.deckCtrl.onTheWay()")
+
+        assert await tell(to_chat) == 1
+        await _show(app, "full", "done")
+        assert await tell(to_subagent) == 0  # it has no seat, so there is no way to it
+        await app.eval("Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })")
+        try:
+            for _ in range(5):
+                await tell(to_chat)
+        finally:
+            await app.eval("delete document.hidden")
+        assert await app.eval("document.hidden") is False and await tell() == 0
+
+    run(scenario())
+
+
+def test_deck_forgets_a_deleted_chat(app, run):
+    async def scenario():
+        await _open_deck(app)
+        count = "document.querySelectorAll('#deck-view .deck-msg').length"
+        before = await app.eval(count)  # of the tests before this one
+        await app.eval("window.__bridge.actions.showWorkspace()")
+        sid, tid = await app.send("perm", folder=app.paths.work)
+        await _open_deck(app)
+        await _state_is(app, sid, "needs_you")
+        await _says(app, f"{DECK} .deck-you", "1 needs you")
+        await app.wait_until(f"{count} === {before + 1}")
+        await app.eval(f"(async () => {{ const {{ ws }} = window.__bridge.actions; await ws.call('stop', {{ session: {json.dumps(sid)} }}); await ws.call('delete_session', {{ session: {json.dumps(sid)} }}); }})()")
+        await app.wait_until(f"{count} === {before}")
+        await _unseen(app, _seat(sid))
+
+    run(scenario())
+
+
 # ---- a look of one's own ----
 
 
@@ -272,6 +334,8 @@ def test_deck_with_a_look_of_ones_own(app, run):
             (px, py, fx, fy, size), (qx, _qy, gx, gy, _) = sorted(places)
             k = size / 90
             assert abs(px - fx) < 2 and abs(py - fy - 80 * k) < 2 and abs(gx - fx - 300 * k) < 2 and abs(gy - fy) < 2 and abs(qx - gx) < 2
+            ground = await app.eval("getComputedStyle(document.querySelector('#deck-view .deck-area')).backgroundColor")
+            assert ground.startswith("rgba(8, 10, 13"), ground  # the ship may be light, and names must be readable on it
             green = await app.eval("Array.from(document.querySelector('#deck-view canvas').getContext('2d').getImageData(20, 60, 1, 1).data)")
             assert green[1] > 100 > green[0], green  # the picture is there, and drawn on a page that may read it
 

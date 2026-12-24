@@ -145,17 +145,32 @@ for (const [w, h] of [[1050, 760], [778, 755], [720, 590], [1500, 1000], [900, 5
   const l = layoutLook(LOOK, { agents, folders: folders("harbor", "film-lab", "tile-app"), width: w, height: h });
   check(agents, l, w, h, `${w}x${h}`);
   same(l.strip, [], `${w}x${h}: strip`);
-  ok(l.look.k >= Math.min(Math.max(w / LOOK.size[0], h / LOOK.size[1]), w / 1345, h / 1160) - 0.001, `${w}x${h}: the ship is as large as its seats allow: ${l.look.k}`);
+  ok(l.look.k >= Math.min(Math.max(w / LOOK.size[0], h / LOOK.size[1]), w / 1362, h / 1175) - 0.001, `${w}x${h}: the ship is as large as its seats allow: ${l.look.k}`);
   const r = l.look.figure / 2, rects = [];
   for (const [id, s] of l.seats) rects.push([id, s.plate.x - s.w / 2, l.compact && id === "c4" ? s.bottom - l.tall : s.top, s.plate.x + s.w / 2, s.bottom], [`figure ${id}`, s.x - r, s.y - r, s.x + r, s.y + r]);
   for (const p of l.pits) {
-    const [x0, y0, x1, y1] = [p.label.x, p.label.y - 9, p.label.x + Math.min(p.label.w, 7 * p.name.length + 62), p.label.y + 9];
+    const [x0, y0, x1, y1] = [p.label.x, p.label.y - 9, p.label.x + Math.min(p.label.w, 7 * p.name.length + 76), p.label.y + 9];
     ok(x0 >= 0 && y0 >= 0 && x1 <= w && y1 <= h, `${w}x${h}: the name ${p.name} is outside`);
+    for (const [id, s] of l.seats) ok(s.x - r * 1.08 >= 0 && s.x + r * 1.08 <= w && s.y - r * 1.08 >= 0 && s.y + r * 1.08 <= h, `${w}x${h}: the ring of ${id} is cut off`);
     for (const [id, a, b, c, d] of rects) ok(x1 <= a || c <= x0 || y1 <= b || d <= y0, `${w}x${h}: ${id} covers the name ${p.name}`);
     rects.push([`name ${p.name}`, x0, y0, x1, y1]);
   }
 }
 """)
+
+
+@pytest.mark.parametrize("how", ["layoutDeck({", "layoutLook(LOOK, {"])
+def test_whoever_needs_you_comes_first_in_the_strip(how):
+    """It can be longer than the window is wide, and what is scrolled out of sight is not seen."""
+    _node("""
+const agents = [];
+for (let f = 0; f < 9; f++) for (let n = 0; n < 6; n++) agents.push(chat(`f${f}n${n}`, `folder${f}`, { state: ["done", "working", "needs_you", "new", "failed", "waiting"][(f + n) % 6] }));
+const l = HOW agents, folders: folders(...Array.from({ length: 9 }, (_, i) => `folder${i}`)), width: 1000, height: 700 });
+check(agents, l, 1000, 700, "crowd");
+const ranks = l.strip.map((id) => ({ needs_you: 0, failed: 0, working: 1, waiting: 1, done: 2, new: 2 })[agents.find((a) => a.id === id).state]);
+ok(ranks.length > 10 && ranks.includes(0), `a long strip with somebody who needs you: ${ranks}`);
+same(ranks, ranks.slice().sort(), "in the order of who needs you");
+""".replace("HOW", how))
 
 
 def test_a_look_never_loses_anybody():

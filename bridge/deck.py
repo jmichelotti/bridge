@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePath
 from typing import Any
 
-from bridge.background import reviewer_of, waits_for
+from bridge.background import WAIT_SECONDS, reviewer_of, waits_for
 
 YOU = "you"
 STAYS_AFTER_REPORT = 60.0  # a helper, so that its report has a sender
@@ -23,14 +23,26 @@ KEEP_MESSAGES = 60
 MAX_TEXT = 300
 MAX_DOING = 120
 MAX_OUTPUT = 1_000_000  # characters of a command's output file that are read
+_TIDY_SECONDS = 60.0
 
 _SUBAGENT_TOOLS = frozenset({"Agent", "Task", "task", "agent"})
-_ANSWERS = {"allowed": "Allowed", "denied": "Denied", "answered": "Answered", "approved": "Approved"}
+_ANSWERS = {"allowed": "Allowed", "denied": "Denied", "answered": "Answered", "approved": "Approved", "rejected": "Sent back"}
+_UNKNOWN = "Ended. What it said is not known."
 
 
 def one_line(text: Any, limit: int) -> str:
     said = " ".join(str(text or "")[: limit * 8].split())
     return said if len(said) <= limit else f"{said[: limit - 1].rstrip()}…"
+
+
+def plain(text: str) -> str:
+    """What a model wrote, for the list: without its headings and the commonest marks of Markdown."""
+    text = str(text or "")[: MAX_TEXT * 8]
+    heading = re.compile(r"\s*#{1,6}\s")
+    lines = [line for line in text.splitlines() if not heading.match(line)]
+    if not any(line.strip() for line in lines):
+        lines = [heading.sub("", line, count=1) for line in text.splitlines()]
+    return re.sub(r"\*\*|`", "", "\n".join(lines))
 
 
 def short_label(label: str) -> str:
@@ -67,17 +79,30 @@ def say_step(step: dict[str, Any]) -> str:
     return one_line(title or name or "Working", MAX_DOING)
 
 
+def _driver_said(text: str) -> dict[str, Any] | None:
+    """The last JSON object with an "ok" in what the round-table driver printed. Anything else may stand around it."""
+    decoder, found = json.JSONDecoder(), None
+    starts = [m.start() for m in re.finditer(r"\{(?=\s*\")", text)][-500:]
+    done = 0
+    for start in starts:
+        if start < done:
+            continue  # inside the one before
+        try:
+            value, done = decoder.raw_decode(text, start)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(value, dict) and "ok" in value:
+            found = value
+    return found
+
+
 def turn_result(text: str) -> tuple[bool, str]:
     """What the round-table driver printed: whether a turn was handed in, and how to say it."""
-    said: Any = None
-    start, end = text.find("{"), text.rfind("}")
-    if 0 <= start < end:
-        try:
-            said = json.loads(text[start : end + 1])
-        except ValueError:
-            said = None
-    if not isinstance(said, dict) or said.get("ok") is not True:
-        why = one_line(said.get("error"), 200) if isinstance(said, dict) else ""
+    said = _driver_said(text)
+    if said is None:
+        return False, "Ended, and did not say that it handed in a turn."
+    if said["ok"] is not True:
+        why = one_line(said.get("error"), 200)
         return False, f"Ended without a turn: {why}" if why else "Ended without a turn."
     if said.get("state") == "no-op":
         return True, "That turn was already there."
@@ -111,7 +136,7 @@ class _Step:
     """A subagent or a round-table reviewer: a step of a chat that is an agent itself."""
 
     agent: dict[str, Any]
-    command: str = ""
+    begins: str  # what it is doing at first
     in_background: bool = False
     report: str = ""
     until: float | None = None  # it has ended, and leaves the list then
@@ -121,13 +146,38 @@ class _Step:
 class _Chat:
     session: Any
     sent: bool = False
+    at_work: bool = False  # a turn has begun, and nothing says that it ended
     ended: str = "normal"
     doing: str = "Working"
-    wants: str = ""
-    trouble: str = ""
+    trouble: str = ""  # an error with nothing after it
     seq: int = 0
+    asks: dict[str, str] = field(default_factory=dict)  # its open cards: what they want, the oldest first
+    asked: dict[str, int] = field(default_factory=dict)  # and the message about each
     steps: dict[str, _Step] = field(default_factory=dict)  # by tool id
     failed_at: float | None = None
+
+    def follow(self, record: dict[str, Any]) -> None:
+        """What a record says about the chat itself."""
+        kind, data = record["kind"], record["data"]
+        if kind == "user_message":
+            self.sent, self.at_work, self.trouble, self.seq = True, True, "", record["seq"]
+            self.doing = "Reading the brief" if data.get("origin") == "lead" else "Reading your message"
+        elif kind == "turn_done":
+            self.sent, self.at_work, self.ended = True, False, str(data.get("ended") or "normal")
+        elif kind == "error":
+            self.trouble = one_line(data.get("message"), MAX_DOING)
+        elif kind in ("text", "thinking", "tool_started") and record.get("parent_id") is None:
+            self.trouble = ""  # it went on
+        elif kind == "request_opened":
+            self.asks[str(data.get("request_id"))], self.seq = _wants(data), record["seq"]
+        elif kind == "request_closed":
+            self.asks.pop(str(data.get("request_id")), None)
+        elif kind == "state" and data.get("state") == "working" and not self.at_work:
+            self.at_work, self.trouble = True, ""  # it began a turn by itself
+        elif kind == "state" and data.get("state") in ("starting", "stopped", "failed"):
+            self.asks.clear()
+            if data["state"] == "starting":
+                self.trouble = ""
 
 
 class DeckFeed:
@@ -146,34 +196,51 @@ class DeckFeed:
         self._since: dict[str, tuple[str, float]] = {}
         self._asked: dict[str, dict[str, Any]] = {}  # questions to helpers without a report, by number
         self._outcomes: dict[str, tuple[str, str, float]] = {}  # of a helper's session: state, words, until when it stays
+        self._tidy_at = 0.0
 
     # ---- what happens in Bridge ----
 
     def on_change(self) -> None:
-        """Sessions came, went or changed state. Nothing to keep: `_agents` looks at them itself."""
+        """Sessions came, went or changed state. `_agents` looks at them itself."""
+        self._tidy()
 
     def on_record(self, session: Any, record: dict[str, Any]) -> None:
         chat = self._chat(session, before=record)
+        chat.follow(record)
         handle = getattr(self, f"_on_{record['kind']}", None)
         if handle is not None:
             handle(chat, record, record["data"])
+        self._tidy()
+
+    def _tidy(self) -> None:
+        """Forget who has left. No window may show the deck for days, and nothing may pile up."""
+        now = self._clock()
+        if now < self._tidy_at:
+            return
+        self._tidy_at = now + _TIDY_SECONDS
+        here = {s.session_id for s in self._sessions()}
+        self._chats = {n: chat for n, chat in self._chats.items() if n in here}
+        for chat in self._chats.values():
+            chat.steps = {n: step for n, step in chat.steps.items() if step.until is None or now <= step.until}
+        self._outcomes = {n: o for n, o in self._outcomes.items() if now <= o[2] or n in here}
+        self._asked = {n: call for n, call in self._asked.items() if call["lead"] in here}
 
     def _chat(self, session: Any, before: dict[str, Any] | None = None) -> _Chat:
         chat = self._chats.get(session.session_id)
         if chat is not None and chat.session is session:
             return chat
         chat = self._chats[session.session_id] = _Chat(session)
-        for old in reversed(session.log.read()):  # a chat from an earlier run of Bridge
-            if before is not None and old["seq"] >= before["seq"]:
-                continue
-            if old["kind"] == "turn_done":
-                chat.sent, chat.ended, chat.seq = True, str(old["data"].get("ended") or "normal"), old["seq"]
-                break
+        records = [old for old in session.log.read() if before is None or old["seq"] < before["seq"]]  # from an earlier run of Bridge
+        last_turn = max((n for n, old in enumerate(records) if old["kind"] == "user_message"), default=0)
+        for old in records[last_turn:]:
+            chat.follow(old)
         return chat
 
-    def _on_user_message(self, chat: _Chat, record: dict[str, Any], data: dict[str, Any]) -> None:
-        chat.sent, chat.seq = True, record["seq"]
-        chat.doing = "Reading the brief" if data.get("origin") == "lead" else "Reading your message"
+    def _on_state(self, chat: _Chat, record: dict[str, Any], data: dict[str, Any]) -> None:
+        if data.get("state") in ("starting", "stopped", "failed"):
+            chat.steps.clear()  # whoever worked for it ended with the harness
+        if data.get("state") == "starting":
+            self._outcomes.pop(chat.session.session_id, None)  # a helper's chat that you opened again is a chat like any
 
     def _on_thinking(self, chat: _Chat, record: dict[str, Any], data: dict[str, Any]) -> None:
         self._does(chat, record, "Thinking")
@@ -221,18 +288,21 @@ class DeckFeed:
             role = turn.get("role") or "turn"
             agent |= {"kind": "reviewer", "harness": "codex", "model": self._label("codex", turn.get("model")) or "Codex", "title": one_line(f"Round table: {thread}", MAX_DOING), "doing": f"Writing its {role}", "round": stage}
             brief, kind = f"Stage {stage}: {role}", "turn"
-        chat.steps[str(data.get("tool_id"))] = _Step(agent, command)
+        chat.steps[str(data.get("tool_id"))] = _Step(agent, agent["doing"])
         self._say(kind, lead, agent["id"], brief, chat, record)
 
     def _on_task_started(self, chat: _Chat, record: dict[str, Any], data: dict[str, Any]) -> None:
         step = chat.steps.get(str(data.get("tool_id")))
         if step is not None and data.get("background"):
             step.in_background = True
+            if step.until is not None:  # its own result came first, and said only that it goes on
+                step.until = None
+                step.agent |= {"state": "working", "doing": step.begins}
 
     def _on_tool_updated(self, chat: _Chat, record: dict[str, Any], data: dict[str, Any]) -> None:
         step = chat.steps.get(str(data.get("tool_id")))
         if step is not None and not step.in_background and data.get("status") in ("done", "failed"):
-            self._end_step(chat, step, record, str(data.get("output") or ""), data["status"] == "done")
+            self._end_step(chat, step, record, str(data.get("output") or ""), data["status"])
 
     def _on_task_ended(self, chat: _Chat, record: dict[str, Any], data: dict[str, Any]) -> None:
         step = chat.steps.get(str(data.get("tool_id")))
@@ -245,21 +315,28 @@ class DeckFeed:
                     output = file.read(MAX_OUTPUT)
             except OSError:
                 self._leave(step, "done", "Ended")
-                self._say("turn", step.agent["id"], step.agent["of"], "Ended. What it said is not known.", chat, record)
+                self._say("turn", step.agent["id"], step.agent["of"], _UNKNOWN, chat, record)
                 return
-        self._end_step(chat, step, record, output, data.get("status") == "completed")
+        how = {"completed": "done", "failed": "failed", "unknown": "unknown"}.get(str(data.get("status")), "stopped")
+        self._end_step(chat, step, record, output, how)
 
-    def _end_step(self, chat: _Chat, step: _Step, record: dict[str, Any], output: str, good: bool) -> None:
+    def _end_step(self, chat: _Chat, step: _Step, record: dict[str, Any], output: str, how: str) -> None:
+        """`how`: "done", "failed", "stopped", or "unknown" when the harness did not say."""
         if step.until is not None:
             return
         if step.agent["kind"] == "reviewer":
             good, words = turn_result(output)
-            kind = "turn"
+            kind, how = "turn", "done" if good else "failed"
         else:
             kind, words = "result", step.report or output.split("\n\n[Harness note", 1)[0]
-            if not words.strip() or "report was delivered to you as a message" in words:
-                words = "Ended. What it said is not known." if good else "Failed"
-        self._leave(step, "done" if good else "failed", "Report sent" if good else "Ended without a result")
+            if "report was delivered to you as a message" in words:
+                words = ""
+            if words.strip():
+                how = "failed" if how == "failed" else "done"  # its report is there, whatever else was said
+            else:
+                words = {"failed": "Failed", "stopped": "Stopped"}.get(how, _UNKNOWN)
+        state, doing = {"done": ("done", "Ended" if words == _UNKNOWN else "Report sent"), "failed": ("failed", "Ended without a result"), "stopped": ("stopped", "Stopped")}.get(how, ("done", "Ended"))
+        self._leave(step, state, doing)
         self._say(kind, step.agent["id"], step.agent["of"], words, chat, record)
 
     def _leave(self, step: _Step, state: str, doing: str) -> None:
@@ -267,17 +344,22 @@ class DeckFeed:
         step.until = self._clock() + STAYS_AFTER_RESULT
 
     def _on_request_opened(self, chat: _Chat, record: dict[str, Any], data: dict[str, Any]) -> None:
-        chat.wants, chat.seq = _wants(data), record["seq"]
-        self._say("ask", f"s:{chat.session.session_id}", YOU, chat.wants, chat, record)
+        if chat.session.helper and chat.session.helper.get("open"):
+            return  # Bridge refuses whatever a helper asks for
+        number = str(data.get("request_id"))
+        chat.asked[number] = self._say("ask", f"s:{chat.session.session_id}", YOU, chat.asks[number], chat, record)
 
     def _on_request_closed(self, chat: _Chat, record: dict[str, Any], data: dict[str, Any]) -> None:
+        message = chat.asked.pop(str(data.get("request_id")), None)
+        if data.get("by") == "auto" and data.get("outcome") == "allowed":  # by the operator's own rules, at once: nobody was asked
+            self._new = [m for m in self._new if m["id"] != message]
         if data.get("by") == "operator":
             words = _ANSWERS.get(str(data.get("outcome")), "Answered")
             self._say("answer", YOU, f"s:{chat.session.session_id}", words, chat, record)
 
     def _on_helper_call(self, chat: _Chat, record: dict[str, Any], data: dict[str, Any]) -> None:
         self._say("handover", f"s:{chat.session.session_id}", f"s:{data.get('helper_id')}", data.get("task"), chat, record, {"name": data.get("model_label"), "harness": data.get("harness")})
-        self._asked[str(data.get("question"))] = data
+        self._asked[str(data.get("question"))] = {"lead": chat.session.session_id, **{k: data.get(k) for k in ("helper_id", "model_label", "harness")}}
 
     def _on_helper_report(self, chat: _Chat, record: dict[str, Any], data: dict[str, Any]) -> None:
         call = self._asked.pop(str(data.get("question")), None)
@@ -290,18 +372,16 @@ class DeckFeed:
         words = data.get("text") or data.get("reason") or "It wrote no report."
         self._say("report", f"s:{helper_id}", f"s:{chat.session.session_id}", words, chat, record, {"name": call.get("model_label"), "harness": call.get("harness")})
 
-    def _on_error(self, chat: _Chat, record: dict[str, Any], data: dict[str, Any]) -> None:
-        chat.trouble = one_line(data.get("message"), MAX_DOING)
-
     def _on_turn_done(self, chat: _Chat, record: dict[str, Any], data: dict[str, Any]) -> None:
-        chat.sent, chat.ended = True, str(data.get("ended") or "normal")
         for step in chat.steps.values():
             if step.until is None and not step.in_background:
                 self._leave(step, "stopped", "Stopped")
 
     # ---- the messages ----
 
-    def _say(self, kind: str, from_: str, to: str, text: Any, chat: _Chat, record: dict[str, Any], helper: dict[str, Any] | None = None) -> None:
+    def _say(self, kind: str, from_: str, to: str, text: Any, chat: _Chat, record: dict[str, Any], helper: dict[str, Any] | None = None) -> int:
+        """Add a message to the list. Its number comes back."""
+
         def _who(agent: str) -> tuple[str, str]:
             if agent == YOU:
                 return "You", YOU
@@ -329,12 +409,13 @@ class DeckFeed:
                 "to_name": to_name,
                 "from_harness": from_harness,
                 "to_harness": to_harness,
-                "text": one_line(text, MAX_TEXT),
+                "text": one_line(plain(text), MAX_TEXT),
                 "session": chat.session.session_id,
                 "seq": record["seq"],
             }
         )
         del self._new[:-KEEP_MESSAGES]
+        return self._number
 
     # ---- the list ----
 
@@ -347,19 +428,23 @@ class DeckFeed:
         if outcome is not None and (session.state in ("stopped", "failed") or (session.state == "idle" and self._clock() <= outcome[2])):
             return outcome[0], outcome[1]
         if session.state == "waiting":
-            return "needs_you", chat.wants or "Needs your answer"
+            first, more = next(iter(chat.asks.values()), "Needs your answer"), len(chat.asks) - 1
+            return "needs_you", f"{first} (and {more} more)" if more > 0 else first
         if session.state == "failed":
             return "failed", chat.trouble or "Its harness has ended"
         if session.state == "starting":
             return "working", "Starting"
         if session.state == "working":
             return "working", chat.doing
+        cut_off = chat.at_work or chat.ended != "normal"
+        if cut_off and chat.trouble:
+            return "failed", chat.trouble
         waits = helpers[0] if len(helpers) == 1 else f"{len(helpers)} helpers" if helpers else waits_for(session.background.values(), self._clock())
         if waits:
             return "waiting", one_line(f"Waiting for {waits}", MAX_DOING)
         if not chat.sent:
             return "new", "Nothing sent yet"
-        if chat.ended == "interrupted":
+        if cut_off:
             return "stopped", "Stopped early"
         return "done", "Done. Waiting for your next message"
 
@@ -374,11 +459,8 @@ class DeckFeed:
             return now <= outcome[2]
         return state != "stopped" and (chat.failed_at is None or now - chat.failed_at <= STAYS_AFTER_FAILURE)
 
-    def _agents(self) -> dict[str, dict[str, Any]]:
-        now, sessions = self._clock(), list(self._sessions())
-        for gone in self._chats.keys() - {s.session_id for s in sessions}:
-            del self._chats[gone]
-        self._outcomes = {n: o for n, o in self._outcomes.items() if now <= o[2] or n in self._chats}
+    def _agents(self, sessions: list[Any]) -> dict[str, dict[str, Any]]:
+        now = self._clock()
         open_helpers: dict[str, list[str]] = {}
         for s in sessions:
             if s.helper and s.helper.get("open") and s.state not in ("stopped", "failed"):
@@ -389,8 +471,6 @@ class DeckFeed:
             if session.state == "stopped" and session.session_id not in self._chats:
                 continue  # its log is not read for nothing
             chat = self._chat(session)
-            if session.state in ("stopped", "failed", "starting"):
-                chat.steps.clear()
             if not self._shown(chat, now):
                 continue
             state, doing = self._state(chat, open_helpers.get(session.session_id, []))
@@ -411,10 +491,8 @@ class DeckFeed:
                 "fresh": bool(session.unseen_done) and state == "done" and helper is None,
                 "round": "",
             }
-            for tool_id, step in list(chat.steps.items()):
-                if step.until is not None and now > step.until:
-                    del chat.steps[tool_id]
-                else:
+            for step in chat.steps.values():
+                if step.until is None or now <= step.until:
                     agents[step.agent["id"]] = dict(step.agent)
 
         since = {}
@@ -426,24 +504,28 @@ class DeckFeed:
         return agents
 
     def next_due(self) -> float | None:
-        """When somebody leaves the list by themselves, if nothing happens before."""
+        """When somebody leaves the list or stops waiting by themselves, if nothing happens before."""
         now = self._clock()
         due = [step.until for chat in self._chats.values() for step in chat.steps.values() if step.until is not None]
         due += [until for _state, _words, until in self._outcomes.values()]
         due += [chat.failed_at + STAYS_AFTER_FAILURE for chat in self._chats.values() if chat.failed_at is not None]
+        due += [float(task.get("ts") or now) + WAIT_SECONDS for chat in self._chats.values() for task in chat.session.background.values() if task.get("background")]
         return min((d for d in due if d >= now), default=None)
 
     def take_changes(self) -> dict[str, Any] | None:
         """What is new since the last call, with the next number. None when nothing is."""
-        agents = self._agents()
+        sessions = list(self._sessions())
+        here = {s.session_id for s in sessions}
+        agents = self._agents(sessions)
         changed = [agent for number, agent in agents.items() if self._sent.get(number) != agent]
         gone = [number for number in self._sent if number not in agents]
-        messages, self._new = self._new, []
-        if not (changed or gone or messages):
+        messages, self._new = [m for m in self._new if m["session"] in here], []
+        forgotten = sorted({m["session"] for m in self._messages} - here)  # their chats were deleted, so a click would lead nowhere
+        if not (changed or gone or messages or forgotten):
             return None
         self._sent, self._seq = agents, self._seq + 1
-        self._messages = [*self._messages, *messages][-KEEP_MESSAGES:]
-        return {"seq": self._seq, "full": False, "agents": changed, "gone": gone, "messages": messages}
+        self._messages = [m for m in [*self._messages, *messages] if m["session"] in here][-KEEP_MESSAGES:]
+        return {"seq": self._seq, "full": False, "agents": changed, "gone": gone, "messages": messages, "forgotten": forgotten}
 
     def snapshot(self) -> dict[str, Any]:
         """Everything the changes so far add up to."""
