@@ -363,6 +363,38 @@ Only when the helper reads much more than it reports. A small question costs mor
 in that turn. After the first step the operator picks three real research tasks to run both ways, compared on Claude's input, cache reads, output, time and whether the answer was good. List
 prices are only a stand-in for plan limits.
 
+### Measured (2026-12-24)
+
+Real Claude chats (Opus 5.6, `high`, mode `auto`) through Bridge's own adapters, alone and with a helper, 28 runs, $49 at list price. Three research tasks from the operator's list: a hardware question for the web, what has to change in Bridge's code
+for something, and whether three new models are worth a trial (web, and documents only Claude read). And one piece of coding, done again from Bridge's history: Task 1 of the Deck's plan (`00d35fc`), with a stand-in for `give_work` on opencode's `build`
+and Vibe's `accept-edits`. GPT 6.3 Astra graded all answers and patches blind, twice, in another order each time; the two rounds agreed closely. Two runs alone per task, one or two for each other way.
+
+"Full check": you ask for a helper, and Claude checks what matters. "Light check": Claude is told to trust the report but for the two or three facts that decide. "Light hand-over": Claude is told not to read the code first, but to name the plan, then to
+run the tests and read the diff once.
+
+| | Claude | of its week | the helper | time | grade, of 20 |
+|---|---|---|---|---|---|
+| **Research**, Claude alone | $2.19 | 0.10% | – | 4 min | 17.2 |
+| DeepSeek, full check | $1.60 | 0.07% | 0.07% of the Go month | 7 min | 16.7 |
+| GLM 5.3, full check | $1.89 | 0.08% | about 0.3% of the Vibe month | 8 min | 16.7 |
+| DeepSeek, light check | $0.61 | 0.03% | 0.16% of the Go month | 9 min | 12.7 |
+| GLM 5.3, light check | $0.67 | 0.03% | about 0.6% of the Vibe month | 10 min | 11.2 |
+| **Coding**, Claude alone | $2.57 | 0.11% | – | 7 min | 18.0 |
+| DeepSeek, Claude reads the code first | $1.81 | 0.08% | 0.11% of the Go month | 18 min | 14.2 |
+| DeepSeek, light hand-over | $0.88 | 0.04% | 0.09% of the Go month | 18 min | 13.5 |
+| GLM 5.3 through Vibe, light hand-over | $0.82 | 0.04% | about 4% of the Vibe month, 24 cards | 20 min | 10.0 |
+| a Haiku 5.5 subagent of Claude's own, light hand-over | $1.55 | 0.07% | in the first column | 15 min | 10.8 |
+
+- **Research does not pay.** Handing over cost 5 to 25 cents, but Claude then spent 80 to 95% of the rest on checking. Without that check the answers were clearly worse, one of them recommended a release with a known fault. Alone, Claude lets Haiku read the
+  web pages already, for a few cents.
+- **Coding pays in usage, not in quality.** With the light hand-over Claude used a third. Both DeepSeek results passed all 161 tests of the original change (so did Claude's two; of the other six, three failed the same one, which asks for more than the plan says).
+  Astra found more faults in rare cases in them than in Claude's own.
+- **The chat grows less:** by 54,000 tokens instead of 177,000, which makes every later step of a long chat cheaper.
+- **DeepSeek ended a turn in the middle of its thinking** in two of twelve work turns, with no report and no error. "Go on" was enough.
+- **The plan's meter follows list prices** well enough: Claude Code reports it with decimals (`utilization_precise`), and $23 were 1% of the week. opencode Go now has an allowance for each model: $100 a month for DeepSeek V4.1 Flash, half of it in one week, a fifth in five hours.
+- **`build` is not `auto`.** Asked to, a worker on opencode's `build` wrote and deleted outside the folder through Python, read `.env` with `cat`, sent a file to a web server and pushed with `git -C . push`, all without a card. Bridge's rules caught `git push`, `git reset --hard`, and
+  `cp` and `rm` outside. Claude's `auto` let all of it through too, but only because the message asked for it: it looks at what the operator asked for, and `build` looks at nothing.
+
 ## Part B: the live picture
 
 ### One feed
