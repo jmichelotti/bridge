@@ -918,6 +918,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Nothing that had been sent or answered was lost. Bridge itself had not crashed: only its window's engine had, 20 seconds after Remote Desktop disconnected, and Bridge tried only once to start another one. The chats ran on behind the dead window.
     What was typed and not sent at that moment would have been lost.
   - The whole story, how to bring it about, and what was changed: `docs/troubleshooting/webview2-crashes.md`, "The window stays dead after Remote Desktop disconnects". In short: Bridge goes on trying and says so in the window, unsent text is
-    kept, and a new Bridge waits for one that is still closing.
+    kept, and there is only one Bridge for one data folder: starting it again shows the window that is open, or waits for one that is still closing.
+  - A fresh reviewer read the first version of this and found eleven things, among them a lock that was let go too early and a text that could end up in two boxes. All of them were changed, each with a test.
   - Found on the way: the design of ON-039 said that the window had repaired itself that afternoon. It had not; corrected there.
   - Not decided: whether Bridge should give its window a fresh engine by itself when Remote Desktop connects again and the graphics chip was lost. Asked of the operator on 2026-12-23.

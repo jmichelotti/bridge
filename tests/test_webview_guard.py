@@ -13,7 +13,6 @@ import pytest
 from bridge.app import _JsApi, _parse_args
 from bridge.webview_guard import (
     DISABLE_RENDERER_ACCESSIBILITY_FLAG,
-    CrashBudget,
     CrashRecord,
     WebViewGuard,
     _in_words,
@@ -58,21 +57,6 @@ def test_decode_exit_code_known_chromium_and_windows_codes():
     assert "RESULT_CODE_OOM" in decode_exit_code(0xE0000008)
     assert decode_exit_code(None) == "unknown"
     assert decode_exit_code(42) == "42"
-
-
-def test_crash_budget_sliding_window_and_reset():
-    now = [100.0]
-    budget = CrashBudget(max_restarts=2, window_seconds=30.0, clock=lambda: now[0])
-    assert budget.allow() is True
-    now[0] = 110.0
-    assert budget.allow() is True
-    now[0] = 120.0
-    assert budget.allow() is False
-    # After window elapses, restarts are permitted again
-    now[0] = 135.0
-    assert budget.allow() is True
-    budget.reset()
-    assert budget.allow() is True
 
 
 def test_record_crash_appends_jsonl_and_logs_stderr(tmp_path, capsys):
@@ -463,7 +447,7 @@ class _Later:
 class _Rig:
     """A window whose engine can crash, and whose new engines start only when the test says so."""
 
-    def __init__(self, tmp_path, *, budget: CrashBudget | None = None, pid: int | None = None) -> None:
+    def __init__(self, tmp_path, *, pid: int | None = None) -> None:
         self.later = _Later()
         self.core = _FakeCore(browser_pid=pid)
         self.first = _FakeWebView(core=self.core)
@@ -479,7 +463,6 @@ class _Rig:
             self.url,
             tmp_path,
             webview_storage_dir(tmp_path),
-            budget=budget,
             clock=lambda: self.later.now,
             screen_connected=lambda: self.later.screen,
         )
@@ -597,25 +580,104 @@ def test_without_a_screen_it_stops_trying_and_goes_on_as_soon_as_somebody_is_bac
     assert rig.later.run(RETRY) == 2  # somebody is there again: the short waits start again
 
 
-def test_an_engine_that_keeps_crashing_is_given_longer_and_longer_pauses(tmp_path):
-    rig = _Rig(tmp_path, budget=CrashBudget(max_restarts=0, window_seconds=30.0))
+def _keeps_dying(rig: _Rig, lives: float, seconds: float) -> list[float]:
+    """An engine that comes up every time and dies after `lives` seconds; the waits Bridge took."""
+    began, waits, core = rig.later.now, [], rig.core
+    rig.crash(core)
+    while rig.later.now - began < seconds:
+        if any(name == RETRY for name, _ in rig.later.jobs):
+            waits.append(rig.later.run(RETRY))
+        core = rig.starts()
+        rig.later.now += lives
+        rig.crash(core)
+    return waits
+
+
+@pytest.mark.parametrize("lives", [1, 12, 45, 300])
+def test_an_engine_that_keeps_dying_is_given_longer_and_longer_pauses(tmp_path, lives):
+    """However long it lasts each time, as long as that is not long: each can leave a report of 9 MB."""
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    waits = _keeps_dying(rig, lives, 3600)
+    assert waits[:6] == [2, 5, 10, 30, 60, 300][: len(waits)]
+    assert len(rig.started) <= 20
+    assert [p.kind for p in rig.panels[:1]] == ["BrowserProcessExited"]
+    assert "STATUS_BREAKPOINT" in rig.panels[0].exit_label
+
+
+def test_the_first_crashes_are_answered_at_once_and_a_long_healthy_run_counts_as_a_new_start(tmp_path):
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    assert _keeps_dying(rig, 5, 14) == []  # three times without any wait
+    assert len(rig.started) == 3
+    assert rig.later.run(RETRY) == 2
+    core = rig.starts()
+    rig.later.now += 601
+    rig.crash(core)
+    assert len(rig.started) == 5  # at once again
+
+
+def test_an_engine_that_keeps_dying_while_nobody_is_there_is_left_alone_in_the_end(tmp_path):
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.later.screen = False
+    started_at = rig.later.now
+
+    class _Morning(Exception):
+        pass
+
+    def second(now: float) -> None:
+        if now > started_at + 8 * 3600:
+            raise _Morning
+
+    rig.later.on_second = second
+    with pytest.raises(_Morning):
+        _keeps_dying(rig, 20, 9 * 3600)
+    assert len(rig.started) == 3 + 6  # three at once and six waits, not one every twenty seconds all night
+
+
+def test_a_first_engine_that_failed_before_the_guard_was_there(tmp_path):
+    """pywebview asks for the first engine in the window's constructor, and a failure can be told right there."""
+    rig = _Rig(tmp_path)
+    rig.first.CoreWebView2 = None
+    asked = []
+
+    def ensure(environment) -> None:  # what WebView2 does: an earlier failure makes it try, and tell, again
+        asked.append(environment)
+        rig.first.CoreWebView2InitializationCompleted.fire(
+            rig.first, SimpleNamespace(IsSuccess=False, InitializationException="Couldn't find a compatible Webview2 Runtime")
+        )
+
+    rig.first.EnsureCoreWebView2Async = ensure
+    rig.guard.attach()
+    assert asked == [None]
+    assert rig.panel is not None and "compatible Webview2 Runtime" in rig.panel.reason
+    assert rig.later.run(RETRY) == 2 and len(rig.started) == 1
+
+
+def test_a_first_engine_that_never_answers(tmp_path):
+    rig = _Rig(tmp_path)
+    rig.first.CoreWebView2 = None
+    rig.guard.attach()
+    rig.guard.attach()  # the window tells it twice
+    assert [name for name, _ in rig.later.jobs] == ["bridge-webview-watch"]
+    assert rig.later.run("bridge-webview-watch") == 60
+    assert rig.first.disposed and rig.panel is not None
+    rig.later.run(RETRY)
+    rig.starts()
+    assert rig.panel is None
+
+
+def test_a_panel_that_cannot_be_drawn_does_not_end_the_trying(tmp_path):
+    rig = _Rig(tmp_path)
+    rig.guard._show_native_fallback = lambda _f, _r: (_ for _ in ()).throw(RuntimeError("no font"))
     rig.guard.attach()
     rig.crash()
-    assert rig.first.disposed and rig.first not in rig.controls.items
-    assert rig.started == []  # not at once: this would be a tight loop
-    assert [p.kind for p in rig.panels] == ["BrowserProcessExited"]
-    assert "STATUS_BREAKPOINT" in rig.panels[0].exit_label
-    waits = [rig.later.run(RETRY)]
-    for _ in range(3):
-        core = rig.starts()
-        rig.later.now += 1  # up for one second only
-        rig.crash(core)
-        waits.append(rig.later.run(RETRY))
-    assert waits == [2, 5, 10, 30]
-    core = rig.starts()
-    rig.later.now += 61  # this one ran for a while
-    rig.crash(core)
-    assert rig.later.run(RETRY) == 2
+    rig.fails()
+    rig.later.run(RETRY)
+    assert len(rig.started) == 2
+    rig.starts()
+    assert rig.guard._recovering is False
 
 
 def test_the_first_engine_of_the_window_is_tried_again_too(tmp_path):
@@ -648,6 +710,7 @@ def test_an_engine_that_never_answers_counts_as_not_started(tmp_path):
     rig.guard.attach()
     rig.crash()
     silent = rig.started[-1]
+    assert [name for name, _ in rig.later.jobs] == ["bridge-webview-watch"]
     assert rig.later.run("bridge-webview-watch") == 30
     assert silent.disposed and rig.panel is not None
     rig.later.run(RETRY)

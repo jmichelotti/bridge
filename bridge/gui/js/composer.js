@@ -16,7 +16,7 @@ import {
   recordPromptHistory,
   showToast,
 } from "./store.js";
-import { keepUnsent, unsentIsKnown, unsentText } from "./unsent.js";
+import { keepUnsent, newChatKey, takeLeftover, unsentIsKnown, unsentText, watchUnsent } from "./unsent.js";
 
 function isSafeImageMediaType(mt) {
   return typeof mt === "string" && /^image\/[a-z0-9.+-]+$/i.test(mt);
@@ -493,18 +493,27 @@ function optionValueFromLogOrSummary(log, summary, name, fallback = "") {
   return fallback;
 }
 
-// Puts back what was typed here and not sent: once, as soon as Bridge has told it, and never over
-// something that was typed meanwhile.
-function refillOnce(textarea, key, autoResize) {
-  let done = false;
-  return () => {
-    if (done || !unsentIsKnown()) return;
-    done = true;
-    const text = unsentText(key());
-    if (!text || textarea.value) return;
+// A message box and the text Bridge keeps for it. It puts back what was typed here and not sent: once,
+// as soon as Bridge has told it, and never over something typed meanwhile. And it follows the same chat
+// in another pane or page.
+function bindUnsent(textarea, key, autoResize, fetchLeftover = () => {}) {
+  let filled = false;
+  const show = (text) => {
+    if (textarea.value === text) return;
     textarea.value = text;
-    requestAnimationFrame(autoResize); // it has no size before the page has drawn it
+    autoResize();
   };
+  const stop = watchUnsent(key, show);
+  const remember = () => keepUnsent(key, textarea.value, show);
+  function refill() {
+    if (filled || !unsentIsKnown()) return;
+    filled = true;
+    if (textarea.value) return;
+    if (!unsentText(key)) fetchLeftover();
+    textarea.value = unsentText(key);
+    if (textarea.value) requestAnimationFrame(autoResize); // it has no size before the page has drawn it
+  }
+  return { remember, refill, stop };
 }
 
 function createPromptHistoryController({
@@ -738,10 +747,12 @@ export function mountComposer(composerEl, sessionId, ctx) {
   composerEl.appendChild(fileInput);
 
   function autoResize() {
-    keepUnsent(sessionId, textarea.value); // every change of the text comes through here
+    unsent.remember(); // every change of the text comes through here
     textarea.style.height = "auto";
     textarea.style.height = `${Math.min(110, Math.max(28, textarea.scrollHeight))}px`;
   }
+
+  const unsent = bindUnsent(textarea, sessionId, autoResize);
 
   const historyCtrl = createPromptHistoryController({
     textarea,
@@ -1124,10 +1135,8 @@ export function mountComposer(composerEl, sessionId, ctx) {
     }
   });
 
-  const refill = refillOnce(textarea, () => sessionId, autoResize);
-
   function update() {
-    refill();
+    unsent.refill();
     const summary = store.sessions.get(sessionId);
     const log = store.logs.get(sessionId);
     const state = summary ? summary.state : "stopped";
@@ -1232,6 +1241,7 @@ export function mountComposer(composerEl, sessionId, ctx) {
       if (!textarea.disabled) textarea.focus();
     },
     unmount() {
+      unsent.stop();
       paneEl.removeEventListener("dragover", onDragOver);
       paneEl.removeEventListener("drop", onDrop);
       document.removeEventListener("mousedown", onDocMouseDown);
@@ -1334,20 +1344,17 @@ export function mountDraftComposer(composerEl, getPaneIndex, ctx, opts = {}) {
     return typeof getPaneIndex === "function" ? getPaneIndex() : 0;
   }
 
-  // The box of the nth pane; when panes before it close, it takes its text along to the new number.
-  let lastUnsentKey = null;
-  function unsentKey() {
-    const key = `new:${resolveIdx()}`;
-    if (lastUnsentKey !== null && lastUnsentKey !== key) keepUnsent(lastUnsentKey, "");
-    lastUnsentKey = key;
-    return key;
-  }
-
   function autoResize() {
-    keepUnsent(unsentKey(), textarea.value); // every change of the text comes through here
+    unsent.remember(); // every change of the text comes through here
     textarea.style.height = "auto";
     textarea.style.height = `${Math.min(110, Math.max(28, textarea.scrollHeight))}px`;
   }
+
+  const boxKey = newChatKey(store.panes[resolveIdx()].box);
+  // The text of a box whose pane is gone comes up in the next one that is empty.
+  const unsent = bindUnsent(textarea, boxKey, autoResize, () =>
+    takeLeftover(boxKey, new Set(store.panes.map((p) => newChatKey(p.box))))
+  );
 
   const historyCtrl = createPromptHistoryController({
     textarea,
@@ -1432,8 +1439,12 @@ export function mountDraftComposer(composerEl, getPaneIndex, ctx, opts = {}) {
       }
     } catch (err) {
       creating = false;
-      // Only restore if this pane is still a draft (create failed before switching to session)
-      if (!store.panes[paneIdx]?.session) {
+      if (err?.session) {
+        // The chat is there and its message is not: the text waits in the box of that chat.
+        const typedThere = unsentText(err.session);
+        keepUnsent(err.session, typedThere ? `${savedText}\n\n${typedThere}` : savedText);
+      } else if (!store.panes[paneIdx]?.session) {
+        // Only restore if this pane is still a draft (create failed before switching to session)
         textarea.value = savedText;
         pendingAttachments.push(...savedAttachments);
         autoResize();
@@ -1541,11 +1552,8 @@ export function mountDraftComposer(composerEl, getPaneIndex, ctx, opts = {}) {
 
   actionBtn.addEventListener("click", doDraftSend);
 
-  const refill = refillOnce(textarea, unsentKey, autoResize);
-
   function update() {
-    refill();
-    if (unsentIsKnown()) keepUnsent(unsentKey(), textarea.value); // the pane may have another number now
+    unsent.refill();
     const draft = ensurePaneDraft(resolveIdx());
     const hasHarnesses = Object.keys(store.harnesses || {}).length > 0;
     const caps = draft.harness ? store.harnesses[draft.harness]?.capabilities : null;
@@ -1607,8 +1615,9 @@ export function mountDraftComposer(composerEl, getPaneIndex, ctx, opts = {}) {
       if (!textarea.disabled) textarea.focus();
     },
     unmount({ closed = false } = {}) {
+      unsent.stop();
       // Closing the box throws its text away. Another chat opened in its place does not.
-      if (closed && lastUnsentKey !== null) keepUnsent(lastUnsentKey, "");
+      if (closed) keepUnsent(boxKey, "");
       paneEl.removeEventListener("dragover", onDragOver);
       paneEl.removeEventListener("drop", onDrop);
     },

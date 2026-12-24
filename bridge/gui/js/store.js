@@ -248,10 +248,13 @@ function normalizeDraft(raw, fallbackFolder = "") {
 }
 
 let nextPaneUid = 1;
-function makePaneEntry(session = null, draft = null) {
+// `box` names the pane's box for a new chat, for the text that is typed there and not sent yet
+// (unsent.js). Unlike `_uid` it is saved with the layout.
+function makePaneEntry(session = null, draft = null, box = null) {
   const sid = typeof session === "string" && session ? session : null;
   return {
     _uid: nextPaneUid++,
+    box: typeof box === "string" && /^[0-9a-z]{1,32}$/.test(box) ? box : Math.random().toString(36).slice(2, 12) || "0",
     session: sid,
     draft: sid ? null : normalizeDraft(draft),
   };
@@ -263,7 +266,7 @@ function loadSavedLayout() {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || !Array.isArray(parsed.panes) || parsed.panes.length === 0) return null;
-    const panes = parsed.panes.slice(0, 4).map((p) => makePaneEntry(p?.session, p?.draft));
+    const panes = parsed.panes.slice(0, 4).map((p) => makePaneEntry(p?.session, p?.draft, p?.box));
     const splits = {
       rowPct: clampPct(parsed.splits?.rowPct ?? 50),
       topColPct: clampPct(parsed.splits?.topColPct ?? 50),
@@ -449,6 +452,7 @@ export function saveLayout() {
       panes: store.panes.map((p) => ({
         session: p.session || null,
         draft: p.session ? null : p.draft || null,
+        box: p.box,
       })),
       focusedPane: store.focusedPane,
       splits: store.splits,

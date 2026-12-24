@@ -307,6 +307,10 @@ def build_app(
     manager.on_session_ended = desk.on_session_ended
     backlog_store = backlog if backlog is not None else BacklogStore(data_root / "backlog.sqlite")
     unsent = Unsent(data_root / "unsent.json")
+    # Which window has which box for a new chat, so that a second one does not take its text away; and
+    # the window behind each open page. A page that is loaded anew is the same window.
+    box_window: dict[str, str] = {}
+    windows: dict[web.WebSocketResponse, str] = {}
 
     def _has_plan_usage() -> bool:
         """Whether a harness here counts against a plan rather than costing money per turn."""
@@ -362,6 +366,12 @@ def build_app(
 
     def _schedule_backlog_changed() -> None:
         asyncio.create_task(_push_backlog_changed())
+
+    async def _send_unsent(sock: web.WebSocketResponse, key: str, text: str) -> None:
+        try:
+            await _send_json_locked(hooks, sock, {"type": "unsent", "key": key, "text": text})
+        except Exception:
+            pass
 
     window_connected = asyncio.Event()
 
@@ -666,14 +676,28 @@ def build_app(
                 return {"deleted": True}, None
 
             if op == "unsent":
-                return {"texts": unsent.texts({str(s["session_id"]) for s in manager.summaries()})}, None
+                texts = unsent.in_chats({str(s["session_id"]) for s in manager.summaries()})
+                own = {f"new:{box}" for box in msg.get("boxes") or ()}
+                window = windows[ws] = str(msg.get("window") or id(ws))
+                others = set(windows.values()) - {window}
+                for key, text in unsent.in_new_chats().items():
+                    # Its own boxes, and those whose window is gone: some box has to show them.
+                    if key in own or box_window.get(key) not in others:
+                        texts[key] = text
+                        box_window[key] = window
+                return {"texts": texts}, None
 
             if op == "keep_unsent":
                 key, text = str(msg["key"]), msg["text"]
                 if not isinstance(text, str):
                     raise Refused("Unsent text must be text.")
-                if not is_new_chat(key):
+                if is_new_chat(key):
+                    box_window[key] = windows.setdefault(ws, str(id(ws)))
+                else:
                     manager.get(key)  # refused unless there is such a chat
+                    for other in list(hooks.sockets):
+                        if other is not ws:
+                            asyncio.create_task(_send_unsent(other, key, text))
                 unsent.keep(key, text)
                 return {}, None
 
@@ -992,6 +1016,7 @@ def build_app(
             for sid in list(subs):
                 await _cancel_sub(sid)
             hooks.sockets.discard(ws)
+            windows.pop(ws, None)
             if hooks.deck is not None:
                 hooks.deck.close(ws)
             hooks._locks.pop(ws, None)

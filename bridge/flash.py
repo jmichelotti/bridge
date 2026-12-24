@@ -6,6 +6,7 @@ from ctypes import wintypes
 
 _FLASHW_ALL = 0x3
 _FLASHW_TIMERNOFG = 0xC
+_SW_RESTORE = 9
 
 _ENUM_WINDOWS_PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
@@ -34,13 +35,18 @@ def _user32() -> ctypes.WinDLL:
     u32.GetForegroundWindow.restype = wintypes.HWND
     u32.FlashWindowEx.argtypes = (ctypes.POINTER(_FLASHWINFO),)
     u32.FlashWindowEx.restype = wintypes.BOOL
+    for name in ("IsWindowVisible", "IsHungAppWindow", "IsIconic", "SetForegroundWindow"):
+        getattr(u32, name).argtypes = (wintypes.HWND,)
+        getattr(u32, name).restype = wintypes.BOOL
+    u32.ShowWindow.argtypes = (wintypes.HWND, ctypes.c_int)
+    u32.ShowWindow.restype = wintypes.BOOL
     return u32
 
 
-def find_window(title: str) -> int:
-    """Return the HWND of this process's top-level window with exact `title`, or 0."""
+def find_window(title: str, pid: int | None = None) -> int:
+    """Return the HWND of a process's (this one's by default) top-level window with exact `title`, or 0."""
     u32 = _user32()
-    my_pid = os.getpid()
+    my_pid = os.getpid() if pid is None else pid
     found = 0
 
     def _cb(hwnd: int, _lparam: int) -> bool:
@@ -61,6 +67,18 @@ def find_window(title: str) -> int:
 
     u32.EnumWindows(_ENUM_WINDOWS_PROC(_cb), 0)
     return found
+
+
+def show_window(title: str, pid: int) -> bool:
+    """Bring another process's window to the front. False if it shows none, or one that hangs."""
+    hwnd = find_window(title, pid)
+    u32 = _user32()
+    if not hwnd or not u32.IsWindowVisible(hwnd) or u32.IsHungAppWindow(hwnd):
+        return False
+    if u32.IsIconic(hwnd):
+        u32.ShowWindow(hwnd, _SW_RESTORE)
+    u32.SetForegroundWindow(hwnd)
+    return True
 
 
 def is_foreground(hwnd: int) -> bool:

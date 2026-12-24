@@ -92,15 +92,19 @@
 - The overlap: close a Bridge with three idle Claude chats and start another one at the same moment. Before: the old one was gone after 18 s, the new one read the chats after 3.5 s, and each chat got a record number twice. After: it waits, and none.
 
 ### Fixes Implemented
-1. **Bridge goes on trying (`bridge/webview_guard.py`).** An engine that does not start, does not answer within 30 s, or dies again at once is followed by another one after 2, 5, 10, 30 and 60 seconds and then every 5 minutes. Meanwhile the window shows a plain
-   Windows panel that says so, with **Try now**. While the session has no screen (Remote Desktop disconnected) it stops after the sixth try, because each can leave a minidump of 9 MB, and tries at once when somebody is back. This replaces "the
-   automatic restarts were paused" after three crashes in 30 s; the first engine of the window is covered too.
-2. **A new engine waits until the old process has ended**, up to 3 s, as **Restart Display Engine** already did.
-3. **The page about the crash goes back to Bridge by itself** after 4 s if the engine had been running for a minute or more. Any click or key keeps it.
-4. **The log tells the end of the story:** `EngineDidNotStart` with the reason, and `EngineIsBack` with the number of tries. `recovered_browser` is gone.
-5. **What is typed and not sent is kept** by the Python process and in `unsent.json` (`bridge/unsent.py`, `gui/js/unsent.js`), so a new engine, another chat in the pane, and a restart of Bridge do not lose it. Attached files and pictures are not kept.
-6. **A new Bridge waits for one that is still closing on the same data folder** (`bridge/closing.py`), and the chats are stopped side by side.
+1. **Bridge goes on trying (`bridge/webview_guard.py`).** An engine that dies is replaced at once, three times in a row. After that, and whenever one does not start or does not answer within 30 s (the window's first one: 60 s), Bridge waits 2, 5,
+   10, 30 and 60 seconds and then 5 minutes between the tries, until one has run for ten minutes. Meanwhile the window shows a plain Windows panel that says so, with **Try now**. While the session has no screen (Remote Desktop disconnected) it
+   stops after the sixth try, because each can leave a minidump of 9 MB, and tries at once when somebody is back. This replaces "the automatic restarts were paused" after three crashes in 30 s, which an engine that lives 12 s each time never
+   reached: it would have been started 300 times an hour.
+2. **The window's first engine is covered too.** pywebview asks for it while it makes the window, and a failure can be told right there, before anybody listens. So Bridge asks once more after it has begun to listen; WebView2 then says it again.
+3. **A new engine waits until the old process has ended**, up to 3 s, as **Restart Display Engine** already did.
+4. **The page about the crash goes back to Bridge by itself** after 4 s if the engine had been running for a minute or more. Any click or key keeps it.
+5. **The log tells the end of the story:** `EngineDidNotStart` with the reason, and `EngineIsBack` with the number of tries. `recovered_browser` is gone.
+6. **What is typed and not sent is kept** by the Python process and in `unsent.json` (`bridge/unsent.py`, `gui/js/unsent.js`), so a new engine, another chat in the pane, and a restart of Bridge do not lose it. A chat that is open in two panes or
+   pages has one text. The box for a new chat has an id of its own that goes with its pane; after a restart every such text gets a box again. A first message that could not go out waits in the box of its chat. Attached files and pictures are not kept.
+7. **One Bridge for one data folder (`bridge/one_bridge.py`).** It holds a lock from before it reads the chats until the last one is closed. Whoever starts another one gets the window of the first; if that has none, because it is closing or not there
+   yet, the new one waits. The chats are stopped side by side, which takes half the time.
 
 ### Not covered
-- Two Bridges that both keep running on one data folder. Nothing prevents that; the second one marks the first one's chats as stopped.
+- A Bridge that was started with `--browser` has no window to show, and one whose window hangs is not counted as open. A second start waits 30 s for it and then goes on beside it, as before there was a lock.
 - The graphics chip after Remote Desktop reconnects: see "Keeping the graphics chip" in `docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md`.

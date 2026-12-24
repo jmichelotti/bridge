@@ -41,7 +41,7 @@ import { initSessions } from "./sessions.js";
 import { initPanes, registerPaneSlots } from "./panes.js";
 import { mountChat } from "./chat.js";
 import { mountComposer, mountDraftComposer } from "./composer.js";
-import { startUnsent, unsentText } from "./unsent.js";
+import { leftovers, newChatKey, startUnsent, takeLeftover, unsentElsewhere, unsentText, windowId } from "./unsent.js";
 import { mountHeader, mountDraftHeader } from "./header.js";
 import { initUsage } from "./usage.js";
 import { initDeck } from "./deck.js";
@@ -361,24 +361,30 @@ export async function boot() {
 
       const safeIdx = Math.max(0, Math.min(store.panes.length - 1, paneIndex));
       setPaneSession(safeIdx, sid);
-      await ensureSubscribed(sid, 1);
-      syncSubscriptions();
+      try {
+        await ensureSubscribed(sid, 1);
+        syncSubscriptions();
 
-      const blocks = [];
-      if (text) blocks.push({ type: "text", text });
-      for (const att of pendingAttachments || []) {
-        if (att.type === "image") {
-          blocks.push({ type: "image", media_type: att.media_type, data: att.data });
-        } else if (att.type === "file") {
-          blocks.push({ type: "file", path: att.path });
-        } else if (att.type === "pending_upload" && att.file) {
-          const uploaded = await ws.upload(sid, att.file);
-          blocks.push({ type: "file", path: uploaded.path });
+        const blocks = [];
+        if (text) blocks.push({ type: "text", text });
+        for (const att of pendingAttachments || []) {
+          if (att.type === "image") {
+            blocks.push({ type: "image", media_type: att.media_type, data: att.data });
+          } else if (att.type === "file") {
+            blocks.push({ type: "file", path: att.path });
+          } else if (att.type === "pending_upload" && att.file) {
+            const uploaded = await ws.upload(sid, att.file);
+            blocks.push({ type: "file", path: uploaded.path });
+          }
         }
-      }
 
-      if (blocks.length > 0) {
-        await ws.call("send", { session: sid, incarnation, blocks });
+        if (blocks.length > 0) {
+          await ws.call("send", { session: sid, incarnation, blocks });
+        }
+      } catch (err) {
+        err.session = sid; // it exists, whatever became of its first message
+        focusComposerNow(safeIdx);
+        throw err;
       }
       focusComposerNow(safeIdx);
       return res;
@@ -959,7 +965,8 @@ export async function boot() {
     },
     (msg) => {
       if (deckCtrl) deckCtrl.frame(msg);
-    }
+    },
+    unsentElsewhere
   );
 
   ws.setStatusListener((connected, isReconnect) => {
@@ -1101,13 +1108,28 @@ export async function boot() {
   // `boot` is added once the initial load settles.
   window.__bridge = { actions, store, deckCtrl, panesCtrl, backlogCtrl, blueprintsCtrl, handoffCtrl, unsent: unsentText, setUsageController(c) { usageCtrl = c; } };
 
+  // Texts for new chats whose box is gone, as after a new start of Bridge, which opens with one pane:
+  // every one of them gets a box to be seen in, in the order they had.
+  function openPanesForLeftovers() {
+    const open = () => new Set(store.panes.map((p) => newChatKey(p.box)));
+    const empty = () => store.panes.filter((p) => !p.session && !unsentText(newChatKey(p.box)));
+    const focused = store.focusedPane;
+    let missing = leftovers(open()).length - empty().length;
+    if (missing > 0) {
+      while (missing > 0 && splitPane(null)) missing -= 1;
+      setFocusedPane(focused);
+    }
+    for (const p of empty()) takeLeftover(newChatKey(p.box), open());
+  }
+
   // Initial state load
   try {
     const [harnessesInfo, listInfo, settingsInfo, unsentInfo] = await Promise.all([
       ws.call("harnesses"),
       ws.call("list"),
       ws.call("get_settings"),
-      ws.call("unsent").catch(() => ({ texts: {} })), // no reason not to start, least of all for a page newer than its Bridge
+      // No reason not to start, least of all for a page that is newer than its Bridge.
+      ws.call("unsent", { boxes: store.panes.map((p) => p.box), window: windowId() }).catch(() => ({ texts: {} })),
     ]);
     startUnsent(unsentInfo.texts, (key, text) => ws.call("keep_unsent", { key, text }));
     setHarnesses(harnessesInfo);
@@ -1115,6 +1137,7 @@ export async function boot() {
     if (settingsInfo && settingsInfo.settings) {
       setSettings(settingsInfo.settings);
     }
+    openPanesForLeftovers();
 
     // If single empty pane and sessions exist, keep restored layout (if sessions were restored they're already assigned)
     await syncSubscriptions();

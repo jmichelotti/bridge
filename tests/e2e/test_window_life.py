@@ -1,14 +1,12 @@
-"""The window's engine dies in a real window, and Bridge gives it another one (ON-040).
-
-The sandbox's own connection ends with the engine, and the next one opens no debugging port, so the
-rest is read from Bridge's logs.
-"""
+"""What happens to the window over its life: a second start, and an engine that dies (ON-040)."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
 import json
+import os
+import sys
 import time
 
 import aiohttp
@@ -17,6 +15,7 @@ import pytest
 from bridge.testkit import Sandbox
 from bridge.testkit import sandbox as sb
 from bridge.testkit.cdp import CdpConnection, CdpError
+from bridge.testkit.winjob import JobProcess
 
 pytestmark = pytest.mark.e2e
 
@@ -44,10 +43,37 @@ _AN_OLDER_BRIDGE = """
 """
 
 
-def test_the_window_gets_a_new_engine_when_its_engine_dies(run):
+async def _start_another(app: Sandbox) -> tuple[int | None, float, str]:
+    """Bridge again on the same folder and the same desktop: how it ended, after how long, and what it wrote."""
+    env = sb.build_env(os.environ, claude_empty=app.paths.claude_empty)
+    argv = [sys.executable, "-m", "bridge.app", "--data-dir", str(app.paths.data), "--fake", "--offscreen"]
+    before = set((app.paths.data / "logs").glob("bridge_*.log"))
+    while time.time() % 1 > 0.5 or any(p.stem.endswith(time.strftime("%H%M%S")) for p in before):
+        await asyncio.sleep(0.05)  # a log is named by the second
+    started = time.monotonic()
+    other = JobProcess.spawn(argv, env=env, cwd=app.paths.root, desktop=app._desktop.path)
+    try:
+        code = await asyncio.to_thread(other.wait_exit, 20.0)
+        took = time.monotonic() - started
+        [log] = set((app.paths.data / "logs").glob("bridge_*.log")) - before
+        return code, took, log.read_text(encoding="utf-8", errors="replace")
+    finally:
+        other.close()
+
+
+def test_the_window_over_its_life(run):
     async def scenario():
         async with Sandbox.launch(init_script=_AN_OLDER_BRIDGE) as app:  # fails unless the page starts
-            assert await app.eval("window.__bridge.unsent('new:0')") == ""
+            assert await app.eval("window.__bridge.unsent('new:any')") == ""
+
+            # Clicking the icon again while Bridge is open.
+            code, took, said = await _start_another(app)
+            assert code == 0 and took < 15, (code, took, said)
+            assert "another one is open on this folder" in said
+            assert await app.eval("window.__bridge.boot.ok") is True
+
+            # Its engine dies. The sandbox's own connection ends with it, and the next engine opens
+            # no debugging port, so the rest is read from Bridge's logs.
             log = app.paths.data / "logs" / "crashes.jsonl"
 
             def kinds() -> list[str]:

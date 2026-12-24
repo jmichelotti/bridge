@@ -3,6 +3,9 @@
 The page tells it while the operator types, so it outlives what the page does not: another chat
 opened in the same pane, the window's engine dying, Bridge starting again. The page's own storage
 would not do: it belongs to one port, which is another one at every start, and is written late.
+
+A text is kept under the id of its chat. The box for a chat that does not exist yet has an id of
+its own, made up by the page ("new:<id>"), which stays with it when panes move or close.
 """
 
 from __future__ import annotations
@@ -18,8 +21,7 @@ logger = logging.getLogger(__name__)
 
 # A text longer than this is not written to disk again and again while somebody edits it.
 MAX_CHARS = 200_000
-# A chat that is not there yet: the new-chat box of the nth pane.
-_NEW_CHAT = re.compile(r"new:[0-9]{1,2}")
+_NEW_CHAT = re.compile(r"new:[0-9a-z]{1,32}")
 
 
 def is_new_chat(key: str) -> bool:
@@ -40,9 +42,12 @@ class Unsent:
             return {}
         return {key: text for key, text in raw.items() if isinstance(text, str) and text}
 
-    def texts(self, chats: Container[str]) -> dict[str, str]:
-        """What is unsent in these chats and in the boxes for a new one."""
-        return {key: text for key, text in self._texts.items() if key in chats or is_new_chat(key)}
+    def in_chats(self, chats: Container[str]) -> dict[str, str]:
+        return {key: text for key, text in self._texts.items() if key in chats}
+
+    def in_new_chats(self) -> dict[str, str]:
+        """The texts of the boxes for a new chat, the one that was begun first coming first."""
+        return {key: text for key, text in self._texts.items() if is_new_chat(key)}
 
     def keep(self, key: str, text: str) -> None:
         if not text.strip() or len(text) > MAX_CHARS:
@@ -55,7 +60,8 @@ class Unsent:
             del self._texts[key]
         tmp = self._path.with_name(f"{self._path.name}.tmp")
         try:
-            tmp.write_text(json.dumps(self._texts, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            # Plain ASCII: half an emoji, from a paste that was cut off, has no form in UTF-8.
+            tmp.write_text(json.dumps(self._texts, indent=1) + "\n", encoding="ascii")
             os.replace(tmp, self._path)
         except OSError as exc:
             logger.warning("Unsent text could not be saved: %s", exc)

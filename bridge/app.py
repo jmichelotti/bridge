@@ -32,12 +32,12 @@ from bridge.adapters.opencode import OpencodeAdapter
 from bridge.adapters.opencode_config import resolve_opencode_argv
 from bridge.adapters.vibe import VibeAdapter, resolve_vibe_argv
 from bridge.claude_limits import ClaudeLimitsTracker
-from bridge.closing import Closing, wait_for_the_last_one
 from bridge.codex_tracker import CodexTracker
 from bridge.codex_usage import CodexImporter
-from bridge.flash import find_window, flash_window, is_foreground
+from bridge.flash import find_window, flash_window, is_foreground, show_window
 from bridge.jobobject import assign_kill_on_close_job
 from bridge.ledger import Ledger
+from bridge.one_bridge import take_place
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings
 from bridge.server import DESK, Hooks, build_app, make_manager, serve
@@ -51,6 +51,9 @@ from bridge.webview_guard import (
 )
 
 WINDOW_TITLE = "Bridge"
+# How long closing waits for the chats to stop before it lets the rest of the program end. The
+# process stays until they have.
+CLOSE_PATIENCE_S = 10.0
 APP_ID = "Bridge.Desktop"
 TEST_APP_ID = "Bridge.Test"
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -675,10 +678,12 @@ def main(argv: list[str] | None = None) -> int:
         if stderr_redirect is not None:
             print(f"bridge: started (data_dir={data_path})", file=sys.stderr, flush=True)
 
-        waited = wait_for_the_last_one(data_path)
-        if waited:
-            print(f"bridge: waited {waited:.1f} s for the last Bridge to close", file=sys.stderr, flush=True)
-        closing = Closing(data_path)
+        place = take_place(data_path, show=lambda pid: show_window(WINDOW_TITLE, pid))
+        if place is None:
+            print("bridge: another one is open on this folder; its window is in front now", file=sys.stderr, flush=True)
+            return 0
+        if place.waited:
+            print(f"bridge: waited {place.waited:.1f} s for the last one to close", file=sys.stderr, flush=True)
 
         vibe_limits = resolve_vibe_limits(data_path, fake=args.fake)
         adapters, unavailable = resolve_adapters(fake=args.fake, data_dir=data_path, vibe_limits=vibe_limits)
@@ -708,6 +713,12 @@ def main(argv: list[str] | None = None) -> int:
         state: dict[str, Any] = {}
 
         def _service_thread() -> None:
+            try:
+                _serve_until_closed()
+            finally:
+                place.leave()  # not before the last chat is closed, however long that takes
+
+        def _serve_until_closed() -> None:
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
             state["loop"] = loop
@@ -768,13 +779,10 @@ def main(argv: list[str] | None = None) -> int:
         url = f"http://127.0.0.1:{state['port']}/?token={token}"
 
         def _shutdown() -> None:
-            closing.begin()  # until the last chat is closed, a new Bridge waits
             loop: asyncio.AbstractEventLoop | None = state.get("loop")
             if loop is not None and loop.is_running():
                 loop.call_soon_threadsafe(loop.stop)
-            thread.join(timeout=10.0)
-            if not thread.is_alive():
-                closing.end()  # otherwise Windows does it, when this process has ended
+            thread.join(timeout=CLOSE_PATIENCE_S)
 
         if args.browser:
             print(url, flush=True)

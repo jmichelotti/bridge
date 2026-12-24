@@ -1,7 +1,8 @@
+import os
 import tkinter as tk
 import uuid
 
-from bridge.flash import find_window, flash_window, is_foreground
+from bridge.flash import find_window, flash_window, is_foreground, show_window
 
 
 def test_flash_noop_for_zero():
@@ -21,3 +22,21 @@ def test_find_window_finds_a_real_window():
     finally:
         root.destroy()
     assert find_window(title) == 0
+
+
+def test_show_window_only_of_a_process_that_shows_one():
+    title = f"bridge-test-{uuid.uuid4().hex[:8]}"
+    root = tk.Tk()
+    try:
+        root.title(title)
+        root.geometry("120x80+-32000+-32000")
+        root.withdraw()
+        root.update()
+        assert show_window(title, os.getpid()) is False  # there is one, but it is not to be seen yet
+        root.deiconify()
+        root.update()
+        assert show_window(title, os.getpid()) is True
+        assert show_window(title, 4) is False  # somebody else's
+    finally:
+        root.destroy()
+    assert show_window(title, os.getpid()) is False

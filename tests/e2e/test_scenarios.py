@@ -13,9 +13,11 @@ import asyncio
 import json
 import time
 
+import aiohttp
 import pytest
 
 from bridge.testkit import SandboxError
+from tests.e2e.conftest import _reset_layout
 
 pytestmark = pytest.mark.e2e
 
@@ -556,35 +558,131 @@ def test_unsent_text_survives_a_reload_and_another_chat(app, run):
     run(scenario())
 
 
-def test_unsent_text_for_a_new_chat(app, run):
-    """The box of a chat that does not exist yet keeps its text too, until it is sent or its pane is closed (ON-040)."""
+_BOXES = """(() => window.__bridge.store.panes.map((p, i) => {
+  const box = document.querySelector('.pane[data-pane-index="' + i + '"] .composer-textarea');
+  return box ? box.value : null;
+}))()"""
+
+
+async def _boxes(app, *expected: str) -> None:
+    """Wait until the message boxes, pane by pane, hold these texts."""
+    try:
+        await app.wait_until(f"JSON.stringify({_BOXES}) === {json.dumps(json.dumps(list(expected), separators=(',', ':')))}")
+    except SandboxError:
+        assert await app.eval(_BOXES) == list(expected)
+
+
+async def _type_in(app, index: int, text: str) -> None:
+    await app.wait_until(f"(document.querySelector({json.dumps(_box(index))}) || {{ disabled: true }}).disabled === false")
+    await app.fill(_box(index), text)
+
+
+def _box(index: int) -> str:
+    return f'.pane[data-pane-index="{index}"] .composer-textarea'
+
+
+_DO = "window.__bridge.actions"
+
+
+def test_unsent_text_for_new_chats(app, run):
+    """The box of a chat that does not exist yet keeps its text too, wherever its pane goes, until it is
+    sent or its pane is closed (ON-040)."""
 
     async def scenario():
         sid, tid = await app.send("hi", folder=app.paths.work)
         assert await app.wait_turn_done(tid) == "normal"
-        do = "window.__bridge.actions"
-        if await app.eval("window.__bridge.store.panes.length") < 2:
-            await app.eval(f"{do}.splitPane ? {do}.splitPane(null) : {do}.openDraftInFolder('')")
-        new = "(window.__bridge.store.panes.findIndex((p) => !p.session))"
-        await app.wait_until(f"{new} >= 0")
-        index = await app.eval(new)
-        box = f'.pane[data-pane-index="{index}"] .composer-textarea'
-        value = f"(document.querySelector({json.dumps(box)}) || {{}}).value"
-        await app.wait_until(f"(document.querySelector({json.dumps(box)}) || {{ disabled: true }}).disabled === false")
-        await app.fill(box, "for a chat to come")
+        await _reset_layout(app)
+        await app.eval(f"{_DO}.splitPane()")
+        await app.wait_until("document.querySelectorAll('.pane .composer-textarea').length === 2")
+        await _type_in(app, 0, "text A")
+        await _type_in(app, 1, "text B")
         await asyncio.sleep(0.6)
         await _reload_page(app)
-        await app.wait_until(f"{value} === 'for a chat to come'")
+        await _boxes(app, "text A", "text B")
 
-        # Looking something up in another chat, in the same pane.
-        await app.eval(f"{do}.assignSessionToPane({index}, {json.dumps(sid)})")
-        await app.wait_until(f"{value} === ''")
-        await app.eval(f"{do}.assignSessionToPane({index}, null)")
-        await app.wait_until(f"{value} === 'for a chat to come'")
+        # "Main" swaps the two, and each text stays in its box, also after a reload.
+        await app.eval("import('./js/store.js').then((store) => store.promotePaneToMain(1))")
+        await _boxes(app, "text B", "text A")
+        await asyncio.sleep(0.6)
+        await _reload_page(app)
+        await _boxes(app, "text B", "text A")
 
-        # Closing the pane throws it away.
-        await app.eval(f"{do}.closePane({index})")
-        await app.wait_until(f"window.__bridge.unsent('new:{index}') === ''")
+        # Looking something up in another chat, in the same pane, and back.
+        await app.eval(f"{_DO}.assignSessionToPane(1, {json.dumps(sid)})")
+        await _boxes(app, "text B", "")
+        await app.eval(f"{_DO}.assignSessionToPane(1, null)")
+        await _boxes(app, "text B", "text A")
+
+        # Closing a box throws its text away. Closing a pane that shows a chat does not touch the text
+        # that is waiting under it: the next empty box has it.
+        await app.eval(f"{_DO}.assignSessionToPane(1, {json.dumps(sid)})")
+        await _boxes(app, "text B", "")
+        await app.eval(f"{_DO}.closePane(1)")
+        await _boxes(app, "text B")
+        await app.eval(f"{_DO}.splitPane()")
+        await _boxes(app, "text B", "text A")
+        await app.eval(f"{_DO}.closePane(1)")
+        await _boxes(app, "text B")
+        await app.eval(f"{_DO}.splitPane()")
+        await _boxes(app, "text B", "")
+        await app.eval(f"{_DO}.closePane(0)")
+        await _boxes(app, "")
+
+    run(scenario())
+
+
+def test_a_chat_in_two_panes_has_one_unsent_text(app, run):
+    """What is sent from one of them must not stay in the other, ready to be sent again (ON-040)."""
+
+    async def scenario():
+        sid, tid = await app.send("hi", folder=app.paths.work)
+        assert await app.wait_turn_done(tid) == "normal"
+        await _reset_layout(app)
+        await app.eval(f"{_DO}.assignSessionToPane(0, {json.dumps(sid)})")
+        await app.wait_until(f"!!document.querySelector({json.dumps(_pane(sid))})")
+        await _type_in(app, 0, "only once")
+        await app.eval(f"{_DO}.openSessionInNewPane({json.dumps(sid)})")
+        await _boxes(app, "only once", "only once")
+        await _type_in(app, 1, "only once, please")
+        await _boxes(app, "only once, please", "only once, please")
+        await app.eval(f"document.querySelector({json.dumps(_box(1))}).focus()")
+        await app.press("Enter")
+        await _wait_chat(app, sid, "echo: only once, please")
+        await _boxes(app, "", "")
+
+        # Another page counts too: the crash page and the waiting panel offer Bridge in an outside browser.
+        await asyncio.sleep(0.6)  # what was changed here a moment ago wins over what comes from there
+        address = (await app.eval("location.href")).replace("http", "ws", 1).replace("/?", "/ws?")
+        async with aiohttp.ClientSession() as http, http.ws_connect(address) as browser:
+            await browser.send_json({"id": "1", "op": "keep_unsent", "key": sid, "text": "from a browser"})
+            await _boxes(app, "from a browser", "from a browser")
+            await browser.send_json({"id": "2", "op": "keep_unsent", "key": sid, "text": ""})
+            await _boxes(app, "", "")
+
+    run(scenario())
+
+
+def test_a_first_message_that_cannot_go_out_waits_in_its_chat(app, run):
+    """The chat is made, and then its message is refused: until now the text was gone (ON-040)."""
+
+    async def scenario():
+        await app.eval(
+            f"(() => {{ const ws = {_DO}.ws, call = ws.call; ws.call = (op, ...rest) => {{ "
+            "if (op !== 'send') return call.call(ws, op, ...rest); "
+            "ws.call = call; return Promise.reject(new Error('refused for the test')); }; })()"
+        )
+        await _type_in(app, 0, "a long first message")
+        await app.eval(f"document.querySelector({json.dumps(_box(0))}).focus()")
+        folder = json.dumps(str(app.paths.work))
+        await app.eval(f"(() => {{ const p = window.__bridge.store.panes[0]; p.draft.folder = {folder}; p.draft.harness = 'fake'; }})()")
+        await app.press("Enter")
+        await app.wait_until("!!window.__bridge.store.panes[0].session")
+        await _boxes(app, "a long first message")
+        sid = await app.eval("window.__bridge.store.panes[0].session")
+        assert not [r for r in await app.records(sid) if r["kind"] == "user_message"]
+        await app.press("Enter")
+        await _wait_chat(app, sid, "echo: a long first message")
+        await _boxes(app, "")
 
     run(scenario())
 
@@ -595,9 +693,15 @@ def test_restart_shows_history(app, run):
         assert await app.wait_turn_done(tid) == "normal"
         await _wait_chat(app, sid, "echo: hi")
         await app.fill(f"{_pane(sid)} .composer-textarea", "not sent yet")
+        panes = await app.eval("window.__bridge.store.panes.length")
+        for n, text in enumerate(("a new one", "and another")):
+            await app.eval(f"{_DO}.splitPane()")
+            await _type_in(app, panes + n, text)
         await asyncio.sleep(0.6)
 
         await app.restart()
+        # The panes are not kept over a launch, but every text for a new chat gets a box again (ON-040).
+        await _boxes(app, "a new one", "and another")
 
         # Folders start collapsed with stopped sessions hidden (ON-023), and
         # the pane layout does not survive a launch: show the folder's

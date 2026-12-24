@@ -311,29 +311,10 @@ def test_main_sets_app_id_before_gui_initialization(monkeypatch, tmp_path):
     assert order.index("app_id") < order.index("webview_env")
 
 
-def test_main_waits_for_a_closing_bridge_and_says_when_it_closes_itself(monkeypatch, tmp_path):
-    """Two of them in the same chat logs wrote one record number twice (ON-040)."""
-    import pytest
-
+def _main_without_a_window(monkeypatch, order: list[str], *, stopping_takes: float = 0.0):
+    """Bridge's `main` with everything real but the harnesses and the window, which ends at once."""
     import bridge.app as app_mod
     import bridge.server as server_mod
-
-    order: list[str] = []
-
-    def _wait(data_dir):
-        assert data_dir == tmp_path
-        order.append("wait for the last one")
-        return 0.0
-
-    class _Closing:
-        def __init__(self, data_dir):
-            assert data_dir == tmp_path
-
-        def begin(self):
-            order.append("closing")
-
-        def end(self):
-            order.append("closed")
 
     class _Manager(server_mod.Manager):
         async def recover_after_restart(self):
@@ -341,27 +322,68 @@ def test_main_waits_for_a_closing_bridge_and_says_when_it_closes_itself(monkeypa
             await super().recover_after_restart()
 
         async def stop_all(self):
-            order.append("stop the chats")
+            await asyncio.sleep(stopping_takes)
             await super().stop_all()
+            order.append("chats stopped")
 
-    class _StopEarly(Exception):
+    class _WindowClosed(Exception):
         pass
 
-    def _stop(**_kw):
+    def _window(**_kw):
         order.append("window")
-        raise _StopEarly()
+        raise _WindowClosed
 
     monkeypatch.setattr(app_mod, "assign_kill_on_close_job", lambda: None)
     monkeypatch.setattr(app_mod, "_set_app_id", lambda *a: None)
     monkeypatch.setattr(app_mod, "setup_stderr_log", lambda _d: None)
     monkeypatch.setattr(app_mod, "resolve_adapters", lambda **_kw: ({}, {}))
-    monkeypatch.setattr(app_mod, "configure_webview_env", _stop)
-    monkeypatch.setattr(app_mod, "wait_for_the_last_one", _wait)
-    monkeypatch.setattr(app_mod, "Closing", _Closing)
+    monkeypatch.setattr(app_mod, "configure_webview_env", _window)
     monkeypatch.setattr(server_mod, "Manager", _Manager)
-    with pytest.raises(_StopEarly):
-        app_mod.main(["--offscreen", "--data-dir", str(tmp_path)])
-    assert order == ["wait for the last one", "load the chats", "window", "closing", "stop the chats", "closed"]
+
+    def run(data_dir: Path) -> int | None:
+        try:
+            return app_mod.main(["--offscreen", "--data-dir", str(data_dir)])
+        except _WindowClosed:
+            return None
+
+    return app_mod, run
+
+
+def test_main_keeps_its_place_until_the_last_chat_is_closed(monkeypatch, tmp_path):
+    """Also when that takes longer than closing the window waits for it: letting go then put two
+    Bridges into the same chat logs again (found by review, ON-040)."""
+    import gc
+    import time
+
+    from bridge.one_bridge import Place
+
+    order: list[str] = []
+    app_mod, run = _main_without_a_window(monkeypatch, order, stopping_takes=1.0)
+    monkeypatch.setattr(app_mod, "CLOSE_PATIENCE_S", 0.1)
+    assert run(tmp_path) is None
+    gc.collect()  # nothing but the thread that still closes the chats holds on to it
+    assert order == ["load the chats", "window"]
+    until = time.monotonic() + 10
+    while not Place(tmp_path).take():
+        assert time.monotonic() < until
+        time.sleep(0.02)
+    assert order == ["load the chats", "window", "chats stopped"]
+
+
+def test_main_goes_away_when_another_bridge_is_open_on_the_folder(monkeypatch, tmp_path):
+    from bridge.one_bridge import Place
+
+    order: list[str] = []
+    app_mod, run = _main_without_a_window(monkeypatch, order)
+    shown = []
+    monkeypatch.setattr(app_mod, "show_window", lambda title, pid: shown.append((title, pid)) or True)
+    other = Place(tmp_path, pid=4711)
+    assert other.take()
+    assert run(tmp_path) == 0
+    assert shown == [("Bridge", 4711)] and order == []  # the chats were not touched
+    other.leave()
+    assert run(tmp_path) is None  # and the next start is an ordinary one
+    assert order == ["load the chats", "window", "chats stopped"]
 
 
 def test_window_placement_offscreen_and_normal():

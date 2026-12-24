@@ -25,7 +25,8 @@ export function connect(
   onBacklogChanged,
   onHarnessOptions,
   onUsageChanged,
-  onDeck
+  onDeck,
+  onUnsent
 ) {
   const token = getToken();
   const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -190,6 +191,11 @@ export function connect(
         } catch (err) {
           console.error("Error handling a change on the deck", err);
         }
+        return;
+      }
+
+      if (msg.type === "unsent") {
+        if (onUnsent) onUnsent(msg.key, msg.text);
         return;
       }
 
