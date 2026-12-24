@@ -69,6 +69,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-038](#on-038--add-local-llm-models-to-bridge-as-a-harness) | 2026-12-23 | `open` | Add local LLM models to Bridge as a harness, at parity with the others |
 | [ON-039](#on-039--any-model-can-call-any-other-as-a-helper-with-a-live-view-of-it) | 2026-12-23 | `open` | Any model can call any other as a helper, with a live view of it (2D, and a 3D bridge) |
 | [ON-040](#on-040--the-bridge-window-was-dead-after-remote-desktop) | 2026-12-23 | `done` | The Bridge window was dead after Remote Desktop |
+| [ON-041](#on-041--a-fresh-engine-for-the-window-when-remote-desktop-reconnects) | 2026-12-24 | `open` | A fresh engine for the window when Remote Desktop reconnects |
 
 ---
 
@@ -908,6 +909,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     chat, 3D. Asked of the operator when they are back: three real research tasks to compare with and without a helper.
   - 2026-12-23: **the 2D deck is built** (plan `docs/superpowers/plans/2026-12-23-bridge-deck.md`; what differs from the design is there under "The deck, as built"). It can wear a look of the operator's own: another ship, other figures (`docs/looks.md`). A first
     one from the pictures they bought lies in Bridge's data folder on their PC and is not chosen. Not seen by the operator yet.
+  - 2026-12-24: Vikunja task 402 is closed on the operator's word. What this note asks for and is not built yet stays open here: helpers that edit files, other harnesses as the one that asks, a standing helper for a whole chat, and 3D.
 
 ### ON-040 — The Bridge window was dead after Remote Desktop
 - **Captured:** 2026-12-23
@@ -921,4 +923,15 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     kept, and there is only one Bridge for one data folder: starting it again shows the window that is open, or waits for one that is still closing.
   - A fresh reviewer read the first version of this and found eleven things, among them a lock that was let go too early and a text that could end up in two boxes. All of them were changed, each with a test.
   - Found on the way: the design of ON-039 said that the window had repaired itself that afternoon. It had not; corrected there.
-  - Not decided: whether Bridge should give its window a fresh engine by itself when Remote Desktop connects again and the graphics chip was lost. Asked of the operator on 2026-12-23.
+  - Whether Bridge should give its window a fresh engine by itself when Remote Desktop connects again and the graphics chip was lost: later, see ON-041.
+
+### ON-041 — A fresh engine for the window when Remote Desktop reconnects
+- **Captured:** 2026-12-24
+- **Status:** `open`
+- **Operator (verbatim):**
+  > maybe just file a future task to do the automatic restart of the window's engine. So is Task 402 completely closed and ready to go and you merge and push and I restart Bridge?
+- **Agent notes:**
+  - Filed as Vikunja Dev task 496, for later. Proposed after ON-040: connecting or disconnecting Remote Desktop usually ends the window's graphics process, and after several times the engine gives up. A fresh engine on reconnecting would bring the
+    graphics chip back and make a dead window rarer. The page loads anew then; unsent text survives that since ON-040, but not attached files and pictures.
+  - To design first: when the chip counts as lost, how long to wait after connecting, and what to do while something would be lost by the reload. What is known so far is in `docs/troubleshooting/webview2-crashes.md` and in the design of ON-039 under
+    "Keeping the graphics chip".

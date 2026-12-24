@@ -505,7 +505,7 @@ The same deck, feed, places and rules, drawn with three.js. The toggle has three
   combined 2D mockup meets the first. **The 3D ones do not yet** (table above); codex-a's simpler scene shows that it is possible. A script measures it, with a visible window over Remote Desktop too, and a version that misses it is not released.
 - Frames: 10 a second when calm, 25 while something is passed, none when nothing moves. (Planned as 12 and 30; those went over the budget now and then. See "The deck, as built".)
 - **Keeping the graphics chip** is open again. The switch above is no way (see there). What is left is to give the window a fresh engine once Remote Desktop is connected again and the chip was lost: Bridge can already do that without ending any chat, but the
-  page loads again. A text half written in a message box survives that since ON-040. Whether Bridge should do it by itself is for the operator to say. Until then a restart of Bridge brings the chip back, and the 2D deck works without it.
+  page loads again. A text half written in a message box survives that since ON-040. That Bridge does it by itself is planned for later (ON-041). Until then a restart of Bridge brings the chip back, and the 2D deck works without it.
 - **Losing the graphics process:** the view shows 2D at once and says so. A button goes back to 3D, which is then built again from the feed; if 3D is refused, it says "try again in two minutes". The same happens when more than half
   of the frames come late for ten seconds, measured against the rate the view asked for.
 - Windows' "animation effects off" keeps calm motion, as the operator asked for the spinners (ON-030).
