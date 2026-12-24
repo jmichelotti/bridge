@@ -884,6 +884,27 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > I'm about to head out for 3-5 hours, is there anything else you need me to pre-approve so you can get as much done without me and I can come back to some amazing progress and work done?
   >
   > yes, you can plan and build the 2D deck while I'm away
+- **Operator (verbatim, 2026-12-24, the prompt for the next step):**
+  > Take the next step of ON-039 in Bridge (C:\dev\bridge): helpers that do work, not only answer questions.
+  >
+  > First file two Vikunja Dev tasks with the vikunja-tasks skill. File "Bridge: helpers that do the work" and claim it. File "Bridge: the deck in 3D" and leave it unclaimed for a later session. Both continue task 402, which is closed but still holds my brain dump word for word.
+  >
+  > Read AGENTS.md, then ON-039, ON-040 and ON-041 in docs/notes/operator-notes.md, then docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md in full. What it calls "later step" or "Work" is this session's subject. The first step is planned in docs/superpowers/plans/2026-12-23-bridge-helpers-ask.md and built in bridge/helpers.py, bridge/helper_words.py and bridge/toolserver.py.
+  >
+  > Still missing:
+  > - helpers that edit files and run commands, never with more rights than the chat that asked
+  > - chats other than Claude's asking for help
+  > - long work that comes back as a message, so the chat doesn't have to wait
+  > - one helper for the rest of a chat, as in "use DeepSeek V4.1 Flash through opencode to do all the work in this session"
+  >
+  > How to go about it:
+  > 1. Measure first whether helpers save Claude usage. Ask me for three real research tasks, or suggest three from my open Dev tasks. Run each with and without a helper, and compare Claude usage, time and quality. If it isn't worth it, tell me plainly before going on.
+  > 2. Settle the questions the design leaves open for this step, with small live tests in a scratch repo.
+  > 3. Bring me the realistic options, your recommendation and your questions, one at a time. Push back where you think I'm wrong.
+  > 4. Write the detailed plan, and don't build until I approve it.
+  > 5. Build in a worktree, tests first, with a fresh reviewer at the end. Ask me before pushing and before closing the task.
+  >
+  > Use Vibe and opencode freely. Apart from the comparison in step 1, keep Claude checks small and ask before anything bigger. Leave out the window's engine restart (task 496) and 3D.
 - **Operator (verbatim, earlier text of the same request, 2026-12-06; the task's title, its description, then two comments):**
   > Look into getting github repo set up for specific logic to have claude code be main orchestrator for other services like Codex, OpenCode, Mistral, local ai through our llm tool, etc.
   >
@@ -910,6 +931,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - 2026-12-23: **the 2D deck is built** (plan `docs/superpowers/plans/2026-12-23-bridge-deck.md`; what differs from the design is there under "The deck, as built"). It can wear a look of the operator's own: another ship, other figures (`docs/looks.md`). A first
     one from the pictures they bought lies in Bridge's data folder on their PC and is not chosen. Not seen by the operator yet.
   - 2026-12-24: Vikunja task 402 is closed on the operator's word. What this note asks for and is not built yet stays open here: helpers that edit files, other harnesses as the one that asks, a standing helper for a whole chat, and 3D.
+  - 2026-12-24: the next step, helpers that do work, is Vikunja task 498; the deck in 3D is task 497, for a later session. The order the operator set is in their prompt above: measure first, no building before the plan is approved.
 
 ### ON-040 — The Bridge window was dead after Remote Desktop
 - **Captured:** 2026-12-23
