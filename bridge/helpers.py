@@ -2,7 +2,8 @@
 
 A tool call from a chat becomes a *question*. Bridge decides from the operator's own messages whether it may be asked,
 opens an ordinary session that can only read a folder or only search the web, waits for its one turn, and hands back its
-text with what Bridge itself saw. A question ends in one place (`HelperDesk._finish`), whatever ended it.
+text with what Bridge itself saw. A question ends in one place (`HelperDesk._finish`), whatever ended it, and nothing that
+fails there may leave the chat waiting.
 """
 from __future__ import annotations
 
@@ -12,7 +13,8 @@ import re
 import secrets
 import time
 import uuid
-from collections.abc import Awaitable, Iterable
+from collections.abc import Awaitable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -31,6 +33,7 @@ CALL_SECONDS = 270.0  # Claude Code waited 290 s when it was measured
 CARD_SECONDS = 900.0
 HELPER_SECONDS = 900.0
 QUIET_SECONDS = 300.0
+LOAD_SECONDS = 60.0  # for a harness's list of models, before the question is asked
 MAX_OPEN = 3  # in all of Bridge
 MAX_PER_MESSAGE = 10
 MAX_BRIEF = 20_000
@@ -56,6 +59,7 @@ CUT = "(Bridge cut the report here, at {chars:,} characters.)"
 _LEAD_ENDED = "The turn that asked ended before there was an answer."
 _LEAD_STOPPED = "The chat that asked was stopped."
 _TOO_LONG = "It took too long."
+_BROKE = "Something went wrong in Bridge, so there is no answer. Go on without this helper."
 BRIDGE_CLOSED = "Bridge was closed before this helper answered."
 
 BRIEFING = {
@@ -71,8 +75,9 @@ ASK_HELPER = (
     'such as "ask GLM 5.3 medium what it thinks about X through Vibe". You may suggest it yourself; Bridge then asks the operator. The helper sees only `task` '
     "and what `look_in` allows: `folder` reads the files of this chat's folder, `web` searches the web and sees no files. It cannot change anything. Write a "
     "complete brief: what to find out and why, which files (by path), what the answer should contain. To have changes reviewed, set `diff` to a git range, such "
-    "as `HEAD` for everything not committed yet or `main...HEAD`; Bridge adds the diff, so do not copy it. Through opencode a helper can search the folder; "
-    "through Vibe it can only read and list, so name the files. It pays off when it saves you a lot of reading; a small question is quicker to answer yourself."
+    "as `HEAD` for everything not committed yet or `main...HEAD`; Bridge adds the diff, so do not copy it. Name the files if you know them: through Vibe a helper "
+    "can only list folders and read files; through opencode it can also search, but not by content in a folder that holds a `.env` file. It pays off when it saves you "
+    "a lot of reading; a small question is quicker to answer yourself."
 )
 HELPER_RESULT = (
     "Go on waiting for a helper that was still working, or get an earlier answer again, word for word. Bridge keeps every helper's answer of this chat, "
@@ -207,7 +212,7 @@ def newest_rule(records: list[dict[str, Any]], target: Target, look_in: str, oth
 # ---- what goes to the helper ----
 
 _RANGE = re.compile(r"[\w./~^@{}][\w./~^@{}-]{0,199}", re.ASCII)
-_NO_ENV = [f":(exclude,glob)**/{name}" for name in (".env", ".env.*", "*.env", "*.env.*")]
+_NO_ENV = [f":(exclude,glob,icase)**/{name}" for name in (".env", ".env.*", "*.env", "*.env.*")]
 
 
 async def read_diff(folder: Path, rev: str) -> str:
@@ -393,6 +398,15 @@ def _doing(record: dict[str, Any]) -> str | None:
     return str(step.get("title") or step.get("name") or "working")[:60]
 
 
+@contextmanager
+def _anyway(what: str) -> Iterator[None]:
+    """For one of the things to do at the end of a question: when it fails, the others are done all the same."""
+    try:
+        yield
+    except Exception as exc:
+        logger.warning("At the end of a question Bridge could not %s: %r", what, exc)
+
+
 def _errors(session: Session, turn_id: str | None = None) -> list[str]:
     """What went wrong in a session, or in one of its turns."""
     return [str(r["data"].get("message") or "") for r in session.log.read() if r["kind"] == "error" and turn_id in (None, r["turn_id"])]
@@ -558,7 +572,11 @@ class HelperDesk:
         if loading is None:
             loading = self._loading[harness] = asyncio.ensure_future(self._manager.probe(harness))
             loading.add_done_callback(lambda _t: self._loading.pop(harness, None))
-        await asyncio.shield(loading)
+            loading.add_done_callback(lambda t: t.cancelled() or t.exception())  # nobody may be left to look at it
+        try:
+            await asyncio.wait_for(asyncio.shield(loading), LOAD_SECONDS)
+        except TimeoutError:
+            raise Refused("it took too long.") from None
 
     def _asked_since_the_operator_wrote(self, lead: Session) -> int:
         count = sum(o.lead is lead and o.call is None and not o.ended.is_set() for o in self._questions)
@@ -571,35 +589,42 @@ class HelperDesk:
     # ---- one question, from its start to its end ----
 
     async def _run(self, q: _Question) -> None:
+        cut = False
         try:
-            await self._answer(q)
+            outcome, reason = await self._answer(q)
         except _Ended:
-            await self._finish(q, "stopped", q.stopped_by)
+            outcome, reason = "stopped", q.stopped_by
         except _TimeUp:
-            await self._finish(q, "stopped", _TOO_LONG, cut=True)
+            outcome, reason, cut = "stopped", _TOO_LONG, True
         except Refused as exc:
-            await self._finish(q, "failed", str(exc))
+            outcome, reason = "failed", str(exc)
         except Exception as exc:
             logger.exception("A question to %s failed", q.target.model_label)
-            await self._finish(q, "failed", str(exc))
+            outcome, reason = "failed", str(exc)
+        try:
+            await self._finish(q, outcome, reason, cut=cut)
+        except Exception:
+            logger.exception("Bridge could not end a question to %s properly", q.target.model_label)
         finally:
+            self._end(q, "failed", _BROKE, is_error=True)  # does nothing if it has ended, as it should have
             self._forget()
 
     def _forget(self) -> None:
         """Drop the questions nobody can ask twice any more: they have ended, and so has the turn they were asked in."""
         self._questions = [q for q in self._questions if not q.ended.is_set() or q.lead.turn_id == q.turn_id]
 
-    async def _answer(self, q: _Question) -> None:
+    async def _answer(self, q: _Question) -> tuple[str, str | None]:
+        """How it went, and why. A question that was never allowed to start has ended already."""
         diff = None
         if q.diff:
             try:
                 diff = await self._until(q, read_diff(q.lead.folder, q.diff))
             except ValueError as exc:
                 self._end(q, "failed", str(exc), is_error=True)
-                return
+                return "failed", None
         allowed = await self._allowed(q, diff)
         if allowed is None:
-            return
+            return "denied", None
 
         by, sentence = allowed
         target = q.target
@@ -631,33 +656,36 @@ class HelperDesk:
             blocks = [{"type": "text", "text": q.task}]
             if diff is not None:
                 blocks.append({"type": "text", "text": f"The changes to look at (git diff {q.diff}):\n\n{diff}"})
-            await helper.send(helper.incarnation, blocks, origin="lead")
+            await self._until(q, helper.send(helper.incarnation, blocks, origin="lead"), HELPER_SECONDS - (_clock() - q.started))
             how = await self._until(q, q.turn_over, HELPER_SECONDS - (_clock() - q.started))
         finally:
             watching.cancel()
-        if how == "failed":
-            errors = _errors(helper)
-            await self._finish(q, "failed", errors[-1] if errors else None)
-        else:
-            await self._finish(q, "done", None)
+        if how != "failed":
+            return "done", None
+        errors = _errors(helper)
+        return "failed", errors[-1] if errors else None
 
     async def _allowed(self, q: _Question, diff: str | None) -> tuple[str, str] | None:
         """How it was allowed, and the sentence. None when it was not; the question has ended then. One card at a time in a chat."""
         lead, target = q.lead, q.target
-        while (open_card := self._cards.get(lead.session_id)) is not None:
-            await self._until(q, open_card.wait())
-        if q.stopped.is_set() or lead.turn_id != q.turn_id:
-            q.stop(_LEAD_ENDED)
-            raise _Ended
         place = (q.turn_id, target.harness, target.model, q.look_in)
-        if place in self._denied:
-            self._end(q, "denied", DENIED.format(note=""))
-            return None
-        verdict, by, sentence = newest_rule(lead.log.read(), target, q.look_in, self._other_models(target))
-        if verdict:
-            return by, sentence
+        while True:
+            if q.stopped.is_set() or lead.turn_id != q.turn_id:
+                q.stop(_LEAD_ENDED)
+                raise _Ended
+            if place in self._denied:
+                self._end(q, "denied", DENIED.format(note=""))
+                return None
+            verdict, by, sentence = newest_rule(lead.log.read(), target, q.look_in, self._other_models(target))
+            if verdict:
+                return by, sentence
+            open_card = self._cards.get(lead.session_id)
+            if open_card is None:
+                break
+            await self._until(q, open_card.wait())  # its answer may be the one for this question too
 
         closed = self._cards[lead.session_id] = asyncio.Event()
+        request_id = None
         raw = {
             "question": q.id,
             "harness": target.harness,
@@ -669,16 +697,18 @@ class HelperDesk:
             "task": q.task,
             "diff": self._diff_note(q, diff),
         }
-        request_id, waiting = lead.open_own_card({"name": "Helper", "shape": "helper", "raw": raw})
         try:
+            request_id, waiting = lead.open_own_card({"name": "Helper", "shape": "helper", "raw": raw})
             answer = await self._until(q, waiting, CARD_SECONDS)
         except _TimeUp:
             self._end(q, "unanswered", UNANSWERED)
             return None
         finally:
-            lead.close_own_card(request_id)
             del self._cards[lead.session_id]
             closed.set()
+            if request_id is not None:
+                with _anyway("close its card"):
+                    lead.close_own_card(request_id)
         if answer is None:  # its turn ended, and the card with it
             q.stop(_LEAD_ENDED)
             raise _Ended
@@ -748,7 +778,9 @@ class HelperDesk:
         return task.result()
 
     async def _finish(self, q: _Question, outcome: str, reason: str | None, *, cut: bool = False) -> None:
-        """The one end of a question that may have started: its report, then the helper's process."""
+        """The one end of a question that may have started: the answer for the chat, then the records and the helper's process."""
+        if q.ended.is_set():
+            return
         if q.call is None:
             self._end(q, outcome, _sentence(reason or "This question could not be asked"), is_error=outcome == "failed")
             return
@@ -756,7 +788,10 @@ class HelperDesk:
             helper: Session | None = self._manager.get(q.helper_id)
         except KeyError:
             helper = None  # it was deleted, or never came to be
-        records = helper.log.read() if helper is not None else []
+        records: list[dict[str, Any]] = []
+        if helper is not None:
+            with _anyway("read what the helper wrote"):
+                records = helper.log.read()
         text, too_long = read_report(records) if outcome == "done" or cut else ("", False)
         report = {
             "question": q.id,
@@ -767,25 +802,29 @@ class HelperDesk:
             "seconds": round(_clock() - q.started, 1),
             "seen": seen_by_bridge(records),
         }
-        if helper is not None and helper.helper is not None:
-            helper.end_helping()
         answer, is_error = answer_text(q.call, report)
         self._end(q, outcome, answer, is_error=is_error, report=report)
-        try:
+        with _anyway("write the report into the chat that asked"):  # it may have been deleted
             q.lead.note("helper_report", report)
-        except OSError:
-            logger.info("The chat that asked is gone, so its log has no report")
-        if helper is not None and helper.state not in ("stopped", "failed"):
-            await helper.stop()
+        if helper is not None:
+            with _anyway("open the helper's chat for the operator"):
+                helper.end_helping()
+            with _anyway("stop the helper"):
+                if helper.state not in ("stopped", "failed"):
+                    await helper.stop()
 
     def _end(self, q: _Question, outcome: str, text: str, *, is_error: bool = False, report: dict[str, Any] | None = None) -> None:
+        """Give the chat its answer. Only the first one counts."""
+        if q.ended.is_set():
+            return
         q.state, q.text, q.is_error = "ended", text, is_error
         q.ended.set()
         seen: dict[str, Any] = {}
         if report is not None:
             seen = {"report_chars": len(report["text"]), "files_read": report["seen"]["files"], "searches": report["seen"]["searches"]}
             seen |= {"dollars": report["seen"]["dollars"], "dollars_source": report["seen"]["dollars_source"]}
-        self._ledger.helper_updated(q.id, ended_at=time.time(), outcome=outcome, **seen)
+        with _anyway("write it into the ledger"):
+            self._ledger.helper_updated(q.id, ended_at=time.time(), outcome=outcome, **seen)
 
     def recover(self) -> None:
         """Close the questions an earlier Bridge left open when it was killed. Call it once the saved sessions are back."""

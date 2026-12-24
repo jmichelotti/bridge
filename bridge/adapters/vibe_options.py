@@ -14,7 +14,7 @@ import secrets
 import tempfile
 import tomllib
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
@@ -118,13 +118,22 @@ class ToolLimits:
     connectors: bool
     mcp: bool
     skills: bool
+    settings: dict[str, dict[str, Any]] = field(default_factory=dict)  # of its tools, over the operator's own
 
 
 NOTHING = ToolLimits([_NOTHING], subagents=False, connectors=False, mcp=False, skills=False)
 
+# How a helper reads: in its folder and nowhere else, whatever the operator allows their own chats, and no `.env` files. Vibe's own
+# patterns for those know only `.env` and `.env.*`, and ask. These refuse, and Vibe tells the model why.
+_HELPER_READS = {
+    "permission": "always",
+    "allowlist": [],
+    "denylist": [f"*{name}{ending}" for name in (".env", ".envrc") for ending in ("", ".*", "~", "[ :]*")],
+    "outside_workdir": "deny",
+}
 # What a helper gets (ON-039). Exact names: the search connector also has an `open_url`, which stays off.
 HELPER_LIMITS: dict[str, ToolLimits] = {
-    "folder": ToolLimits(["read_file"], subagents=False, connectors=False, mcp=False, skills=False),
+    "folder": ToolLimits(["read_file"], subagents=False, connectors=False, mcp=False, skills=False, settings={"read_file": _HELPER_READS}),
     "web": ToolLimits(["web_search", "connector_web_search_web_search"], subagents=False, connectors=True, mcp=False, skills=False),
 }
 HELPER_MODE = "read-only"
@@ -330,6 +339,9 @@ def session_env(config: dict[str, Any], base: Mapping[str, str], agents_dir: Pat
             sensitive = set_here.get("sensitive_patterns", mine.get("sensitive_patterns"))
             entry["sensitive_patterns"] = [*(sensitive if isinstance(sensitive, list) else _SENSITIVE), *_SETTINGS_PATTERNS]
         tools[name] = entry
+    for name, entry in (limits.settings if limits is not None else {}).items():
+        never = "never" in (own.get(name, {}).get("permission"), given.get(name, {}).get("permission"))
+        tools[name] = {**given.get(name, {}), **entry, **({"permission": "never"} if never else {})}
     env["VIBE_TOOLS"] = json.dumps(tools)
 
     paths = _json_env(upper, "VIBE_AGENT_PATHS")

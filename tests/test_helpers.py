@@ -199,7 +199,7 @@ def repo(tmp_path: Path) -> Path:
     repo = tmp_path / "Prüf repo"
     (repo / "sub").mkdir(parents=True)
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    files = ["top.txt", "sub/a.txt", ".env", "sub/prod.env", "sub/.env.local"]
+    files = ["top.txt", "sub/a.txt", ".env", "sub/prod.env", "sub/.env.local", "sub/LIVE.ENV"]
     for n, word in enumerate(("one", "two", "three")):
         for name in files:
             (repo / name).write_text(f"{word} in {name}\n", encoding="utf-8", newline="\n")
@@ -207,7 +207,8 @@ def repo(tmp_path: Path) -> Path:
             _git(repo, "add", "-f", "-A")
             _git(repo, "commit", "-qm", word)
     (repo / "sub" / "new file.txt").write_text("new\n", encoding="utf-8")
-    (repo / "sub" / ".env.new").write_text("K=1\n", encoding="utf-8")
+    for name in (".env.new", "Extra.Env"):
+        (repo / "sub" / name).write_text("K=1\n", encoding="utf-8")
     return repo
 
 
@@ -215,10 +216,10 @@ def test_read_diff(repo):
     text = asyncio.run(read_diff(repo, "HEAD"))
     assert "+three in top.txt" in text and "a/sub/a.txt" in text
     assert text.splitlines()[-1] == "New files, not in the diff: sub/new file.txt"
-    assert ".env" not in text and "prod" not in text
+    assert "env" not in text.lower()
 
     text = asyncio.run(read_diff(repo, "HEAD~1..HEAD"))
-    assert "+two in top.txt" in text and "three" not in text and "New files" not in text and "env" not in text
+    assert "+two in top.txt" in text and "three" not in text and "New files" not in text and "env" not in text.lower()
 
     text = asyncio.run(read_diff(repo / "sub", "HEAD"))
     assert "a/a.txt" in text and "top.txt" not in text and text.splitlines()[-1].endswith(": new file.txt")
@@ -479,6 +480,89 @@ def test_two_questions_that_need_a_card_ask_one_after_the_other(tmp_path):
         assert card["tool"]["raw"]["harness"] == "opencode"
         await w.answer(card, True)
         assert "echo: Three." in (await other)[0] and len(w.of("request_opened")) == 2
+
+    run(tmp_path, body)
+
+
+def test_the_operators_words_do_not_wait_for_another_models_card(tmp_path):
+    async def body(w: World) -> None:
+        await w.open(ASK)
+        other = w.ask("One.", harness="opencode", model="DeepSeek V4.1 Flash")
+        card = await w.card()
+        assert "echo: Two." in (await asyncio.wait_for(w.ask("Two."), 3))[0]
+        await w.answer(card, False)
+        assert (await other)[0].startswith("The operator said no")
+
+    run(tmp_path, body)
+
+
+def test_a_card_that_cannot_be_opened_does_not_block_the_next_one(tmp_path):
+    async def body(w: World) -> None:
+        await w.open("Fix the parser.")
+
+        def full(_tool: Any) -> Any:
+            raise OSError("the disk is full")
+
+        w.lead.open_own_card = full  # type: ignore[method-assign]
+        text, is_error = await asyncio.wait_for(w.ask("One."), 3)
+        assert is_error and "the disk is full" in text
+        del w.lead.open_own_card
+        asking = w.ask("Two.")
+        await w.answer(await w.card(), True)
+        assert "echo: Two." in (await asking)[0]
+
+    run(tmp_path, body)
+
+
+@pytest.mark.parametrize("what", ["the helper's file", "the ledger", "the lead's log", "the helper's program"])
+def test_a_question_ends_whatever_fails_at_its_end(tmp_path, what):
+    """A virus scanner holds a file for a moment just then: the chat that asked must not wait for ever, and the rest must still be done."""
+
+    async def body(w: World) -> None:
+        await w.open(ASK)
+        asking = w.ask("slow")
+        fake = await w.working()
+        [helper] = w.helpers()
+
+        def broken(*_args: Any, **_kw: Any) -> Any:
+            raise PermissionError(13, "in use")
+
+        place, name = {
+            "the helper's file": (helper, "_save_meta"), "the ledger": (w.ledger, "helper_updated"),
+            "the lead's log": (w.lead, "note"), "the helper's program": (helper, "stop"),
+        }[what]  # fmt: skip
+        setattr(place, name, broken)
+        try:
+            fake.release.set()
+            text, is_error = await asyncio.wait_for(asking, 3)
+            assert text.endswith("slow answer") and not is_error
+            assert helper.helper["open"] is False and all(q.ended.is_set() for q in w.desk._questions)
+            if what != "the helper's program":
+                await w.until(lambda: fake._closed)
+            assert [r["outcome"] for r in w.of("helper_report")] == ([] if what == "the lead's log" else ["done"])
+        finally:
+            delattr(place, name)
+
+    run(tmp_path, body)
+
+
+def test_interrupt_reaches_a_helper_that_does_not_take_its_brief(tmp_path, monkeypatch):
+    really = Session.send
+
+    async def send(self: Session, *args: Any, **kw: Any) -> None:
+        if self.relation == "helper":
+            await asyncio.Event().wait()
+        await really(self, *args, **kw)
+
+    monkeypatch.setattr(Session, "send", send)
+
+    async def body(w: World) -> None:
+        await w.open(ASK)
+        asking = w.ask("One.")
+        await w.until(lambda: w.helpers() and w.helpers()[0].state == "idle")
+        await w.lead.interrupt(w.lead.incarnation)
+        assert (await asyncio.wait_for(asking, 3))[0] == helpers._LEAD_ENDED
+        await w.all_stopped()
 
     run(tmp_path, body)
 
@@ -788,6 +872,24 @@ def test_model_list_not_loaded_yet(tmp_path):
         w.manager.probe = broken  # type: ignore[method-assign]
         text, is_error = await w.ask("Two.")
         assert is_error and "vibe is not signed in" in text
+
+    run(tmp_path, body)
+
+
+def test_a_model_list_that_does_not_come(tmp_path, monkeypatch):
+    monkeypatch.setattr(helpers, "LOAD_SECONDS", 0.2)
+
+    async def body(w: World) -> None:
+        del w.manager._options_cache["vibe"]
+
+        async def probe(_harness: str) -> list[dict[str, Any]]:
+            await asyncio.Event().wait()
+            return []
+
+        w.manager.probe = probe  # type: ignore[method-assign]
+        await w.open(ASK)
+        text, is_error = await asyncio.wait_for(w.ask("One."), 3)
+        assert is_error and "Vibe" in text and "took too long" in text
 
     run(tmp_path, body)
 

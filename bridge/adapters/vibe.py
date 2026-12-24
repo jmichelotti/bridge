@@ -1059,7 +1059,11 @@ class VibeAdapterSession:
         self._requests.clear()
         turn, self._turn = self._turn, None
         if turn is not None and self._ready:  # cut off, so its cost is not known, but it did run
-            await self._send_events(Event("usage", self._usage(turn, "interrupted", None), turn_id=turn.bridge_id))
+            usage = Event("usage", self._usage(turn, "interrupted", None), turn_id=turn.bridge_id)
+            try:
+                await asyncio.wait_for(self._send_events(usage), CLOSE_TIMEOUT)
+            except TimeoutError:
+                logger.warning("A Vibe session closed without telling its last usage: an earlier event never got through.")
         self._closed = True
         current = asyncio.current_task()
         for task in list(self._tasks):

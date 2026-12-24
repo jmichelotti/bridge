@@ -3,10 +3,11 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import logging
 import math
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,8 @@ from bridge.eventlog import EventLog
 from bridge.events import Event
 from bridge.requests import RequestBook, StaleAnswer, input_hash, request_payload
 from bridge.rules import Rules, decide
+
+logger = logging.getLogger(__name__)
 
 
 class Refused(Exception):
@@ -179,7 +182,7 @@ class Session:
         self.unseen_done = False
 
         self._adapter_session: AdapterSession | None = None
-        self._closing_tasks: set[asyncio.Task[None]] = set()
+        self._side_tasks: set[asyncio.Task[None]] = set()
         self._requests = RequestBook()
         self._own_cards: dict[str, asyncio.Future[dict[str, Any] | None]] = {}  # Bridge's own open cards
         self._queued_blocks: list[dict[str, Any]] | None = None
@@ -348,10 +351,14 @@ class Session:
         self._set_state("starting", force_log=True)
         self._save_meta()
         inc = self.incarnation
+        problem = "The program ended while it was starting."
 
         async def _emit_for_incarnation(event: Event) -> None:
+            nonlocal problem
             if self.incarnation != inc:
                 return
+            if event.kind == "error" and self.state == "starting":
+                problem = str(event.data.get("message") or problem)
             await self._on_adapter_event(event)
 
         def _activity_for_incarnation(payload: dict[str, Any] | None) -> None:
@@ -370,7 +377,7 @@ class Session:
                 self.work_dir or self.folder, dict(self.options), resume_id, _emit_for_incarnation, **extra
             )
         except Exception as exc:
-            if self.state != "starting" or self.incarnation != inc:
+            if self.state == "stopped" or self.incarnation != inc:
                 raise Refused(_STOPPED_WHILE_STARTING) from exc
             self._append(Event("error", {"message": str(exc)}))
             self._set_state("failed")
@@ -378,8 +385,9 @@ class Session:
             raise Refused(str(exc)) from exc
 
         if self.state != "starting" or self.incarnation != inc:
+            died = self.state == "failed" and self.incarnation == inc
             await self._close_adapter_quietly(adapter_session)
-            raise Refused(_STOPPED_WHILE_STARTING)
+            raise Refused(problem if died else _STOPPED_WHILE_STARTING)
 
         set_activity = getattr(adapter_session, "set_activity_callback", None)
         if callable(set_activity):
@@ -478,10 +486,8 @@ class Session:
             answer, outcome = _HELPER_ANSWERS.get(kind, _HELPER_ANSWERS["permission"])
             self._lose(req_id, event.turn_id, outcome)
             if answer_by == "request" and self._adapter_session is not None:
-                try:
-                    await self._adapter_session.answer(req_id, dict(answer))
-                except AdapterError:
-                    pass  # the harness took it back
+                # On its own: an adapter passes on one event at a time, so whatever the answer sets off could not get past this one.
+                self._on_the_side(self._answer_quietly(self._adapter_session, req_id, dict(answer)))
             return
 
         if (
@@ -622,9 +628,19 @@ class Session:
             self._adapter_session = None
             self._set_state("failed")
             if old_adapter is not None:
-                task = asyncio.create_task(self._close_adapter_quietly(old_adapter))
-                self._closing_tasks.add(task)
-                task.add_done_callback(self._closing_tasks.discard)
+                self._on_the_side(self._close_adapter_quietly(old_adapter))
+
+    def _on_the_side(self, work: Coroutine[Any, Any, None]) -> None:
+        """Do this in a task of its own. stop() waits for it."""
+        task = asyncio.create_task(work)
+        self._side_tasks.add(task)
+        task.add_done_callback(self._side_tasks.discard)
+
+    async def _answer_quietly(self, adapter_session: AdapterSession, request_id: str, answer: dict[str, Any]) -> None:
+        try:
+            await adapter_session.answer(request_id, answer)
+        except Exception as exc:  # the harness took the request back, or is gone, which its own events tell
+            logger.info("An answer for a helper was not taken: %s", exc)
 
     async def _close_adapter_quietly(self, adapter_session: AdapterSession) -> None:
         try:
@@ -830,7 +846,7 @@ class Session:
         self._current_turn_id = None
         if adapter_session is not None:
             await self._close_adapter_quietly(adapter_session)
-        if self._closing_tasks:
-            await asyncio.gather(*list(self._closing_tasks), return_exceptions=True)
+        if self._side_tasks:
+            await asyncio.gather(*list(self._side_tasks), return_exceptions=True)
         self._set_state("stopped")
         self._save_meta()

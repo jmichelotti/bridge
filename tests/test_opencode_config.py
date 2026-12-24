@@ -1,3 +1,4 @@
+import _winapi
 import asyncio
 import functools
 import json
@@ -464,46 +465,103 @@ def _repo(path, ignore=""):
 
 
 @pytest.mark.parametrize(
-    ("name", "ignore", "add", "reach"),
+    ("name", "ignore", "reach"),
     [
-        (None, "", False, False),
-        (".env", "", False, True),
-        (".env", ".env\n", False, False),
-        (".env", ".env\n", True, True),  # tracked although it is in .gitignore
-        ("sub/prod.env", "", False, True),
-        ("sub/deep/.env.local", "", False, True),
-        (".ENV", "", False, True),
-        (".env.example", "", False, False),
-        ("environment.md", "", False, False),
-        ("inner repo/.env", "", False, True),
+        (None, "", False),
+        (".env", "", True),
+        (".env", ".env\n", True),  # git ignores it, and `include: ".env"` finds it all the same (1.19.5)
+        ("node_modules/pkg/.env.local", "node_modules/\n", True),
+        ("sub/prod.env", "", True),
+        (".ENV", "", True),
+        (".env.example", "", False),
+        ("environment.md", "", False),
+        ("inner repo/.env", "", True),
+        (".git/refs/heads/my.env", "", False),
     ],
 )
 @arun
-async def test_env_in_reach(tmp_path, name, ignore, add, reach):
+async def test_env_in_reach(tmp_path, name, ignore, reach):
     repo = _repo(tmp_path / "Prüf ordner", ignore)
     if name and name.startswith("inner"):
         _repo(repo / "inner repo")
     if name:
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
         (repo / name).write_text("KEY=1", encoding="utf-8")
-    if add:
-        subprocess.run(["git", "-C", str(repo), "add", "-f", name], check=True, capture_output=True)
     assert await env_in_reach(repo) is reach
 
 
 @arun
+async def test_env_in_reach_covers_the_whole_repository(tmp_path):
+    """From a subfolder, opencode reads and searches as far up as the repository goes (1.19.5)."""
+    repo = _repo(tmp_path / "repo")
+    sub, inner = repo / "a" / "b", _repo(repo / "inner")
+    (sub / ".git").mkdir(parents=True)  # empty, so no repository
+    (tmp_path / ".env").write_text("KEY=1", encoding="utf-8")
+    assert await env_in_reach(sub) is False
+    (repo / ".env").write_text("KEY=1", encoding="utf-8")
+    assert await env_in_reach(sub) is True
+    assert await env_in_reach(inner) is False
+
+
+@arun
 async def test_env_in_reach_without_a_repository(tmp_path):
+    folder = tmp_path / "plain"
+    folder.mkdir()
+    (tmp_path / ".env").write_text("KEY=1", encoding="utf-8")
+    assert await env_in_reach(folder) is False
     assert await env_in_reach(tmp_path) is True
     assert await env_in_reach(tmp_path / "missing") is True
 
 
 @arun
-async def test_env_in_reach_inside_a_submodule(tmp_path):
-    outer, inner = _repo(tmp_path / "outer"), _repo(tmp_path / "inner")
-    for repo in (outer, inner):
-        for args in (["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "x"]):
-            subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(outer), "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(inner), "sub"], check=True, capture_output=True)
-    assert await env_in_reach(outer) is False
+async def test_env_in_reach_and_links(tmp_path):
+    """opencode does not go where a link leads out of the folder (1.19.5), and neither does this. The folder itself may be a link."""
+    far, repo = tmp_path / "far", _repo(tmp_path / "repo")
+    far.mkdir()
+    (far / ".env").write_text("KEY=1", encoding="utf-8")
+    _winapi.CreateJunction(str(far), str(repo / "link"))
+    _winapi.CreateJunction(str(repo), str(repo / "round"))
+    assert await env_in_reach(repo) is False
+    assert await env_in_reach(repo / "link") is True
+
+
+@arun
+async def test_env_in_reach_when_bridge_cannot_look_everywhere(tmp_path, monkeypatch):
+    repo = _repo(tmp_path / "repo")
+    (repo / "sub").mkdir()
+    really = os.scandir
+
+    def fails(error):
+        def scandir(path):
+            if Path(path).name == "sub":
+                raise error
+            return really(path)
+
+        monkeypatch.setattr(os, "scandir", scandir)
+
+    fails(PermissionError(13, "denied"))  # opencode runs as the same user, so it cannot look there either
+    assert await env_in_reach(repo) is False
+    fails(FileNotFoundError(2, "too long a path"))
+    assert await env_in_reach(repo) is True
+    monkeypatch.setattr(os, "scandir", really)
+    assert await env_in_reach(repo) is False
+    monkeypatch.setattr("bridge.adapters.opencode_config._LOOK_SECONDS", -1.0)  # a folder too large to look through
+    assert await env_in_reach(repo) is True
+
+
+@arun
+async def test_env_in_reach_with_a_submodule_that_was_never_fetched(tmp_path):
+    outer, inner, copy = _repo(tmp_path / "outer"), _repo(tmp_path / "inner"), tmp_path / "copy"
+
+    def git(repo, *args):
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "protocol.file.allow=always", *args], check=True, capture_output=True)
+
+    git(inner, "add", "-A")
+    git(inner, "commit", "-qm", "x")
+    git(outer, "submodule", "add", "-q", str(inner), "sub")
+    git(outer, "add", "-A")
+    git(outer, "commit", "-qm", "x")
+    git(tmp_path, "clone", "-q", str(outer), str(copy))
+    assert await asyncio.wait_for(env_in_reach(copy), 10) is False
     (outer / "sub" / ".env").write_text("KEY=1", encoding="utf-8")
     assert await env_in_reach(outer) is True

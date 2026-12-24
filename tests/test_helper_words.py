@@ -1,6 +1,7 @@
 """Did the operator ask for this model in their own words? (ON-039)"""
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -63,8 +64,10 @@ def test_nothing_said():
 
 
 def test_a_pasted_wall_of_text_is_quick():
-    text = "ask " * 40_000 + "GLM 5.3 " * 2_000 + '"' * 5_000 + "`" * 5_001
-    asked_for([text], G)
+    began = time.perf_counter()
+    for text in ("ask " * 40_000 + "GLM 5.3 " * 2_000 + '"' * 5_000 + "`" * 5_001, "no show me ask 'x " * 40_000, "don't keep glm a, " * 40_000, "Ask GLM 5.3. No, wait.\n" * 20_000):
+        asked_for([text], G)
+    assert time.perf_counter() - began < 6
 
 
 # As opencode 1.19.5 names them on the operator's PC.
@@ -313,4 +316,93 @@ def test_sentences_written_by_others():
     assert [text for text in _written_by_others("B") if _allowed_by(text)] == []
     requests = _written_by_others("A")
     missed = [text for text in requests if not _allowed_by(text)]
-    assert len(requests) == 239 and len(missed) <= 60, "\n".join(missed)
+    assert len(requests) == 239 and len(missed) <= 70, "\n".join(missed)
+
+
+# ---- the sentences the review broke the first rule with ----
+
+
+def _from_the_review(kind: str) -> list[str]:
+    lines = (Path(__file__).parent / "fixtures" / "helper_words" / "written_by_the_reviewer.txt").read_text(encoding="utf-8").splitlines()
+    return [line[3:].replace("\\n", "\n") for line in lines if line.startswith(f"{kind}: ")]
+
+
+def _after_a_yes(*newer: str) -> bool | None:
+    """What stands after an earlier request for GLM 5.3 through Vibe and these messages, the newest last."""
+    return asked_for([*reversed(newer), "ask GLM 5.3 through Vibe what it thinks about docs/plan.md"], G_REAL)[0]
+
+
+G_REAL = Wanted(HARNESS_WORDS["vibe"], "GLM-5.3 (Mistral Hosted)", False, tuple(label for _h, label in REAL if label != "GLM-5.3 (Mistral Hosted)"))
+
+
+@pytest.mark.parametrize("text", _from_the_review("N"))
+def test_talk_about_a_model_is_no_request(text):
+    assert _allowed_by(text) == set()
+
+
+@pytest.mark.parametrize("text", _from_the_review("H"))
+def test_talk_about_a_harness_is_no_request(text):
+    assert _allowed_by(text) == set()
+
+
+@pytest.mark.parametrize("text", _from_the_review("W"))
+def test_not_now_is_no_request(text):
+    assert VIBE_GLM not in _allowed_by(text)
+
+
+@pytest.mark.parametrize("text", _from_the_review("R"))
+def test_a_no_takes_an_earlier_yes_back(text):
+    assert _after_a_yes(text) is False
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Good. Now fix the parser.",
+        "GLM 5.3 found two bugs, please fix both.",
+        "GLM 5.3 says the parser does not handle comments. Fix that.",
+        "The tests do not pass yet, look into it.",
+        "Don't change the public names.",
+        "Do not touch the Vibe adapter.",
+        "Don't ask me again, just do it.",
+        "Ask me if anything is unclear.",
+        "When I run the tests, three of them fail.",
+        "Wait for the tests before you commit.",
+        "Why does the other model list not load?",
+        "Rename the helper function, it does not say what it does.",
+    ],
+)
+def test_other_talk_leaves_a_yes_as_it_is(text):
+    assert _after_a_yes(text) is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Ask GLM 5.3 through Vibe to review the adapter. Don't change anything meanwhile.",
+        "Ask GLM 5.3 through Vibe to review the adapter. Wait for its answer before you go on.",
+        "When I run the tests, three of them fail. Ask GLM 5.3 through Vibe why.",
+        "Ask GLM 5.3 through Vibe why the parser does not handle comments.",
+        "ask GLM 5.3 through Vibe to write a test for the parser",
+        "Fix the parser, then ask GLM 5.3 through Vibe and tell me what it says",
+        "Ask me if anything is unclear. Ask GLM 5.3 through Vibe for a review.",
+        "ask GLM 5.3 through Vibe, but don't let it change anything",
+        "Get a second opinion on the naming from GLM 5.3 through Vibe",
+        "have GLM 5.3 through Vibe take a look at the design",
+        "use GLM 5.3 through Vibe for the review",
+        "tell GLM 5.3 through Vibe to compare the two",
+        "- ask GLM 5.3 through Vibe",
+    ],
+)
+def test_requests_the_strict_rule_still_takes(text):
+    assert _allowed_by(text) == {VIBE_GLM}
+
+
+@pytest.mark.parametrize("text", ["ask Mistral Medium 3.5 what it thinks", "ask Mistral Medium 3.5 through Vibe what it thinks", "have Mistral Medium 3.5 review this", "use Mistral Medium 3.5 for it", "get Mistral Medium's opinion"])
+def test_mistral_medium_is_a_model_not_the_harness(text):
+    assert _allowed_by(text) == {"vibe: Mistral Medium 3.5"}
+
+
+def test_a_request_after_a_no_counts_again():
+    assert _after_a_yes("No more GLM.", "Ok, ask GLM 5.3 again.") is True
+    assert _after_a_yes("Don't use any other models for this.", "Now ask GLM 5.3 through Vibe to review it.") is True

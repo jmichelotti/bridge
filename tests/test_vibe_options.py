@@ -1,10 +1,11 @@
 """What Bridge gives Vibe at launch: environment, mode files, trust and tool limits (ON-037)."""
 from __future__ import annotations
 
+import fnmatch
 import json
 import re
 import tomllib
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 import pytest
@@ -398,6 +399,34 @@ def test_helper_limits_name_every_tool_exactly():
     for limits in (folder, web):
         assert (limits.subagents, limits.mcp, limits.skills) == (False, False, False)
     assert (folder.connectors, web.connectors) == (False, True)  # Vibe's web search is a connector
+
+
+def _helper_tools(kind="folder", config=None, base=None):
+    return json.loads(vo.session_env(config or {}, base or {}, Path("agents"), HELPER_LIMITS[kind])["VIBE_TOOLS"])
+
+
+@pytest.mark.parametrize(
+    ("name", "denied"),
+    [
+        (".env", True), (".ENV", True), ("prod.env", True), ("sub/secrets.env", True), (".env.local", True), ("app.env.bak", True),
+        (".env~", True), (".envrc", True), (".env::$DATA", True), (".env ", True),
+        ("environment.md", False), ("src/env/config.py", False), ("venv/pyvenv.cfg", False), ("my.envelope.txt", False),
+    ],
+)  # fmt: skip
+def test_a_folder_helper_may_not_open_env_files(name, denied):
+    """Vibe 3.1.0's own patterns know `.env` and `.env.*` only, and a match there asks instead of refusing."""
+    path = str(PureWindowsPath("C:/repo") / name)
+    assert any(fnmatch.fnmatch(path, pattern) for pattern in _helper_tools()["read_file"]["denylist"]) is denied  # as Vibe matches them
+
+
+def test_what_the_operator_allows_their_own_chats_is_not_for_helpers():
+    grants = {"permission": "ask", "allowlist": ["C:\\*"], "denylist": [], "outside_workdir": "ask", "max_read_bytes": 5}
+    for tools in (_helper_tools(config={"tools": {"read_file": grants}}), _helper_tools(base={"VIBE_TOOLS": json.dumps({"read_file": grants})})):
+        read = tools["read_file"]
+        assert (read["permission"], read["allowlist"], read["outside_workdir"]) == ("always", [], "deny") and "*.env" in read["denylist"]
+    assert _helper_tools(config={"tools": {"read_file": {"permission": "never"}}})["read_file"]["permission"] == "never"
+    assert "read_file" not in _helper_tools("web")
+    assert "read_file" not in json.loads(vo.session_env({}, {}, Path("agents"), None)["VIBE_TOOLS"])
 
 
 def test_helper_hooks(tmp_path):

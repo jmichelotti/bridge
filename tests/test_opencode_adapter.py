@@ -273,7 +273,8 @@ class _Recorder:
         return [e for e in self.events if e.turn_id == turn_id]
 
     def kinds(self, turn_id: str) -> list[str]:
-        return [e.kind for e in self.turn(turn_id)]
+        """Without the list of commands: the stub sends it after it has opened the session, so it may land in the first turn."""
+        return [e.kind for e in self.turn(turn_id) if e.kind != "commands"]
 
 
 def _turn_done(turn_id: str) -> Any:
@@ -904,7 +905,7 @@ def test_prompt_error_reply_flushes_held_tool_calls_into_its_own_turn(tmp_path: 
         finally:
             await sess.close()
         assert rec.kinds("t1") == ["context", "tool_started", "usage", "error", "turn_done"]
-        started = rec.turn("t1")[1]
+        started = next(e for e in rec.turn("t1") if e.kind == "tool_started")
         assert started.data["tool_id"] == "call_t" and started.data["name"] == "task"
         assert rec.kinds("t2") == ["context", "usage", "turn_done"]
         # The held task call belonged to the failed turn: turn 2 stays an exact Go turn.
@@ -1356,7 +1357,8 @@ def test_a_helper_is_held_to_its_list(tmp_path: Path, monkeypatch: pytest.Monkey
 
 
 def test_a_folder_helper_has_no_search_where_an_env_file_is_in_reach(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    log = tmp_path / "log.jsonl"  # tmp_path is no git repository, so Bridge cannot tell
+    log = tmp_path / "log.jsonl"
+    (tmp_path / ".env").write_text("KEY=1", encoding="utf-8")
 
     async def run() -> None:
         await (await _open_helper(tmp_path, log, "folder")).close()

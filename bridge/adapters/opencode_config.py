@@ -12,12 +12,11 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-
-from bridge.gitinfo import run_git
 
 ASK_PATTERNS: dict[str, str] = {
     "git push*": "ask",
@@ -88,9 +87,7 @@ HELPER_ENV: dict[str, str] = {
     "OPENCODE_DISABLE_EXTERNAL_SKILLS": "1",
 }
 HELPER_MODE = "plan"
-_ENV_FILES = tuple(f":(glob,icase)**/{name}" for name in (".env", ".env.*", "*.env", "*.env.*"))
-_GIT_TIMEOUT = 10.0
-_MAX_INNER_REPOS = 20
+_LOOK_SECONDS = 4.0  # about 100,000 names on a cold disk
 
 
 class ConfigError(Exception):
@@ -287,25 +284,44 @@ def helper_plugins(folder: Path) -> list[Path]:
 
 
 async def env_in_reach(folder: Path) -> bool:
-    """Whether opencode's search by content could print a ``.env`` file: it leaves out only what git ignores.
+    """Whether opencode's search by content could print a ``.env`` file.
 
-    A repository inside this one is asked for itself. Where git cannot tell, the answer is yes.
+    Its `include` finds what git ignores too, and from a subfolder it reaches the whole repository (both seen with 1.19.5). Where Bridge
+    cannot tell, the answer is yes.
     """
-    ls = ["ls-files", "-z", "--exclude-standard"]
-    found, others, tracked = await asyncio.gather(
-        run_git(folder, [*ls, "--cached", "--others", "--", *_ENV_FILES], timeout=_GIT_TIMEOUT),
-        run_git(folder, [*ls, "--others"], timeout=_GIT_TIMEOUT),
-        run_git(folder, [*ls, "--cached", "--stage"], timeout=_GIT_TIMEOUT),
-    )
-    if any(code != 0 for code, _names in (found, others, tracked)):
-        return True
-    if any(name and not name.lower().endswith(".env.example") for name in found[1].split("\0")):
-        return True
-    inner = [name for name in others[1].split("\0") if name.endswith("/")]  # git shows a repository, not what is in it
-    inner += [line.partition("\t")[2] for line in tracked[1].split("\0") if line.startswith("160000 ")]  # submodules
-    if len(inner) > _MAX_INNER_REPOS:
-        return True
-    return any(await asyncio.gather(*(env_in_reach(Path(folder) / name) for name in inner)))
+    until = time.monotonic() + _LOOK_SECONDS
+    tops = {_repository(Path(place)) for place in (os.path.abspath(folder), os.path.realpath(folder))}  # the folder may be a link
+    return any(await asyncio.gather(*(asyncio.to_thread(_env_below, top, until) for top in tops)))
+
+
+def _repository(folder: Path) -> Path:
+    """The top of the repository this folder is in, or else the folder."""
+    for place in (folder, *folder.parents):
+        git = place / ".git"
+        if git.is_file() or (git / "HEAD").is_file():
+            return place
+    return folder
+
+
+def _env_below(top: Path, until: float) -> bool:
+    left = [str(top)]
+    while left:
+        if time.monotonic() > until:
+            return True
+        try:
+            with os.scandir(left.pop()) as entries:
+                for entry in entries:
+                    name = entry.name.lower()
+                    if (name.endswith(".env") or ".env." in name) and not name.endswith(".env.example"):
+                        return True
+                    # opencode refuses to go where a link leads out, and what lies inside is looked through anyway
+                    if name != ".git" and entry.is_dir(follow_symlinks=False) and not entry.is_junction():
+                        left.append(entry.path)
+        except PermissionError:
+            continue  # opencode runs as the same user
+        except OSError:
+            return True
+    return False
 
 
 def build_helper_config(
@@ -331,7 +347,7 @@ def build_helper_config(
 
     rules, notes = dict(HELPER_RULES[kind]), []
     if not search and rules.pop("grep", None):
-        notes.append("search by content is off for a helper: git does not ignore every .env file here, and opencode's search would show them")
+        notes.append("search by content is off for a helper: opencode's search would show the .env files in this repository, or Bridge could not look through all of it")
     content: dict[str, Any] = {
         "permission": rules,
         "mcp": {name: {"enabled": False} for name in resolved.get("mcp") or {}},

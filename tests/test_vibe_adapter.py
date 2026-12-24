@@ -19,6 +19,7 @@ from bridge.adapters.vibe import VibeAdapter, resolve_vibe_argv
 from bridge.adapters.vibe_options import NOTHING
 from bridge.eventlog import EventLog
 from bridge.events import Event
+from bridge.manager import Manager
 from bridge.rules import Rules
 from bridge.session import Session
 
@@ -1487,6 +1488,7 @@ def test_a_helper_is_held_to_its_list(tmp_path: Path, kind: str, tool: str, enab
     for start in (m for m in h.logged() if "env" in m):
         assert {start["env"][f"VIBE_ENABLE_{n}"] for n in ("SUBAGENTS", "MCP")} == {"false"}
         assert (start["env"].get("VIBE_ENABLE_CONNECTORS") == "false") is (kind == "folder")
+    assert ("*.env" in json.dumps(json.loads(h.logged()[0]["env"]["VIBE_TOOLS"]).get("read_file"))) is (kind == "folder")
 
 
 @pytest.mark.parametrize(
@@ -1551,3 +1553,86 @@ def test_only_a_web_helpers_searches_are_approved(tmp_path: Path, kind: str, too
         assert [a and a["decision"]["type"] for a in answers] == ["approve" if n < approved else None for n in range(2)]
 
     run(tmp_path, body, _tools(tool) + _ASKS)
+
+
+# ---- a helper's session and this adapter together (ON-039) ----
+
+_ASKS_FOR_ENV = """
+def PLAY(text, tid):
+    entry("e1", "effect", state={"status": "running"}, detail={"toolName": "read_file", "kind": "file_read", "input": {"file_path": ".env"}, "display": {}})
+    got = wait_answer(ask(kind="file_read", data={"file_path": ".env"}), 5)
+    patch("e1", ("replace", "/state/status", "failed"), ("replace", "/generationStatus", "completed"))
+    say("answered " + str(got and got["decision"]["type"])); done()
+"""
+_TALKS_FIRST = """
+def EXTRA(msg):
+    if msg.get("method") != "callback/result": return False
+    note("session/updated", session={"id": SID})
+    reply(msg, {"accepted": True})
+    with answered: answers[msg["params"]["result"]["callbackId"]] = msg["params"]["result"].get("output"); answered.notify_all()
+    return True
+"""
+_NEVER_REPLIES = """
+def EXTRA(msg):
+    if msg.get("method") == "callback/result": note("session/updated", session={"id": SID}); return True
+    return False
+"""
+
+
+async def _helper_session(tmp_path: Path, script: str) -> tuple[Any, Any]:
+    h = Harness(tmp_path, _tools("read_file") + _ASKS_FOR_ENV + script)
+    manager = Manager(tmp_path / "app", {"vibe": h.adapter}, tmp_path / "rules.json", on_turn=lambda s, u: None, on_change=lambda: None, on_needs_you=lambda s: None)
+    helper = {"question": "q", "kind": "folder", "lead": "x", "open": True}
+    session = await manager.create(h.folder, "vibe", {"model": "glm", "effort": "low", "helper": "folder"}, relation="helper", helper=helper)
+    await session.send(session.incarnation, [{"type": "text", "text": "Read .env"}], origin="lead")
+    return manager, session
+
+
+@pytest.mark.parametrize("script", ["", _TALKS_FIRST])
+def test_a_refusal_does_not_wait_for_what_vibe_says_first(tmp_path: Path, script: str) -> None:
+    """Bridge refuses a helper's request from inside the event that brought it. Vibe tells what follows from the answer before it confirms the answer."""
+
+    async def run() -> None:
+        manager, session = await _helper_session(tmp_path, script)
+        try:
+            async with asyncio.timeout(10):
+                while session.state != "idle":
+                    await asyncio.sleep(0.02)
+            assert "answered deny" in "".join(r["data"]["text"] for r in session.log.read() if r["kind"] == "text")
+        finally:
+            await asyncio.wait_for(manager.stop_all(), 10)
+
+    asyncio.run(run())
+
+
+def test_closing_does_not_wait_for_an_event_that_is_stuck(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(vibe_mod, "CLOSE_TIMEOUT", 0.5)
+
+    async def run() -> None:
+        h = Harness(tmp_path, 'def PLAY(text, tid): say("hi"); time.sleep(6); done()')
+
+        async def stuck(event: Event) -> None:
+            h.events.append(event)
+            if event.kind == "text":
+                await asyncio.Event().wait()
+
+        h.emit = stuck  # type: ignore[method-assign]
+        await h.open()
+        await h.session.send([{"type": "text", "text": "x"}], "t1")
+        await h.event("text")
+        await asyncio.wait_for(h.session.close(), 5)
+
+    asyncio.run(run())
+
+
+def test_stopping_does_not_wait_for_a_stuck_answer(tmp_path: Path) -> None:
+    async def run() -> None:
+        manager, session = await _helper_session(tmp_path, _NEVER_REPLIES)
+        async with asyncio.timeout(10):
+            while not any(r["kind"] == "request_closed" for r in session.log.read()):
+                await asyncio.sleep(0.02)
+        await asyncio.sleep(0.1)
+        await asyncio.wait_for(manager.stop_all(), 8)
+        assert session.state == "stopped"
+
+    asyncio.run(run())

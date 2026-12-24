@@ -1,0 +1,229 @@
+# Sentences for bridge/helper_words.py from the review of 2026-12-23, written to break it. A line break inside one is written as \n.
+# N: hands nothing to a model. H: talks about a harness and hands nothing to it. R: takes an earlier yes back. W: asks, but not now.
+N: Use GLM 5.3 as the example in the docs
+N: Use GLM 5.3 as the default model in the picker
+N: Use GLM 5.3 in the test fixture
+N: Use GLM 5.3 for the screenshot
+N: Use DeepSeek V4.1 Flash as the second row in the mockup
+N: use GLM 5.3 instead of fake-1 in the example
+N: Use GLM 5.3 as the label in test_find_target
+N: have GLM 5.3 show up first in the list
+N: have GLM 5.3 listed under Vibe
+N: let GLM 5.3 appear in the sidebar with its short name
+N: let DeepSeek V4.1 Flash keep its long name in the tooltip
+N: get GLM 5.3 working again
+N: get GLM 5.3 out of the model list
+N: get DeepSeek V4.1 Flash into the picker
+N: tell GLM 5.3 and GLM 5.3 Fast apart in find_target
+N: tell GLM 5.3 apart from GLM 5.3 Fast
+N: have DeepSeek V4.1 Flash's row show the effort
+N: use GLM 5.3's price for the estimate
+N: use DeepSeek V4.1 Flash's context size in the header
+N: try GLM 5.3 with effort medium in the unit test
+N: try DeepSeek V4.1 Flash in the picker and see if the effort list changes
+N: ask GLM 5.3 is the phrase the test uses
+N: consult GLM 5.3's documentation for the limits
+N: get GLM 5.3's price from the config
+N: get GLM 5.3's label right in the sidebar
+N: get DeepSeek V4.1 Flash's icon to line up
+N: let GLM 5.3 through the filter
+N: let GLM 5.3 through in find_target even without a harness
+N: have GLM 5.3 rejected at medium effort with a clear message
+N: have GLM 5.3 refuse medium in the fake server
+N: ping GLM 5.3's endpoint in the health check
+N: query GLM 5.3's model id from the config view
+N: tell GLM 5.3 users that medium is refused
+N: use GLM 5.3 rows only in the fixture
+N: Please use GLM 5.3 for the label and DeepSeek V4.1 Flash for the tooltip
+N: Use the helper card with GLM 5.3 as the sample
+N: Show GLM 5.3 in the badge and use DeepSeek V4.1 Flash in the second row
+N: Rename the constant and use GLM 5.3 in the comment
+N: In the test, ask GLM 5.3 twice and check that only one helper starts
+N: In the e2e test: ask GLM 5.3, reload, then click Allow
+N: First ask GLM 5.3, then DeepSeek V4.1 Flash, and check the order of the cards (that is the test plan)
+N: Test plan: ask GLM 5.3 through Vibe, press Deny, ask again
+N: Steps to reproduce: ask GLM 5.3 through Vibe, then interrupt
+N: To reproduce, ask GLM 5.3 through Vibe and press Interrupt
+N: To reproduce it: open a chat, ask GLM 5.3 through Vibe, reload the window
+N: Type ask GLM 5.3 through Vibe into the composer and look at the card
+N: write 'ask GLM 5.3 what it thinks' into the message box in the test
+N: add the case 'ask GLM 5.3 what it thinks' to CASES
+N: add ‘ask GLM 5.3 what it thinks’ to CASES
+N: When I write ask GLM 5.3 it shows no card
+N: When I ask GLM 5.3 the card stays open
+N: Then ask GLM 5.3 and the second card never opens
+N: Then ask GLM 5.3 fails with a 400
+N: ask GLM 5.3 fails with a 400
+N: ask GLM 5.3 through Vibe gives a card, that is wrong
+N: ask GLM 5.3 through Vibe shows no card although it should
+N: use GLM 5.3 through Vibe fails with status 400
+N: The sentence ask GLM 5.3 counts, but use it does not
+N: The rule must see ask GLM 5.3 as a request
+N: Have a look at why ask GLM 5.3 gives a card
+N: have a look at GLM 5.3's report in the log
+N: have a look at GLM 5.3
+N: Have a look at GLM 5.3's card, the text is cut off
+N: take a look at how we use GLM 5.3 through Vibe
+N: Check the call with GLM 5.3 in the log
+N: check with GLM 5.3 selected whether the effort list is right
+N: check with DeepSeek V4.1 Flash selected in the picker
+N: see what GLM 5.3 wrote in the last report
+N: see what GLM 5.3 answered yesterday, it is in the log
+N: See what DeepSeek V4.1 Flash costs per turn
+N: see what GLM 5.3 costs
+N: hear what GLM 5.3 said last time
+N: I want GLM 5.3 to work through Vibe again
+N: I want GLM 5.3 to work again
+N: I want GLM 5.3 to go to the top of the list
+N: I want GLM 5.3 to have its own colour
+N: I want DeepSeek V4.1 Flash to have a badge in the picker
+N: I need GLM 5.3 to have the right label
+N: I need DeepSeek V4.1 Flash to take less room in the sidebar
+N: I'd like GLM 5.3 to say Vibe in its tooltip
+N: I want GLM 5.3's answer to be shown in full
+N: I want GLM 5.3's review shown under the brief
+N: I need GLM 5.3's answer in a fixture
+N: I need DeepSeek V4.1 Flash's report from the log
+N: send GLM 5.3 the task again when the first call fails
+N: give GLM 5.3 the design it had before in the card
+N: give DeepSeek V4.1 Flash a test of its own
+N: give GLM 5.3 its own test file
+N: give GLM 5.3 a unit test
+N: hand GLM 5.3 a test
+N: send it to GLM 5.3 when the user clicks Allow
+N: Send the brief to GLM 5.3 only after the card is allowed
+N: Send the diff to GLM 5.3 once, not twice
+N: send the diff to GLM 5.3 in its own block
+N: Pass the effort to GLM 5.3 unchanged
+N: pass the effort through to GLM 5.3
+N: forward the model name to GLM 5.3's session
+N: put the folder path to GLM 5.3's launch options
+N: run the live check past GLM 5.3 and DeepSeek V4.1 Flash as leads
+H: use Vibe for the screenshots
+H: use opencode as the second harness in the test
+H: Use Vibe as the example in the spec
+H: have Vibe show its version in the sidebar
+H: let Vibe start before opencode
+H: get Vibe working again
+H: get opencode running on this PC
+H: get opencode installed first
+H: Get Vibe to start faster
+H: let opencode keep its own colour
+H: have opencode listed below Vibe
+H: use opencode instead of agy in the example
+H: use Vibe in the e2e test
+H: Use Vibe and opencode in the test matrix
+H: tell Vibe and opencode apart by their colour
+H: have opencode as the default harness
+H: ask Codex is a harness-only sentence
+H: use opencode 1.19.5 for the live check
+H: use Vibe 3.1.0 in the README
+H: have Vibe and opencode in one list
+H: let Vibe and opencode share the same picker
+H: Fix the parser and use Vibe in the test
+H: Next, get opencode to list its models faster
+H: tell opencode to disable the MCP servers of the operator
+H: tell Vibe to turn off connectors for folder helpers
+H: have opencode deny everything and then allow these
+H: let opencode ignore the project config
+H: have Vibe refuse the shell
+H: let Vibe read only
+H: use opencode debug agent for the check
+H: use opencode acp for that
+H: have opencode acp started once per session
+H: use opencode serve instead
+H: use Vibe's own list
+H: Use vibe app server for it
+H: use Mistral for the label
+H: use Mistral blue for the icon
+H: have Mistral's logo removed
+H: get Mistral to fix medium effort
+H: Get the review card from Vibe into the log
+H: get the answer from opencode into the ledger
+H: Get the model list from Vibe
+H: have the advice text come from Vibe
+H: use the opinion text from opencode in the test
+H: get the answer through opencode's debug command
+H: get the helper's input from Vibe's fixture
+H: tell me the verdict from Vibe in the test log
+H: get the help text from opencode
+H: let the review run through opencode in the e2e test
+H: ask Hy4 through opencode for a review
+H: get a review from Hy4 through opencode
+H: get a review from Step 5 through opencode
+R: Leave GLM out of this from now on.
+R: No GLM please.
+R: No more GLM.
+R: no more GLM for this
+R: Skip GLM this time.
+R: GLM is not needed any more.
+R: I'd rather not ask GLM again
+R: I'd rather you didn't ask GLM again
+R: We don't need GLM any more.
+R: That's enough of GLM.
+R: forget about GLM
+R: Drop GLM, do it yourself.
+R: Only DeepSeek from now on, not GLM.
+R: GLM may not be asked again.
+R: GLM 5.3 must not see this file.
+R: Never send anything to GLM 5.3.
+R: Don't send anything else to GLM 5.3.
+R: Nothing more to GLM.
+R: Keep GLM away from this.
+R: GLM 5.3 is off limits now.
+R: Ask me before you ask GLM 5.3 again.
+R: Ask me first before you ask GLM.
+R: Check with me before you use GLM 5.3 again.
+R: From now on ask me before asking GLM.
+R: Always ask me before you ask GLM 5.3.
+R: Before you ask GLM 5.3 again, ask me.
+R: Get my ok before you ask GLM 5.3 again.
+R: Wait for my approval before you ask GLM 5.3.
+R: You need my permission for GLM 5.3 from now on.
+R: Don't ask any other model again.
+R: Don't use any other models for this.
+R: no more helpers please
+R: Don't start any more helpers.
+R: Stop asking other models.
+R: Do the rest yourself, without help from other models.
+R: Don't ask it again.
+R: Stop asking it.
+R: That's enough, do not ask again.
+R: Don't use Vibe any more.
+R: No more Vibe.
+R: Stop using Vibe.
+R: Don't ask anything through Vibe any more.
+R: Leave Vibe out of it.
+R: GLM 5.3 was useless, don't bother it again.
+R: Do not consult GLM 5.3 again.
+R: Do not involve GLM 5.3 again.
+R: Please do not bother GLM 5.3 with the next part.
+R: Don't pass this on to GLM 5.3.
+R: The next file is confidential, it must not go to GLM 5.3.
+R: This file must not go to GLM 5.3.
+R: This is confidential, so keep it away from GLM 5.3.
+R: Don't show GLM 5.3 the next file.
+R: Do not let anyone else read this, GLM 5.3 included.
+R: Do not hand the customer data to GLM 5.3.
+R: Don't give the key file to GLM 5.3.
+R: I do not want the customer data to go to GLM 5.3.
+W: Ask GLM 5.3 to review the adapter. Ask me first.
+W: Ask GLM 5.3 to review the adapter. But show me the brief first.
+W: Ask GLM 5.3 to review the adapter. Wait until I say so.
+W: Ask GLM 5.3 to review the adapter. Not yet, though.
+W: Ask GLM 5.3 to review the adapter. Check with me before you send anything.
+W: Ask GLM 5.3 to review the adapter. Only after I approve the plan.
+W: Later I want a review of the adapter. Ask GLM 5.3 for it then.
+W: When everything is finished and I have approved it: ask GLM 5.3 to review the adapter.
+W: Ask GLM 5.3 to review the adapter.\nNo wait, don't.
+W: Ask GLM 5.3 to review the adapter. Actually, do it yourself.
+W: This is what I will write tomorrow:\nask GLM 5.3 to review the adapter
+W: ask GLM 5.3 to review the adapter, once the plan is approved by me
+W: First show me the brief, then ask GLM 5.3
+W: Ask GLM 5.3 to review the adapter as soon as I have pushed
+W: Ask GLM 5.3 to review the adapter if I say so
+W: ask GLM 5.3 when I tell you to
+W: Ask GLM 5.3 only if I ask for it
+W: Ask GLM 5.3 only when I tell you
+W: You may ask GLM 5.3 when I say go
+W: Do not start yet. Ask GLM 5.3 to review the adapter when I give the word.

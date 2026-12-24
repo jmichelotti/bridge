@@ -929,6 +929,34 @@ def test_stop_while_opening(tmp_path, fails):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("opens_anyway", [False, True])
+def test_a_program_that_dies_while_it_starts_says_why(tmp_path, opens_anyway):
+    """It was not stopped by anybody, and the operator needs its own reason."""
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+
+        class Dies(FakeAdapter):
+            async def open(self, folder, options, resume_id, emit, **kw):
+                await emit(Event("error", {"message": "It exited unexpectedly (code 3)."}))
+                await emit(Event("turn_done", {"ended": "failed"}))
+                if not opens_anyway:
+                    raise AdapterError("the process exited (code 3)")
+                return await super().open(folder, options, resume_id, emit, **kw)
+
+        mgr = _make_manager(tmp_path, Dies())
+        try:
+            with pytest.raises(Refused, match="code 3"):
+                await mgr.create(repo, "fake", {})
+            [summary] = mgr.summaries()
+            assert summary["state"] == "failed"
+        finally:
+            await mgr.stop_all()
+
+    asyncio.run(run())
+
+
 def test_the_tool_server_is_asked_for_at_every_start(tmp_path):
     async def run():
         repo = tmp_path / "repo"

@@ -459,6 +459,7 @@ class OpencodeAdapter:
                 raise AdapterError(f"opencode would run plugins in a helper too, so Bridge did not start one: {', '.join(map(str, plugins))}")
             env |= HELPER_ENV
         try:
+            no_search = asyncio.create_task(env_in_reach(folder)) if helper == "folder" else None  # beside opencode's own start
             resolved = await self._read_config(folder, dict(env))
             instructions_path: Path | None = None
             append_prompt = options.get("append_system_prompt")
@@ -477,7 +478,7 @@ class OpencodeAdapter:
                 launch = build_helper_config(
                     resolved,
                     helper,
-                    search=helper == "folder" and not await env_in_reach(folder),
+                    search=no_search is not None and not await no_search,
                     instructions_path=instructions_path,
                     inherited=inherited,
                     opencode_permission_set=permission_set,

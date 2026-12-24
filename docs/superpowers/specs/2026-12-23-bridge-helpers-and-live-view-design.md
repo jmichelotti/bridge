@@ -41,7 +41,8 @@ Nobody but the coordinator has decided these. Strike what you do not want.
 
 1. **Changes can be reviewed.** A helper cannot run git, so the lead can name a git range and Bridge adds the diff to the brief itself. Without this Claude would have to copy the diff out, at its dearest rate.
 2. **Naming only the harness** ("a second opinion through Vibe") allows any of its models. A sentence that names another model, variant or harness than the lead wants does not count.
-3. **Search by content on opencode** is on only in a git folder where git ignores every `.env` file, because opencode's search prints what is in the others.
+3. **Search by content on opencode** is on only where no `.env` file lies in the repository, because opencode's search prints what is in them, also in those that git ignores. This is stricter than what the operator approved with the plan ("where git ignores every
+   `.env` file"): the review of the first step showed that git's list does not hold opencode back.
 4. **A card holds up the chat** like every card today: no Interrupt and no "Send now" until you answer. Deny is the way out.
 5. **On the deck** a helper stays for a minute after its report.
 6. **For the later step** three things are left open on purpose (see "Work").
@@ -76,7 +77,10 @@ Claude Code 2.1.356 (SDK 0.2.193), codex-cli 0.179.0, opencode 1.19.5, vibe 3.1.
   | Time, cost | 7 s, $0.004 | 21 s, $0.016 |
 
 - **With the closed lists of this design,** in a folder called `Prüf ordner`, both refused `.env` and a file beside the folder, and opencode also refused to search there. One hole: opencode's search by content printed a `.env` that git does not
-  ignore. Neither of two ways to leave such files out had any effect. Files that git ignores are not searched.
+  ignore. Neither of two ways to leave such files out had any effect. Files that git ignores are not searched, unless the model names them (next point).
+- **What the review of the first step added** (each checked again with the real harness, opencode 1.19.5 and Vibe 3.1.0). opencode's search takes a file name to look for (`include`), and with `.env` there it **prints a `.env` that git ignores**. A helper on opencode in a
+  subfolder reads and searches the **whole repository**, but not beyond it, also not where a link leads out. It does not follow a folder's `opencode.json` that names another address for the provider, while an ordinary opencode chat does, and sends its key there. Vibe
+  counts only `.env` and `.env.*` as sensitive, so a helper could read `prod.env`; with Bridge's own list it refuses all of them, and everything outside the folder, by itself and without asking.
 - **What a folder brings along stays out, except plugins.** With four switches on, opencode ignored a configuration that allows more tools, an agent, a skill, a tool server and other commands lying in the folder, and the operator's `CLAUDE.md`. But it
   still **ran the folder's plugins** with a session's first message (`.opencode/plugin`, `.opencode/plugins`, and any that an `opencode.json` there names), although its own `debug` commands no longer showed them. The operator's own tool server could be turned off for
   the session. Web search still worked.
@@ -104,8 +108,9 @@ Claude Code 2.1.356 (SDK 0.2.193), codex-cli 0.179.0, opencode 1.19.5, vibe 3.1.
   were within 13 s of that). **After a few such exits Chromium stops using the chip until the window is closed:** three in a row in a test, six in one morning in the operator's own Bridge, which was in this state on 2026-12-23, like
   their browser. There is then no 3D at all, and everything else is drawn by the processor.
 - **One switch prevents it, but Bridge cannot use it.** With `--disable-gpu-process-crash-limit` the chip stayed in use after six exits in a row. 3D was refused for two minutes each time and then worked again by itself, and the 2D deck cost 21 and 34 then.
-  That was while Remote Desktop was connected. **While it is disconnected, no graphics process can start at all** (WebView2 159.0.4402.78): each one ends at once with code 34, and with the switch Chromium starts the next one, about three times a second and without
-  end (114 in 35 s). Without the switch it stops after three and draws with the processor. Found on 2026-12-23 when the switch was built and tried in a disconnected session, and taken out again.
+  That was while Remote Desktop was connected. **After it disconnected, no graphics process could start for about an hour** (WebView2 159.0.4402.78, 14:32 to at least 15:37): each one ended at once with code 34, and with the switch Chromium started the next one, about
+  three times a second and without end (114 in 35 s). Without the switch it stops after three and draws with the processor. Found on 2026-12-23 when the switch was built and tried in a disconnected session, and taken out again. Later, still disconnected but with
+  the screen at another size, new windows got the chip again; why is not known.
 - When Remote Desktop disconnected at 14:32 that day, the operator's Bridge lost first the graphics process twice and then the whole window engine, 17 s later. Bridge started it again by itself, as it was made to.
 - **Cost of drawing the mockups,** in percent of one core for all WebView2 processes (Bridge alone: 4 to 7). Hidden: 0 to 3. Measured on a hidden desktop, so what
   Remote Desktop adds for a visible window is not known.
@@ -195,12 +200,13 @@ not have, returns the valid names and starts nothing. Bridge never picks a stand
 Bridge never starts a helper you did not ask for or allow. The rule is the same for questions, because a helper that only reads still sends what it reads to another company.
 Bridge decides it from what you sent, and does not rely on what the lead claims.
 
-1. **Your words.** A sentence of yours counts when it hands something to the model: a word like "ask", "use", "have", "let", "get" or "send … to" stands right before the model's name, and opens its part of the sentence or follows a word like "please", "and" or "can you".
-   So "my scripts run GLM 5.3" and "let me ask GLM 5.3" do not count. A list counts for each model in it. If only the harness is named, it must stand right after such a word ("ask Codex") or come with an opinion, a review or the like ("get a second opinion through Vibe"),
-   because this project's own chats talk about harnesses all day. Naming one is not enough. If only the harness is named, any of its models may be asked. The hand-over shows the sentence: *Allowed because you wrote: "…"*. Bridge asks instead when
-   - that part of the sentence refuses ("not", "don't", "never", "without", "instead of", "stop"),
+1. **Your words.** A sentence of yours counts when it looks like a request on both sides of the model's name. Before it, a word like "ask", "use", "have", "let", "get" or "send … to" opens its part of the sentence or follows a word like "please", "and" or "can you".
+   After it comes something one asks of somebody: "to review this", "what it thinks", "for the research", or nothing more. So "my scripts run GLM 5.3", "let me ask GLM 5.3" and "use GLM 5.3 in the test fixture" do not count. A list counts for each model in it. If only the
+   harness is named, it must stand right after such a word ("ask Codex") or come with an opinion, a review or the like ("get a second opinion through Vibe"), because this project's own chats talk about harnesses all day; any of its models may be asked then. The hand-over
+   shows the sentence: *Allowed because you wrote: "…"*. **A no is taken much more loosely than a yes:** Bridge asks instead when
+   - a sentence about that model refuses ("not", "don't", "never", "without", "instead of", "stop"), or one in the same message after the request does ("Ask GLM 5.3 … No, wait"), or you want no other models at all,
    - it is a question to the lead or an example ("should", "could", "for example"),
-   - it says to wait ("after I approve", "ask me first", "later", "not yet"),
+   - it says to wait ("after I approve", "ask me first", "later", "not yet"), also in a sentence of its own,
    - the model's name is an ordinary word, like that of "Step 5",
    - it is in a quote or a code block, or it names another model, version, variant or harness than the lead wants,
    - the helper would search the web and the sentence has no word for that ("research", "search", "look up", "web", "online").
@@ -208,8 +214,8 @@ Bridge decides it from what you sent, and does not rely on what the lead claims.
 3. **Otherwise a card** in the lead's chat: which model, through what, the brief, what it may look in, and that this goes to that company. Allow or Deny, with a note.
 
 Both kinds of yes last for the rest of the chat, also after a resume, until `/clear` or until you take it back. The newest wins: "stop asking GLM" brings the card back, and so does **Ask me first** on the
-helper's card. When Bridge is not sure, it asks. The rule was tried with the names of all 37 models on the operator's PC, on 480 sentences that GLM 5.3 and DeepSeek V4.1 Flash wrote without knowing it: none of the 241 that only mention a model counted, and 185 of
-the 239 requests did. The others cost a click each. No sentence of `docs/notes/` counts, which has no request in it. Some of its tests:
+helper's card. When Bridge is not sure, it asks. The rule was tried with the names of all 37 models on the operator's PC, on 480 sentences that GLM 5.3 and DeepSeek V4.1 Flash wrote without knowing it: none of the 241 that only mention a model counted, and 172 of
+the 239 requests did. The others cost a click each. The reviewer of the first step then wrote sentences to break it, 207 of them, and all come out right since. No sentence of `docs/notes/` counts, which has no request in it. Some of its tests:
 
 | You wrote | |
 |---|---|
@@ -246,11 +252,11 @@ the hand-over shows, and what its harness adds by itself, such as that folder's 
 
 | | `folder` | `web` |
 |---|---|---|
-| opencode, mode `plan` | read, list, search by name. By content too, if git ignores every `.env` file there | search |
-| Vibe, mode `read-only` | read files and list folders. No search | search |
+| opencode, mode `plan` | read, list, search by name, in the whole repository. By content too, if there is no `.env` file in it | search |
+| Vibe, mode `read-only` | read files and list folders, in the chat's own folder. No search | search |
 
-- **A closed list.** Everything not in the table is off: writing, commands, tool servers, subagents, skills, and tools a later version may add. Files outside the folder and `.env` files are refused. In a folder that is no git repository Bridge cannot
-  tell which files are searched, so search by content is off there too.
+- **A closed list.** Everything not in the table is off: writing, commands, tool servers, subagents, skills, and tools a later version may add. Files outside the folder (on opencode: outside its repository) and `.env` files are refused, whatever the operator's own settings
+  allow their own chats. `.env` files are `.env`, `prod.env`, `.env.local` and the like. Before a helper starts on opencode, Bridge looks through the repository's file names for one, for at most 4 s; if it finds one or cannot finish, search by content is off.
 - **It searches, but opens no pages.** Both searches run at the provider and bring back text from the pages. A harness's own tool for opening a page works on this PC, and it is not known that either one stops a page from redirecting to an address
   on this PC or the local network.
 - **Checked twice.** Before the harness is started, Bridge makes sure that nothing else runs in it. opencode is started with switches that load nothing from the folder, also for the check itself, and with the operator's tool servers off. Bridge looks for
@@ -331,6 +337,7 @@ was ended in the meantime, it stops there, and a helper that opened too late is 
 | The lead's turn ends by itself | its cards close. A helper still running finishes, and its report is on the card |
 | You do not answer a card | after 15 minutes it closes. The lead is told to go on without a helper, or to ask you in words |
 | Bridge was killed | at the next start every open question is recorded as stopped |
+| Something fails in Bridge at the end of a question, such as a file that a virus scanner holds | the lead gets its answer first, and each of the other steps is done whether or not the one before it worked |
 | You stop a helper | the lead is told that you stopped it |
 | You write in a helper's chat | not while it is answering. Afterwards you can resume it like any chat. It keeps its limits |
 
@@ -500,6 +507,7 @@ Steps 2 and 3 can change places. Each gets its own plan.
 - **Helpers cost memory.** One Codex session starts about 28 processes on this PC.
 - **A helper sends what it reads to its provider,** as opening that chat by hand does. A web helper's searches can carry parts of its brief to the search service, but nothing else of yours.
 - **Weak leads** may write poor briefs or trust a false report. Only GLM 5.3 was tried on that.
-- **GLM on Vibe cannot search a folder by content.** Its lead has to name the files. DeepSeek on opencode can search.
+- **GLM on Vibe cannot search a folder by content.** Its lead has to name the files. DeepSeek on opencode can search, but not where a `.env` file lies, which is common in web projects. A search of Bridge's own, which leaves such files out, would solve both.
+- **A helper on opencode can open the long outputs** that other opencode sessions on this PC left in opencode's own folder. opencode adds that rule after Bridge's, and it goes to the same provider.
 - **A look with fixed places** reads well with a few agents and gets crowded with many. The built-in look has no such limit.
 - **MCP support changes** with each harness's updates. A chat whose tool server does not connect works as today, without helpers.
