@@ -249,7 +249,7 @@ class FakeAdapterSession:
             await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
 
     async def _run_ask(self, server: ToolServer, text: str, turn_id: str) -> None:
-        """Ask another fake chat, as Claude would (ON-039): "ask fake-1 <task>", or "helper <task>", which needs a card."""
+        """Ask another fake chat, as Claude would (ON-039): "ask fake-1: <task>", or "helper <task>", which needs a card."""
         words = text.split(None, 2 if text.startswith("ask") else 1)
         args = {"task": words[-1], "look_in": "web" if "research" in text else "folder", "model": "fake-1"}
         tool_id = f"tool-{uuid.uuid4().hex[:8]}"

@@ -270,11 +270,11 @@ class _Recorder:
         return next(ev for ev in self.events if pred(ev))
 
     def turn(self, turn_id: str) -> list[Event]:
-        return [e for e in self.events if e.turn_id == turn_id]
+        """Without the list of commands: the stub sends it after it has opened the session, so it may land in the first turn."""
+        return [e for e in self.events if e.turn_id == turn_id and e.kind != "commands"]
 
     def kinds(self, turn_id: str) -> list[str]:
-        """Without the list of commands: the stub sends it after it has opened the session, so it may land in the first turn."""
-        return [e.kind for e in self.turn(turn_id) if e.kind != "commands"]
+        return [e.kind for e in self.turn(turn_id)]
 
 
 def _turn_done(turn_id: str) -> Any:
@@ -905,7 +905,7 @@ def test_prompt_error_reply_flushes_held_tool_calls_into_its_own_turn(tmp_path: 
         finally:
             await sess.close()
         assert rec.kinds("t1") == ["context", "tool_started", "usage", "error", "turn_done"]
-        started = next(e for e in rec.turn("t1") if e.kind == "tool_started")
+        started = rec.turn("t1")[1]
         assert started.data["tool_id"] == "call_t" and started.data["name"] == "task"
         assert rec.kinds("t2") == ["context", "usage", "turn_done"]
         # The held task call belonged to the failed turn: turn 2 stays an exact Go turn.

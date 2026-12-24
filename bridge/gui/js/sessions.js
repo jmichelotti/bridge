@@ -1095,7 +1095,23 @@ export function initSessions(actions) {
     return section;
   }
 
+  // Every change builds the list anew. Between pressing the button and letting go that would lose the click, so it waits.
+  let pressed = false;
+  listEl.addEventListener("pointerdown", () => {
+    pressed = true;
+  });
+  for (const kind of ["pointerup", "pointercancel", "blur"]) {
+    window.addEventListener(kind, () => {
+      if (!pressed) return;
+      setTimeout(() => {
+        pressed = false;
+        renderList();
+      }, 0); // the click comes first
+    });
+  }
+
   function renderList() {
+    if (pressed) return;
     const all = Array.from(store.sessions.values());
     const savedFolders = getSavedFolders();
     const modelChoiceSig = Object.entries(store.harnesses || {}).map(([hn, info]) => {

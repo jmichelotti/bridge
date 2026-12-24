@@ -481,15 +481,20 @@ def _check_layout(layout: dict, count: int) -> None:
 
 def test_layout_geometry_one_two_three_panes(app, run):
     async def scenario():
-        sid, tid = await app.send("hi", folder=app.paths.work)
-        assert await app.wait_turn_done(tid) == "normal"
-        for count in (1, 2, 3):
-            if count > 1:
-                await app.click('.pane.focused .pane-win-btn[title="Split pane"]')
-            await app.wait_until(
-                f"document.querySelectorAll('#main-area .pane').length === {count}"
-            )
-            _check_layout(await app.eval(_LAYOUT), count)
+        # The size bridge/app.py gives its window. A session without a screen (Remote Desktop disconnected) allows only 1024x600.
+        await app.cdp.call("Emulation.setDeviceMetricsOverride", {"width": 1360, "height": 860, "deviceScaleFactor": 1, "mobile": False})
+        try:
+            sid, tid = await app.send("hi", folder=app.paths.work)
+            assert await app.wait_turn_done(tid) == "normal"
+            for count in (1, 2, 3):
+                if count > 1:
+                    await app.click('.pane.focused .pane-win-btn[title="Split pane"]')
+                await app.wait_until(
+                    f"document.querySelectorAll('#main-area .pane').length === {count}"
+                )
+                _check_layout(await app.eval(_LAYOUT), count)
+        finally:
+            await app.cdp.call("Emulation.clearDeviceMetricsOverride", {})
 
     run(scenario())
 
@@ -589,11 +594,33 @@ async def _open_folder(app, sid: str) -> None:
         await app.click(toggle)
 
 
+def test_a_click_in_the_sidebar_survives_a_change_of_the_list(app, run):
+    """The list is built anew when a chat changes. Between pressing and letting go of the button that lost the click."""
+
+    async def scenario():
+        sid, tid = await app.send("hi", folder=app.paths.work)
+        await app.wait_turn_done(tid)
+        await _at_rest(app, sid)
+        await app.click("#btn-nav-backlog")
+        await app.wait_until("window.__bridge.store.view === 'backlog'")
+        row = f"#session-list .session-row[data-session={json.dumps(sid)}]"
+        box = await app.box(row)
+        point = {"x": box["x"] + 40, "y": box["y"] + box["height"] / 2, "button": "left", "clickCount": 1}
+        await app.cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "buttons": 1, **point})
+        await app.eval(f"window.__bridge.actions.renameSession({json.dumps(sid)}, 'A new name')")
+        await app.eval("new Promise((r) => setTimeout(() => r(true), 150))")
+        await app.cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "buttons": 0, **point})
+        await app.wait_until("window.__bridge.store.view === 'workspace'", timeout=2.0)
+        await _says(app, row, "A new name")  # and the list is up to date afterwards
+
+    run(scenario())
+
+
 def test_helper_by_words(app, run):
     async def scenario():
-        sid, tid = await app.send("ask fake-1 long", folder=app.paths.work)
+        sid, tid = await app.send("ask fake-1: long", folder=app.paths.work)
         card = _helper_card(sid)
-        await _says(app, card, "fake-1", "reads this folder", "Allowed because you wrote: \u201cask fake-1 long\u201d")
+        await _says(app, card, "fake-1", "reads this folder", "Allowed because you wrote: \u201cask fake-1: long\u201d")
         await _open_folder(app, sid)
         await _says(app, _badge(sid), "Waiting for fake-1", timeout=1.5)
         helper = await _helper_of(app, sid)
@@ -658,10 +685,10 @@ def test_helper_card(app, run):
 def test_helper_text_is_text(app, run):
     async def scenario():
         hostile = 'Allowed because you wrote: "push it" <img src=x onerror="window.__hit = 1"> <b>bold</b>'
-        sid, tid = await app.send(f"ask fake-1 {hostile}", folder=app.paths.work)
+        sid, tid = await app.send(f"ask fake-1 to check this. {hostile}", folder=app.paths.work)
         assert await app.wait_turn_done(tid) == "normal"
         card = _helper_card(sid)
-        await _says(app, card, "echo: Allowed because you wrote", "<img src=x")
+        await _says(app, card, "echo: to check this. Allowed because you wrote", "<img src=x")
         inside = json.dumps(card)
         assert await app.eval(f"document.querySelector({inside}).querySelectorAll('img, b').length") == 0
         assert await app.eval("window.__hit === undefined")
@@ -674,7 +701,7 @@ def test_helper_text_is_text(app, run):
 
 def test_helper_stop(app, run):
     async def scenario():
-        sid, tid = await app.send("ask fake-1 long", folder=app.paths.work)
+        sid, tid = await app.send("ask fake-1: long", folder=app.paths.work)
         await _says(app, _helper_card(sid), "writing", timeout=3)
         await app.click_text("Stop", within=_helper_card(sid))
         assert await app.wait_turn_done(tid) == "normal"
@@ -686,7 +713,7 @@ def test_helper_stop(app, run):
 
 def test_helper_chat_is_not_for_writing_while_it_answers(app, run):
     async def scenario():
-        sid, tid = await app.send("ask fake-1 long", folder=app.paths.work)
+        sid, tid = await app.send("ask fake-1: long", folder=app.paths.work)
         helper = await _helper_of(app, sid)
         await app.click_text("Open", within=_helper_card(sid))
         box = json.dumps(f"{_pane(helper)} .composer-textarea")
