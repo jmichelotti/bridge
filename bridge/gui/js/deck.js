@@ -5,6 +5,7 @@
 
 import { folderName, normalizeFolderKey, showToast, store } from "./store.js";
 import { layoutDeck } from "./decklayout.js";
+import { createScene } from "./deckscene.js";
 
 const WORDS = { needs_you: "Needs you", failed: "Failed", working: "Working", waiting: "Waiting", done: "Done", stopped: "Stopped early", new: "New" };
 const KINDS = { handover: "Hand-over", report: "Report", task: "Task", result: "Result", turn: "Round-table turn", ask: "Needs you", answer: "Your answer" };
@@ -16,6 +17,10 @@ const COUNTS = [
   ["done", () => "done"],
 ];
 const KEEP_MESSAGES = 60;
+const PASS_SECONDS = 3.2; // for a capsule from one agent to another
+const CALM = 1000 / 10; // milliseconds between two frames while somebody works
+const BUSY = 1000 / 25; // and while something is passed; thirty cost more than the budget
+const MOVES = new Set(["working", "needs_you"]);
 const HARNESS_CLASSES = new Set(["claude", "codex", "opencode", "vibe", "agy", "you"]);
 
 function make(tag, className, text) {
@@ -37,6 +42,20 @@ function clock(ts) {
   return new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+/** Whether the window draws with a graphics chip. After a few changes of Remote Desktop it does not, until it is closed. */
+function hasGraphicsChip() {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl");
+    if (!gl) return false;
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    const name = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return !/swiftshader|basic render|llvmpipe|software/i.test(name);
+  } catch (_) {
+    return false;
+  }
+}
+
 /** Folders in the sidebar's order: the saved ones first, then the others as their chats came. */
 function foldersOf(agents) {
   const found = new Map();
@@ -55,8 +74,18 @@ export function initDeck(el, ctx) {
   let open = false;
   let asking = null; // the request for the whole list, while it is on its way
   let early = []; // changes that came before the list they belong to
+  let madeUp = false; // `demo` shows a list of its own
   let layout = null;
+  let drawn = ""; // the layout the ship was drawn for
   const jumped = new Map(); // state -> the agent its count last led to
+
+  let motion = "still"; // "full" with a graphics chip; "still" draws once for each change
+  let passing = []; // what is on its way from one agent to another
+  let timer = null;
+  let before = 0;
+  let crewDrawn = 0;
+  let airDrawn = false; // something is on the layer of what is passed
+  let frames = 0;
 
   el.textContent = "";
   el.classList.add("deck");
@@ -67,12 +96,15 @@ export function initDeck(el, ctx) {
   const body = make("div", "deck-body");
   const stage = make("div", "deck-stage");
   const areas = make("div", "deck-areas");
+  const you = make("div", "deck-you");
+  you.append(make("strong", "", "You"), make("span"));
   const seats = make("div", "deck-seats");
   const strip = make("div", "deck-strip");
   strip.hidden = true;
   const empty = make("p", "deck-empty", "No chat is running. Start one, and it takes a seat here.");
   empty.hidden = true;
-  stage.append(areas, seats, strip, empty);
+  stage.append(areas, you, seats, strip, empty);
+  const scene = createScene(stage);
   const aside = make("aside", "deck-side");
   aside.appendChild(make("h2", "", "Passed between agents"));
   const list = make("div", "deck-messages");
@@ -86,6 +118,9 @@ export function initDeck(el, ctx) {
     if (msg.full) {
       agents.clear();
       messages = [];
+      passing = [];
+    } else if (motion === "full") {
+      passing.push(...(msg.messages || []).slice(-6).map((m) => ({ from: m.from, to: m.to, kind: m.kind, harness: m.from_harness, p: 0 })));
     }
     for (const a of msg.agents || []) agents.set(a.id, a);
     for (const id of msg.gone || []) agents.delete(id);
@@ -99,7 +134,7 @@ export function initDeck(el, ctx) {
     const mine = (asking = ctx.ws.call("deck_open"));
     try {
       const all = await mine;
-      if (!open) return;
+      if (!open || madeUp) return;
       apply({ ...all, full: true });
       for (const msg of early) if (msg.seq === seq + 1) apply(msg);
       el.dataset.ready = "true";
@@ -113,7 +148,7 @@ export function initDeck(el, ctx) {
   }
 
   function frame(msg) {
-    if (!open) return;
+    if (!open || madeUp) return;
     if (asking) {
       early.push(msg);
       return;
@@ -125,6 +160,31 @@ export function initDeck(el, ctx) {
     apply(msg);
     render();
   }
+
+  // ---- the picture, and when it moves ----
+
+  /** Draw it as it is now, and go on for as long as something moves. `tick`: only time has passed. */
+  function paint(tick = false) {
+    if (!open || el.hidden || document.hidden || !layout) return;
+    const now = performance.now() / 1000;
+    const step = Math.min(0.1, now - before);
+    before = now;
+    for (const f of passing) f.p += step / PASS_SECONDS;
+    passing = passing.filter((f) => f.p < 1);
+    if (!tick || (now - crewDrawn) * 1000 >= CALM - 5) {
+      crewDrawn = now;
+      scene.draw(agents, messages, passing, motion === "full" ? now : 0);
+    }
+    if (passing.length > 0 || airDrawn) scene.drawPassing(agents, passing);
+    airDrawn = passing.length > 0;
+    frames += 1;
+    clearTimeout(timer);
+    timer = null;
+    const moves = motion === "full" && (passing.length > 0 || Array.from(layout.seats.keys()).some((id) => MOVES.has(agents.get(id)?.state)));
+    if (moves) timer = setTimeout(paint, passing.length > 0 ? BUSY : CALM, true);
+  }
+
+  document.addEventListener("visibilitychange", () => paint());
 
   // ---- the page ----
 
@@ -264,6 +324,18 @@ export function initDeck(el, ctx) {
     });
     keep(strip, layout.strip, "deck-chip");
     strip.hidden = layout.strip.length === 0;
+
+    const asking = Array.from(agents.values()).filter((a) => a.state === "needs_you").length;
+    you.dataset.asked = String(asking > 0);
+    setText(you.lastChild, asking > 0 ? `${asking} waiting` : "");
+    px(you.style, "left", layout.you.x - layout.walk / 2);
+    px(you.style, "top", layout.you.y + 12 * layout.k);
+    px(you.style, "width", layout.walk);
+    const shape = JSON.stringify([layout.width, layout.height, layout.k, layout.pits, Array.from(layout.seats, ([id, s]) => [id, s.x, s.y, s.lead])]);
+    if (shape !== drawn) {
+      drawn = shape;
+      scene.resize(layout); // the ship is drawn anew only when somebody comes, goes or moves
+    }
   }
 
   function renderMessages() {
@@ -294,6 +366,7 @@ export function initDeck(el, ctx) {
     renderStage();
     renderCounts();
     renderMessages();
+    paint();
   }
 
   const watch = new ResizeObserver(() => {
@@ -304,10 +377,17 @@ export function initDeck(el, ctx) {
   return {
     frame,
     agents: () => Array.from(agents.values()),
+    frames: () => frames,
+    motion: () => motion,
+    setMotion(next) {
+      motion = next === "full" ? "full" : "still";
+      stage.dataset.motion = motion;
+      if (motion === "still") passing = [];
+      paint();
+    },
     /** Show this list and nothing else, for pictures and measurements (docs/spikes/deck/). */
     demo(all) {
-      open = true;
-      asking = Promise.resolve();
+      open = madeUp = true;
       apply(all);
       render();
     },
@@ -316,11 +396,16 @@ export function initDeck(el, ctx) {
       if (open) return;
       open = true;
       el.dataset.ready = "false";
+      motion = hasGraphicsChip() ? "full" : "still"; // asked once each time the view opens
+      stage.dataset.motion = motion;
       load();
     },
     hide() {
       if (!open) return;
-      open = false;
+      open = madeUp = false;
+      clearTimeout(timer);
+      timer = null;
+      passing = [];
       ctx.ws?.call("deck_close").catch(() => {});
     },
     /** The connection is back after it was lost: this window is nobody's any more, and may have missed changes. */

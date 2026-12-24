@@ -17,7 +17,9 @@ def _seat(session: str) -> str:
 
 
 async def _open_deck(app) -> None:
-    if not await app.eval(f"!document.querySelector({json.dumps(DECK)}).hidden"):
+    # The page follows the store on the next frame, so the last test's deck may still be on the screen.
+    await app.wait_until(f"(window.__bridge.store.view === 'deck') === !document.querySelector({json.dumps(DECK)}).hidden")
+    if await app.eval("window.__bridge.store.view !== 'deck'"):
         await app.click("#btn-nav-deck")
     await app.wait_until(f"(() => {{ const d = document.querySelector({json.dumps(DECK)}); return !d.hidden && d.dataset.ready === 'true'; }})()")
 
@@ -148,5 +150,62 @@ def test_deck_done_stays_bright_while_only_the_deck_is_looked_at(app, run):
         await app.wait_until(f"document.querySelector({json.dumps(DECK)}).hidden")
         await _open_deck(app)
         await app.wait_until(f"{bright} === 'false'")
+
+    run(scenario())
+
+
+# ---- the picture ----
+
+
+def _made_up(state: str, messages: tuple = ()) -> str:
+    """A list of the feed with a chat and its helper, both in this state."""
+    base = {"folder": "C:/dev/harbor", "harness": "claude", "model": "Opus 5.6", "state": state, "doing": "x", "fresh": False, "round": "", "seq": 1, "since": 0}
+    agents = [{**base, "id": "s:a", "session": "a", "kind": "chat", "title": "One", "of": None}, {**base, "id": "s:h", "session": "h", "kind": "helper", "title": "GLM", "of": "s:a", "harness": "vibe"}]
+    return json.dumps({"seq": 1, "full": True, "agents": agents, "messages": list(messages)})
+
+
+async def _frames_in(app, seconds: float) -> int:
+    before = await app.eval("window.__bridge.deckCtrl.frames()")
+    await app.eval(f"new Promise((r) => setTimeout(() => r(true), {int(seconds * 1000)}))")
+    return await app.eval("window.__bridge.deckCtrl.frames()") - before
+
+
+async def _show(app, motion: str, state: str) -> None:
+    await app.eval(f"(() => {{ const d = window.__bridge.deckCtrl; d.setMotion({json.dumps(motion)}); d.demo({_made_up(state)}); }})()")
+
+
+def test_deck_stands_still_without_the_chip(app, run):
+    async def scenario():
+        await _open_deck(app)
+        await _show(app, "still", "working")
+        assert await _frames_in(app, 0.2) <= 1
+        assert await _frames_in(app, 0.8) == 0  # a chat works, and nothing moves
+        before = await app.eval("window.__bridge.deckCtrl.frames()")
+        await _show(app, "still", "done")
+        assert await app.eval("window.__bridge.deckCtrl.frames()") > before  # but a change is drawn
+        drawn = await app.eval("(() => { const c = document.querySelector('#deck-view canvas'); return !!c && c.width > 100 && c.height > 100; })()")
+        assert drawn
+
+    run(scenario())
+
+
+def test_deck_moves_only_while_something_moves(app, run):
+    async def scenario():
+        await _open_deck(app)
+        await _show(app, "full", "working")
+        calm = await _frames_in(app, 1.0)
+        now = "[window.__bridge.store.view, document.hidden, window.__bridge.deckCtrl.motion(), window.__bridge.deckCtrl.agents().map((a) => a.id + ' ' + a.state).join()]"
+        assert 5 <= calm <= 14, f"{calm} frames, not ten a second: {await app.eval(now)}"
+        message = {"id": 5, "ts": 1, "kind": "report", "from": "s:h", "to": "s:a", "from_name": "GLM", "to_name": "One", "from_harness": "vibe", "to_harness": "claude", "text": "x", "session": "a", "seq": 1}
+        await app.eval(f"window.__bridge.deckCtrl.demo({{ seq: 2, full: false, agents: [], gone: [], messages: [{json.dumps(message)}] }})")
+        assert await _frames_in(app, 1.0) > calm + 4  # twenty-five while something is passed
+        await _show(app, "full", "done")
+        await _frames_in(app, 4.0)  # the capsule arrives
+        assert await _frames_in(app, 1.0) == 0
+        await _show(app, "full", "needs_you")
+        assert await _frames_in(app, 0.6) > 2
+        await app.eval("window.__bridge.actions.showWorkspace()")
+        await _frames_in(app, 0.3)
+        assert await _frames_in(app, 0.8) == 0
 
     run(scenario())

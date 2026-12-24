@@ -7513,7 +7513,14 @@ details.thinking-block summary:hover {
 
 .deck-stage { position: relative; overflow: hidden; min-width: 0; min-height: 0; }
 
-.deck-areas { pointer-events: none; }
+.deck-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+
+.deck-areas,
+.deck-you { pointer-events: none; }
+
+.deck-you { position: absolute; display: flex; flex-direction: column; align-items: center; font-size: 12px; line-height: 1.3; text-shadow: 0 1px 3px #000, 0 0 8px #000; }
+.deck-you strong { font-size: 13px; font-weight: 600; }
+.deck-you[data-asked="true"] span { color: #ffb04d; font-weight: 600; }
 
 .deck-area {
   position: absolute;

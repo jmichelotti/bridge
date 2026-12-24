@@ -16,7 +16,7 @@
 - The drawing uses the feed only, and shows what happened when it happened, whatever an animation is doing.
 - Text from models goes on the page as text, never as HTML.
 - Stopped sessions are not shown. What Bridge does not know is shown as unknown.
-- Budget in percent of one core for all WebView2 processes: 10 when calm and 20 while something is passed, 5 without the graphics chip, nothing when nothing moves or the view is not open. Frames: 12 a second when calm, 30 while something is passed, none when nothing moves.
+- Budget in percent of one core for all WebView2 processes: 10 when calm and 20 while something is passed, 5 without the graphics chip, nothing when nothing moves or the view is not open. Frames: 10 a second when calm, 25 while something is passed (12 and 30 went over the budget), none when nothing moves.
 - Without the graphics chip the deck stands still: redrawn only when something changes.
 - Windows' "animation effects off" keeps calm motion (ON-030).
 - The built-in look is original work: no film or game names, logos, fonts, sounds or artwork. Pictures that are not original work go only into Bridge's data folder.
@@ -121,10 +121,10 @@
 
 The model is `mockups/2026-12-23-deck/combined-deck-2d.html`: hull, forward windows, walkway, sunken areas, curved consoles with two screens, robots from behind while they work and facing you otherwise, a raised hand and a dashed amber line to you, the round table between two seats with the stage on it, capsules with a name for what is passed, and the last name staying between the two.
 
-- [ ] **Step 1:** e2e `test_deck_stands_still_without_the_chip`: with `motion` still, a working chat draws once per change and never in between. `test_deck_moves_only_while_something_moves`: with `motion` forced to full, frames grow while a chat works, stop within a second when all are done, and stop when the view is left.
-- [ ] **Step 2:** fail. **Step 3:** implement. **Step 4:** look at screenshots: the design's example, one chat, a round table, 9 folders, 1000 px and 700 px wide, a light theme.
-- [ ] **Step 5:** `deck_cost.py`: percent of a core for calm, passing, still, all done, view left; write the numbers into the design. Over budget: make it cheaper before going on.
-- [ ] **Step 6:** commit "Draw the deck and its crew (ON-039)".
+- [x] **Step 1:** e2e `test_deck_stands_still_without_the_chip`: with `motion` still, a working chat draws once per change and never in between. `test_deck_moves_only_while_something_moves`: with `motion` forced to full, frames grow while a chat works, stop within a second when all are done, and stop when the view is left.
+- [x] **Step 2:** fail. **Step 3:** implement. **Step 4:** look at screenshots: the design's example, one chat, a round table, 9 folders, 1000 px and 700 px wide, a light theme.
+- [x] **Step 5:** `deck_cost.py`: percent of a core for calm, passing, still, all done, view left; write the numbers into the design. Over budget: make it cheaper before going on.
+- [x] **Step 6:** commit "Draw the deck and its crew (ON-039)".
 
 ### Task 6: Looks of your own
 
