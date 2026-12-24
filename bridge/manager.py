@@ -642,6 +642,9 @@ class Manager:
                 task.cancel()
         if self._bg_tasks:
             await asyncio.gather(*list(self._bg_tasks), return_exceptions=True)
-        for session in list(self._sessions.values()):
-            if session.state != "stopped":
-                await session.stop()
+        # Side by side: a harness may need some seconds to end, and nobody waits for them in turn.
+        running = [session for session in self._sessions.values() if session.state != "stopped"]
+        results = await asyncio.gather(*(session.stop() for session in running), return_exceptions=True)
+        for session, result in zip(running, results):
+            if isinstance(result, Exception):
+                logger.warning("Chat %s did not close cleanly: %s", session.session_id, result)

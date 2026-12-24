@@ -61,6 +61,38 @@ def test_resume_after_failed_bumps_incarnation_and_reuses_log(tmp_path):
     asyncio.run(run())
 
 
+def test_stop_all_closes_the_chats_side_by_side_and_one_failure_stops_no_other(tmp_path):
+    """Four chats took ten seconds, one after the other (2026-12-23), and a new Bridge was waiting."""
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, FakeAdapter())
+        chats = [await mgr.create(repo, "fake", {}) for _ in range(4)]
+        at_once = most = 0
+
+        def slow(close, fails: bool):
+            async def f():
+                nonlocal at_once, most
+                at_once += 1
+                most = max(most, at_once)
+                await asyncio.sleep(0.05)
+                at_once -= 1
+                await close()
+                if fails:
+                    raise RuntimeError("this one does not close")
+
+            return f
+
+        for i, chat in enumerate(chats):
+            chat.stop = slow(chat.stop, fails=i == 0)
+        await mgr.stop_all()
+        assert most == 4
+        assert [chat.state for chat in chats] == ["stopped"] * 4
+
+    asyncio.run(run())
+
+
 def test_recover_after_restart_marks_all_stopped(tmp_path):
     async def run():
         repo = tmp_path / "repo"

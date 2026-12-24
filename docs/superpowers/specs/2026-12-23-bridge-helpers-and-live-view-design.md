@@ -112,7 +112,8 @@ Claude Code 2.1.356 (SDK 0.2.193), codex-cli 0.179.0, opencode 1.19.5, vibe 3.1.
   That was while Remote Desktop was connected. **After it disconnected, no graphics process could start for about an hour** (WebView2 159.0.4402.78, 14:32 to at least 15:37): each one ended at once with code 34, and with the switch Chromium started the next one, about
   three times a second and without end (114 in 35 s). Without the switch it stops after three and draws with the processor. Found on 2026-12-23 when the switch was built and tried in a disconnected session, and taken out again. Later, still disconnected but with
   the screen at another size, new windows got the chip again; why is not known.
-- When Remote Desktop disconnected at 14:32 that day, the operator's Bridge lost first the graphics process twice and then the whole window engine, 17 s later. Bridge started it again by itself, as it was made to.
+- When Remote Desktop disconnected at 14:32 that day, the operator's Bridge lost first the graphics process twice and then the whole window engine, 17 s later. **Corrected the same evening:** this said that Bridge had started it again by
+  itself. It had tried once, the new engine did not start either, and the window stayed dead until the operator closed it at 18:44, while the chats went on behind it. Repaired with ON-040 (`docs/troubleshooting/webview2-crashes.md`).
 - **Cost of drawing the mockups,** in percent of one core for all WebView2 processes (Bridge alone: 4 to 7). Hidden: 0 to 3. Measured on a hidden desktop, so what
   Remote Desktop adds for a visible window is not known.
 
@@ -504,7 +505,7 @@ The same deck, feed, places and rules, drawn with three.js. The toggle has three
   combined 2D mockup meets the first. **The 3D ones do not yet** (table above); codex-a's simpler scene shows that it is possible. A script measures it, with a visible window over Remote Desktop too, and a version that misses it is not released.
 - Frames: 10 a second when calm, 25 while something is passed, none when nothing moves. (Planned as 12 and 30; those went over the budget now and then. See "The deck, as built".)
 - **Keeping the graphics chip** is open again. The switch above is no way (see there). What is left is to give the window a fresh engine once Remote Desktop is connected again and the chip was lost: Bridge can already do that without ending any chat, but the
-  page loads again. Whether a text half written in a message box survives that, and whether it should ask first, is for its own small design. Until then a restart of Bridge brings the chip back, and the 2D deck works without it.
+  page loads again. A text half written in a message box survives that since ON-040. Whether Bridge should do it by itself is for the operator to say. Until then a restart of Bridge brings the chip back, and the 2D deck works without it.
 - **Losing the graphics process:** the view shows 2D at once and says so. A button goes back to 3D, which is then built again from the feed; if 3D is refused, it says "try again in two minutes". The same happens when more than half
   of the frames come late for ten seconds, measured against the rate the view asked for.
 - Windows' "animation effects off" keeps calm motion, as the operator asked for the spinners (ON-030).

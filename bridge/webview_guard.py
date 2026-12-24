@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import html
 import json
 import os
@@ -9,6 +10,7 @@ import time
 import webbrowser
 from collections import deque
 from collections.abc import Callable, MutableMapping
+from ctypes import wintypes
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -21,6 +23,16 @@ from typing import Any
 # or BRIDGE_ENABLE_WEBVIEW_ACCESSIBILITY=1.
 DISABLE_RENDERER_ACCESSIBILITY_FLAG = "--disable-renderer-accessibility"
 DEFAULT_DISABLE_WEBVIEW_ACCESSIBILITY = True
+
+# The waits before the next try when an engine does not start, or starts and dies at once.
+# The last one repeats while somebody could see the window.
+RETRY_DELAYS_S = (2.0, 5.0, 10.0, 30.0, 60.0)
+# An engine that ran this long was a healthy one: the next trouble begins with the short waits.
+STEADY_AFTER_S = 60.0
+# An engine that has not answered after this time counts as not started.
+START_TIMEOUT_S = 30.0
+# How long the page about a crash stays before it goes back to Bridge.
+GO_BACK_MS = 4000
 
 _TRUTHY_ENV = frozenset({"1", "true", "yes", "on"})
 _FALSY_ENV = frozenset({"0", "false", "no", "off"})
@@ -73,7 +85,6 @@ class CrashRecord:
     process_description: str
     source_module: str
     crash_count: int
-    recovered_browser: bool
     log_path: str
     crashpad_dir: str
     runtime_version: str = ""
@@ -291,6 +302,54 @@ def record_crash(data_dir: Path, record: CrashRecord) -> Path:
     return path
 
 
+def note_engine_is_back(data_dir: Path, tries: int) -> None:
+    """Say in the same log that the window works again: a crash record alone cannot know."""
+    line = {
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "kind": "EngineIsBack",
+        "tries": tries,
+    }
+    path = crash_log_path(data_dir)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps(line) + "\n")
+    except OSError:
+        pass
+    if sys.stderr is not None:
+        try:
+            print(f"bridge: webview engine is back (tries: {tries})", file=sys.stderr, flush=True)
+        except Exception:
+            pass
+
+
+def screen_connected() -> bool:
+    """False while this Windows session has no screen, as after Remote Desktop disconnected."""
+    try:
+        wts = ctypes.WinDLL("wtsapi32")
+        query = wts.WTSQuerySessionInformationW
+        query.argtypes = (
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(wintypes.DWORD),
+        )
+        query.restype = wintypes.BOOL
+        wts.WTSFreeMemory.argtypes = (ctypes.c_void_p,)
+        wts.WTSFreeMemory.restype = None
+        buf, size = ctypes.c_void_p(), wintypes.DWORD()
+        this_session, connect_state, disconnected = 0xFFFFFFFF, 8, 4
+        if not query(None, this_session, connect_state, ctypes.byref(buf), ctypes.byref(size)):
+            return True
+        try:
+            return ctypes.cast(buf, ctypes.POINTER(ctypes.c_int)).contents.value != disconnected
+        finally:
+            wts.WTSFreeMemory(buf)
+    except Exception:
+        return True
+
+
 def _should_show_accessibility_tip(record: CrashRecord) -> bool:
     if record.exit_code in (3, 0xC0000005, -1073741819, 0x80000003, -2147483645):
         return True
@@ -311,10 +370,13 @@ def render_error_html(
     app_url: str,
     *,
     safe_mode_applied: bool = False,
+    goes_back: bool = False,
 ) -> str:
-    """Build Bridge's self-contained, themed HTML recovery screen for WebView2 crashes."""
+    """Build Bridge's self-contained, themed HTML recovery screen for WebView2 crashes.
+
+    With `goes_back` it returns to Bridge after a few seconds, unless somebody clicks or types."""
     esc = lambda s: html.escape(str(s), quote=True)
-    is_browser = record.kind == "BrowserProcessExited" or record.recovered_browser
+    is_browser = record.kind == "BrowserProcessExited"
 
     badge = "WEBVIEW ENGINE RESTARTED" if is_browser else "DISPLAY ENGINE CRASHED"
     headline = (
@@ -405,6 +467,13 @@ def render_error_html(
             "Crashpad dumps below."
             "</div>"
         )
+
+    back_html = (
+        '<p class="lead" id="going-back">This page goes back to Bridge by itself in a few seconds. '
+        "Click anywhere to stay here.</p>"
+        if goes_back
+        else ""
+    )
 
     app_url_json = _safe_js_json(app_url)
     diag_json = _safe_js_json(asdict(record))
@@ -587,6 +656,7 @@ def render_error_html(
     <div class="card-body">
       <h1>{esc(headline)}</h1>
       <p class="lead">{esc(lead)}</p>
+      {back_html}
       <div class="actions">
         <button id="btn-reload" class="{reload_btn_class}" type="button">Reload Bridge</button>
         <button id="btn-restart" class="{restart_btn_class}" type="button">{esc(restart_label)}</button>
@@ -604,6 +674,17 @@ def render_error_html(
     const APP_URL = {app_url_json};
     const DIAG_DATA = {diag_json};
     const RESTART_DISABLE_A11Y = {restart_disable_a11y_json};
+
+    const GO_BACK_MS = {GO_BACK_MS if goes_back else 0};
+    if (GO_BACK_MS) {{
+      const going = setTimeout(() => window.location.replace(APP_URL), GO_BACK_MS);
+      const stay = () => {{
+        clearTimeout(going);
+        document.getElementById("going-back").hidden = true;
+      }};
+      document.addEventListener("pointerdown", stay);
+      document.addEventListener("keydown", stay);
+    }}
 
     document.getElementById("btn-reload").addEventListener("click", () => {{
       window.location.replace(APP_URL);
@@ -653,8 +734,18 @@ def render_error_html(
 """
 
 
+def _first_line(problem: Any) -> str:
+    lines = [line.strip() for line in str(problem or "").splitlines() if line.strip()]
+    return lines[0][:300] if lines else "Unknown"
+
+
 class WebViewGuard:
-    """Watches WebView2 ProcessFailed events, logs diagnostics, and recovers cleanly."""
+    """Watches WebView2 ProcessFailed events, logs diagnostics, and recovers cleanly.
+
+    The window outlives its engine: whatever happens to that, Bridge goes on trying to start
+    another one, says so in the window meanwhile, and writes into the log how it ended. The
+    chats run in the Python process and notice nothing of it.
+    """
 
     def __init__(
         self,
@@ -664,16 +755,27 @@ class WebViewGuard:
         storage_dir: Path,
         *,
         budget: CrashBudget | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        screen_connected: Callable[[], bool] = screen_connected,
     ) -> None:
         self._window = window
         self._app_url = app_url
         self._data_dir = Path(data_dir)
         self._storage_dir = Path(storage_dir)
         self._budget = budget or CrashBudget(max_restarts=3, window_seconds=30.0)
+        self._clock = clock
+        self._screen_connected = screen_connected
         self._crash_count = 0
         self._recovering = False
-        self._attached_webviews: set[int] = set()
-        self._attached_cores: set[int] = set()
+        self._wired_webview: Any = None
+        self._wired_core: Any = None
+        self._engine_pid: int | None = None
+        self._started_at: float | None = None  # when the engine that runs now came up
+        self._starts = 0  # engines asked for since the last one that came up
+        self._tries = 0  # waits in a row; they grow with it
+        self._next_try_in = RETRY_DELAYS_S[0]
+        self._waiting: threading.Event | None = None  # set to end the wait for the next try
+        self._page: str | None = None  # what the next engine shows first; None is Bridge itself
         self._fallback_panel: Any = None
         self._pending_recovery_restore: bool = False
         self._last_record: CrashRecord | None = None
@@ -698,57 +800,143 @@ class WebViewGuard:
         self._wire_webview(wv)
 
     def _wire_webview(self, wv: Any) -> None:
-        wv_id = id(wv)
-        if wv_id not in self._attached_webviews:
-            self._attached_webviews.add(wv_id)
+        # Compared as objects, not by id(): pythonnet makes a new wrapper each time, and the id
+        # of one that is gone can come back for the next engine, which would then go unwatched.
+        if self._wired_webview is None or self._wired_webview != wv:
+            self._wired_webview = wv
             try:
                 wv.CoreWebView2InitializationCompleted += self._on_init_completed
             except Exception:
                 pass
         core = getattr(wv, "CoreWebView2", None)
         if core is not None:
-            if self._pending_recovery_restore:
-                self._pending_recovery_restore = False
-                self._window.real_url = self._app_url
-                self._window.html = None
-                self._recovering = False
-            self._attach_core(core)
-
-    def _attach_core(self, core: Any) -> None:
-        core_id = id(core)
-        if core_id in self._attached_cores:
-            return
-        self._attached_cores.add(core_id)
-        try:
-            core.ProcessFailed += self._on_process_failed
-        except Exception:
-            pass
+            self._engine_is_up(core)
 
     def _on_init_completed(self, sender: Any, args: Any) -> None:
+        if self._wired_webview is None or self._wired_webview != sender:
+            return  # an engine that has been replaced meanwhile
         try:
             is_success = bool(getattr(args, "IsSuccess", False))
         except Exception:
             is_success = False
-
-        if self._pending_recovery_restore:
-            self._pending_recovery_restore = False
-            self._window.real_url = self._app_url
-            self._window.html = None
-            self._recovering = False
-
-        if not is_success:
+        if is_success:
+            core = getattr(sender, "CoreWebView2", None)
+            if core is not None:
+                self._engine_is_up(core)
             return
+        try:
+            why = _first_line(getattr(args, "InitializationException", None))
+        except Exception:
+            why = "Unknown"
+        form = getattr(self._window, "native", None)
+        if form is not None:
+            self._begin_invoke(form, lambda: self._engine_did_not_start(form, sender, why))
 
-        core = getattr(sender, "CoreWebView2", None)
-        if core is not None:
-            self._attach_core(core)
+    def _engine_is_up(self, core: Any) -> None:
+        if self._wired_core is None or self._wired_core != core:
+            self._wired_core = core
+            self._engine_pid = self._extract_browser_pid(core)
+            self._started_at = self._clock()
+            try:
+                core.ProcessFailed += self._on_process_failed
+            except Exception:
+                pass
+        if not self._pending_recovery_restore:
+            return
+        self._pending_recovery_restore = False
+        self._window.real_url = self._app_url
+        self._window.html = None
+        self._page = None
+        self._recovering = False
+        self._remove_fallback_panel(getattr(self._window, "native", None))
+        starts, self._starts = self._starts, 0
+        note_engine_is_back(self._data_dir, starts)
+
+    def _engine_did_not_start(self, form: Any, wv: Any, why: str) -> None:
+        if wv is not None and (self._wired_webview is None or self._wired_webview != wv):
+            return
+        self._pending_recovery_restore = False
+        self._window.real_url = self._app_url
+        self._window.html = None
+        record = CrashRecord(
+            timestamp=datetime.now().isoformat(timespec="seconds"),
+            kind="EngineDidNotStart",
+            reason=why,
+            exit_code=None,
+            exit_label="unknown",
+            process_description="",
+            source_module="",
+            crash_count=self._crash_count,
+            log_path=str(crash_log_path(self._data_dir)),
+            crashpad_dir=str(crashpad_reports_dir(self._data_dir)),
+            runtime_version=self._last_record.runtime_version if self._last_record else "",
+            accessibility_disabled=is_renderer_accessibility_disabled(),
+        )
+        record_crash(self._data_dir, record)
+        self._try_again_later(form, record)
+
+    # -- waiting for the next try ------------------------------------------
+
+    def _in_background(self, fn: Callable[[], None], name: str) -> None:
+        threading.Thread(target=fn, name=name, daemon=True).start()
+
+    def _pause(self, stop: threading.Event, seconds: float) -> bool:
+        return stop.wait(seconds)
+
+    def _try_again_later(self, form: Any, record: CrashRecord) -> None:
+        self._recovering = True  # nobody else starts one meanwhile
+        self._dispose_current_webview(form)
+        delay = RETRY_DELAYS_S[min(self._tries, len(RETRY_DELAYS_S) - 1)]
+        self._tries += 1
+        self._next_try_in = delay
+        self._show_native_fallback(form, record)
+        stop = self._waiting = threading.Event()
+
+        def _wait() -> None:
+            if self._wait_for_next_try(stop, delay):
+                self._begin_invoke(form, lambda: self._next_try(form, stop))
+
+        self._in_background(_wait, "bridge-webview-retry")
+
+    def _wait_for_next_try(self, stop: threading.Event, delay: float) -> bool:
+        """True when it is time for the next try, False when the wait was ended."""
+        until = self._clock() + delay
+        without_screen = False
+        while True:
+            screen = self._screen_connected()
+            if screen and without_screen:
+                self._tries = 0  # somebody is back: at once, and with the short waits again
+                return True
+            without_screen = without_screen or not screen
+            # Without a screen it is worth some tries, but not one every minute all night: each
+            # can leave a crash report of several MB, and nobody sees the window.
+            if self._clock() >= until and (screen or self._tries <= len(RETRY_DELAYS_S)):
+                return True
+            if self._pause(stop, 1.0):
+                return False
+
+    def _next_try(self, form: Any, stop: threading.Event) -> None:
+        if self._waiting is not stop:
+            return  # a click was faster
+        self._waiting = None
+        self._start_engine(form)
+
+    def _try_now(self, form: Any) -> None:
+        stop, self._waiting = self._waiting, None
+        if stop is not None:
+            stop.set()
+            self._start_engine(form)
+
+    def stop(self) -> None:
+        """The window is closing: no more tries."""
+        if self._waiting is not None:
+            self._waiting.set()
 
     def _extract_record(
         self,
         args: Any,
         *,
         core: Any = None,
-        recovered_browser: bool = False,
     ) -> CrashRecord:
         self._crash_count += 1
 
@@ -785,7 +973,6 @@ class WebViewGuard:
             process_description=_safe_str("ProcessDescription"),
             source_module=_safe_str("FailureSourceModulePath"),
             crash_count=self._crash_count,
-            recovered_browser=recovered_browser,
             log_path=str(crash_log_path(self._data_dir)),
             crashpad_dir=str(crashpad_reports_dir(self._data_dir)),
             runtime_version=runtime_version,
@@ -800,7 +987,7 @@ class WebViewGuard:
             kind = ""
 
         is_browser = kind == "BrowserProcessExited"
-        record = self._extract_record(args, core=sender, recovered_browser=is_browser)
+        record = self._extract_record(args, core=sender)
         self._last_record = record
         record_crash(self._data_dir, record)
 
@@ -858,15 +1045,9 @@ class WebViewGuard:
             except Exception:
                 pass
 
-    def _extract_browser_pid(self, wv: Any) -> int | None:
+    def _extract_browser_pid(self, core: Any) -> int | None:
         try:
-            core = getattr(wv, "CoreWebView2", None)
-            if core is None:
-                return None
-            raw_pid = getattr(core, "BrowserProcessId", None)
-            if raw_pid is None:
-                return None
-            pid = int(raw_pid)
+            pid = int(getattr(core, "BrowserProcessId", None) or 0)
             return pid if pid > 0 else None
         except Exception:
             return None
@@ -880,15 +1061,26 @@ class WebViewGuard:
         except Exception:
             pass
 
+    def _when_gone(self, form: Any, pid: int | None, fn: Callable[[], None]) -> None:
+        """Run `fn` in the window's thread once the old engine has ended: two of them on one
+        folder get in each other's way, and a crashed one may still be writing its report."""
+        if pid is None:
+            fn()
+            return
+
+        def _wait() -> None:
+            self._wait_for_process_exit(pid, timeout_ms=3000)
+            self._begin_invoke(form, fn)
+
+        self._in_background(_wait, "bridge-webview-restart")
+
     def _dispose_current_webview(self, form: Any) -> int | None:
+        """Take the engine's control out of the window; the number of its process, if known."""
+        pid, self._engine_pid = self._engine_pid, None
+        self._wired_webview = self._wired_core = None
         old_wv = getattr(form, "webview", None)
         if old_wv is None:
-            return None
-        old_pid = self._extract_browser_pid(old_wv)
-        old_core = getattr(old_wv, "CoreWebView2", None)
-        self._attached_webviews.discard(id(old_wv))
-        if old_core is not None:
-            self._attached_cores.discard(id(old_core))
+            return pid
         try:
             form.Controls.Remove(old_wv)
         except Exception:
@@ -897,7 +1089,7 @@ class WebViewGuard:
             old_wv.Dispose()
         except Exception:
             pass
-        return old_pid
+        return pid
 
     def _create_edge_chrome(self, form: Any) -> Any:
         from webview.platforms import edgechromium as Chromium
@@ -921,6 +1113,7 @@ class WebViewGuard:
             )
 
         self._budget.reset()
+        self._tries = 0
         self._recovering = True
 
         def _teardown() -> None:
@@ -928,18 +1121,7 @@ class WebViewGuard:
                 self._recovering = False
                 return
             old_pid = self._dispose_current_webview(form)
-            if old_pid is not None:
-                def _wait_and_recreate() -> None:
-                    self._wait_for_process_exit(old_pid, timeout_ms=3000)
-                    self._begin_invoke(form, lambda: self._recreate_webview_for_app(form))
-
-                threading.Thread(
-                    target=_wait_and_recreate,
-                    name="bridge-webview-restart",
-                    daemon=True,
-                ).start()
-            else:
-                self._recreate_webview_for_app(form)
+            self._when_gone(form, old_pid, lambda: self._recreate_webview_for_app(form))
 
         self._begin_invoke(form, _teardown)
         return {
@@ -948,80 +1130,72 @@ class WebViewGuard:
         }
 
     def _recreate_webview_for_app(self, form: Any) -> None:
+        self._page = None
+        self._start_engine(form)
+
+    def _start_engine(self, form: Any) -> None:
+        """Ask for a new engine. Whether it comes up is told later, by its own event."""
         if getattr(form, "IsDisposed", False):
             self._recovering = False
             return
 
-        self._remove_fallback_panel(form)
+        self._starts += 1
+        self._window.real_url = None if self._page else self._app_url
+        self._window.html = self._page
+        self._pending_recovery_restore = True
         try:
-            self._window.real_url = self._app_url
-            self._window.html = None
-            self._pending_recovery_restore = True
-
             new_browser = self._create_edge_chrome(form)
             form.browser = new_browser
             form.webview = new_browser.webview
             self._wire_webview(new_browser.webview)
-        except Exception:
-            self._pending_recovery_restore = False
-            self._window.real_url = self._app_url
-            self._window.html = None
-            self._recovering = False
-            fallback_rec = self._last_record or CrashRecord(
-                timestamp=datetime.now().isoformat(timespec="seconds"),
-                kind="ManualRestartFailed",
-                reason="InitializationFailed",
-                exit_code=None,
-                exit_label="unknown",
-                process_description="WebView2",
-                source_module="",
-                crash_count=self._crash_count,
-                recovered_browser=False,
-                log_path=str(crash_log_path(self._data_dir)),
-                crashpad_dir=str(crashpad_reports_dir(self._data_dir)),
-                accessibility_disabled=is_renderer_accessibility_disabled(),
-            )
-            self._show_native_fallback(form, fallback_rec)
+        except Exception as exc:
+            self._engine_did_not_start(form, None, _first_line(exc))
+            return
+        if not self._pending_recovery_restore:
+            return  # it is up already
+
+        if self._fallback_panel is not None:
+            try:
+                self._fallback_panel.BringToFront()  # until the new engine has something to show
+            except Exception:
+                pass
+
+        def _watch() -> None:
+            if not self._pause(threading.Event(), START_TIMEOUT_S):
+                self._begin_invoke(form, lambda: self._still_silent(form, new_browser.webview))
+
+        self._in_background(_watch, "bridge-webview-watch")
+
+    def _still_silent(self, form: Any, wv: Any) -> None:
+        if self._pending_recovery_restore:
+            self._engine_did_not_start(form, wv, f"No answer within {START_TIMEOUT_S:g} s")
 
     def _recover_browser_process(self, form: Any, record: CrashRecord) -> None:
         if getattr(form, "IsDisposed", False):
             self._recovering = False
             return
 
-        self._dispose_current_webview(form)
-
-        if not self._budget.allow():
-            self._recovering = False
-            self._show_native_fallback(form, record)
-            return
+        steady = self._started_at is None or self._clock() - self._started_at >= STEADY_AFTER_S
+        if steady:
+            self._tries = 0
+        old_pid = self._dispose_current_webview(form)
 
         safe_mode_applied = False
         if _should_show_accessibility_tip(record) and not is_renderer_accessibility_disabled():
             safe_mode_applied = configure_webview_env(disable_accessibility=True)
+        # An engine that crashed again right after its start may do so because of what Bridge
+        # shows: then the page about the crash stays until somebody decides.
+        self._page = render_error_html(
+            record, self._app_url, safe_mode_applied=safe_mode_applied, goes_back=steady
+        )
 
-        self._remove_fallback_panel(form)
-
-        try:
-            err_html = render_error_html(
-                record, self._app_url, safe_mode_applied=safe_mode_applied
-            )
-            self._window.real_url = None
-            self._window.html = err_html
-            self._pending_recovery_restore = True
-
-            new_browser = self._create_edge_chrome(form)
-            form.browser = new_browser
-            form.webview = new_browser.webview
-            self._wire_webview(new_browser.webview)
-        except Exception:
-            self._pending_recovery_restore = False
-            self._window.real_url = self._app_url
-            self._window.html = None
-            self._recovering = False
-            self._show_native_fallback(form, record)
+        if not self._budget.allow():
+            self._try_again_later(form, record)
+            return
+        self._when_gone(form, old_pid, lambda: self._start_engine(form))
 
     def _show_native_fallback(self, form: Any, record: CrashRecord) -> None:
-        """Last-resort WinForms panel if WebView2 crashes repeatedly in a tight loop."""
+        """What the window shows while it has no engine: a plain Windows panel."""
         try:
             import System.Windows.Forms as WinForms  # type: ignore[import-not-found]
             from System.Drawing import Color, Font, FontStyle, Point, Size  # type: ignore[import-not-found]
@@ -1036,30 +1210,34 @@ class WebViewGuard:
         panel.Padding = WinForms.Padding(36)
 
         title = WinForms.Label()
-        title.Text = "Bridge — WebView2 crashed repeatedly"
+        title.Text = "Bridge is getting its window back"
         title.ForeColor = Color.FromArgb(255, 138, 31)
         title.Font = Font("Segoe UI", 16.0, FontStyle.Bold)
         title.AutoSize = True
         title.Location = Point(36, 36)
 
+        problem = f"{record.kind}: {record.reason}"
+        if record.exit_code is not None:
+            problem += f" ({record.exit_label})"
         body = WinForms.Label()
         body.Text = (
-            "The Edge WebView2 engine exited multiple times in a row, so automatic restarts "
-            "were paused to prevent a loop.\n"
-            "Your sessions are still running in the Bridge background service.\n\n"
-            f"Last failure: {record.kind} / {record.reason} ({record.exit_label})\n"
-            f"Crash log: {record.log_path}"
+            "The part that draws this window (Edge WebView2) stopped, and Windows did not start it "
+            f"again yet. Bridge tries again in {self._next_try_in:g} seconds, and goes on trying.\n"
+            "Your chats keep running in the background.\n\n"
+            f"Last problem: {problem}\n"
+            f"Log: {record.log_path}"
         )
         body.ForeColor = Color.FromArgb(236, 239, 244)
         body.Font = Font("Segoe UI", 10.5)
         body.MaximumSize = Size(760, 0)
         body.AutoSize = True
         body.Location = Point(36, 82)
+        below_body = 82 + body.GetPreferredSize(Size(760, 0)).Height + 24
 
         def _make_btn(text: str, x: int, on_click: Callable[[Any, Any], None]) -> Any:
             btn = WinForms.Button()
             btn.Text = text
-            btn.Location = Point(x, 220)
+            btn.Location = Point(x, below_body)
             btn.Size = Size(190, 36)
             btn.FlatStyle = WinForms.FlatStyle.Flat
             btn.BackColor = Color.FromArgb(26, 30, 36)
@@ -1069,8 +1247,7 @@ class WebViewGuard:
 
         def _on_retry(_s: Any, _e: Any) -> None:
             self._budget.reset()
-            self._recovering = True
-            self._recover_browser_process(form, record)
+            self._try_now(form)
 
         def _on_browser(_s: Any, _e: Any) -> None:
             webbrowser.open(self._app_url)
@@ -1086,7 +1263,7 @@ class WebViewGuard:
 
         panel.Controls.Add(title)
         panel.Controls.Add(body)
-        panel.Controls.Add(_make_btn("Retry WebView2", 36, _on_retry))
+        panel.Controls.Add(_make_btn("Try now", 36, _on_retry))
         panel.Controls.Add(_make_btn("Open in External Browser", 240, _on_browser))
         panel.Controls.Add(_make_btn("Open Crash Logs", 444, _on_logs))
 

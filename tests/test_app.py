@@ -311,6 +311,59 @@ def test_main_sets_app_id_before_gui_initialization(monkeypatch, tmp_path):
     assert order.index("app_id") < order.index("webview_env")
 
 
+def test_main_waits_for_a_closing_bridge_and_says_when_it_closes_itself(monkeypatch, tmp_path):
+    """Two of them in the same chat logs wrote one record number twice (ON-040)."""
+    import pytest
+
+    import bridge.app as app_mod
+    import bridge.server as server_mod
+
+    order: list[str] = []
+
+    def _wait(data_dir):
+        assert data_dir == tmp_path
+        order.append("wait for the last one")
+        return 0.0
+
+    class _Closing:
+        def __init__(self, data_dir):
+            assert data_dir == tmp_path
+
+        def begin(self):
+            order.append("closing")
+
+        def end(self):
+            order.append("closed")
+
+    class _Manager(server_mod.Manager):
+        async def recover_after_restart(self):
+            order.append("load the chats")
+            await super().recover_after_restart()
+
+        async def stop_all(self):
+            order.append("stop the chats")
+            await super().stop_all()
+
+    class _StopEarly(Exception):
+        pass
+
+    def _stop(**_kw):
+        order.append("window")
+        raise _StopEarly()
+
+    monkeypatch.setattr(app_mod, "assign_kill_on_close_job", lambda: None)
+    monkeypatch.setattr(app_mod, "_set_app_id", lambda *a: None)
+    monkeypatch.setattr(app_mod, "setup_stderr_log", lambda _d: None)
+    monkeypatch.setattr(app_mod, "resolve_adapters", lambda **_kw: ({}, {}))
+    monkeypatch.setattr(app_mod, "configure_webview_env", _stop)
+    monkeypatch.setattr(app_mod, "wait_for_the_last_one", _wait)
+    monkeypatch.setattr(app_mod, "Closing", _Closing)
+    monkeypatch.setattr(server_mod, "Manager", _Manager)
+    with pytest.raises(_StopEarly):
+        app_mod.main(["--offscreen", "--data-dir", str(tmp_path)])
+    assert order == ["wait for the last one", "load the chats", "window", "closing", "stop the chats", "closed"]
+
+
 def test_window_placement_offscreen_and_normal():
     from bridge.app import window_placement
 

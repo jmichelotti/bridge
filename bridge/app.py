@@ -32,6 +32,7 @@ from bridge.adapters.opencode import OpencodeAdapter
 from bridge.adapters.opencode_config import resolve_opencode_argv
 from bridge.adapters.vibe import VibeAdapter, resolve_vibe_argv
 from bridge.claude_limits import ClaudeLimitsTracker
+from bridge.closing import Closing, wait_for_the_last_one
 from bridge.codex_tracker import CodexTracker
 from bridge.codex_usage import CodexImporter
 from bridge.flash import find_window, flash_window, is_foreground
@@ -674,6 +675,11 @@ def main(argv: list[str] | None = None) -> int:
         if stderr_redirect is not None:
             print(f"bridge: started (data_dir={data_path})", file=sys.stderr, flush=True)
 
+        waited = wait_for_the_last_one(data_path)
+        if waited:
+            print(f"bridge: waited {waited:.1f} s for the last Bridge to close", file=sys.stderr, flush=True)
+        closing = Closing(data_path)
+
         vibe_limits = resolve_vibe_limits(data_path, fake=args.fake)
         adapters, unavailable = resolve_adapters(fake=args.fake, data_dir=data_path, vibe_limits=vibe_limits)
         for harness_name, reason in unavailable.items():
@@ -762,10 +768,13 @@ def main(argv: list[str] | None = None) -> int:
         url = f"http://127.0.0.1:{state['port']}/?token={token}"
 
         def _shutdown() -> None:
+            closing.begin()  # until the last chat is closed, a new Bridge waits
             loop: asyncio.AbstractEventLoop | None = state.get("loop")
             if loop is not None and loop.is_running():
                 loop.call_soon_threadsafe(loop.stop)
             thread.join(timeout=10.0)
+            if not thread.is_alive():
+                closing.end()  # otherwise Windows does it, when this process has ended
 
         if args.browser:
             print(url, flush=True)
@@ -857,7 +866,10 @@ def main(argv: list[str] | None = None) -> int:
             }
             if ICON_PATH.is_file():
                 start_kwargs["icon"] = str(ICON_PATH)
-            webview.start(**start_kwargs)
+            try:
+                webview.start(**start_kwargs)
+            finally:
+                guard.stop()
         finally:
             _shutdown()
 

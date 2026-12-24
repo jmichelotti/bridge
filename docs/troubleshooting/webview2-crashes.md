@@ -71,3 +71,36 @@
    - If a user opts into renderer accessibility and still hits an accessibility-signature crash (`0xC0000005`, `RESULT_CODE_KILLED_BAD_MESSAGE`, `STATUS_BREAKPOINT`), `WebViewGuard` automatically persists `{"disable_accessibility": true}` to `%LOCALAPPDATA%\Bridge\webview_guard.json` and promotes **Restart Engine (Safe Mode)** on the recovery screen.
    - Added **Restart Display Engine** / **Restart Engine (Safe Mode)** (`window.pywebview.api.restart_webview`) which disposes the old `WebView2` control, waits cleanly for the old `msedgewebview2.exe` browser process to exit, and instantiates a fresh `EdgeChrome` pointing back to Bridge without killing active `claude` or `agy` sessions.
    - Fixed `WebViewGuard` control/core ID tracking to discard disposed WebView2/CoreWebView2 IDs so Python `id()` reuse cannot skip re-attaching `ProcessFailed` after an engine restart.
+
+## Incident: the window stays dead after Remote Desktop disconnects (2026-12-23, ON-040)
+
+### Symptoms
+- The operator came back over Remote Desktop at 18:43 and found a dead Bridge window. The Python service and all chats had kept running behind it; a turn went on until 17:27.
+- Remote Desktop had disconnected at 14:32.
+
+### What happened
+- `crashes.jsonl`: `GpuProcessExited` (34) at 14:32:11 and 14:32:14, then `BrowserProcessExited` `STATUS_BREAKPOINT` at 14:32:31. The one minidump says `GPU process isn't usable. Goodbye.` (`gpu_data_manager_impl_private.cc`): Chromium had
+  used up every way of drawing, because each connecting and disconnecting of Remote Desktop costs the graphics process, and then ends itself on purpose.
+- Bridge asked for a new engine in the same second. `CoreWebView2InitializationCompleted` came back with `0x8007139F` (`ERROR_INVALID_STATE`), and nothing in `WebViewGuard` reacted to that: no second try, no panel, no log line. Why that one did not
+  start is not known. There is no second minidump. In a test window the same crash, brought about in the same way, was healed within half a second.
+- `crashes.jsonl` said `recovered_browser: true`, which meant only "it was the browser process" and was written before anything had been tried. It misled the first reading of this incident.
+- Closing took ten seconds, because the chats were stopped one after the other. The operator started Bridge again after one. For nine seconds two Bridges had the same chat logs open, and one chat got two records with the same number.
+
+### Reproduced
+- The crash itself: `CoreWebView2.Navigate("edge://inducebrowsercrashforrealz")` from the UI thread, or `Browser.crash` over the browser's debugging address. The way there: `edge://gpucrash` five or six times.
+- The start that fails: a second WebView2 control on the same user-data folder with other `AdditionalBrowserArguments`, opened first. The next one gets `0x8007139F` until the first is gone. With the code of that day the window then stayed dead for good.
+- The overlap: close a Bridge with three idle Claude chats and start another one at the same moment. Before: the old one was gone after 18 s, the new one read the chats after 3.5 s, and each chat got a record number twice. After: it waits, and none.
+
+### Fixes Implemented
+1. **Bridge goes on trying (`bridge/webview_guard.py`).** An engine that does not start, does not answer within 30 s, or dies again at once is followed by another one after 2, 5, 10, 30 and then every 60 seconds. Meanwhile the window shows a plain
+   Windows panel that says so, with **Try now**. While the session has no screen (Remote Desktop disconnected) it stops after the fifth try, because each can leave a minidump of 9 MB, and tries at once when somebody is back. This replaces "the
+   automatic restarts were paused" after three crashes in 30 s; the first engine of the window is covered too.
+2. **A new engine waits until the old process has ended**, up to 3 s, as **Restart Display Engine** already did.
+3. **The page about the crash goes back to Bridge by itself** after 4 s if the engine had been running for a minute or more. Any click or key keeps it.
+4. **The log tells the end of the story:** `EngineDidNotStart` with the reason, and `EngineIsBack` with the number of tries. `recovered_browser` is gone.
+5. **What is typed and not sent is kept** by the Python process and in `unsent.json` (`bridge/unsent.py`, `gui/js/unsent.js`), so a new engine, another chat in the pane, and a restart of Bridge do not lose it. Attached files and pictures are not kept.
+6. **A new Bridge waits for one that is still closing on the same data folder** (`bridge/closing.py`), and the chats are stopped side by side.
+
+### Not covered
+- Two Bridges that both keep running on one data folder. Nothing prevents that; the second one marks the first one's chats as stopped.
+- The graphics chip after Remote Desktop reconnects: see "Keeping the graphics chip" in `docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md`.

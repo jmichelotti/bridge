@@ -25,6 +25,7 @@ from bridge.webview_guard import (
     persist_accessibility_fallback,
     record_crash,
     render_error_html,
+    screen_connected,
     strip_debugging_switches,
     webview_guard_state_path,
     webview_storage_dir,
@@ -41,7 +42,6 @@ def _sample_record(**overrides) -> CrashRecord:
         process_description="Renderer",
         source_module="msedge.dll",
         crash_count=1,
-        recovered_browser=False,
         log_path=r"C:\tmp\Bridge\logs\crashes.jsonl",
         crashpad_dir=r"C:\tmp\Bridge\webview\EBWebView\Crashpad\reports",
     )
@@ -129,7 +129,6 @@ def test_render_error_html_escapes_fields_and_shows_recovery_actions():
         kind="BrowserProcessExited",
         exit_code=-2147483645,
         exit_label=decode_exit_code(-2147483645),
-        recovered_browser=True,
     )
     browser_page = render_error_html(browser_rec, app_url, safe_mode_applied=True)
     assert "WEBVIEW ENGINE RESTARTED" in browser_page
@@ -434,43 +433,294 @@ def test_webview_guard_restart_engine_recycles_webview_and_waits_for_old_pid(tmp
     assert load_guard_state(tmp_path)["disable_accessibility"] is True
 
 
-def test_webview_guard_browser_exit_triggers_fallback_when_budget_exhausted(tmp_path, monkeypatch):
-    monkeypatch.delenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", raising=False)
-    core = _FakeCore()
-    wv = _FakeWebView(core=core)
-    controls = _FakeControls()
-    controls.Add(wv)
-    form = SimpleNamespace(
-        webview=wv,
-        browser=None,
-        Controls=controls,
-        IsDisposed=False,
-        InvokeRequired=False,
-    )
-    window = SimpleNamespace(native=form, real_url="http://127.0.0.1:9999/?token=t", html=None)
-    budget = CrashBudget(max_restarts=0, window_seconds=30.0)
-    guard = WebViewGuard(
-        window, window.real_url, tmp_path, webview_storage_dir(tmp_path), budget=budget
-    )
-    fallback_calls: list[CrashRecord] = []
-    guard._show_native_fallback = lambda _f, rec: fallback_calls.append(rec)
+class _Later:
+    """Stands in for the guard's background threads: a test runs them itself, on a clock of its own."""
 
-    guard.attach()
-    core.ProcessFailed.fire(
-        core,
-        SimpleNamespace(
-            ProcessFailedKind="BrowserProcessExited",
-            Reason="Unexpected",
-            ExitCode=-2147483645,
-            ProcessDescription="Browser",
-            FailureSourceModulePath="msedge.dll",
-        ),
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.jobs: list[tuple[str, object]] = []
+        self.screen = True
+        self.on_second = lambda now: None
+
+    def background(self, fn, name: str) -> None:
+        self.jobs.append((name, fn))
+
+    def pause(self, stop, seconds: float) -> bool:
+        self.now += seconds
+        self.on_second(self.now)
+        return stop.is_set()
+
+    def run(self, name: str) -> float:
+        """Run the oldest job of that name to its end; the seconds it took."""
+        [job, *_] = [j for j in self.jobs if j[0] == name]
+        self.jobs.remove(job)
+        before = self.now
+        job[1]()
+        return self.now - before
+
+
+class _Rig:
+    """A window whose engine can crash, and whose new engines start only when the test says so."""
+
+    def __init__(self, tmp_path, *, budget: CrashBudget | None = None, pid: int | None = None) -> None:
+        self.later = _Later()
+        self.core = _FakeCore(browser_pid=pid)
+        self.first = _FakeWebView(core=self.core)
+        self.controls = _FakeControls()
+        self.controls.Add(self.first)
+        self.form = SimpleNamespace(
+            webview=self.first, browser=None, Controls=self.controls, IsDisposed=False, InvokeRequired=False
+        )
+        self.url = "http://127.0.0.1:9999/?token=t"
+        self.window = SimpleNamespace(native=self.form, real_url=self.url, html=None)
+        self.guard = WebViewGuard(
+            self.window,
+            self.url,
+            tmp_path,
+            webview_storage_dir(tmp_path),
+            budget=budget,
+            clock=lambda: self.later.now,
+            screen_connected=lambda: self.later.screen,
+        )
+        self.guard._in_background = self.later.background
+        self.guard._pause = self.later.pause
+        self.started: list[_FakeWebView] = []  # every new engine Bridge asked for
+        self.pages: list[str | None] = []  # what each of them was to show: a page of its own, or None for Bridge
+        self.panels: list[CrashRecord] = []
+        self.guard._create_edge_chrome = self._create
+        self.guard._show_native_fallback = self._panel
+        self.guard._remove_fallback_panel = lambda _form: setattr(self, "panel", None)
+        self.panel: CrashRecord | None = None
+        self.order: list[str] = []
+        self.guard._wait_for_process_exit = lambda pid, *, timeout_ms=3000: self.order.append(f"gone {pid}")
+
+    def _create(self, form):
+        self.order.append("new engine")
+        self.pages.append(self.window.html)
+        assert (self.window.real_url is None) == (self.window.html is not None)
+        wv = _FakeWebView(core=None)
+        self.controls.Add(wv)
+        self.started.append(wv)
+        return SimpleNamespace(webview=wv)
+
+    def _panel(self, _form, record: CrashRecord) -> None:
+        self.panel = record
+        self.panels.append(record)
+
+    def crash(self, core: _FakeCore | None = None) -> None:
+        core = core or self.core
+        core.ProcessFailed.fire(
+            core,
+            SimpleNamespace(
+                ProcessFailedKind="BrowserProcessExited",
+                Reason="Unexpected",
+                ExitCode=-2147483645,
+                ProcessDescription="",
+                FailureSourceModulePath="",
+            ),
+        )
+
+    def fails(self) -> None:
+        """The newest engine does not start, with the error of 2026-12-23."""
+        wv = self.started[-1]
+        wv.CoreWebView2InitializationCompleted.fire(
+            wv,
+            SimpleNamespace(
+                IsSuccess=False,
+                InitializationException="(0x8007139F): The group or resource is not in the correct state\r\n   at X",
+            ),
+        )
+
+    def starts(self) -> _FakeCore:
+        wv = self.started[-1]
+        wv.CoreWebView2 = _FakeCore()
+        wv.CoreWebView2InitializationCompleted.fire(wv, SimpleNamespace(IsSuccess=True))
+        return wv.CoreWebView2
+
+
+RETRY = "bridge-webview-retry"
+
+
+def _log(tmp_path) -> list[dict]:
+    return [json.loads(line) for line in crash_log_path(tmp_path).read_text(encoding="utf-8").splitlines()]
+
+
+def test_an_engine_that_does_not_start_is_tried_again_until_it_does(tmp_path):
+    """2026-12-23, 14:32: the engine died when Remote Desktop disconnected, the new one did not start,
+    and the window stayed dead for four hours."""
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.later.now += 500  # it had been running for a while
+    rig.crash()
+    assert len(rig.started) == 1 and rig.panel is None
+
+    waits = []
+    for _ in range(7):
+        dead = rig.started[-1]
+        rig.fails()
+        assert dead.disposed and dead not in rig.controls.items  # nothing of it stays in the window
+        assert rig.panel is not None  # the window says what is going on
+        assert rig.guard._recovering is True  # and nobody else starts one meanwhile
+        waits.append(rig.later.run(RETRY))
+    assert waits == [2, 5, 10, 30, 60, 60, 60]
+    assert len(rig.started) == 8
+
+    core = rig.starts()
+    assert rig.panel is None
+    assert rig.window.real_url == rig.url and rig.window.html is None
+    assert rig.guard._recovering is False
+    assert len(core.ProcessFailed.handlers) == 1  # the next crash is noticed too
+
+
+def test_without_a_screen_it_stops_trying_and_goes_on_as_soon_as_somebody_is_back(tmp_path):
+    """Every try costs a crash report of some 9 MB, and nobody is looking."""
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.later.now += 500
+    rig.later.screen = False  # Remote Desktop is disconnected
+    rig.crash()
+    for expected in (2, 5, 10, 30, 60):  # it may work without a screen, so it is tried for a while
+        rig.fails()
+        assert rig.later.run(RETRY) == expected
+    rig.fails()
+
+    back_at = rig.later.now + 4 * 3600
+
+    def second(now: float) -> None:
+        rig.later.screen = now >= back_at
+
+    rig.later.on_second = second
+    assert 4 * 3600 <= rig.later.run(RETRY) <= 4 * 3600 + 1
+    rig.later.on_second = lambda now: None
+    rig.fails()
+    assert rig.later.run(RETRY) == 2  # somebody is there again: the short waits start again
+
+
+def test_an_engine_that_keeps_crashing_is_given_longer_and_longer_pauses(tmp_path):
+    rig = _Rig(tmp_path, budget=CrashBudget(max_restarts=0, window_seconds=30.0))
+    rig.guard.attach()
+    rig.crash()
+    assert rig.first.disposed and rig.first not in rig.controls.items
+    assert rig.started == []  # not at once: this would be a tight loop
+    assert [p.kind for p in rig.panels] == ["BrowserProcessExited"]
+    assert "STATUS_BREAKPOINT" in rig.panels[0].exit_label
+    waits = [rig.later.run(RETRY)]
+    for _ in range(3):
+        core = rig.starts()
+        rig.later.now += 1  # up for one second only
+        rig.crash(core)
+        waits.append(rig.later.run(RETRY))
+    assert waits == [2, 5, 10, 30]
+    core = rig.starts()
+    rig.later.now += 61  # this one ran for a while
+    rig.crash(core)
+    assert rig.later.run(RETRY) == 2
+
+
+def test_the_first_engine_of_the_window_is_tried_again_too(tmp_path):
+    rig = _Rig(tmp_path)
+    rig.first.CoreWebView2 = None
+    rig.guard.attach()
+    rig.first.CoreWebView2InitializationCompleted.fire(
+        rig.first, SimpleNamespace(IsSuccess=False, InitializationException="(0x80004005): Unspecified error")
     )
-    assert wv.disposed is True
-    assert wv not in controls.items
-    assert len(fallback_calls) == 1
-    assert fallback_calls[0].kind == "BrowserProcessExited"
-    assert "STATUS_BREAKPOINT" in fallback_calls[0].exit_label
+    assert rig.panel is not None and "Unspecified error" in rig.panel.reason
+    assert rig.later.run(RETRY) == 2
+    assert rig.pages == [None]  # Bridge itself, not a page about a crash that did not happen
+    rig.starts()
+    assert rig.panel is None and rig.guard._recovering is False
+
+
+def test_a_new_engine_waits_for_the_old_one_to_be_gone(tmp_path):
+    """The old one may still be writing its crash report, and both would use the same folder."""
+    rig = _Rig(tmp_path, pid=4242)
+    rig.guard.attach()
+    rig.core.BrowserProcessId = None  # a dead engine no longer tells its number
+    rig.crash()
+    assert rig.started == []
+    rig.later.run("bridge-webview-restart")
+    assert rig.order == ["gone 4242", "new engine"]
+
+
+def test_an_engine_that_never_answers_counts_as_not_started(tmp_path):
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.crash()
+    silent = rig.started[-1]
+    assert rig.later.run("bridge-webview-watch") == 30
+    assert silent.disposed and rig.panel is not None
+    rig.later.run(RETRY)
+    rig.starts()
+    rig.later.run("bridge-webview-watch")  # the one that did start is left alone
+    assert rig.panel is None and not rig.started[-1].disposed
+
+
+def test_what_a_replaced_engine_still_reports_changes_nothing(tmp_path):
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.crash()
+    rig.starts()
+    rig.first.CoreWebView2InitializationCompleted.fire(rig.first, SimpleNamespace(IsSuccess=False))
+    assert rig.panel is None and not rig.started[-1].disposed
+    assert [name for name, _ in rig.later.jobs if name == RETRY] == []
+
+
+def test_try_now_does_not_wait_and_starts_only_one(tmp_path):
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.crash()
+    rig.fails()
+    [(_, waiting)] = [j for j in rig.later.jobs if j[0] == RETRY]
+    rig.guard._try_now(rig.form)
+    assert len(rig.started) == 2
+    waiting()  # the wait that the click overtook
+    assert len(rig.started) == 2
+    rig.guard._try_now(rig.form)  # a second click while it starts
+    assert len(rig.started) == 2
+
+
+def test_closing_the_window_ends_the_waiting(tmp_path):
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.crash()
+    rig.fails()
+    rig.guard.stop()
+    rig.later.run(RETRY)
+    assert len(rig.started) == 1
+
+
+def test_the_log_tells_whether_the_window_came_back(tmp_path):
+    """On 2026-12-23 it said only `recovered_browser: true`, written before anything had been recovered."""
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.crash()
+    rig.fails()
+    rig.later.run(RETRY)
+    rig.starts()
+    lines = _log(tmp_path)
+    assert [line["kind"] for line in lines] == ["BrowserProcessExited", "EngineDidNotStart", "EngineIsBack"]
+    assert not any("recovered_browser" in line for line in lines)
+    assert "0x8007139F" in lines[1]["reason"] and "\n" not in lines[1]["reason"]
+    assert lines[2]["tries"] == 2
+
+
+def test_after_a_quiet_time_the_page_about_the_crash_leads_back_by_itself(tmp_path):
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.later.now += 500
+    rig.crash()
+    core = rig.starts()
+    rig.later.now += 5
+    rig.crash(core)  # again right away: going back by itself might be what makes it crash
+    first, second = rig.pages
+    assert "goes back to Bridge by itself" in first and "goes back to Bridge by itself" not in second
+    assert "GO_BACK_MS = 4000" in first and "GO_BACK_MS = 0" in second
+
+
+def test_screen_connected_answers_and_never_raises(monkeypatch):
+    assert screen_connected() in (True, False)
+    monkeypatch.setattr("bridge.webview_guard.ctypes.WinDLL", lambda *a, **k: (_ for _ in ()).throw(OSError("no")))
+    assert screen_connected() is True  # if Windows does not say, go on trying
 
 
 def test_js_api_open_crash_log_creates_logs_dir_and_opens(tmp_path, monkeypatch):

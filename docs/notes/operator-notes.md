@@ -68,6 +68,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-037](#on-037--add-mistral-vibe-to-bridge-as-a-harness) | 2026-12-23 | `done` | Add Mistral Vibe to Bridge as a harness, at parity with the others |
 | [ON-038](#on-038--add-local-llm-models-to-bridge-as-a-harness) | 2026-12-23 | `open` | Add local LLM models to Bridge as a harness, at parity with the others |
 | [ON-039](#on-039--any-model-can-call-any-other-as-a-helper-with-a-live-view-of-it) | 2026-12-23 | `open` | Any model can call any other as a helper, with a live view of it (2D, and a 3D bridge) |
+| [ON-040](#on-040--the-bridge-window-was-dead-after-remote-desktop) | 2026-12-23 | `done` | The Bridge window was dead after Remote Desktop |
 
 ---
 
@@ -907,3 +908,16 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     chat, 3D. Asked of the operator when they are back: three real research tasks to compare with and without a helper.
   - 2026-12-23: **the 2D deck is built** (plan `docs/superpowers/plans/2026-12-23-bridge-deck.md`; what differs from the design is there under "The deck, as built"). It can wear a look of the operator's own: another ship, other figures (`docs/looks.md`). A first
     one from the pictures they bought lies in Bridge's data folder on their PC and is not chosen. Not seen by the operator yet.
+
+### ON-040 — The Bridge window was dead after Remote Desktop
+- **Captured:** 2026-12-23
+- **Status:** `done`
+- **Operator (verbatim):**
+  > The Bridge app appears to have crashed, maybe from some remote desktop issue, did anything get lost and do you need to investigate that?
+- **Agent notes:**
+  - Nothing that had been sent or answered was lost. Bridge itself had not crashed: only its window's engine had, 20 seconds after Remote Desktop disconnected, and Bridge tried only once to start another one. The chats ran on behind the dead window.
+    What was typed and not sent at that moment would have been lost.
+  - The whole story, how to bring it about, and what was changed: `docs/troubleshooting/webview2-crashes.md`, "The window stays dead after Remote Desktop disconnects". In short: Bridge goes on trying and says so in the window, unsent text is
+    kept, and a new Bridge waits for one that is still closing.
+  - Found on the way: the design of ON-039 said that the window had repaired itself that afternoon. It had not; corrected there.
+  - Not decided: whether Bridge should give its window a fresh engine by itself when Remote Desktop connects again and the graphics chip was lost. Asked of the operator on 2026-12-23.
