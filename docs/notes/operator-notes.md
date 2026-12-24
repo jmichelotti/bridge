@@ -909,6 +909,12 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > that plan sounds good, you have my approval to proceed with all four with Astra as the grader and you can use $30-$50 that is not an issue at all, you can even go up to $100 if necessary and I could potentially approve more spend than that if you truly need it
 - **Operator (verbatim, 2026-12-24; on how to count the usage in the comparison):**
   > ok, we might have to also consider how much these sessions are draining the plan instead of the dollar cost because if a deepseek session uses $2 in theoretical tokens but only $0.07 of the Go plan that is something to consider when comparing the savings against claude for everything
+- **Operator (verbatim, 2026-12-24; on the result of the comparison and a smaller version: Claude hands coding work to models through opencode, the cheap way is built into Bridge, other chats than Claude's come later. The "go" is to that and to the plan for the cheap way):**
+  > I'm good for you to go on with this smaller version but this also sounds like a success to me because we can now have claude call other models when it isn't a task that requires frontier intelligence. I understand that it can be inefficent token usage to have claude give a task to a different model and then still read all of the output into context so not sure if we can come up with our own way to handle that or if that is what you are talking about with the specific way to build into Bridge for how to do the cheap way to hand over.
+  >
+  > Read and understand and respond to what I have said here before starting more work
+  >
+  > go
 - **Operator (verbatim, earlier text of the same request, 2026-12-06; the task's title, its description, then two comments):**
   > Look into getting github repo set up for specific logic to have claude code be main orchestrator for other services like Codex, OpenCode, Mistral, local ai through our llm tool, etc.
   >
