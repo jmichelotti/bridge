@@ -1,6 +1,7 @@
 # Bridge: models calling each other, and a live view of it (ON-039)
 
-Date: 2026-12-23. Status: **approved by the operator on 2026-12-23; the first step, "Ask", is built** (`docs/superpowers/plans/2026-12-23-bridge-helpers-ask.md`; what the real harnesses did with it is under "The first step, live"). It went through three review rounds with GPT 6.3 Astra (`round-table/2026-12-23-helpers-and-live-view-design/`). What changed after the third (codex-a's own
+Date: 2026-12-23. Status: **approved by the operator on 2026-12-23; the first two steps, "Ask" and "See", are built** (`docs/superpowers/plans/2026-12-23-bridge-helpers-ask.md`, `docs/superpowers/plans/2026-12-23-bridge-deck.md`; what the real harnesses did with the first is under "The first step, live", what
+the second looks like now under "The deck, as built"). It went through three review rounds with GPT 6.3 Astra (`round-table/2026-12-23-helpers-and-live-view-design/`). What changed after the third (codex-a's own
 wording for O4, O11 and O13, the operator's decisions, looks, and drawing without the graphics chip) was not reviewed again. A fresh agent then read it as the one who has to build it; what came of that is under "Calls made
 after the reviews".
 It follows the Stage 1 design's adapter boundary and uses the seams the Stage 2 design left for Stages 3 and 4. It covers both.
@@ -447,6 +448,39 @@ What the deck looks like is kept apart from what it says. A *look* is a folder w
 - **Tried** in a private mockup with a ship and five figures the operator owns: everything about the look came from one 30-line description file and six pictures (`mockups/2026-12-23-deck/look-deck-2d.html` and `look/look.json`,
   without the pictures).
 - 3D looks come with 3D: the same file can then name models for the ship and the figures. Until a look has them, 3D shows the built-in deck.
+
+### The deck, as built (2026-12-23)
+
+The operator was away and had said "you can plan and build the 2D deck while I'm away", so nobody has looked at it yet. `bridge/deck.py` keeps the list, `bridge/background.py` decides what a chat waits for, `bridge/looks.py` reads looks, and in `bridge/gui/js/` are
+`deck.js` (the page), `decklayout.js` (the seats), `deckscene.js` (the picture) and `decklook.js` (figures from pictures). `docs/looks.md` explains how to make a look.
+
+**Built differently from what is written above, or not at all:**
+
+- **What a chat waits for.** Not every command in the background: one that is made to stay, such as a dev server, does not count, and nothing that has run for more than an hour does. Such a chat would never be done otherwise. The sidebar says "Waiting for a command", or for the reviewer.
+- A chat whose harness died stays on the deck as "failed" for 30 minutes.
+- Folders go to the side with fewer rows, so that one large folder does not face an empty side.
+- A click on a message opens its chat, not the exact place in it.
+- With many agents only those that need you keep both lines of their plate; the others show the second line under the mouse.
+- No window of its own for a second screen, no marker for a helper whose lead is gone (it ends with its lead), and no 3D.
+- With a look, the ship is as large as its seats allow, so its outer edges may be cut off, and a folder's name moves aside when a plate would cover it. A folder takes the smallest area it fits in.
+
+**Tried with real chats** (2026-12-23, a window of its own): Sonnet asked GLM 5.3 through Vibe, Haiku left a command running in the background, a second Haiku wanted to push. The deck said the right thing at every step: "Waiting for GLM 5.3", the helper from
+"Starting" over "Reading plan.md" and "Writing" to "Report sent", "Waiting for a command" as soon as that turn was over, and "Wants to run: git push origin main" with the line to you.
+
+**What it costs,** measured with `docs/spikes/deck/deck_cost.py` in a window of 1344 by 821 on the personal PC (Iris Xe), in percent of one core for all WebView2 processes:
+
+| | built-in | the operator's own look |
+|---|---|---|
+| Bridge without the deck | 2.1 | 0.6 |
+| calm: four at work, one needs you | 7.8 | 9.4 |
+| something is passed all the time | 17.7 | 13.9 |
+| nobody at work | 0.0 | 1.8 |
+| standing still, as without the graphics chip | 2.1 | 0.2 |
+| another view | 0.3 | 0.0 |
+
+Single measurements of 6 to 8 seconds; two runs of the same case differ by about 2.
+
+**Also found:** a click in the sidebar was lost when any chat changed between pressing the button and letting go, because the list is built anew each time. It now waits for the button.
 
 ## Part C: 3D
 

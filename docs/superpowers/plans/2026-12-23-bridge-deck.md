@@ -141,8 +141,8 @@ The model is `mockups/2026-12-23-deck/combined-deck-2d.html`: hull, forward wind
 
 ### Task 7: Rules and records
 
-- [ ] **Step 1:** the second rule of "Rules that would change" into `AGENTS.md`, this plan into its list; design (status, results, what changed), ON-039 agent notes, `docs/spikes/README.md`.
-- [ ] **Step 2:** the whole suite, `-m e2e` too. **Step 3:** commit "Record the deck (ON-039)".
+- [x] **Step 1:** the second rule of "Rules that would change" into `AGENTS.md`, this plan into its list; design (status, results, what changed), ON-039 agent notes, `docs/spikes/README.md`.
+- [x] **Step 2:** the whole suite, `-m e2e` too. **Step 3:** commit "Record the deck (ON-039)".
 
 ## Left for later, on purpose
 

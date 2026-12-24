@@ -905,3 +905,5 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     the operator the same day (above).
   - 2026-12-23: **the first step is built and tried with the real harnesses** (results in the design under "The first step, live"). Not built yet: helpers that edit files, other harnesses as the one that asks, a standing helper for a whole
     chat, 3D. Asked of the operator when they are back: three real research tasks to compare with and without a helper.
+  - 2026-12-23: **the 2D deck is built** (plan `docs/superpowers/plans/2026-12-23-bridge-deck.md`; what differs from the design is there under "The deck, as built"). It can wear a look of the operator's own: another ship, other figures (`docs/looks.md`). A first
+    one from the pictures they bought lies in Bridge's data folder on their PC and is not chosen. Not seen by the operator yet.

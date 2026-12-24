@@ -32,7 +32,9 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   `docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md`, plan of the first step
   `docs/superpowers/plans/2026-12-23-bridge-helpers-ask.md`. A Claude chat asks a model on Vibe or
   opencode; `bridge/helpers.py` runs the question, `bridge/helper_words.py` decides whether the
-  operator asked for it, `bridge/toolserver.py` is the tool server.
+  operator asked for it, `bridge/toolserver.py` is the tool server. The second step is the Deck, the
+  live view in 2D: plan `docs/superpowers/plans/2026-12-23-bridge-deck.md`, feed `bridge/deck.py`,
+  drawing `bridge/gui/js/deck*.js`, the operator's own looks `bridge/looks.py` and `docs/looks.md`.
 - Claude plan limits (ON-034): design `docs/superpowers/specs/2026-12-22-bridge-claude-limits-design.md`,
   plan `docs/superpowers/plans/2026-12-22-bridge-claude-limits.md`. `bridge/claude_limits.py` asks
   Claude Code for `get_usage` over a short SDK connection; it must never send a prompt.
@@ -97,6 +99,8 @@ reads it through `CLAUDE.md`; agy and others read it directly).
 - "Cost unknown" is stored as unknown, never as zero.
 - The default "bridge" theme is original work: no Star Wars (or other film or game) names,
   logos, fonts, sounds or artwork.
+- Pictures and models that are not original work go only into Bridge's data folder, as a look of the
+  operator's own (`docs/looks.md`), never into the repository.
 - Work only inside this repo (and a scratch repo for live checks). Do not edit files in sibling
   project folders.
 

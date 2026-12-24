@@ -74,6 +74,13 @@ uv run bridge --data-dir C:\tmp\b  # override the app data folder
   (one per session) until the turn ends cleanly. Toggle the integrated bottom statusline with
   **Status** (or in **Settings**) to display
   `Folder | ⎇ branch | model | effort | ctx % | session $ | claude: $X/cap (%) | agy: ~$Y`.
+- **Asking another model** (needs Mistral Vibe or opencode on `PATH`): in a Claude chat, write "ask
+  GLM 5.3 through Vibe what it thinks about X" or "have DeepSeek V4.1 Flash research Y". Claude waits
+  for the report and goes on with it. If you did not ask in your own words, a card asks you first. A
+  helper either reads the folder or searches the web, and cannot change anything.
+- **Deck**: a live picture of everybody at work, folder by folder, as the crew of a ship: who is
+  working, who is done, who needs you, and what they hand each other. Click somebody to open their
+  chat. You can give it a ship and figures of your own: see [docs/looks.md](docs/looks.md).
 - **Themes**: switch between `bridge` (default), `dark`, `light`, `paper`, `hacker`, and
   `colorblind` in the sidebar footer, with semantic markdown colours and accessible contrasts in
   every theme.
@@ -113,10 +120,11 @@ All Bridge data is stored under `%LOCALAPPDATA%\Bridge` (overridable via `--data
 `BRIDGE_DATA_DIR` environment variable):
 
 - `settings.json` — preferences including `default_harness`, `hidden_commands`, `saved_folders`,
-  `file_openers` (`default` + `by_extension`), `show_statusline`, `monthly_spend_cap`, and optional
-  friendly `model_aliases`.
+  `file_openers` (`default` + `by_extension`), `show_statusline`, `monthly_spend_cap`, optional
+  friendly `model_aliases`, and `deck_look`.
 - `blueprints\*.md` — your personal Global Library of reusable Agent Blueprints (and overrides of
   built-in blueprints).
+- `looks\<name>\` — looks of your own for the Deck: `look.json` and its pictures.
 - `rules.json` — `agy` approval rules, created on first run from `bridge/rules_default.json`.
 - `ledger.sqlite` — SQLite usage ledger recording tokens and cost per turn.
 - `options_cache.json` — cached models, effort levels, and modes reported by each harness.

@@ -23,6 +23,13 @@ For `docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md` (
 - `helpers/claude_wait.py`: how long Claude Code waits for an answer from Bridge's tool server, and what it does on Interrupt. Seven short turns with Haiku, about $0.05 at list price.
 - `helpers/limits_live.py`: the limits of a helper against the real Vibe and opencode, from `bridge`'s own launch parameters. Run it again after an update of either; it uses a few cents of their plans.
 
+## The Deck (2026-12-23)
+
+For the same design, "The deck, as built".
+
+- `deck/claude_background.py`: what Claude Code 2.1.356 says when a command or a subagent runs in the background: `task_started`, `background_tasks_changed` and `task_notification`. One turn with Haiku, about $0.03 at list price. A cleaned capture is `tests/fixtures/claude/background_tasks.jsonl`.
+- `deck/deck_cost.py`: what the deck costs in percent of one core, with the built-in look or one of your own. A sandboxed window with a made-up list; no harness and no model.
+
 ## opencode ACP spike (2026-12-20)
 
 For `docs/superpowers/specs/2026-12-20-bridge-opencode-design.md` (ON-024). opencode 1.19.5,
