@@ -92,8 +92,8 @@
 - The overlap: close a Bridge with three idle Claude chats and start another one at the same moment. Before: the old one was gone after 18 s, the new one read the chats after 3.5 s, and each chat got a record number twice. After: it waits, and none.
 
 ### Fixes Implemented
-1. **Bridge goes on trying (`bridge/webview_guard.py`).** An engine that does not start, does not answer within 30 s, or dies again at once is followed by another one after 2, 5, 10, 30 and then every 60 seconds. Meanwhile the window shows a plain
-   Windows panel that says so, with **Try now**. While the session has no screen (Remote Desktop disconnected) it stops after the fifth try, because each can leave a minidump of 9 MB, and tries at once when somebody is back. This replaces "the
+1. **Bridge goes on trying (`bridge/webview_guard.py`).** An engine that does not start, does not answer within 30 s, or dies again at once is followed by another one after 2, 5, 10, 30 and 60 seconds and then every 5 minutes. Meanwhile the window shows a plain
+   Windows panel that says so, with **Try now**. While the session has no screen (Remote Desktop disconnected) it stops after the sixth try, because each can leave a minidump of 9 MB, and tries at once when somebody is back. This replaces "the
    automatic restarts were paused" after three crashes in 30 s; the first engine of the window is covered too.
 2. **A new engine waits until the old process has ended**, up to 3 s, as **Restart Display Engine** already did.
 3. **The page about the crash goes back to Bridge by itself** after 4 s if the engine had been running for a minute or more. Any click or key keeps it.

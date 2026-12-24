@@ -25,8 +25,8 @@ DISABLE_RENDERER_ACCESSIBILITY_FLAG = "--disable-renderer-accessibility"
 DEFAULT_DISABLE_WEBVIEW_ACCESSIBILITY = True
 
 # The waits before the next try when an engine does not start, or starts and dies at once.
-# The last one repeats while somebody could see the window.
-RETRY_DELAYS_S = (2.0, 5.0, 10.0, 30.0, 60.0)
+# The last one repeats while somebody could see the window; each try can leave a crash report of 9 MB.
+RETRY_DELAYS_S = (2.0, 5.0, 10.0, 30.0, 60.0, 300.0)
 # An engine that ran this long was a healthy one: the next trouble begins with the short waits.
 STEADY_AFTER_S = 60.0
 # An engine that has not answered after this time counts as not started.
@@ -734,6 +734,10 @@ def render_error_html(
 """
 
 
+def _in_words(seconds: float) -> str:
+    return f"{seconds:g} seconds" if seconds < 120 else f"{seconds / 60:g} minutes"
+
+
 def _first_line(problem: Any) -> str:
     lines = [line.strip() for line in str(problem or "").splitlines() if line.strip()]
     return lines[0][:300] if lines else "Unknown"
@@ -908,8 +912,7 @@ class WebViewGuard:
                 self._tries = 0  # somebody is back: at once, and with the short waits again
                 return True
             without_screen = without_screen or not screen
-            # Without a screen it is worth some tries, but not one every minute all night: each
-            # can leave a crash report of several MB, and nobody sees the window.
+            # Without a screen it is worth some tries, but not all night: nobody sees the window.
             if self._clock() >= until and (screen or self._tries <= len(RETRY_DELAYS_S)):
                 return True
             if self._pause(stop, 1.0):
@@ -1222,7 +1225,7 @@ class WebViewGuard:
         body = WinForms.Label()
         body.Text = (
             "The part that draws this window (Edge WebView2) stopped, and Windows did not start it "
-            f"again yet. Bridge tries again in {self._next_try_in:g} seconds, and goes on trying.\n"
+            f"again yet. Bridge tries again in {_in_words(self._next_try_in)}, and goes on trying.\n"
             "Your chats keep running in the background.\n\n"
             f"Last problem: {problem}\n"
             f"Log: {record.log_path}"

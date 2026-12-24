@@ -16,6 +16,7 @@ from bridge.webview_guard import (
     CrashBudget,
     CrashRecord,
     WebViewGuard,
+    _in_words,
     configure_webview_env,
     crash_log_path,
     crashpad_reports_dir,
@@ -562,7 +563,7 @@ def test_an_engine_that_does_not_start_is_tried_again_until_it_does(tmp_path):
         assert rig.panel is not None  # the window says what is going on
         assert rig.guard._recovering is True  # and nobody else starts one meanwhile
         waits.append(rig.later.run(RETRY))
-    assert waits == [2, 5, 10, 30, 60, 60, 60]
+    assert waits == [2, 5, 10, 30, 60, 300, 300]  # not every minute: each can leave a report of 9 MB
     assert len(rig.started) == 8
 
     core = rig.starts()
@@ -579,7 +580,7 @@ def test_without_a_screen_it_stops_trying_and_goes_on_as_soon_as_somebody_is_bac
     rig.later.now += 500
     rig.later.screen = False  # Remote Desktop is disconnected
     rig.crash()
-    for expected in (2, 5, 10, 30, 60):  # it may work without a screen, so it is tried for a while
+    for expected in (2, 5, 10, 30, 60, 300):  # it may work without a screen, so it is tried for a while
         rig.fails()
         assert rig.later.run(RETRY) == expected
     rig.fails()
@@ -715,6 +716,10 @@ def test_after_a_quiet_time_the_page_about_the_crash_leads_back_by_itself(tmp_pa
     first, second = rig.pages
     assert "goes back to Bridge by itself" in first and "goes back to Bridge by itself" not in second
     assert "GO_BACK_MS = 4000" in first and "GO_BACK_MS = 0" in second
+
+
+def test_the_panel_says_when_the_next_try_comes():
+    assert [_in_words(s) for s in (2.0, 60.0, 300.0)] == ["2 seconds", "60 seconds", "5 minutes"]
 
 
 def test_screen_connected_answers_and_never_raises(monkeypatch):
