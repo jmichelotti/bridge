@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import time
 from pathlib import Path
@@ -352,6 +353,18 @@ def test_a_link_that_leads_out(tmp_path: Path) -> None:
     assert may_run("cd src && cat deep/a.txt", root) == OUTSIDE
     _winapi.CreateJunction(str(root), str(tmp_path / "way in"))  # the folder itself may be reached through a link
     assert may_run(f"cat '{(tmp_path / 'way in').as_posix()}/src/a.txt'", tmp_path / "way in") is None
+
+
+@pytest.mark.parametrize("command", ["cd //server/share && cat a.txt", "rg KEY //server/share", "git checkout //server/share", "cd '\\\\server\\share' && npx tsc", "cat Q:/a.txt"])
+def test_never_looks_on_the_network(command: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A name that nobody answers to takes seconds, and Bridge would stand still for them."""
+    looked: list[str] = []
+    for where, names in ((os, ("listdir", "scandir", "lstat")), (os.path, ("isdir", "isfile", "exists", "realpath"))):
+        for name in names:
+            real = getattr(where, name)
+            monkeypatch.setattr(where, name, lambda path, *a, _real=real, **k: (looked.append(str(path)), _real(path, *a, **k))[1])
+    assert may_run(command, tmp_path, secrets_near=True) is not None
+    assert [path for path in looked if Path(path).drive.lower() != tmp_path.drive.lower()] == []
 
 
 def test_recorded_commands() -> None:

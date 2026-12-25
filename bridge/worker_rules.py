@@ -631,7 +631,8 @@ class _Judge:
         commands = _Splitter(command).split()
         for c in commands:
             if c.words[:1] in (["cd"], ["pushd"]) and len(c.words) > 1:
-                self._places.append(os.path.join(self._root, c.words[-1]))
+                if not self._leads_out(c.words[-1]):  # else it is refused, and nobody has to look there: that can take long on the network
+                    self._places.append(os.path.join(self._root, c.words[-1]))
             elif c.words[:1] in (["for"], ["select"], ["read"]):
                 self._own |= {w.upper() for w in c.words[1:]}
             else:
@@ -723,7 +724,7 @@ class _Judge:
         """The reasons that lie in what a program is for."""
         rest = [a for a in args if not a.startswith("-")]
         if name == "git":
-            why = _git(args, any(os.path.exists(os.path.join(self._root, a)) for a in rest if "\0" not in a) if "checkout" in args else False)
+            why = _git(args, "checkout" in args and any(not self._leads_out(a) and os.path.exists(os.path.join(self._root, a)) for a in rest))
             if why:
                 yield why
             if self._secrets_near and "grep" in args and {"--no-index", "--untracked"} & set(args):
@@ -927,7 +928,7 @@ class _Judge:
         if name in ("rg", "ag", "ack"):
             if not rest and c.before is not None:
                 return False  # it searches what it is given
-            return not rest or any(os.path.isdir(os.path.join(self._root, a)) or not re.search(r"\w\.\w+$", a) for a in rest)
+            return not rest or any(not re.search(r"\w\.\w+$", a) or not self._leads_out(a) and os.path.isdir(os.path.join(self._root, a)) for a in rest)
         return False
 
     @staticmethod
