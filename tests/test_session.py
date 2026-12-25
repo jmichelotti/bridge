@@ -4,11 +4,12 @@ from pathlib import Path
 
 import pytest
 
+from bridge import worker_rules
 from bridge.adapter import AdapterError
 from bridge.adapters.fake import FakeAdapter
 from bridge.events import Event
 from bridge.manager import Manager
-from bridge.session import Refused
+from bridge.session import Preface, Refused
 
 
 def _tb(text: str) -> list[dict]:
@@ -1324,5 +1325,292 @@ def test_background_work_shows_in_the_summary(tmp_path):
             assert shown() == ""  # it went with the harness
 
         await _with_turn(tmp_path, body)
+
+    asyncio.run(run())
+
+
+# ---- helpers that work (ON-039): their commands, words in front of a message, turns that reports start ----
+
+
+def test_a_workers_commands(tmp_path):
+    async def run():
+        async def body(_mgr, session, fake):
+            fake.release.set()
+            await _wait_for(lambda: session.state == "idle")
+            asked = []
+            answer = fake.answer
+
+            async def spy(request_id, given):
+                asked.append(given)
+                await answer(request_id, given)
+
+            fake.answer = spy
+
+            async def request(tool, kind="permission"):
+                """What a request of this kind is answered, and how its card closed."""
+                number = f"req-{len(asked)}"
+                data = {"request_id": number, "kind": kind, "answer_by": "request", "tool": tool, "questions": [], "plan": "x", "outside_sandbox": False}
+                waiting = asyncio.create_task(fake._ask_and_wait("turn-x", data))
+                await asyncio.wait_for(waiting, 2)
+                [closed] = [r["data"] for r in _of(session, "request_closed") if r["data"]["request_id"] == number]
+                assert closed["by"] == "auto"
+                return asked[-1], closed["outcome"], closed.get("rule")
+
+            def command(text):
+                return {"name": "bash", "shape": "command", "command": text, "raw": {"command": text}}
+
+            assert await request(command("pytest -q")) == ({"allow": True, "note": None}, "allowed", None)
+            refused = {"allow": False, "note": f"Refused: {worker_rules.REMOTE}."}
+            assert await request(command("git push")) == (refused, "denied", worker_rules.REMOTE)
+            assert (await request(command("grep -rn KEY .")))[1:] == ("denied", worker_rules.SECRETS)
+            assert (await request(command("cat ../x")))[1:] == ("denied", worker_rules.OUTSIDE)
+            for tool, kind in (({"name": "bash", "shape": "command", "raw": {}}, "permission"), ({"name": "edit", "shape": "other", "path": "a.py", "raw": {"filepath": "a.py"}}, "permission"), ({}, "question"), ({}, "plan")):
+                given, outcome, _rule = await request(tool, kind)
+                assert not given.get("allow") and not given.get("approve") and outcome != "allowed", (tool, kind)
+            session.helper["secrets_near"] = False
+            assert (await request(command("grep -rn KEY .")))[1] == "allowed"
+            session.helper["kind"] = "folder"
+            assert (await request(command("pytest -q")))[0] == {"allow": False, "note": NO}
+            assert "waiting" not in [r["data"]["state"] for r in _of(session, "state")]
+
+        await _with_turn(tmp_path, body, helper={**HELPER, "kind": "work", "secrets_near": True})
+
+    asyncio.run(run())
+
+
+def test_a_rule_that_breaks_refuses(tmp_path, monkeypatch):
+    """A request that nobody answers would hold the worker up until its hour is over."""
+
+    def broken(*_args, **_kw):
+        raise RuntimeError("a mistake of ours")
+
+    monkeypatch.setattr("bridge.session.may_run", broken)
+
+    async def run():
+        async def body(_mgr, session, fake):
+            fake.release.set()
+            await _wait_for(lambda: session.state == "idle")
+            given = await asyncio.wait_for(fake._ask_and_wait("turn-x", {"request_id": "r", "kind": "permission", "answer_by": "request", "tool": {"command": "ls", "raw": {}}, "outside_sandbox": False}), 2)
+            assert given["allow"] is False and _of(session, "request_closed")[-1]["data"]["outcome"] == "denied"
+
+        await _with_turn(tmp_path, body, helper={**HELPER, "kind": "work"})
+
+    asyncio.run(run())
+
+
+def _spy_on_send(fake):
+    """What the harness is really sent."""
+    sent, send = [], fake.send
+
+    async def spy(blocks, turn_id):
+        sent.append(blocks)
+        await send(blocks, turn_id)
+
+    fake.send = spy
+    return sent
+
+
+def test_preface(tmp_path):
+    async def run():
+        async def body(mgr, session, fake):
+            sent, asked, undone = _spy_on_send(fake), [], []
+
+            def preface(chat, origin):
+                asked.append((chat, origin))
+                return Preface(("one", "two"), ("ab12cd34",), lambda: undone.append(1))
+
+            mgr.preface = preface
+            await session.send(session.incarnation, _tb("queued"))
+            assert asked == []  # not before it goes out
+            fake.release.set()
+            await _wait_for(lambda: len(sent) == 1 and session.state == "idle")
+            assert asked == [(session, "operator")]
+            assert sent[0] == [*_tb("one"), *_tb("two"), *_tb("queued")]
+            assert _of(session, "user_message")[-1]["data"] == {"blocks": _tb("queued"), "origin": "operator", "preface": ["one", "two"], "reports": ["ab12cd34"]}
+
+            await session.send(session.incarnation, _tb("/clear"))
+            await _wait_for(lambda: len(sent) == 2 and session.state == "idle")
+            assert sent[1] == _tb("/clear") and len(asked) == 1
+            assert _of(session, "user_message")[-1]["data"] == {"blocks": _tb("/clear"), "origin": "operator"}
+
+            await session.send(session.incarnation, _tb("starter"), origin="blueprint")
+            await _wait_for(lambda: len(sent) == 3 and session.state == "idle")
+            assert asked[-1] == (session, "blueprint") and undone == []
+
+            async def broken(_blocks, _turn_id):
+                raise AdapterError("no")
+
+            fake.send = broken
+            await session.send(session.incarnation, _tb("x"))
+            assert undone == [1] and session.state == "idle"
+
+            mgr.preface = lambda _chat, _origin: Preface()
+            fake.send = lambda blocks, turn_id: _keep(sent, blocks)
+            await session.send(session.incarnation, _tb("y"))
+            assert sent[-1] == _tb("y") and _of(session, "user_message")[-1]["data"] == {"blocks": _tb("y"), "origin": "operator"}
+
+        await _with_turn(tmp_path, body)
+
+    asyncio.run(run())
+
+
+async def _keep(sent, blocks):
+    sent.append(blocks)
+
+
+def test_a_preface_that_breaks_costs_no_message(tmp_path):
+    async def run():
+        async def body(mgr, session, fake):
+            fake.release.set()
+            await _wait_for(lambda: session.state == "idle")
+            sent = _spy_on_send(fake)
+
+            def broken(_chat, _origin):
+                raise RuntimeError("a mistake of ours")
+
+            mgr.preface = broken
+            await session.send(session.incarnation, _tb("hello"))
+            assert sent == [_tb("hello")]
+            await _wait_for(lambda: session.state == "idle")
+
+        await _with_turn(tmp_path, body)
+
+    asyncio.run(run())
+
+
+def test_deliver(tmp_path):
+    async def run():
+        async def body(mgr, session, fake):
+            sent = _spy_on_send(fake)
+            reports = [("n1", "First report"), ("n2", "Second report")]
+            mgr.preface = lambda _chat, origin: Preface((f"for {origin}",))
+
+            async def busy(why):
+                before = len(session.log.read())
+                assert await session.deliver(reports) == "busy", why
+                assert len(session.log.read()) == before and sent == [], why
+
+            await busy("working")
+            card, _waiting = session.open_own_card(HELPER_CARD)
+            await busy("a card is open")
+            session.close_own_card(card)
+            fake.release.set()
+            await _wait_for(lambda: session.state == "idle")
+            session._queued_blocks = _tb("mine")  # as after an interrupted turn
+            await busy("a message is queued")
+            session._queued_blocks = None
+            for state in ("starting", "stopped", "failed"):
+                session.state = state
+                await busy(state)
+            session.state = "idle"
+
+            assert await session.deliver(reports) == "sent"
+            await _wait_for(lambda: session.state == "idle")
+            assert sent == [[*_tb("for report"), *_tb("First report"), *_tb("Second report")]]
+            assert _of(session, "user_message")[-1]["data"] == {"blocks": [*_tb("First report"), *_tb("Second report")], "origin": "report", "preface": ["for report"], "reports": ["n1", "n2"]}
+
+            async def broken(_blocks, _turn_id):
+                raise AdapterError("no")
+
+            fake.send = broken
+            assert await session.deliver(reports) == "failed"
+            assert [r["kind"] for r in session.log.read() if r["kind"] in ("user_message", "error")][-2:] == ["user_message", "error"]
+            assert session.state == "idle"
+
+        await _with_turn(tmp_path, body)
+
+    asyncio.run(run())
+
+
+def test_deliver_and_a_message_of_the_operator_at_the_same_moment(tmp_path):
+    async def run():
+        async def body(_mgr, session, fake):
+            fake.release.set()
+            await _wait_for(lambda: session.state == "idle")
+            results = await asyncio.gather(session.deliver([("n1", "The report")]), session.send(session.incarnation, _tb("mine")))
+            assert results[0] == "sent"  # it was first, and theirs is queued
+            await _wait_for(lambda: session.state == "idle" and len(_of(session, "user_message")) == 3)
+            assert [r["data"]["origin"] for r in _of(session, "user_message")[1:]] == ["report", "operator"]
+
+            results = await asyncio.gather(session.send(session.incarnation, _tb("mine")), session.deliver([("n1", "The report")]))
+            assert results[1] == "busy"
+            await _wait_for(lambda: session.state == "idle")
+            assert [r["data"]["origin"] for r in _of(session, "user_message")[3:]] == ["operator"]
+
+        await _with_turn(tmp_path, body)
+
+    asyncio.run(run())
+
+
+def test_not_done_while_work_is_out(tmp_path):
+    async def run():
+        async def body(mgr, session, fake):
+            idle = []
+            mgr.on_session_idle = lambda chat: idle.append((chat.state, chat.unseen_done))
+            session.work_out = True
+            fake.release.set()
+            await _wait_for(lambda: session.state == "idle")
+            assert idle == [("idle", False)] and session.unseen_done is False
+            session.work_out = False
+
+            await session.send(session.incarnation, _tb("hold"))
+            await _wait_for(lambda: session.state == "working" and not fake.release.is_set())
+            await session.send(session.incarnation, _tb("queued"))
+            fake.release.set()
+            await _wait_for(lambda: len(_of(session, "turn_done")) == 3)
+            await _wait_for(lambda: session.state == "idle")
+            assert idle == [("idle", False), ("idle", True)]  # once: a queued message went out in between
+            await session.stop()
+            await mgr.resume(session.session_id)
+            assert idle[-1][0] == "idle" and len(idle) == 3  # what came while it was starting can go out now
+
+        await _with_turn(tmp_path, body)
+
+    asyncio.run(run())
+
+
+WORKER = {"harness": "opencode", "harness_label": "opencode", "model": "opencode-go/x", "model_label": "X", "effort": "high", "by": "words"}
+
+
+def test_worker_survives_a_restart(tmp_path):
+    async def run():
+        changes = []
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, FakeAdapter(), on_change=lambda: changes.append(1))
+        session = await mgr.create(repo, "fake", {})
+        assert session.worker is None and mgr.summaries()[0]["worker"] is None
+        changes.clear()
+        session.set_worker(WORKER)
+        assert changes and session.worker == WORKER and mgr.summaries()[0]["worker"] == WORKER
+        session.held_reports.append("n1")
+        assert mgr.summaries()[0]["held_reports"] == ["n1"]
+        await mgr.stop_all()
+
+        again = _make_manager(tmp_path, FakeAdapter())
+        await again.recover_after_restart()
+        [summary] = again.summaries()
+        assert (summary["worker"], summary["held_reports"]) == (WORKER, [])  # the mailbox says anew what is held
+        again.get(session.session_id).set_worker(None)
+        third = _make_manager(tmp_path, FakeAdapter())
+        await third.recover_after_restart()
+        assert third.summaries()[0]["worker"] is None
+
+    asyncio.run(run())
+
+
+def test_begin_helping(tmp_path):
+    async def run():
+        async def body(_mgr, session, fake):
+            fake.release.set()
+            await _wait_for(lambda: session.state == "idle")
+            session.end_helping()
+            session.begin_helping("h2")
+            assert (session.helper["open"], session.helper["question"], session.helper["lead"]) == (True, "h2", "lead1")
+            with pytest.raises(Refused, match="answering another chat"):
+                await session.send(session.incarnation, _tb("hi"))
+            assert '"question": "h2"' in session._meta_path.read_text(encoding="utf-8")
+
+        await _with_turn(tmp_path, body, helper={**HELPER, "kind": "work"})
 
     asyncio.run(run())

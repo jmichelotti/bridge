@@ -1032,7 +1032,7 @@ SUMMARY_KEYS_TODAY = {
     "session_id", "folder", "harness", "title", "state", "incarnation", "needs_you",
     "unseen_done", "model", "effort", "git_branch", "session_dollars",
     "session_unknown_turns", "parent_session_id", "blueprint", "approval", "app_rules",
-    "deny_note", "created_at", "last_active_at", "relation", "helper", "background",
+    "deny_note", "created_at", "last_active_at", "relation", "helper", "background", "worker", "held_reports",
 }
 USAGE_ROW_KEYS_TODAY = {
     "key", "input", "output", "cache_read", "cache_write", "thinking",
@@ -1149,6 +1149,8 @@ def test_replies_identical_without_opencode(tmp_path):
                             "relation": None,
                             "helper": None,
                             "background": "",
+                            "worker": None,
+                            "held_reports": [],
                         }
                     ]
                 }

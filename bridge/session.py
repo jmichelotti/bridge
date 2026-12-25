@@ -8,6 +8,7 @@ import math
 import time
 import uuid
 from collections.abc import Callable, Coroutine
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -15,8 +16,10 @@ from bridge.adapter import Adapter, AdapterError, AdapterSession, ToolServer
 from bridge.background import WAIT_SECONDS
 from bridge.eventlog import EventLog
 from bridge.events import Event
+from bridge.foldershot import repository
 from bridge.requests import RequestBook, StaleAnswer, input_hash, request_payload
 from bridge.rules import Rules, decide
+from bridge.worker_rules import may_run
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +39,16 @@ _HELPER_ANSWERS: dict[str, tuple[dict[str, Any], str]] = {  # request kind -> Br
     "plan": ({"approve": False, "note": "Nobody can approve a plan here. Write your report."}, "rejected"),
 }
 _HELPER_RECORDS = ("helper_call", "helper_report", "helper_rule")
+_NO_COMMAND = "Bridge could not see what it would run"
+
+
+@dataclass(frozen=True)
+class Preface:
+    """What Bridge puts in front of a message (ON-039). The log keeps it apart from what the operator wrote."""
+
+    texts: tuple[str, ...] = ()
+    reports: tuple[str, ...] = ()  # the numbers of the reports among them
+    undo: Callable[[], None] | None = None  # called when the harness did not take the message
 
 
 def _valid_ts(val: Any) -> float | None:
@@ -141,6 +154,9 @@ class Session:
         helper: dict[str, Any] | None = None,
         work_dir: Path | None = None,
         on_record: Callable[[Session, dict[str, Any]], None] | None = None,
+        worker: dict[str, Any] | None = None,
+        preface: Callable[[Session, str], Preface] | None = None,
+        on_idle: Callable[[Session], None] | None = None,
     ) -> None:
         self.session_id = session_id
         self.folder = Path(folder)
@@ -171,7 +187,7 @@ class Session:
         self.harness_session_id = harness_session_id
         self.parent_session_id = parent_session_id
         self.relation = relation  # what it is to its parent: "helper", "handoff" or "blueprint"
-        # For a session that answers another chat: {"question", "kind": "folder" | "web", "lead", "open"}.
+        # For a session that answers another chat: {"question", "kind": "folder" | "web" | "work", "lead", "open"}.
         self.helper: dict[str, Any] | None = copy.deepcopy(helper) if isinstance(helper, dict) else None
         self.work_dir: Path | None = Path(work_dir) if work_dir else None  # where it runs, when that is not `folder`
         self.started_by_tool_id = started_by_tool_id
@@ -181,6 +197,12 @@ class Session:
         self.created_at: float | None = _valid_ts(created_at)
         self.last_active_at: float | None = _valid_ts(last_active_at)
         self.unseen_done = False
+        # The model that gets this chat's coding work: {"harness", "harness_label", "model", "model_label", "effort", "by": "words" | "card" | "setting"}.
+        self.worker: dict[str, Any] | None = copy.deepcopy(worker) if isinstance(worker, dict) else None
+        self.work_out = False  # work handed over here is not finished, so an idle chat is not "done"
+        self.held_reports: list[str] = []  # numbers of the reports that wait for the operator's next message
+        self._preface = preface  # asked for each message as it goes out, with who wrote it
+        self._on_idle = on_idle
 
         self._adapter_session: AdapterSession | None = None
         self._side_tasks: set[asyncio.Task[None]] = set()
@@ -205,6 +227,18 @@ class Session:
             self.helper["open"] = False
             self._save_meta()
             self._on_change()
+
+    def begin_helping(self, question: str) -> None:
+        """This helper has answered before, and takes on the next piece. The operator cannot write here again until it is done."""
+        if self.helper is not None:
+            self.helper |= {"open": True, "question": question}
+            self._save_meta()
+            self._on_change()
+
+    def set_worker(self, worker: dict[str, Any] | None) -> None:
+        self.worker = copy.deepcopy(worker)
+        self._save_meta()
+        self._on_change()
 
     @property
     def activity(self) -> dict[str, Any] | None:
@@ -274,6 +308,7 @@ class Session:
             "relation": self.relation,
             "helper": self.helper,
             "work_dir": str(self.work_dir) if self.work_dir else None,
+            "worker": self.worker,
             "started_by_tool_id": self.started_by_tool_id,
             "blueprint": self.blueprint,
             "created_at": self.created_at,
@@ -335,10 +370,12 @@ class Session:
         if new_state in {"starting", "stopped", "failed"}:
             self.background.clear()  # it ends with the harness
         if new_state == "idle" and prev in {"working", "waiting"}:
-            self.unseen_done = True
+            self.unseen_done = not self.work_out
         if new_state == "waiting" and prev != "waiting":
             self._on_needs_you(self)
         self._on_change()
+        if new_state == "idle" and self._on_idle is not None:
+            self._on_idle(self)
 
     async def start(
         self, options: dict[str, str], resume_id: str | None
@@ -487,7 +524,11 @@ class Session:
 
         if self.helper is not None:
             answer, outcome = _HELPER_ANSWERS.get(kind, _HELPER_ANSWERS["permission"])
-            self._lose(req_id, event.turn_id, outcome)
+            rule = None
+            if self.helper.get("kind") == "work" and kind == "permission":
+                rule = self._why_not((completed.get("tool") or {}).get("command"))
+                answer, outcome = ({"allow": False, "note": f"Refused: {rule}."}, "denied") if rule else ({"allow": True, "note": None}, "allowed")
+            self._lose(req_id, event.turn_id, outcome, rule)
             if answer_by == "request" and self._adapter_session is not None:
                 # On its own: an adapter passes on one event at a time, so whatever the answer sets off could not get past this one.
                 self._on_the_side(self._answer_quietly(self._adapter_session, req_id, dict(answer)))
@@ -532,6 +573,17 @@ class Session:
         if answer_by == "request":
             self._set_state("waiting")
 
+    def _why_not(self, command: Any) -> str | None:
+        """Why this helper, which works, may not run a command. None when it may."""
+        if not isinstance(command, str):
+            return _NO_COMMAND
+        assert self.helper is not None
+        try:
+            return may_run(command, repository(self.folder), secrets_near=bool(self.helper.get("secrets_near")))
+        except Exception:  # without an answer the helper would wait until its time is over
+            logger.exception("Judging a helper's command failed")
+            return _NO_COMMAND
+
     def _sync_harness_session_id(self) -> None:
         if (
             self._adapter_session is not None
@@ -565,9 +617,10 @@ class Session:
         if self.state == "waiting" and not self._has_blocking_request():
             self._set_state("working" if self._current_turn_id is not None else "idle")
 
-    def _lose(self, request_id: str, turn_id: str | None, outcome: str = "lost") -> None:
+    def _lose(self, request_id: str, turn_id: str | None, outcome: str = "lost", rule: str | None = None) -> None:
         """Log that a request closed without the operator, and tell whoever waits for a card of Bridge's own."""
-        self._append(Event("request_closed", {"request_id": request_id, "outcome": outcome, "by": "auto"}, turn_id=turn_id))
+        data = {"request_id": request_id, "outcome": outcome, "by": "auto"} | ({"rule": rule} if rule else {})
+        self._append(Event("request_closed", data, turn_id=turn_id))
         waiting = self._own_cards.pop(request_id, None)
         if waiting is not None and not waiting.done():
             waiting.set_result(None)
@@ -657,29 +710,59 @@ class Session:
         self._append(Event("unqueued", {"reason": "sent"}))
         await self._dispatch_send(blocks, self._queued_origin)
 
-    async def _dispatch_send(self, blocks: list[dict[str, Any]], origin: str) -> None:
+    def _in_front_of(self, blocks: list[dict[str, Any]], origin: str) -> Preface:
+        """What Bridge says before this message. Nothing before a slash command, which a harness knows only at the start."""
+        first = next((str(b.get("text") or "") for b in blocks if b.get("type") == "text"), "")
+        if self._preface is None or first.lstrip().startswith("/"):
+            return Preface()
+        try:
+            return self._preface(self, origin)
+        except Exception:
+            logger.exception("Bridge could not add its words to a message")
+            return Preface()
+
+    async def _dispatch_send(self, blocks: list[dict[str, Any]], origin: str, reports: tuple[str, ...] = ()) -> bool:
+        """Start a turn with a message. Whether the harness took it. Nothing is awaited before the state says "working"."""
         adapter_session = self._adapter_session
         if adapter_session is None:
             self._append(Event("error", {"message": "Session is not running."}))
             self._set_state("failed")
-            return
+            return False
 
         prev_state = self.state
         self._emit_activity(None)
         turn_id = f"turn-{uuid.uuid4().hex[:10]}"
         self._current_turn_id = turn_id
-        self._append(Event("user_message", {"blocks": blocks, "origin": origin}, turn_id=turn_id))
+        front = self._in_front_of(blocks, origin)
+        data: dict[str, Any] = {"blocks": blocks, "origin": origin}
+        if front.texts:
+            data["preface"] = list(front.texts)
+        if front.reports or reports:
+            data["reports"] = [*front.reports, *reports]
+        self._append(Event("user_message", data, turn_id=turn_id))
         self._set_state("working")
         try:
-            await adapter_session.send(blocks, turn_id)
+            await adapter_session.send([*({"type": "text", "text": text} for text in front.texts), *blocks], turn_id)
         except Exception as exc:
             self._current_turn_id = None
             self._append(Event("error", {"message": str(exc)}, turn_id=turn_id))
+            if front.undo is not None:
+                front.undo()
             self._ended(turn_id, "failed")
             self._set_state(prev_state if prev_state != "working" else "idle")
+            return False
+        return True
+
+    async def deliver(self, reports: list[tuple[str, str]]) -> str:
+        """Start a turn with reports (number, text), if nothing else is going on here: "sent", "busy" or "failed"."""
+        if self._adapter_session is None or self.state != "idle" or self._queued_blocks is not None or self._requests.open_requests():
+            return "busy"
+        blocks = [{"type": "text", "text": text} for _number, text in reports]
+        sent = await self._dispatch_send(blocks, "report", tuple(number for number, _text in reports))
+        return "sent" if sent else "failed"
 
     async def send(self, incarnation: int, blocks: list[dict[str, Any]], *, origin: str = "operator") -> None:
-        """``origin`` is who wrote it: "operator", "blueprint" (a starter text) or "lead" (another chat's brief)."""
+        """``origin`` is who wrote it: "operator", "blueprint" (a starter text) or "lead" (another chat's brief). `deliver` has "report"."""
         self._check_incarnation(incarnation)
         self._check_live()
         if origin == "operator" and self.helper is not None and self.helper.get("open"):

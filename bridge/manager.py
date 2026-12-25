@@ -27,7 +27,7 @@ from bridge.events import Event
 from bridge.gitinfo import GitBranchCache
 from bridge.ledger import Ledger
 from bridge.paths import load_settings
-from bridge.session import Refused, Session, derive_session_timestamps
+from bridge.session import Preface, Refused, Session, derive_session_timestamps
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +108,9 @@ class Manager:
         self.tool_server_for: Callable[[Session], ToolServer | None] | None = None
         # Told how each turn ended, and of every stop (`Session._on_ended`).
         self.on_session_ended: Callable[[Session, str | None, str], None] | None = None
+        # What Bridge puts in front of a message, and word of every session that has nothing to do now (ON-039).
+        self.preface: Callable[[Session, str], Preface] | None = None
+        self.on_session_idle: Callable[[Session], None] | None = None
         # Told every record of every session as it is logged (ON-039).
         self.on_record: Callable[[Session, dict[str, Any]], None] | None = None
 
@@ -254,6 +257,13 @@ class Manager:
     def _tool_server(self, session: Session) -> ToolServer | None:
         return self.tool_server_for(session) if self.tool_server_for is not None else None
 
+    def _preface(self, session: Session, origin: str) -> Preface:
+        return self.preface(session, origin) if self.preface is not None else Preface()
+
+    def _on_idle(self, session: Session) -> None:
+        if self.on_session_idle is not None:
+            self.on_session_idle(session)
+
     def _on_session_turn_done(self, session: Session) -> None:
         self._schedule_branch_refresh(session.folder, force=True)
 
@@ -298,6 +308,8 @@ class Manager:
             on_record=self._told,
             tool_server=self._tool_server,
             on_ended=self._on_ended,
+            preface=self._preface,
+            on_idle=self._on_idle,
             relation=relation,
             helper=helper,
             work_dir=work_dir,
@@ -489,6 +501,8 @@ class Manager:
                 "relation": s.relation,
                 "helper": copy.deepcopy(s.helper),
                 "background": waits_for(s.background.values(), time.time()),
+                "worker": copy.deepcopy(s.worker),
+                "held_reports": list(s.held_reports),
                 "blueprint": copy.deepcopy(s.blueprint) if isinstance(s.blueprint, dict) else None,
                 "approval": s.approval,
                 "app_rules": caps.app_rules if caps is not None else False,
@@ -590,9 +604,12 @@ class Manager:
                     on_record=self._told,
                     tool_server=self._tool_server,
                     on_ended=self._on_ended,
+                    preface=self._preface,
+                    on_idle=self._on_idle,
                     relation=raw.get("relation"),
                     helper=raw.get("helper"),
                     work_dir=Path(raw["work_dir"]) if raw.get("work_dir") else None,
+                    worker=raw.get("worker"),
                     incarnation=incarnation,
                     state="stopped",
                     approval=str(raw.get("approval", "auto")),

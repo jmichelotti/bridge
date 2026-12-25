@@ -192,7 +192,7 @@ class Session:
 # Manager.preface and Manager.on_session_idle, set like tool_server_for
 ```
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - `test_a_workers_commands`: a helper of kind `work` with `"secrets_near": True` in its `helper`: a permission request for the command `pytest -q` is answered `{"allow": True, "note": None}` and logged as closed by `auto` with outcome `allowed`; `git push` and `grep -rn KEY .` are answered no, with `denied` and `"rule": REMOTE` and `SECRETS`; a request without the command's text, an
     edit, a question or a plan is answered no. The state never becomes `waiting`. For kind `folder`, `pytest -q` is still denied.
   - `test_preface`: `preface` returns `Preface(("one", "two"), ("ab12cd34",))` → the adapter gets the blocks `one`, `two`, then the operator's; the log's `user_message` has the operator's blocks alone, `"preface": ["one", "two"]` and `"reports": ["ab12cd34"]`. A message that starts with `/` gets none, and `preface` is not called. It is called with the origin, and for a queued message
@@ -201,7 +201,7 @@ class Session:
     either first, or queued.
   - `test_not_done_while_work_is_out`: a turn ends while `work_out` is set → state `idle`, `unseen_done` false; without → true. `on_idle` is called after the state is `idle` and never when a queued message went out.
   - `test_worker_survives_a_restart`; `test_begin_helping`: `open` is true again, `question` is the new one, and `send` by the operator is refused as in the first step.
-- [ ] **Step 2:** they fail. **Step 3:** implement. **Step 4:** `uv run pytest -q tests/test_session.py tests/test_session_stage2.py tests/test_manager.py` passes. **Step 5:** commit "Let sessions carry a worker and take reports (ON-039)".
+- [x] **Step 2:** they fail. **Step 3:** implement. **Step 4:** `uv run pytest -q tests/test_session.py tests/test_session_stage2.py tests/test_manager.py` passes. **Step 5:** commit "Let sessions carry a worker and take reports (ON-039)".
 
 ### Task 5: Reports as messages
 
