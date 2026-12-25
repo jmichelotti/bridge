@@ -33,10 +33,11 @@ from bridge.deck import DeckFeed
 from bridge.eventlog import GapError
 from bridge.helpers import HelperDesk
 from bridge.ledger import Ledger
+from bridge.mailbox import Mailbox
 from bridge.manager import Manager
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings, save_settings
-from bridge.session import Refused, Session
+from bridge.session import Preface, Refused, Session
 from bridge.toolserver import add_tool_routes
 from bridge.unsent import Unsent, is_new_chat
 from bridge.vibe_limits import VibeLimits
@@ -44,6 +45,7 @@ from bridge.vibe_limits import VibeLimits
 logger = logging.getLogger(__name__)
 
 DESK: web.AppKey[HelperDesk] = web.AppKey("desk", HelperDesk)
+MAILBOX: web.AppKey[Mailbox] = web.AppKey("mailbox", Mailbox)
 
 DECK_SECONDS = 0.15  # changes on the deck are collected for this long
 
@@ -304,7 +306,23 @@ def build_app(
     # Chats asking other models (ON-039). `serve` tells it the server's address; until then no chat gets its tools.
     desk = app[DESK] = HelperDesk(manager, ledger, data_root)
     manager.tool_server_for = desk.server_for
-    manager.on_session_ended = desk.on_session_ended
+    mailbox = app[MAILBOX] = Mailbox(manager, data_root)
+    manager.on_session_idle = mailbox.on_idle
+    manager.preface = lambda session, origin: mailbox.take(session) if origin == "operator" else Preface()
+
+    def _on_session_ended(session: Session, turn_id: str | None, how: str) -> None:
+        desk.on_session_ended(session, turn_id, how)
+        mailbox.on_ended(session, turn_id, how)
+
+    manager.on_session_ended = _on_session_ended
+    to_the_deck = manager.on_record
+
+    def _on_record(session: Session, record: dict[str, Any]) -> None:
+        mailbox.on_record(session, record)
+        if to_the_deck is not None:
+            to_the_deck(session, record)
+
+    manager.on_record = _on_record
     backlog_store = backlog if backlog is not None else BacklogStore(data_root / "backlog.sqlite")
     unsent = Unsent(data_root / "unsent.json")
     # Which window has which box for a new chat, so that a second one does not take its text away; and

@@ -633,6 +633,11 @@ class Session:
         self._on_change()
         return record
 
+    def report_error(self, message: str) -> None:
+        """Say in the chat that Bridge itself could not go on."""
+        self._append(Event("error", {"message": message}, turn_id=self._current_turn_id))
+        self._on_change()
+
     def _ended(self, turn_id: str | None, how: str) -> None:
         if self._on_ended is not None:
             self._on_ended(self, turn_id, how)

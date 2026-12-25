@@ -247,6 +247,10 @@ class Manager:
         except Exception:  # a picture of a chat must never stop the chat
             logger.exception("Following a chat for the deck failed")
 
+    def changed(self) -> None:
+        """Something that the windows show of a session is different now."""
+        self._on_change()
+
     def sessions(self) -> list[Session]:
         return list(self._sessions.values())
 

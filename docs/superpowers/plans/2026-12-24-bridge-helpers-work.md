@@ -221,14 +221,14 @@ class Mailbox:                                                      # what waits
     def take(self, session: Session) -> Preface                    # for the operator's next message: everything that waits. Its `undo` puts it back, held
 ```
 
-- [ ] **Step 1: Failing tests** (real `Session` objects with the fake adapter):
+- [x] **Step 1: Failing tests** (real `Session` objects with the fake adapter):
   - `test_goes_out_when_idle`: the chat is idle → one `user_message` with origin `report` at once; working → after its turn; two reports → one message, in order. The message is no operator's words: `newest_rule` is unchanged by a report that says "Use GLM 5.3 for this".
   - `test_the_operator_comes_first` (Review Focus 2): a message is queued → it goes out first, with the report in its preface, and nothing is sent twice. The operator sends in the same moment → the same.
   - `test_held`: after Interrupt, Stop, a failed turn, `/clear`, or with `held=True` nothing is sent, `held_reports` has the numbers, and the chat counts as done, so that the operator looks; their next message takes the reports along in its preface, after which reports go out by themselves again. `"busy"` holds nothing: after an open card is
     answered and the turn is over, the report goes out. `"failed"` holds. The harness does not take the operator's message → the reports wait again, held.
   - `test_chain`: the 51st report in a row is held, and one `error` event says "Bridge holds this report: the chat has worked through 50 in a row without a message from you. Write one to go on."; a message of the operator's starts the count again.
   - `test_survives_a_restart` (Review Focus 4): a report put just before Bridge closes is there afterwards and is held. A report for a deleted chat is dropped and creates no folder.
-- [ ] **Step 2:** they fail. **Step 3:** implement: `put` and `on_idle` start one task for a chat, which reads what waits inside it, takes it out of the file, and calls `deliver` without an `await` in between. A crash after that loses a message and never sends one twice; `helper_result` still has it. **Step 4:** `uv run pytest -q tests/test_mailbox.py tests/test_server.py` passes. **Step 5:** commit "Bring a helper's report as a message (ON-039)".
+- [x] **Step 2:** they fail. **Step 3:** implement: `put` and `on_idle` start one task for a chat, which reads what waits inside it, takes it out of the file, and calls `deliver` without an `await` in between. A crash after that loses a message and never sends one twice; `helper_result` still has it. **Step 4:** `uv run pytest -q tests/test_mailbox.py tests/test_server.py` passes. **Step 5:** commit "Bring a helper's report as a message (ON-039)".
 
 ### Task 6: A piece of work
 

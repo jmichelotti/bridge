@@ -40,7 +40,7 @@ from bridge.ledger import Ledger
 from bridge.one_bridge import take_place
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings
-from bridge.server import DESK, Hooks, build_app, make_manager, serve
+from bridge.server import DESK, MAILBOX, Hooks, build_app, make_manager, serve
 from bridge.vibe_limits import VibeLimits
 from bridge.webview_guard import (
     WebViewGuard,
@@ -738,6 +738,7 @@ def main(argv: list[str] | None = None) -> int:
                     claude_limits=resolve_claude_limits(data_path, fake=args.fake),
                     vibe=vibe_limits,
                 )
+                app[MAILBOX].load()
                 app[DESK].recover()
                 runner, port = await serve(app, hooks, port=0)
                 state["manager"] = manager

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 from pathlib import Path
 
 import aiohttp
@@ -9,7 +10,7 @@ from aiohttp import test_utils
 from bridge.adapters.fake import FakeAdapter
 from bridge.events import Event
 from bridge.ledger import Ledger
-from bridge.server import Hooks, build_app, make_manager, serve
+from bridge.server import MAILBOX, Hooks, build_app, make_manager, serve
 from bridge.session import Refused
 
 PRICES = Path(__file__).resolve().parent.parent / "bridge" / "prices.json"
@@ -1937,6 +1938,43 @@ def test_who_leaves_the_deck_by_themselves(tmp_path, monkeypatch):
                 session._append(Event("tool_updated", {"tool_id": "t1", "status": "done", "output": "ok"}))
                 await _recv_until(ws, lambda fs: any(a["id"].endswith(":t1") for m in fs if m.get("type") == "deck" for a in m["agents"]))
                 await _recv_until(ws, lambda fs: any(g.endswith(":t1") for m in fs if m.get("type") == "deck" for g in m["gone"]))
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_a_report_reaches_its_chat_through_the_server(tmp_path):
+    """The server connects the mailbox: a report starts a turn, and one that is held goes with the operator's next message."""
+
+    async def run():
+        data = tmp_path / "app"
+        hooks = Hooks()
+        ledger = Ledger(data / "ledger.sqlite", PRICES)
+        manager = make_manager(data, {"fake": FakeAdapter()}, ledger, hooks)
+        app = build_app(manager, ledger, hooks, "tok", tmp_path, data)
+        box = app[MAILBOX]
+        chat = await manager.create(tmp_path, "fake", {})
+
+        def said():
+            return [r["data"] for r in chat.log.read() if r["kind"] == "user_message"]
+
+        async def idle(turns):
+            until = time.monotonic() + 5
+            while chat.state != "idle" or len(said()) != turns:
+                assert time.monotonic() < until
+                await asyncio.sleep(0.01)
+
+        box.put(chat.session_id, "n1", "The report")
+        await idle(1)
+        assert (said()[0]["origin"], said()[0]["reports"]) == ("report", ["n1"])
+        await chat.send(chat.incarnation, [{"type": "text", "text": "/clear"}])  # the mailbox sees each record, and holds from here on
+        await idle(2)
+        box.put(chat.session_id, "n2", "Another")
+        await asyncio.sleep(0.05)
+        assert chat.held_reports == ["n2"]
+        await chat.send(chat.incarnation, [{"type": "text", "text": "hello"}])
+        await idle(3)
+        assert said()[2]["preface"] == ["Another"]
         await manager.stop_all()
 
     asyncio.run(run())
