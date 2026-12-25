@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import re
 import uuid
 from collections.abc import Callable
 from dataclasses import replace
@@ -76,6 +77,7 @@ class FakeAdapterSession:
         self.resume_id: str | None = resume_id
         self._emit = emit
         self._script = script or {}
+        self._check = ""  # the command a helper at work was last told to run
         self._options: dict[str, str] = {
             name: options.get(name, default)
             for name, _label, default, _choices, _mid in _OPTION_SPECS
@@ -212,7 +214,9 @@ class FakeAdapterSession:
             await self._run_script(self._script[text], turn_id)
             return
 
-        if self._tool_server is not None and text.startswith(("ask fake", "helper ")):
+        if self.opened_options.get("helper") == "work":
+            await self._run_work(text, turn_id)
+        elif self._tool_server is not None and text.startswith(("ask fake", "helper ", "work ")):
             await self._run_ask(self._tool_server, text, turn_id)
         elif text == "perm":
             await self._run_perm(turn_id, outside_sandbox=False, command="git push origin main", tool_name="Bash")
@@ -249,12 +253,18 @@ class FakeAdapterSession:
             await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
 
     async def _run_ask(self, server: ToolServer, text: str, turn_id: str) -> None:
-        """Ask another fake chat, as Claude would (ON-039): "ask fake-1: <task>", or "helper <task>", which needs a card."""
-        words = text.split(None, 2 if text.startswith("ask") else 1)
-        args = {"task": words[-1], "look_in": "web" if "research" in text else "folder", "model": "fake-1"}
+        """Ask another fake chat, as Claude would (ON-039): "ask fake-1: <task>", or "helper <task>", which needs a card.
+
+        "work fake-1: <task>" hands work over. Its second line is the check.
+        """
+        words = text.split(None, 1 if text.startswith("helper") else 2)
+        name, title, args = "ask_helper", "Ask fake-1", {"task": words[-1], "look_in": "web" if "research" in text else "folder", "model": "fake-1"}
+        if text.startswith("work"):
+            task, _, check = words[-1].partition("\n")
+            name, title, args = "give_work", "Give work to fake-1", {"task": task, "check": check, "model": "fake-1"}
         tool_id = f"tool-{uuid.uuid4().hex[:8]}"
-        await self._emit(Event("tool_started", {"tool_id": tool_id, "name": "Helper", "title": "Ask fake-1", "shape": "other", "input": args}, turn_id=turn_id))
-        call = asyncio.create_task(self._call_tool(server, args, tool_id))
+        await self._emit(Event("tool_started", {"tool_id": tool_id, "name": "Helper", "title": title, "shape": "other", "input": args}, turn_id=turn_id))
+        call = asyncio.create_task(self._call_tool(server, name, args, tool_id))
         stop = asyncio.create_task(self._interrupted.wait())
         try:
             await asyncio.wait({call, stop}, return_when=asyncio.FIRST_COMPLETED)
@@ -269,9 +279,51 @@ class FakeAdapterSession:
             await self._emit(self._usage_event(turn_id))
         await self._emit(Event("turn_done", {"ended": "normal" if answer is not None else "interrupted"}, turn_id=turn_id))
 
+    async def _run_work(self, text: str, turn_id: str) -> None:
+        """A helper at work (ON-039): it adds a line to `worked.txt`, runs what stands in backticks in its brief, and then the check it is told to run.
+
+        How each check ends is taken from the script's "exits", or it passes. "slowly" in the brief: it waits until `release` is set, or somebody stops it.
+        """
+        told = re.search(r"1200000 milliseconds[^\n]*:\n\n(.+)\Z", text, re.S)
+        self._check = told[1] if told else self._check
+        brief = text.split("\n\nWhen the work is done", 1)[0]
+        first = brief.partition("\n")[0]
+        if not text.startswith("Now run exactly"):
+            path, tool_id = self.folder / "worked.txt", f"tool-{uuid.uuid4().hex[:8]}"
+            await self._emit(Event("tool_started", {"tool_id": tool_id, "name": "edit", "title": "edit", "shape": "edit", "input": {"filePath": str(path)}}, turn_id=turn_id))
+            with path.open("a", encoding="utf-8", newline="\n") as file:
+                file.write(f"{first}\n")
+            await self._emit(Event("tool_updated", {"tool_id": tool_id, "status": "done", "diff": {"path": str(path), "old_text": "", "new_text": f"{first}\n"}}, turn_id=turn_id))
+        if "slowly" in brief:
+            self.release = asyncio.Event()
+            waits = [asyncio.create_task(e.wait()) for e in (self.release, self._interrupted)]
+            await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+            for wait in waits:
+                wait.cancel()
+        exits = (self._script or {}).get("exits") or []
+        for command in [*re.findall(r"`([^`]+)`", brief), *([self._check] if self._check else [])]:
+            if self._interrupted.is_set():
+                break
+            await self._run_command(turn_id, command, exits.pop(0) if exits and command == self._check else 0)
+        if self._interrupted.is_set():
+            await self._emit(Event("turn_done", {"ended": "interrupted"}, turn_id=turn_id))
+            return
+        await self._emit(Event("text", {"text": f"Done: {first}", "message_id": f"m-{uuid.uuid4().hex[:8]}"}, turn_id=turn_id))
+        await self._emit(self._usage_event(turn_id))
+        await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
+
+    async def _run_command(self, turn_id: str, command: str, exit_code: int) -> None:
+        """A command as opencode runs it: the step begins, asks, and says how it ended."""
+        tool_id = f"tool-{uuid.uuid4().hex[:8]}"
+        tool = {"name": "bash", "shape": "command", "command": command, "raw": {"command": command}}
+        await self._emit(Event("tool_started", {"tool_id": tool_id, "name": "bash", "title": "bash", "shape": "command", "input": {"command": command}}, turn_id=turn_id))
+        answer = await self._ask_and_wait(turn_id, {"request_id": tool_id, "kind": "permission", "answer_by": "request", "tool": tool, "outside_sandbox": False})
+        ended = {"status": "done", "output": f"exit code {exit_code}", "exit": exit_code} if answer and answer.get("allow") else {"status": "failed", "output": "The user rejected permission to use this specific tool call."}
+        await self._emit(Event("tool_updated", {"tool_id": tool_id, **ended}, turn_id=turn_id))
+
     @staticmethod
-    async def _call_tool(server: ToolServer, args: dict[str, Any], tool_id: str) -> str:
-        params = {"name": "ask_helper", "arguments": args, "_meta": {"claudecode/toolUseId": tool_id}}
+    async def _call_tool(server: ToolServer, name: str, args: dict[str, Any], tool_id: str) -> str:
+        params = {"name": name, "arguments": args, "_meta": {"claudecode/toolUseId": tool_id}}
         body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
         reply: dict[str, Any] = {}
         async with aiohttp.ClientSession() as http:

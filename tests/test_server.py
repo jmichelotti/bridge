@@ -1,5 +1,6 @@
 import asyncio
 import json
+import subprocess
 import time
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from aiohttp import test_utils
 from bridge.adapters.fake import FakeAdapter
 from bridge.events import Event
 from bridge.ledger import Ledger
-from bridge.server import MAILBOX, Hooks, build_app, make_manager, serve
+from bridge.server import DESK, MAILBOX, Hooks, build_app, make_manager, serve
 from bridge.session import Refused
 
 PRICES = Path(__file__).resolve().parent.parent / "bridge" / "prices.json"
@@ -1859,6 +1860,54 @@ def test_a_chat_asks_another_model_over_http(tmp_path):
                 assert (await http.post(f"http://127.0.0.1:{port}/tools/{lead.session_id}", json={})).status == 401
                 assert (await http.get(f"http://127.0.0.1:{port}/index.html")).status == 200  # the page is still served
         finally:
+            await manager.stop_all()
+            await runner.cleanup()
+
+    asyncio.run(run())
+
+
+def test_work_goes_out_and_comes_back_over_http(tmp_path):
+    """A chat hands work over through Bridge's tool server, ends its turn, and hears of it by a message. Leaving Auto ends the work (ON-039)."""
+
+    async def run():
+        repo = tmp_path / "repo"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        data_dir = tmp_path / "app"
+        hooks, ledger = Hooks(), Ledger(data_dir / "ledger.sqlite", PRICES)
+        manager = make_manager(data_dir, {"fake": FakeAdapter(helper_kinds=frozenset({"folder", "web", "work"}), asks_helpers=True)}, ledger, hooks)
+        app = build_app(manager, ledger, hooks, "secret-token", tmp_path, data_dir)
+        runner, port = await serve(app, hooks)
+
+        def of(kind):
+            return [r["data"] for r in lead.log.read() if r["kind"] == kind]
+
+        async def until(test):
+            end = time.monotonic() + 10
+            while not test():
+                assert time.monotonic() < end, [(r["kind"], r["data"]) for r in lead.log.read()][-6:]
+                await asyncio.sleep(0.01)
+
+        try:
+            async with aiohttp.ClientSession() as http, http.ws_connect(f"http://127.0.0.1:{port}/ws?token=secret-token") as ws:
+                lead = await manager.create(repo, "fake", {})
+                for n, text in enumerate(("Use fake-1 for this.", "work fake-1: Add a line.\npytest -q"), 1):
+                    await lead.send(lead.incarnation, [{"type": "text", "text": text}])
+                    await until(lambda n=n: len(of("turn_done")) == n)
+                [call] = of("helper_call")
+                assert (call["kind"], call["check"], call["sentence"], call["tool_id"]) == ("work", "pytest -q", "Use fake-1 for this.", of("tool_started")[0]["tool_id"])
+                assert of("tool_updated")[-1]["output"] == f'fake-1 is at work (helper "{call["question"]}"). Its report comes as a message. End your turn now.'
+                await until(lambda: len(of("turn_done")) == 3)
+                message = of("user_message")[-1]
+                assert (message["origin"], message["reports"]) == ("report", [call["question"]]) and "+Add a line." in message["blocks"][0]["text"]
+
+                await lead.send(lead.incarnation, [{"type": "text", "text": "work fake-1: Another, slowly."}])
+                await until(lambda: lead.work_out and lead.state == "idle")
+                reply, _ = await _ws_call(ws, "set_option", "1", session=lead.session_id, incarnation=lead.incarnation, name="mode", value="default")
+                assert reply["ok"], reply
+                await until(lambda: len(of("helper_report")) == 2)
+                assert of("helper_report")[1]["reason"] == "The chat that asked is no longer in Auto."
+        finally:
+            await app[DESK].close()
             await manager.stop_all()
             await runner.cleanup()
 

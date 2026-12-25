@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from bridge import foldershot
-from bridge.foldershot import MAX_FILE, Changes, FolderShots, NotRecorded, is_test, repository
+from bridge.foldershot import MAX_FILE, Changes, FolderShots, NotRecorded, delete_store, is_test, repository
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -132,6 +132,17 @@ def test_what_git_says_when_it_cannot(repo: Path, tmp_path: Path) -> None:
     (repo / ".git" / "index").write_bytes(b"not an index")
     with pytest.raises(NotRecorded, match="index file"):
         asyncio.run(FolderShots(repo, tmp_path / "s").take())
+
+
+def test_the_store_goes_away(repo: Path, tmp_path: Path) -> None:
+    """Git writes its objects read-only, and Windows does not delete such a file by itself."""
+    store = tmp_path / "shots" / "one"
+    _write(repo / "a.py", "one = 2\n")
+    asyncio.run(FolderShots(repo, store).take())
+    assert any(p.is_file() for p in (store / "objects").rglob("*"))
+    delete_store(store)
+    assert not store.exists()
+    delete_store(store)  # nothing there: no trouble
 
 
 def test_a_second_work_tree(repo: Path, tmp_path: Path) -> None:

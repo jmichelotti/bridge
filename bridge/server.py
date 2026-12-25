@@ -304,9 +304,9 @@ def build_app(
     data_root = Path(data_dir).resolve()
     claude_spend_cache = ClaudeSpendCache(ttl_seconds=60.0)
     # Chats asking other models (ON-039). `serve` tells it the server's address; until then no chat gets its tools.
-    desk = app[DESK] = HelperDesk(manager, ledger, data_root)
-    manager.tool_server_for = desk.server_for
     mailbox = app[MAILBOX] = Mailbox(manager, data_root)
+    desk = app[DESK] = HelperDesk(manager, ledger, data_root, mailbox)
+    manager.tool_server_for = desk.server_for
     manager.on_session_idle = mailbox.on_idle
     manager.preface = lambda session, origin: mailbox.take(session) if origin == "operator" else Preface()
 
@@ -319,6 +319,7 @@ def build_app(
 
     def _on_record(session: Session, record: dict[str, Any]) -> None:
         mailbox.on_record(session, record)
+        desk.on_record(session, record)
         if to_the_deck is not None:
             to_the_deck(session, record)
 

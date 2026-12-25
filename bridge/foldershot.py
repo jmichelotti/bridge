@@ -10,9 +10,13 @@ import asyncio
 import os
 import re
 import shutil
+import stat
 import time
+from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from bridge.gitinfo import run_git
 
@@ -62,8 +66,19 @@ def repository(folder: Path) -> Path:
     return folder
 
 
+def delete_store(store: Path) -> None:
+    """Delete a store, or a folder full of them. Git writes its objects read-only, and Windows does not delete such a file by itself."""
+
+    def _again(remove: Callable[[str], Any], path: str, _exc: BaseException) -> None:
+        with suppress(OSError):
+            os.chmod(path, stat.S_IWRITE)
+            remove(path)
+
+    shutil.rmtree(store, onexc=_again)
+
+
 class FolderShots:
-    """Looks at the whole repository, also from a subfolder. ``store`` is a folder of Bridge's own; the caller deletes it."""
+    """Looks at the whole repository, also from a subfolder. ``store`` is a folder of Bridge's own; the caller deletes it with `delete_store`."""
 
     def __init__(self, folder: Path, store: Path) -> None:
         self._top = repository(Path(folder))

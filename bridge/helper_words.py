@@ -31,12 +31,14 @@ HARNESS_WORDS: dict[str, tuple[str, ...]] = {
 
 @dataclass(frozen=True)
 class Wanted:
-    """The model a chat wants to ask. ``others`` are the labels of all other models Bridge knows."""
+    """The model a chat wants to ask. ``others`` are the labels of all other models Bridge knows. ``work``: it wants to hand work over,
+    and a yes to questions is none for that."""
 
     harness_names: tuple[str, ...]
     model_label: str
     web: bool = False
     others: tuple[str, ...] = ()
+    work: bool = False
 
 
 def _set(words: str) -> frozenset[str]:
@@ -106,6 +108,23 @@ _WISHED = re.compile(
     r"take (?:a|another) (?:look|pass)|go (?:over|through))\b)"
 )
 
+# ---- work instead of a question: only what gives the model something to do counts ----
+
+_LOOKING = r"(?:re-?search|review|search|analysis|comparison|audit|investigation|check|critique|brainstorming|planning|opinion|summary|report|look|thinking|feedback)"
+_DOES = (
+    r"(?:implement|fix|build|code|refactor|change|add|create|finish|complete|port|migrate|convert|rename|update|make|remove|replace|extract|move|split|clean|optimi[sz]e|improve|correct|repair|develop|program|edit|apply|"
+    r"adapt|extend|rewrite|redo|simplify|translate|wire|set up|carry out|take (?:care of|over|on)|work on|handle|tackle|"
+    rf"(?:do|write)(?! (?:(?!and\b)[a-z\-]+ ){{0,3}}?{_LOOKING}\b))\b"
+)
+_NOUN_OF_DOING = r"(?:cod(?:e|ing)|implementation|work|job|rest|bulk|fix(?:es)?|refactor(?:ing)?|migration|feature|tests?|tasks?|steps?|programming|changes?|cleanup|clean-up|port)"
+_USED_TO_DO = re.compile(rf"(?:for (?:this|it|that|them|everything|all of (?:it|this|that)|(?:the |my |this |that |all |a |our )?(?:(?!{_LOOKING}\b)[a-z\-]+ ){{0,3}}?{_NOUN_OF_DOING})\b|(?:(?:here|now|please) )?to {_DOES})")
+_LET_DO = re.compile(rf"(?:please |also |now |just |quickly |then )?{_DOES}")
+_TOLD_TO_DO = re.compile(rf"to (?:please |also |quickly )?{_DOES}")
+_HANDED_OVER = re.compile(rf"(?:{_END}|,\s*(?:please|now|low|medium|high|max|but|because|since|so|then|you)\b|now\b|first\b|please\b|to {_DOES})")
+_GIVEN_TO_DO = re.compile(r"(?:this|it|that|these|them|everything|(?:this|that) one|(?:the |this |that |my |all |a )?(?:[a-z\-]+ ){0,3}?(?:cod(?:e|ing)|implementation|work|job|rest|fix(?:es)?|refactoring|migration|feature|tasks?|steps?|programming|cleanup))(?: over| off)? to")
+_WANTS_WORDS = re.compile(r"\b(?:and|then) (?:ask|see|summari[sz]e|tell me|bring|compare|report|show)\b")  # "hand it to GLM and ask what it thinks"
+_GIVEN_TASK = re.compile(rf"(?:the|this|that|a) (?:task|job) of (?!(?:[a-z\-]+ ){{0,3}}?{_LOOKING})")
+
 # ---- whole sentences ----
 
 _MODAL = re.compile(r"\b(should|could|would) (we|i|it|you)\b|\b(i|we|it|you) (should|could|would|might)\b")  # before the name; after it, it is what the model is asked
@@ -128,6 +147,7 @@ _QUESTION = re.compile(
 _UNSURE = _set("use try have let run want need like")
 _WEB = re.compile(r"\b(research\w*|search\w*|look\w* up|web|online|internet)\b")
 _INTRO = re.compile(r"for (?:(?:the|this|my|our|that|all|every) )?(?:[a-z']+ ){1,3}|(?:in|during) (?:this|the) (?:[a-z]+ )?(?:session|chat|conversation|turn) ")
+_INTRO_REST = re.compile(r"(?:for|during) the rest of (?:this|the|our) (?:session|chat|conversation|day|task|plan)|from (?:now|here) on")
 _FOR = re.compile(r"\bfor (?:(?:the|this|my|our|that) )?[a-z]+(?= and\b|,)")  # "use A for the research and B for the review"
 
 # ---- taking it back ----
@@ -287,6 +307,8 @@ def _asks(part: list[str], i: int) -> bool:
     if not _JOINING.isdisjoint(part[j + 1 : i]):  # "fix the parser and ask GLM", but not "the tests pass and use GLM"
         return part[0] not in _SUBJECTS and not _refuses(part[0]) and not (word in ("use", "run", "try") and part[0].endswith("s"))
     intro = part[:i]
+    if _INTRO_REST.fullmatch(" ".join(intro)):
+        return True
     return bool(_INTRO.fullmatch(" ".join(intro) + " ")) and _SUBJECTS.isdisjoint(intro[2:])
 
 
@@ -315,8 +337,25 @@ def _after(low: str, end: int, known: set[str], own: tuple[str, ...]) -> str:
     return low[end : end + 260].lstrip()
 
 
-def _goes_on(word: str, part: list[str], near: bool, after: str) -> bool:
+def _gives_work(word: str, part: list[str], near: bool, after: str) -> bool:
+    """The same as `_goes_on` for work: it has to be something to do, not something to say."""
+    if word in ("give", "hand", "delegate"):
+        if part[-1:] == ["to"]:
+            return _GIVEN_TO_DO.fullmatch(" ".join(part)) is not None and _HANDED_OVER.match(after) is not None and _WANTS_WORDS.search(after) is None
+        return near and _GIVEN_TASK.match(after) is not None
+    if not near:
+        return False
+    if word in ("have", "let"):
+        return _LET_DO.match(after) is not None
+    if word in ("use", "try"):
+        return _USED_TO_DO.match(after) is not None
+    return word in ("ask", "tell", "get", "want", "need", "like") and _TOLD_TO_DO.match(after) is not None
+
+
+def _goes_on(word: str, part: list[str], near: bool, after: str, work: bool = False) -> bool:
     """Whether what stands between the asking word and the name, and what follows the name, is what one says to somebody."""
+    if work:
+        return _gives_work(word, part, near, after)
     between = " ".join(part)
     last = part[-1] if part else ""
     if word in _HANDING:
@@ -386,12 +425,12 @@ def _judge_place(low: str, at: int, end: int, by_model: bool, wanted: Wanted, kn
         if by_model:
             if not listed and not others.isdisjoint(between):
                 continue  # "ask Codex about GLM 5.3" asks another one
-            if _goes_on(word, between, near, after):
+            if _goes_on(word, between, near, after, wanted.work):
                 found.append(i)
         elif not between:
-            if word in _DIRECT and _goes_on(word, between, True, after):
+            if (word == "use" if wanted.work else word in _DIRECT) and _goes_on(word, between, True, after, wanted.work):  # "get Mistral to fix it" may mean the company
                 found.append(i)
-        elif word in ("ask", "get") and _ANY_MODEL.fullmatch(" ".join(between)) and (_ASKED.match(after) or _HANDED.match(after)):
+        elif not wanted.work and word in ("ask", "get") and _ANY_MODEL.fullmatch(" ".join(between)) and (_ASKED.match(after) or _HANDED.match(after)):
             found.append(i)
     found = [i for i in found if _asks(part, i)]
     if not found or _MODAL.search(low[cut:at]) and not _POLITE.match(low):
@@ -468,7 +507,10 @@ def asked_for(newest_first: Iterable[str], wanted: Wanted) -> tuple[bool | None,
             if n and sentences[n - 1].endswith(":") and len(sentences[n - 1].split()) > 3:
                 break  # "This is what I will write tomorrow:" and then the request
             for later in sentences[n + 1 :]:
-                if _ON_SECOND_THOUGHT.search(later[:_LONGEST].lower()):
+                later_on = later[:_LONGEST].lower()
+                if wanted.work:  # "Use DeepSeek for the tests. You do the rest yourself."
+                    later_on = re.sub(r"\bdo the rest yourself\b", "", later_on)
+                if _ON_SECOND_THOUGHT.search(later_on):
                     return False, later
             for earlier in sentences[:n]:
                 if _ASK_ME.search(earlier[:_LONGEST].lower()) or re.match(r"(?:later\b|do not start yet\b|don't start yet\b)", earlier.lower()):

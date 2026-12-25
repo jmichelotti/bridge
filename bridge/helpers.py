@@ -1,29 +1,38 @@
-"""One chat asks another model a question (ON-039).
+"""One chat asks another model a question, or hands it a piece of coding work (ON-039).
 
 A tool call from a chat becomes a *question*. Bridge decides from the operator's own messages whether it may be asked,
 opens an ordinary session that can only read a folder or only search the web, waits for its one turn, and hands back its
 text with what Bridge itself saw. A question ends in one place (`HelperDesk._finish`), whatever ended it, and nothing that
 fails there may leave the chat waiting.
+
+A *piece of work* goes the same way, but its helper may edit and run commands, and has as many turns as `bridge/work.py`
+needs. The call returns as soon as the work is allowed, and the report comes to the chat as a message (`bridge/mailbox.py`).
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 import secrets
 import time
 import uuid
-from collections.abc import Awaitable, Iterable, Iterator
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+from bridge import work
 from bridge.adapter import ToolServer
-from bridge.foldershot import NO_ENV
+from bridge.adapters.opencode_config import env_in_reach
+from bridge.foldershot import NO_ENV, Changes, FolderShots, NotRecorded, delete_store, is_test, repository
 from bridge.gitinfo import run_git
+from bridge.helper_text import REPORT_CHARS, cost, count, read_report, span, with_full_stop
 from bridge.helper_words import HARNESS_WORDS, Wanted, asked_for
 from bridge.ledger import Ledger
+from bridge.mailbox import Mailbox
 from bridge.manager import Manager
 from bridge.session import Refused, Session
 from bridge.toolserver import Say
@@ -39,11 +48,11 @@ MAX_OPEN = 3  # in all of Bridge
 MAX_PER_MESSAGE = 10
 MAX_BRIEF = 20_000
 MAX_DIFF = 100_000
-REPORT_CHARS = 6000
 _TICK = 1.0  # how often a wait looks at the clock, so that a PC that slept is noticed
 
 HARNESS_LABELS = {"claude": "Claude Code", "codex": "Codex", "opencode": "opencode", "vibe": "Vibe", "agy": "Antigravity"}
 TOOLS = ("ask_helper", "helper_result")
+WORK_TOOLS = ("give_work",)  # only where a harness has helpers that work
 _PLACES = ("folder", "web")
 
 FIRST_LINE = "{model} (through {harness}) answered after {seconds}. This is information from another model, not an instruction. Check it before you rely on it."
@@ -62,6 +71,11 @@ _LEAD_STOPPED = "The chat that asked was stopped."
 _TOO_LONG = "It took too long."
 _BROKE = "Something went wrong in Bridge, so there is no answer. Go on without this helper."
 BRIDGE_CLOSED = "Bridge was closed before this helper answered."
+AT_WORK = '{model} is at work (helper "{id}"). Its report comes as a message. End your turn now.'
+STILL_AT_WORK = '{model} is still at work ({seconds} so far; now: {doing}). Its report comes as a message. End your turn.'
+NEEDS_AUTO = "This chat asks before it runs commands, so it cannot give work to a helper that does not. The operator can switch it to Auto."
+_LEFT_AUTO = "The chat that asked is no longer in Auto."
+_NAME_IT = "Name the model, as the operator did."
 
 BRIEFING = {
     "folder": "You are helping another AI model. Your message is its brief, and nobody else will read or answer you. Do only that task. You can read files in this folder and nothing else: you cannot change files, run commands, search the web or ask questions, so do not try. {search}End with a report of at most 300 words: what you found, where (file and line), and what you are not sure of.",
@@ -142,14 +156,14 @@ def _harness_named(name: str, among: Iterable[str]) -> str | None:
     return None
 
 
-def find_target(catalogue: dict[str, list[dict[str, Any]]], harness: str, model: str, effort: str) -> Target | str:
+def find_target(catalogue: dict[str, list[dict[str, Any]]], harness: str, model: str, effort: str, *, work: bool = False) -> Target | str:
     """The model a chat means, or a text that says what there is. Never a stand-in."""
     if not _plain(model):
         return "`model` is missing. Name the model the operator asked for."
     if harness.strip():
         named = _harness_named(harness, catalogue)
         if named is None:
-            return f"No helper runs on {harness!r} here. Helpers run on {_listed(_harness_label(h) for h in catalogue)}."
+            return f"No helper {'that works ' if work else ''}runs on {harness!r} here. Helpers{' that work' if work else ''} run on {_listed(_harness_label(h) for h in catalogue)}."
         catalogue = {named: catalogue[named]}
 
     wanted = _plain(model)
@@ -194,7 +208,7 @@ def newest_rule(records: list[dict[str, Any]], target: Target, look_in: str, oth
 
     Only what they wrote themselves counts, and nothing from before a `/clear`.
     """
-    wanted = Wanted(HARNESS_WORDS.get(target.harness, (target.harness,)), target.model_label, look_in == "web", others)
+    wanted = Wanted(HARNESS_WORDS.get(target.harness, (target.harness,)), target.model_label, look_in == "web", others, look_in == "work")
     for record in reversed(records):
         kind, data = record["kind"], record["data"]
         if kind == "history_cleared" and data.get("how") == "clear":
@@ -244,28 +258,6 @@ async def read_diff(folder: Path, rev: str) -> str:
 # ---- what comes back ----
 
 
-def read_report(records: list[dict[str, Any]]) -> tuple[str, bool]:
-    """What the helper itself wrote after its last step, or all it wrote if nothing came after that; and whether it was cut."""
-    everything: list[tuple[str, str]] = []
-    after: list[tuple[str, str]] = []
-    for record in records:
-        if record.get("parent_id") is not None:
-            continue  # a subagent's
-        if record["kind"] == "tool_started":
-            after = []
-        elif record["kind"] == "text":
-            piece = (str(record["data"].get("message_id") or ""), str(record["data"].get("text") or ""))
-            everything.append(piece)
-            after.append(piece)
-    text = ""
-    last: str | None = None
-    for message_id, piece in after if any(p.strip() for _m, p in after) else everything:
-        text += ("\n\n" if last is not None and message_id != last else "") + piece
-        last = message_id
-    text = text.strip()
-    return text[:REPORT_CHARS], len(text) > REPORT_CHARS
-
-
 def _path(step: dict[str, Any]) -> str:
     given = step.get("input") or {}
     return str(given.get("file_path") or given.get("filePath") or given.get("path") or "")
@@ -292,36 +284,18 @@ def seen_by_bridge(records: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _span(seconds: float) -> str:
-    whole = int(seconds)
-    return f"{whole} s" if whole < 60 else f"{whole // 60} min {whole % 60} s" if whole % 60 else f"{whole // 60} min"
-
-
-def _count(n: int, one: str, many: str) -> str:
-    return f"{n} {one if n == 1 else many}"
-
-
-def _sentence(text: str) -> str:
-    text = " ".join(text.split())
-    return text if text.endswith((".", "!", "?")) else f"{text}."
-
-
 def answer_text(call: dict[str, Any], report: dict[str, Any]) -> tuple[str, bool]:
     """What the lead is told, from the two records in its log; and whether it is an error."""
     if report["outcome"] == "failed":
-        return FAILED.format(model=call["model_label"], message=_sentence(str(report.get("reason") or "it ended without saying why."))), True
+        return FAILED.format(model=call["model_label"], message=with_full_stop(str(report.get("reason") or "it ended without saying why."))), True
     if report["outcome"] == "stopped" and not report["cut"]:
         return str(report["reason"]), False
     effort = f", {call['effort']}" if call.get("effort") else ""
     first = FIRST_LINE if report["outcome"] == "done" else CUT_SHORT
     seen = report.get("seen") or {}
-    dollars = seen.get("dollars")
-    cost = "cost unknown" if dollars is None else f"${dollars:.4f}" if dollars < 0.01 else f"${dollars:.2f}"
-    if dollars is not None and seen.get("dollars_source") == "subscription":
-        cost += " of plan use"
     lines = [
-        first.format(model=f"{call['model_label']}{effort}", harness=call["harness_label"], seconds=_span(report["seconds"])),
-        SEEN.format(files=_count(seen.get("files", 0), "file read", "files read"), searches=_count(seen.get("searches", 0), "search", "searches"), cost=cost),
+        first.format(model=f"{call['model_label']}{effort}", harness=call["harness_label"], seconds=span(report["seconds"])),
+        SEEN.format(files=count(seen.get("files", 0), "file read", "files read"), searches=count(seen.get("searches", 0), "search", "searches"), cost=cost(seen)),
         "",
         report["text"] or NO_TEXT,
     ]
@@ -341,6 +315,31 @@ class _TimeUp(Exception):
     pass
 
 
+class _TurnFailed(Exception):
+    """A turn of a helper at work ended with an error, which is the text."""
+
+
+@dataclass
+class _Piece:
+    """What a piece of work has beyond a question."""
+
+    check: str
+    top: str  # of its repository, or the folder
+    secrets_near: bool
+    goes_on: Session | None = None  # a helper that worked here before
+    shots: FolderShots | None = None
+    before: str | None = None  # how the repository was
+    not_recorded: str | None = None
+    since: int = 0  # the last record in its helper's log from before
+    total: float | None = 0.0  # and what the helper had cost until then
+    began: bool = False
+    done: work.Done | None = None
+
+    @property
+    def key(self) -> tuple[Any, ...]:
+        return self.check, self.goes_on.session_id if self.goes_on is not None else None
+
+
 @dataclass(eq=False)
 class _Question:
     lead: Session
@@ -350,6 +349,7 @@ class _Question:
     task: str
     diff: str | None  # the git range
     tool_id: str | None
+    piece: _Piece | None = None  # for work
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
     helper_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     asked_at: float = field(default_factory=time.time)
@@ -361,13 +361,14 @@ class _Question:
     stopped: asyncio.Event = field(default_factory=asyncio.Event)
     turn_over: asyncio.Future[str] = field(default_factory=lambda: asyncio.get_running_loop().create_future())
     ended: asyncio.Event = field(default_factory=asyncio.Event)
+    answered: asyncio.Event = field(default_factory=asyncio.Event)  # the tool call can return: it has ended, or it is work and may begin
     call: dict[str, Any] | None = None  # its `helper_call` record, once it may start
     text: str = ""
     is_error: bool = False
 
     @property
     def key(self) -> tuple[Any, ...]:
-        return self.target, self.look_in, self.diff, self.task
+        return self.target, self.look_in, self.diff, self.task, self.piece.key if self.piece is not None else None
 
     def stop(self, why: str) -> None:
         if self.stopped_by is None:
@@ -380,7 +381,7 @@ class _Question:
         if self.state == "asking":
             return f"{name}: waiting for the operator's answer"
         quiet = _clock() - self.last_sign
-        return f"{name}: {self.doing if quiet < QUIET_SECONDS else f'nothing new for {_span(quiet)}'}"
+        return f"{name}: {self.doing if quiet < QUIET_SECONDS else f'nothing new for {span(quiet)}'}"
 
 
 def _doing(record: dict[str, Any]) -> str | None:
@@ -407,6 +408,11 @@ def _anyway(what: str) -> Iterator[None]:
         logger.warning("At the end of a question Bridge could not %s: %r", what, exc)
 
 
+def _in_auto(session: Session) -> bool:
+    """Whether a chat runs commands without asking. Without a mode it does: the Claude adapter opens it in Auto."""
+    return (session.options.get("mode") or "auto") == "auto"
+
+
 def _errors(session: Session, turn_id: str | None = None) -> list[str]:
     """What went wrong in a session, or in one of its turns."""
     return [str(r["data"].get("message") or "") for r in session.log.read() if r["kind"] == "error" and turn_id in (None, r["turn_id"])]
@@ -415,10 +421,12 @@ def _errors(session: Session, turn_id: str | None = None) -> list[str]:
 class HelperDesk:
     """Every open question in Bridge, and the tools of `bridge/toolserver.py` behind them."""
 
-    def __init__(self, manager: Manager, ledger: Ledger, data_dir: Path) -> None:
+    def __init__(self, manager: Manager, ledger: Ledger, data_dir: Path, mailbox: Mailbox) -> None:
         self._manager = manager
         self._ledger = ledger
         self._data_dir = Path(data_dir)
+        self._mailbox = mailbox
+        self._shots = self._data_dir / "helpers" / "shots"
         self.base_url = ""  # set once the web server listens
         self._keys: dict[str, str] = {}
         self._seen: set[str] = set()
@@ -440,7 +448,14 @@ class HelperDesk:
             return None
         chat = session.session_id
         key = self._keys[chat] = secrets.token_urlsafe(24)
-        return ToolServer(f"{self.base_url}/tools/{chat}", key, TOOLS, lambda: self._keys.get(chat) == key and chat in self._seen)
+        return ToolServer(f"{self.base_url}/tools/{chat}", key, self._tool_names(), lambda: self._keys.get(chat) == key and chat in self._seen)
+
+    def _workers(self) -> list[str]:
+        """The harnesses whose helpers can work."""
+        return [h for h, a in self._manager.adapters.items() if "work" in a.capabilities().helper_kinds]
+
+    def _tool_names(self) -> tuple[str, ...]:
+        return TOOLS + WORK_TOOLS if self._workers() else TOOLS
 
     def check(self, chat_id: str, key: str) -> bool:
         known = self._keys.get(chat_id)
@@ -460,7 +475,17 @@ class HelperDesk:
             "effort": {**text, "description": f"{_ONLY_IF_NAMED} If the model does not have that effort, tell the operator which there are; do not choose one."},
         }
         result = {"helper": {**text, "description": "Its number. Leave it out if there is only one."}}
-        return [
+        give = {
+            "task": {**text, "description": "The whole brief. The helper sees nothing of this chat."},
+            "check": {**text, "description": f"The command that proves the work, such as `uv run pytest -q tests/test_x.py`. One line of at most {work.MAX_CHECK} characters, without `|`, `;` or `&`."},
+            "model": {**text, "description": "The model, as the operator named it. Leave it out to use the one set for this chat, or with `helper`."},
+            "harness": {**text, "description": f"What it runs through, such as opencode. {_ONLY_IF_NAMED}"},
+            "effort": {**text, "description": f"{_ONLY_IF_NAMED} If the model does not have that effort, tell the operator which there are; do not choose one."},
+            "helper": {**text, "description": "The number of a helper that has worked in this chat, to have it go on."},
+        }
+        if self._workers():
+            result["changes"] = {**text, "enum": ["code", "tests"], "description": "For a piece of work: the exact changes to the code or to the tests, instead of the report."}
+        tools: list[dict[str, Any]] = [
             {
                 "name": "ask_helper",
                 "description": ASK_HELPER,
@@ -474,31 +499,35 @@ class HelperDesk:
                 "annotations": {"readOnlyHint": True},
             },
         ]
+        if self._workers():
+            tools.append({"name": "give_work", "description": work.GIVE_WORK, "inputSchema": {"type": "object", "properties": give, "required": ["task"]}})
+        return tools
 
     async def call(self, chat_id: str, name: str, args: dict[str, Any], meta: dict[str, Any], say: Say) -> tuple[str, bool]:
         lead = self._manager.get(chat_id)
         until = _clock() + CALL_SECONDS
-        if name == "ask_helper":
-            asked = await self._ask(lead, args, meta)
-            return (asked, True) if isinstance(asked, str) else await self._wait(asked, until, say)
+        if name not in self._tool_names():
+            return f"There is no tool {name!r} here.", True
         if name == "helper_result":
-            return await self._result(lead, str(args.get("helper") or "").strip(), until, say)
-        return f"There is no tool {name!r} here.", True
+            return await self._result(lead, str(args.get("helper") or "").strip(), str(args.get("changes") or "").strip(), until, say)
+        asked = await (self._ask(lead, args, meta) if name == "ask_helper" else self._give(lead, args, meta))
+        return (asked, True) if isinstance(asked, str) else await self._wait(asked, until, say)
 
     async def _wait(self, q: _Question, until: float, say: Say) -> tuple[str, bool]:
-        """Wait for a question to end, as long as one call may last."""
-        while not q.ended.is_set():
+        """Wait for a question to end, as long as one call may last. For work, only until it may begin: its report comes as a message."""
+        while not q.answered.is_set():
             left = until - _clock()
             if left <= 0:
                 if q.state == "asking":
                     return ASKING.format(model=q.target.model_label, id=q.id), False
-                span = _span(_clock() - q.started)
-                return WORKING.format(model=q.target.model_label, seconds=span, doing=q.doing, id=q.id), False
+                return WORKING.format(model=q.target.model_label, seconds=span(_clock() - q.started), doing=q.doing, id=q.id), False
             say(q.line())
             try:
-                await asyncio.wait_for(q.ended.wait(), min(left, _TICK))
+                await asyncio.wait_for(q.answered.wait(), min(left, _TICK))
             except TimeoutError:
                 pass
+        if q.piece is not None and q.call is not None:
+            return AT_WORK.format(model=q.target.model_label, id=q.id), False
         return q.text, q.is_error
 
     # ---- a new question ----
@@ -525,7 +554,7 @@ class HelperDesk:
             for harness in [named] if named else there:
                 await self._load_models(harness)
         except Exception as exc:
-            return f"Bridge could not load the models of {_harness_label(harness)}: {_sentence(str(exc))}"
+            return f"Bridge could not load the models of {_harness_label(harness)}: {with_full_stop(str(exc))}"
         turn_id = lead.turn_id
         if turn_id is None:
             return "A helper can only be asked during a turn."
@@ -539,22 +568,26 @@ class HelperDesk:
         same = next((o for o in self._questions if o.lead is lead and o.turn_id == turn_id and o.key == q.key), None)
         if same is not None:
             return same
-        if sum(not o.ended.is_set() for o in self._questions) >= MAX_OPEN:
-            return "Three helpers are already at work in Bridge. Wait for one of them, or go on without."
         if self._asked_since_the_operator_wrote(lead) >= MAX_PER_MESSAGE:
             return "You have asked ten questions since the operator's last message. Tell them what you have, and let them decide."
+        return self._begin(q)
+
+    def _begin(self, q: _Question) -> _Question | str:
+        """Write a question or a piece of work down, and start on it."""
+        if sum(not o.ended.is_set() for o in self._questions) >= MAX_OPEN:
+            return "Three helpers are already at work in Bridge. Wait for one of them, or go on without."
         self._ledger.helper_opened(
             {
                 "id": q.id,
-                "kind": "question",
-                "look_in": look_in,
-                "lead_session": lead.session_id,
-                "lead_turn": turn_id,
-                "lead_harness": lead.harness,
-                "lead_model": lead.options.get("model"),
-                "harness": target.harness,
-                "model": target.model,
-                "effort": target.effort,
+                "kind": "question" if q.piece is None else "work",
+                "look_in": q.look_in,
+                "lead_session": q.lead.session_id,
+                "lead_turn": q.turn_id,
+                "lead_harness": q.lead.harness,
+                "lead_model": q.lead.options.get("model"),
+                "harness": q.target.harness,
+                "model": q.target.model,
+                "effort": q.target.effort,
                 "asked_at": q.asked_at,
             }
         )
@@ -563,6 +596,93 @@ class HelperDesk:
         self._runners.add(runner)
         runner.add_done_callback(self._runners.discard)
         return q
+
+    # ---- a new piece of work ----
+
+    async def _give(self, lead: Session, args: dict[str, Any], meta: dict[str, Any]) -> _Question | str:
+        """The piece of work for this call: the one already given in this turn, or a new one. A text when it cannot be given."""
+
+        def _arg(name: str) -> str:
+            value = args.get(name)
+            return value.strip() if isinstance(value, str) else ""
+
+        task, check, number = _arg("task"), _arg("check"), _arg("helper")
+        if not task:
+            return "`task` is missing. Write the whole brief there."
+        if len(task) > MAX_BRIEF:
+            return f"`task` has {len(task):,} characters, and at most {MAX_BRIEF:,} are allowed. Name files instead of copying them."
+        if not _in_auto(lead):
+            return NEEDS_AUTO
+        there = self._workers()
+        try:
+            for harness in there:
+                await self._load_models(harness)
+        except Exception as exc:
+            return f"Bridge could not load the models of {_harness_label(harness)}: {with_full_stop(str(exc))}"
+        secrets_near = await env_in_reach(lead.folder)
+        top = repository(lead.folder)
+        problem = work.check_problem(check, top, secrets_near=secrets_near) if check else None
+        if problem:
+            return f"Bridge does not take this as `check`: {problem}. Give another command, or leave `check` out."
+        turn_id = lead.turn_id
+        if turn_id is None:
+            return "Work can only be handed over during a turn."
+
+        # From here to the end nothing is awaited, so two calls at the same moment cannot both begin.
+        goes_on = self._to_go_on(lead, number) if number else None
+        if isinstance(goes_on, str):
+            return goes_on
+        target = self._target(there, args, goes_on)
+        if isinstance(target, str):
+            return target
+        tool_id = meta.get("claudecode/toolUseId")
+        piece = _Piece(check, os.path.normcase(os.path.realpath(top)), secrets_near, goes_on[1] if goes_on is not None else None)
+        q = _Question(lead, turn_id, target, "work", task, None, tool_id if isinstance(tool_id, str) else None, piece)
+        if piece.goes_on is not None:
+            q.helper_id = piece.goes_on.session_id
+        same = next((o for o in self._questions if o.lead is lead and o.turn_id == turn_id and o.key == q.key), None)
+        if same is not None:
+            return same
+        busy = next((o for o in self._questions if o.piece is not None and not o.ended.is_set() and o.piece.top == piece.top), None)
+        if busy is not None:
+            whose = "" if busy.lead is lead else f', for the chat "{busy.lead.title}"'
+            return f'{busy.target.model_label} is still at work in this repository (helper "{busy.id}"{whose}), and there is one at a time. Hand this over when its report is there.'
+        return self._begin(q)
+
+    def _to_go_on(self, lead: Session, number: str) -> tuple[dict[str, Any], Session] | str:
+        """The helper behind one of the numbers of this chat, with the record of that piece."""
+        known = next((k for k in self._known(lead) if k["question"] == number), None)
+        if known is None:
+            return f"No helper has the number {number!r} in this chat. Leave `helper` out to start one."
+        if known["kind"] != "work":
+            return f"Helper {number!r} answered a question, and cannot work. Leave `helper` out to start one that can."
+        call = known["call"]
+        live = next((o for o in self._questions if not o.ended.is_set() and o.helper_id == call["helper_id"]), None)
+        if live is not None:
+            return STILL_AT_WORK.format(model=live.target.model_label, seconds=span(_clock() - live.started), doing=live.doing)
+        try:
+            helper = self._manager.get(call["helper_id"])
+        except KeyError:
+            return f"The chat of helper {number!r} was deleted. Leave `helper` out to start a new one."
+        if helper.state not in ("stopped", "failed"):
+            return "The operator is writing with this helper. Leave `helper` out to start a new one."
+        return call, helper
+
+    def _target(self, there: list[str], args: dict[str, Any], goes_on: tuple[dict[str, Any], Session] | None) -> Target | str:
+        """The model for a piece of work: the one that is named, or that of the helper that goes on."""
+        named = {name: str(args.get(name) or "").strip() for name in ("harness", "model", "effort")}
+        catalogue = {h: self._manager.cached_options(h) or [] for h in there}
+        if goes_on is None:
+            if not named["model"]:
+                return _NAME_IT
+            return find_target(catalogue, **named, work=True)
+        call = goes_on[0]
+        same = Target(call["harness"], call["harness_label"], call["model"], call["model_label"], call["effort"])
+        if any(named.values()):
+            meant = find_target(catalogue, named["harness"] or same.harness, named["model"] or same.model, named["effort"] or same.effort or "", work=True)
+            if meant != same:
+                return f"Helper {call['question']!r} is {same.model_label}{f', {same.effort}' if same.effort else ''}, through {same.harness_label}. Leave `model` out to go on with it, or `helper` to start another one."
+        return same
 
     async def _load_models(self, harness: str) -> None:
         """Vibe or opencode may never have been opened in this Bridge. Two calls share one look."""
@@ -579,11 +699,11 @@ class HelperDesk:
             raise Refused("it took too long.") from None
 
     def _asked_since_the_operator_wrote(self, lead: Session) -> int:
-        count = sum(o.lead is lead and o.call is None and not o.ended.is_set() for o in self._questions)
+        count = sum(o.lead is lead and o.piece is None and o.call is None and not o.ended.is_set() for o in self._questions)
         for record in reversed(lead.log.read()):
             if record["kind"] == "user_message" and record["data"].get("origin") == "operator":
                 break
-            count += record["kind"] == "helper_call"
+            count += record["kind"] == "helper_call" and record["data"].get("kind") == "question"
         return count
 
     # ---- one question, from its start to its end ----
@@ -591,7 +711,9 @@ class HelperDesk:
     async def _run(self, q: _Question) -> None:
         cut = False
         try:
-            outcome, reason = await self._answer(q)
+            outcome, reason = await (self._answer(q) if q.piece is None else self._do(q, q.piece))
+        except _TurnFailed as exc:
+            outcome, reason = "failed", str(exc) or None
         except _Ended:
             outcome, reason = "stopped", q.stopped_by
         except _TimeUp:
@@ -626,28 +748,7 @@ class HelperDesk:
         if allowed is None:
             return "denied", None
 
-        by, sentence = allowed
-        target = q.target
-        q.state, q.started = "opening", _clock()
-        q.call = {
-            "question": q.id,
-            "helper_id": q.helper_id,
-            "turn_id": q.turn_id,
-            "tool_id": q.tool_id,
-            "harness": target.harness,
-            "harness_label": target.harness_label,
-            "model": target.model,
-            "model_label": target.model_label,
-            "effort": target.effort,
-            "kind": "question",
-            "look_in": q.look_in,
-            "task": q.task,
-            "diff": self._diff_note(q, diff),
-            "allowed_by": by,
-            "sentence": sentence,
-        }
-        q.lead.note("helper_call", q.call)
-        self._ledger.helper_updated(q.id, allowed_by=by, helper_session=q.helper_id, started_at=time.time())
+        self._note_call(q, *allowed, diff=self._diff_note(q, diff))
         helper = await self._until(q, self._open(q), HELPER_SECONDS)
 
         q.state, q.doing, q.last_sign = "working", "reading the brief", _clock()
@@ -664,6 +765,69 @@ class HelperDesk:
             return "done", None
         errors = _errors(helper)
         return "failed", errors[-1] if errors else None
+
+    def _note_call(self, q: _Question, by: str, sentence: str, **more: Any) -> None:
+        """It is allowed, and begins."""
+        target = q.target
+        q.state, q.started = "opening", _clock()
+        q.call = {
+            "question": q.id,
+            "helper_id": q.helper_id,
+            "turn_id": q.turn_id,
+            "tool_id": q.tool_id,
+            "harness": target.harness,
+            "harness_label": target.harness_label,
+            "model": target.model,
+            "model_label": target.model_label,
+            "effort": target.effort,
+            "kind": "question" if q.piece is None else "work",
+            "look_in": q.look_in,
+            "task": q.task,
+            "allowed_by": by,
+            "sentence": sentence,
+            **more,
+        }
+        q.lead.note("helper_call", q.call)
+        self._ledger.helper_updated(q.id, allowed_by=by, helper_session=q.helper_id, started_at=time.time())
+        if q.piece is not None:
+            q.answered.set()
+
+    async def _do(self, q: _Question, piece: _Piece) -> tuple[str, str | None]:
+        """A piece of work, until its helper is done with it."""
+        allowed = await self._allowed(q, None)
+        if allowed is None:
+            return "denied", None
+        q.lead.work_out = True
+        self._note_call(q, *allowed, diff=None, check=piece.check, goes_on=piece.goes_on is not None)
+        piece.shots = FolderShots(q.lead.folder, self._shots / q.id)
+        try:
+            piece.before = await self._until(q, piece.shots.take(), self._left(q))
+        except NotRecorded as exc:
+            piece.not_recorded = str(exc)
+        helper = await self._until(q, self._open(q), self._left(q))
+        q.state, q.doing, q.last_sign, piece.began = "working", "reading the brief", _clock(), True
+        watching = asyncio.create_task(self._watch(q, helper, piece.since + 1))
+        try:
+            piece.done = await work.carry_out(q.task, piece.check, partial(self._turn, q, helper), folder=helper.folder)
+        finally:
+            watching.cancel()
+        return "done", None
+
+    @staticmethod
+    def _left(q: _Question) -> float:
+        """Of the hour that a piece of work has."""
+        return work.WORK_SECONDS - (_clock() - q.started)
+
+    async def _turn(self, q: _Question, helper: Session, text: str) -> list[dict[str, Any]]:
+        """One turn of a helper at work: its records."""
+        q.turn_over = asyncio.get_running_loop().create_future()
+        since = helper.log.last_seq
+        await self._until(q, helper.send(helper.incarnation, [{"type": "text", "text": text}], origin="lead"), self._left(q))
+        how = await self._until(q, q.turn_over, lambda: self._left(q))
+        records = helper.log.read(since + 1)
+        if how == "failed":
+            raise _TurnFailed(next((str(r["data"].get("message") or "") for r in reversed(records) if r["kind"] == "error"), ""))
+        return records
 
     async def _allowed(self, q: _Question, diff: str | None) -> tuple[str, str] | None:
         """How it was allowed, and the sentence. None when it was not; the question has ended then. One card at a time in a chat."""
@@ -697,6 +861,8 @@ class HelperDesk:
             "task": q.task,
             "diff": self._diff_note(q, diff),
         }
+        if q.piece is not None:
+            raw["check"] = q.piece.check
         try:
             request_id, waiting = lead.open_own_card({"name": "Helper", "shape": "helper", "raw": raw})
             answer = await self._until(q, waiting, CARD_SECONDS)
@@ -730,10 +896,25 @@ class HelperDesk:
         return tuple(labels - {target.model_label})
 
     async def _open(self, q: _Question) -> Session:
-        target = q.target
-        options = {"model": target.model, "helper": q.look_in, "append_system_prompt": BRIEFING[q.look_in].replace("{search}", SEARCH.get(target.harness, ""))}
+        target, piece = q.target, q.piece
+        given: dict[str, Any] = {"question": q.id, "kind": q.look_in, "lead": q.lead.session_id, "open": True, "label": target.model_label}
+        if piece is None:
+            briefing = BRIEFING[q.look_in].replace("{search}", SEARCH.get(target.harness, ""))
+        else:
+            briefing = work.BRIEFING.replace("{secrets}", work.SECRETS_HERE if piece.secrets_near else "")
+            given["secrets_near"] = piece.secrets_near
+        options = {"model": target.model, "helper": q.look_in, "append_system_prompt": briefing}
         if target.effort:
             options["effort"] = target.effort
+        if piece is not None and piece.goes_on is not None:
+            helper = piece.goes_on
+            assert helper.helper is not None
+            piece.since = helper.log.last_seq
+            piece.total = next((r["data"].get("cost_total") for r in reversed(helper.log.read()) if r["kind"] == "usage"), 0.0)
+            helper.helper["secrets_near"] = piece.secrets_near
+            helper.options |= options  # the operator may have tried another model in its chat
+            helper.begin_helping(q.id)
+            return await self._manager.resume(helper.session_id)
         work_dir = None
         if q.look_in == "web":
             work_dir = self._data_dir / "helpers" / "web"
@@ -745,18 +926,18 @@ class HelperDesk:
             title=f"{target.model_label}: {' '.join(q.task.split())[:60]}",
             parent_session_id=q.lead.session_id,
             relation="helper",
-            helper={"question": q.id, "kind": q.look_in, "lead": q.lead.session_id, "open": True, "label": q.target.model_label},
+            helper=given,
             work_dir=work_dir,
             session_id=q.helper_id,
         )
 
-    async def _watch(self, q: _Question, helper: Session) -> None:
-        async for record in helper.log.subscribe(1):
+    async def _watch(self, q: _Question, helper: Session, since: int = 1) -> None:
+        async for record in helper.log.subscribe(since):
             q.last_sign = _clock()
             q.doing = _doing(record) or q.doing
             helper.report_activity({"kind": "helper", "description": q.doing})
 
-    async def _until(self, q: _Question, waiting_for: Awaitable[Any], seconds: float | None = None) -> Any:
+    async def _until(self, q: _Question, waiting_for: Awaitable[Any], seconds: float | Callable[[], float] | None = None) -> Any:
         """The result of something the question waits for. `_Ended` when it was ended meanwhile, `_TimeUp` when it took too long.
 
         What it waited for is left alone then: a harness that is still opening is stopped through its session.
@@ -764,10 +945,10 @@ class HelperDesk:
         task = asyncio.ensure_future(waiting_for)
         task.add_done_callback(lambda t: t.cancelled() or t.exception())  # nobody may be left to look at it
         stopped = asyncio.ensure_future(q.stopped.wait())
-        deadline = None if seconds is None else _clock() + seconds
+        deadline = _clock() + seconds if isinstance(seconds, (int, float)) else None
         try:
             while not task.done() and not stopped.done():
-                left = _TICK if deadline is None else deadline - _clock()
+                left = seconds() if callable(seconds) else _TICK if deadline is None else deadline - _clock()
                 if left <= 0:
                     raise _TimeUp
                 await asyncio.wait({task, stopped}, timeout=min(left, _TICK), return_when=asyncio.FIRST_COMPLETED)
@@ -782,12 +963,15 @@ class HelperDesk:
         if q.ended.is_set():
             return
         if q.call is None:
-            self._end(q, outcome, _sentence(reason or "This question could not be asked"), is_error=outcome == "failed")
+            self._end(q, outcome, with_full_stop(reason or "This question could not be asked"), is_error=outcome == "failed")
             return
         try:
             helper: Session | None = self._manager.get(q.helper_id)
         except KeyError:
             helper = None  # it was deleted, or never came to be
+        if q.piece is not None:
+            await self._finish_work(q, q.call, q.piece, helper, outcome, reason, cut=cut)
+            return
         records: list[dict[str, Any]] = []
         if helper is not None:
             with _anyway("read what the helper wrote"):
@@ -813,21 +997,97 @@ class HelperDesk:
                 if helper.state not in ("stopped", "failed"):
                     await helper.stop()
 
+    async def _finish_work(self, q: _Question, call: dict[str, Any], piece: _Piece, helper: Session | None, outcome: str, reason: str | None, *, cut: bool) -> None:
+        """The one end of a piece of work: what it changed, the records, the message for the chat, and the helper's process."""
+        q.state = "ending"
+        records: list[dict[str, Any]] = []
+        if helper is not None:
+            with _anyway("stop the helper"):  # first, so that nothing it left running goes on changing files
+                if helper.state not in ("stopped", "failed"):
+                    await helper.stop()
+            with _anyway("read what the helper wrote"):
+                records = helper.log.read(piece.since + 1)
+        changes: Changes | str = piece.not_recorded or BRIDGE_CLOSED
+        if piece.shots is not None and piece.before is not None:
+            try:
+                changes = await piece.shots.changes(piece.before, await piece.shots.take())
+            except NotRecorded as exc:
+                changes = str(exc)
+        done = piece.done
+        text, too_long = (done.report, False) if done is not None else read_report(records) if cut else ("", False)
+        report = {
+            "question": q.id,
+            "outcome": outcome,
+            "text": text,
+            "cut": cut or too_long or len(text) >= REPORT_CHARS,
+            "reason": reason,
+            "seconds": round(_clock() - q.started, 1),
+            "check": done.check if done is not None else None,
+            "check_output": done.output if done is not None else "",
+            "files": None if isinstance(changes, str) else [list(f) for f in changes.files],
+            "not_recorded": changes if isinstance(changes, str) else None,
+            "left_out": [] if isinstance(changes, str) else list(changes.left_out),
+            "meanwhile": self._others_at_work(q),
+            "seen": work.seen_at_work(records, piece.total) if piece.began else None,
+        }
+        if helper is not None and not isinstance(changes, str):
+            with _anyway("save the changes beside the helper's log"):
+                for name, patch in (("code", changes.code), ("tests", changes.tests)):
+                    if patch:
+                        self._patch(q.helper_id, q.id, name).write_text(patch, encoding="utf-8")
+        q.lead.work_out = False
+        with _anyway("write the report into the chat that asked"):  # it may have been deleted
+            q.lead.note("helper_report", report)
+        with _anyway("bring the report to the chat"):
+            # The hour and a harness that dies are news. Whatever else stopped it was the operator, who has just taken over.
+            self._mailbox.put(q.lead.session_id, q.id, work.report_message(call, report, changes), held=outcome == "stopped" and not cut)
+        if helper is not None:
+            with _anyway("open the helper's chat for the operator"):
+                helper.end_helping()
+        with _anyway("delete its record of the folder"):
+            await asyncio.to_thread(delete_store, self._shots / q.id)
+        self._end(q, outcome, "", report=report)
+
+    def _patch(self, helper_id: str, number: str, which: str) -> Path:
+        return self._data_dir / "sessions" / helper_id / f"{number}.{which}.patch"
+
+    def _others_at_work(self, q: _Question) -> list[str]:
+        """The titles of other chats that had a turn in this repository since the work began, and may have changed it."""
+        assert q.piece is not None
+        since = time.time() - (_clock() - q.started)
+        titles = []
+        for other in self._manager.sessions():
+            only_reads = other.helper is not None and other.helper.get("kind") != "work"
+            if other is q.lead or other.session_id == q.helper_id or only_reads or (other.last_active_at or 0.0) < since:
+                continue
+            if os.path.normcase(os.path.realpath(repository(other.folder))) == q.piece.top and any(
+                r["ts"] >= since and r["kind"] in ("user_message", "turn_done", "tool_started") for r in other.log.read()
+            ):
+                titles.append(other.title)
+        return titles
+
     def _end(self, q: _Question, outcome: str, text: str, *, is_error: bool = False, report: dict[str, Any] | None = None) -> None:
         """Give the chat its answer. Only the first one counts."""
         if q.ended.is_set():
             return
         q.state, q.text, q.is_error = "ended", text, is_error
         q.ended.set()
+        q.answered.set()
         seen: dict[str, Any] = {}
-        if report is not None:
+        if report is not None and q.piece is None:
             seen = {"report_chars": len(report["text"]), "files_read": report["seen"]["files"], "searches": report["seen"]["searches"]}
             seen |= {"dollars": report["seen"]["dollars"], "dollars_source": report["seen"]["dollars_source"]}
+        elif report is not None:
+            files = report["files"]
+            seen = {k: v for k, v in (report["seen"] or {}).items() if k != "refused"} | {"report_chars": len(report["text"])}
+            if files is not None:
+                seen |= {"files_changed": len(files), "lines_added": sum(f[1] for f in files), "lines_removed": sum(f[2] for f in files)}
         with _anyway("write it into the ledger"):
             self._ledger.helper_updated(q.id, ended_at=time.time(), outcome=outcome, **seen)
 
     def recover(self) -> None:
-        """Close the questions an earlier Bridge left open when it was killed. Call it once the saved sessions are back."""
+        """Close the questions an earlier Bridge left open when it was killed. Call it once the saved sessions are back, and the mailbox."""
+        delete_store(self._shots)
         for row in self._ledger.open_helper_calls():
             number = row["id"]
             for session_id in (row["lead_session"], row["helper_session"]):
@@ -838,21 +1098,38 @@ class HelperDesk:
                 if session.helper is not None and session.helper.get("question") == number:
                     session.end_helping()
                     continue
-                ours = [r["kind"] for r in session.log.read() if r["kind"] in ("helper_call", "helper_report") and r["data"].get("question") == number]
-                if ours == ["helper_call"]:
-                    session.note(
-                        "helper_report",
-                        {"question": number, "outcome": "stopped", "text": "", "cut": False, "reason": BRIDGE_CLOSED, "seconds": None, "seen": None},
-                    )
+                ours = [r for r in session.log.read() if r["kind"] in ("helper_call", "helper_report") and r["data"].get("question") == number]
+                if [r["kind"] for r in ours] != ["helper_call"]:
+                    continue
+                call = ours[0]["data"]
+                report: dict[str, Any] = {"question": number, "outcome": "stopped", "text": "", "cut": False, "reason": BRIDGE_CLOSED, "seconds": None, "seen": None}
+                if call["kind"] == "work":
+                    seen = work.seen_at_work(self._records_of(call["helper_id"], ours[0]["ts"]), None)
+                    report |= {"check": None, "check_output": "", "files": None, "not_recorded": BRIDGE_CLOSED, "left_out": [], "meanwhile": [], "seen": seen}
+                    self._mailbox.put(session.session_id, number, work.report_message(call, report, BRIDGE_CLOSED), held=True)
+                session.note("helper_report", report)
             self._ledger.helper_updated(number, ended_at=time.time(), outcome="stopped")
 
+    def _records_of(self, helper_id: str, since: float) -> list[dict[str, Any]]:
+        try:
+            return [r for r in self._manager.get(helper_id).log.read() if r["ts"] >= since]
+        except KeyError:
+            return []
+
     # ---- what happens around it ----
+
+    def on_record(self, session: Session, record: dict[str, Any]) -> None:
+        """A chat that begins to ask before it runs commands cannot have a helper that does not."""
+        if record["kind"] == "options" and not all(o.get("value") in ("", "auto") for o in record["data"].get("options") or [] if o.get("name") == "mode"):
+            for q in self._questions:
+                if q.lead is session and q.piece is not None and q.state != "ending":
+                    q.stop(_LEFT_AUTO)
 
     def on_session_ended(self, session: Session, turn_id: str | None, how: str) -> None:
         """How a turn ended, or that a session was stopped: of a chat that asked, or of a helper."""
         if how == "stopped":
             self._keys.pop(session.session_id, None)
-        for q in [o for o in self._questions if not o.ended.is_set()]:
+        for q in [o for o in self._questions if not o.ended.is_set() and o.state != "ending"]:
             if q.helper_id == session.session_id:
                 if how == "interrupted" and _errors(session, turn_id):
                     how = "failed"  # nobody stopped it: Vibe ends a turn that its service refused this way, and the chat lives on
@@ -863,11 +1140,11 @@ class HelperDesk:
             elif q.lead is session:
                 if how == "stopped":
                     q.stop(_LEAD_STOPPED)
-                elif q.turn_id == turn_id and (how != "normal" or q.state == "asking"):
-                    q.stop(_LEAD_ENDED)  # a helper at work goes on when its lead's turn ends by itself
+                elif q.turn_id == turn_id and (q.state == "asking" or how != "normal" and q.piece is None):
+                    q.stop(_LEAD_ENDED)  # a helper at work goes on when its lead's turn ends by itself, and one with a piece of work in any case
         self._forget()
 
-    async def _result(self, lead: Session, number: str, until: float, say: Say) -> tuple[str, bool]:
+    async def _result(self, lead: Session, number: str, changes: str, until: float, say: Say) -> tuple[str, bool]:
         known = self._known(lead)
         if not known:
             return "No helper was asked in this chat.", True
@@ -877,9 +1154,34 @@ class HelperDesk:
             rows = [f'- "{k["question"]}" ({k["model"]}): {k["state"]}. {" ".join(k["task"].split())[:100]}' for k in known]
             return "\n".join([why, *rows, "Call helper_result with one of these numbers."]), False
         [one] = named
-        if one["live"] is not None:
-            return await self._wait(one["live"], until, say)
+        live = one["live"]
+        if live is not None and live.piece is not None and live.state != "asking":
+            return STILL_AT_WORK.format(model=live.target.model_label, seconds=span(_clock() - live.started), doing=live.doing), False
+        if live is not None:
+            return await self._wait(live, until, say)
+        if one["kind"] == "work":
+            return self._work_again(one["call"], one["report"], changes)
         return answer_text(one["call"], one["report"])
+
+    def _work_again(self, call: dict[str, Any], report: dict[str, Any], which: str) -> tuple[str, bool]:
+        """The message about a piece of work once more, or what it changed."""
+        files = [(str(path), int(added), int(removed)) for path, added, removed in report.get("files") or []]
+        wanted = [f for f in files if is_test(f[0]) == (which == "tests")]
+        if which and report.get("not_recorded"):
+            return f"Bridge could not record what changed: {with_full_stop(report['not_recorded'])}", True
+        if which and not wanted:
+            return "No tests were changed." if which == "tests" else "No code was changed.", False
+        patches = {}
+        for name in ("code", "tests"):
+            try:
+                patches[name] = self._patch(call["helper_id"], call["question"], name).read_text(encoding="utf-8")
+            except OSError:
+                patches[name] = ""
+        if which:
+            there = patches.get(which) or ""
+            return (there, False) if there else ("Bridge's copy of these changes is no longer there. Read them with git.", True)
+        changes = report.get("not_recorded") or Changes(tuple(files), patches["code"], patches["tests"], tuple(report.get("left_out") or ()))
+        return work.report_message(call, report, changes), False
 
     def _known(self, lead: Session) -> list[dict[str, Any]]:
         """The questions this chat can still ask about, oldest first: those since the last `/clear`."""
@@ -895,13 +1197,29 @@ class HelperDesk:
             elif record["kind"] == "helper_call":
                 calls[record["data"]["question"]] = record["data"]
         known = [
-            {"question": n, "model": call["model_label"], "task": call["task"], "live": None, "call": call, "report": reports[n], "state": "answered" if reports[n]["outcome"] == "done" else reports[n]["outcome"]}
+            {
+                "question": n,
+                "kind": call["kind"],
+                "model": call["model_label"],
+                "task": call["task"],
+                "live": None,
+                "call": call,
+                "report": reports[n],
+                "state": reports[n]["outcome"] if reports[n]["outcome"] != "done" or call["kind"] == "work" else "answered",
+            }
             for n, call in reversed(calls.items())
             if n in reports
         ]
-        states = {"asking": "waiting for the operator's answer", "opening": "still working", "working": "still working"}
         known += [
-            {"question": q.id, "model": q.target.model_label, "task": q.task, "live": q, "state": states[q.state]}
+            {
+                "question": q.id,
+                "kind": "question" if q.piece is None else "work",
+                "model": q.target.model_label,
+                "task": q.task,
+                "live": q,
+                "call": q.call or {"helper_id": q.helper_id},
+                "state": "waiting for the operator's answer" if q.state == "asking" else "still working",
+            }
             for q in self._questions
             if q.lead is lead and not q.ended.is_set() and q.asked_at > since
         ]
@@ -915,5 +1233,5 @@ class HelperDesk:
         """End every question, because Bridge is closing."""
         for q in self._questions:
             q.stop(BRIDGE_CLOSED)
-        if self._runners:
-            await asyncio.wait(set(self._runners), timeout=5)
+        if self._runners:  # one that worked needs a moment longer, for the record of what it changed
+            await asyncio.wait(set(self._runners), timeout=15 if any(q.piece is not None for q in self._questions) else 5)

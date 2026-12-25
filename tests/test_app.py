@@ -370,6 +370,21 @@ def test_main_keeps_its_place_until_the_last_chat_is_closed(monkeypatch, tmp_pat
     assert order == ["load the chats", "window", "chats stopped"]
 
 
+def test_main_ends_what_helpers_do_before_it_stops_the_chats(monkeypatch, tmp_path):
+    """Else a helper that is at work would say that its chat was stopped, and not that Bridge was closed (ON-039)."""
+    from bridge.helpers import HelperDesk
+
+    order: list[str] = []
+    _app, run = _main_without_a_window(monkeypatch, order)
+
+    async def close(self):
+        order.append("helpers ended")
+
+    monkeypatch.setattr(HelperDesk, "close", close)
+    assert run(tmp_path) is None
+    assert order[:4] == ["load the chats", "window", "helpers ended", "chats stopped"]
+
+
 def test_main_goes_away_when_another_bridge_is_open_on_the_folder(monkeypatch, tmp_path):
     from bridge.one_bridge import Place
 

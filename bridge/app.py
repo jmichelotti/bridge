@@ -743,6 +743,7 @@ def main(argv: list[str] | None = None) -> int:
                 runner, port = await serve(app, hooks, port=0)
                 state["manager"] = manager
                 state["runner"] = runner
+                state["desk"] = app[DESK]
                 state["port"] = port
 
             try:
@@ -758,6 +759,7 @@ def main(argv: list[str] | None = None) -> int:
                 loop.run_forever()
             finally:
                 try:
+                    loop.run_until_complete(state["desk"].close())  # before its chats, or a helper would say that its chat was stopped
                     loop.run_until_complete(state["manager"].stop_all())
                     loop.run_until_complete(state["runner"].cleanup())
                 finally:

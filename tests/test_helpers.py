@@ -13,14 +13,15 @@ from typing import Any
 
 import pytest
 
-from bridge import helpers
+from bridge import helpers, work
 from bridge.adapter import AdapterError
 from bridge.adapters.fake import FakeAdapter
 from bridge.events import Event
 from bridge.helpers import HelperDesk, Target, find_target, newest_rule, read_diff, read_report, seen_by_bridge
 from bridge.ledger import Ledger
+from bridge.mailbox import Mailbox
 from bridge.manager import Manager
-from bridge.session import Refused, Session
+from bridge.session import Preface, Refused, Session
 
 PRICES = Path(__file__).resolve().parent.parent / "bridge" / "prices.json"
 
@@ -309,17 +310,30 @@ class World:
         kinds = frozenset({"folder", "web"})
         self.claude = _Quiet(name="claude", asks_helpers=True, script=_Always(_until_released))
         self.vibe = _Quiet(name="vibe", helper_kinds=kinds, script={"slow": [_until_released]})
-        self.opencode = _Quiet(name="opencode", helper_kinds=kinds, script={"slow": [_until_released]})
+        self.opencode = _Quiet(name="opencode", helper_kinds=kinds | {"work"}, script={"slow": [_until_released], "exits": []})
         self.ledger = Ledger(self.data / "ledger.sqlite", PRICES)
         self.manager = Manager(
             self.data, {"claude": self.claude, "vibe": self.vibe, "opencode": self.opencode}, self.data / "rules.json",
             on_turn=lambda _s, _u: None, on_change=lambda: None, on_needs_you=lambda _s: None, ledger=self.ledger,
         )
         self.manager._options_cache |= BOTH
-        self.desk = HelperDesk(self.manager, self.ledger, self.data)
+        self.mailbox = Mailbox(self.manager, self.data)
+        self.desk = HelperDesk(self.manager, self.ledger, self.data, self.mailbox)
         self.desk.base_url = "http://127.0.0.1:1"
         self.manager.tool_server_for = self.desk.server_for
-        self.manager.on_session_ended = self.desk.on_session_ended
+        self.manager.on_session_idle = self.mailbox.on_idle
+        self.manager.preface = lambda session, origin: self.mailbox.take(session) if origin == "operator" else Preface()
+
+        def ended(session: Session, turn_id: str | None, how: str) -> None:  # as the server connects them
+            self.desk.on_session_ended(session, turn_id, how)
+            self.mailbox.on_ended(session, turn_id, how)
+
+        def record(session: Session, data: dict[str, Any]) -> None:
+            self.mailbox.on_record(session, data)
+            self.desk.on_record(session, data)
+
+        self.manager.on_session_ended = ended
+        self.manager.on_record = record
         self.said: list[str] = []
         self.lead: Session = None  # type: ignore[assignment]
 
@@ -335,16 +349,44 @@ class World:
         await self.until(lambda: len(self.of("user_message")) > turns and self.lead.state == "working")
 
     async def end_turn(self) -> None:
-        fake = self.lead._adapter_session
+        """Until the lead has been idle, if only for a moment: a report that waits begins the next turn at once."""
+
+        def _times_idle() -> int:
+            return sum(s["state"] == "idle" for s in self.of("state"))
+
+        fake, times = self.lead._adapter_session, _times_idle()
         await self.until(lambda: hasattr(fake, "release"))
-        fake.release.set()
-        await self.until(lambda: self.lead.state == "idle")
+        release = fake.release
         del fake.release
+        release.set()
+        await self.until(lambda: _times_idle() > times)
 
     def ask(self, task: str = "Look at the parser.", *, lead: Session | None = None, tool: str = "ask_helper", **args: Any) -> asyncio.Task[tuple[str, bool]]:
         given = {"task": task, "look_in": "folder", "model": "GLM 5.3", "harness": "vibe"} | args if tool == "ask_helper" else args
         meta = {"claudecode/toolUseId": "tool-1"}
         return asyncio.create_task(self.desk.call((lead or self.lead).session_id, tool, given, meta, self.said.append))
+
+    def give(self, task: str = "Add median.", *, lead: Session | None = None, **args: Any) -> asyncio.Task[tuple[str, bool]]:
+        """A call of `give_work`. An argument that is None is left out."""
+        given = {"task": task, "model": "DeepSeek V4.1 Flash", "harness": "opencode"} | args
+        call = self.desk.call((lead or self.lead).session_id, "give_work", {k: v for k, v in given.items() if v is not None}, {}, self.said.append)
+        return asyncio.create_task(call)
+
+    async def report(self, n: int = 1, lead: Session | None = None) -> dict[str, Any]:
+        """The n-th report in a chat's log, once its helper has been put away."""
+        await self.until(lambda: len(self.of("helper_report", lead)) >= n)
+        await self.until(lambda: all(q.ended.is_set() for q in self.desk._questions if q.lead is (lead or self.lead)))
+        return self.of("helper_report", lead)[n - 1]
+
+    def repository(self, folder: Path | None = None) -> Path:
+        """Make a folder a repository with one commit, because only then what changed is recorded."""
+        folder = folder or self.folder
+        folder.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init", "-q", str(folder)], check=True)
+        (folder / "README.md").write_text("hello\n", encoding="utf-8")
+        _git(folder, "add", "-A")
+        _git(folder, "commit", "-qm", "one")
+        return folder
 
     async def until(self, test: Callable[[], Any], timeout: float = 5.0) -> Any:
         end = asyncio.get_running_loop().time() + timeout
@@ -972,7 +1014,7 @@ def test_server_for(tmp_path):
     async def body(w: World) -> None:
         lead = await w.open()
         first = w.desk.server_for(lead)
-        assert first is not None and first.url == f"http://127.0.0.1:1/tools/{lead.session_id}" and first.tools == ("ask_helper", "helper_result")
+        assert first is not None and first.url == f"http://127.0.0.1:1/tools/{lead.session_id}" and first.tools == ("ask_helper", "helper_result", "give_work")
         assert w.desk.check(lead.session_id, first.key) and not w.desk.check(lead.session_id, "") and not w.desk.check("nobody", first.key)
         assert first.seen() is False
         w.desk.listed(lead.session_id)
@@ -1015,9 +1057,10 @@ def test_ask_first(tmp_path):
     run(tmp_path, body)
 
 
-def test_tools():
-    desk = HelperDesk.__new__(HelperDesk)
-    ask, result = desk.tools()
+def test_tools(tmp_path):
+    w = World(tmp_path)
+    w.opencode._caps = replace(w.opencode._caps, helper_kinds=frozenset({"folder", "web"}))
+    ask, result = w.desk.tools()
     assert [ask["name"], result["name"]] == ["ask_helper", "helper_result"]
     assert ask["inputSchema"]["required"] == ["task", "look_in", "model"]
     assert set(ask["inputSchema"]["properties"]) == {"task", "look_in", "model", "diff", "harness", "effort"}
@@ -1128,5 +1171,552 @@ def test_recover_after_a_kill(tmp_path):
         assert again.ledger.open_helper_calls() == []
         w.vibe.sessions[0].release.set()
         await asking
+
+    run(tmp_path, body)
+
+
+# ---- work ----
+
+USE = "Use DeepSeek V4.1 Flash for this."
+DEEPSEEK = Target("opencode", "opencode", "opencode-go/deepseek-v4.1-flash", "DeepSeek V4.1 Flash 1214", None)
+
+
+def _shots(w: World) -> list[Path]:
+    folder = w.data / "helpers" / "shots"
+    return list(folder.iterdir()) if folder.is_dir() else []
+
+
+def test_give_work(tmp_path):
+    async def body(w: World) -> None:
+        w.repository()
+        await w.open(USE)
+        began = time.monotonic()
+        text, is_error = await w.give("Add median, slowly.", check="pytest -q", effort="high")
+        assert time.monotonic() - began < 1 and not is_error
+        [call] = w.of("helper_call")
+        number = call["question"]
+        assert text == f'DeepSeek V4.1 Flash 1214 is at work (helper "{number}"). Its report comes as a message. End your turn now.'
+        assert {k: v for k, v in call.items() if k not in ("question", "helper_id", "turn_id")} == {
+            "tool_id": None, "harness": "opencode", "harness_label": "opencode", "model": "opencode-go/deepseek-v4.1-flash", "model_label": "DeepSeek V4.1 Flash 1214", "effort": "high",
+            "kind": "work", "look_in": "work", "task": "Add median, slowly.", "diff": None, "allowed_by": "words", "sentence": USE, "check": "pytest -q", "goes_on": False,
+        }
+        fake = await w.working(w.opencode)
+        await w.end_turn()
+        assert w.lead.work_out and w.lead.unseen_done is False
+        fake.release.set()
+        report = await w.report()
+
+        [helper] = w.helpers()
+        [(folder, options)] = w.opencode.starts
+        assert folder == w.folder and {k: options[k] for k in ("helper", "model", "effort")} == {"helper": "work", "model": "opencode-go/deepseek-v4.1-flash", "effort": "high"}
+        assert options["append_system_prompt"] == work.BRIEFING.replace("{secrets}", "")
+        [message] = w.of("user_message", helper)
+        assert (message["origin"], message["blocks"][0]["text"]) == ("lead", "Add median, slowly." + work.WITH_CHECK.format(check="pytest -q"))
+        assert (helper.state, helper.helper["open"], helper.helper["kind"], helper.helper["secrets_near"]) == ("stopped", False, "work", False)
+
+        assert (report["outcome"], report["check"], report["files"], report["left_out"], report["meanwhile"], report["not_recorded"]) == ("done", "passed", [["worked.txt", 1, 0]], [], [], None)
+        assert report["seen"] == {"commands": 1, "commands_failed": 0, "refused": [], "dollars": 0.0005, "dollars_source": "reported"} and report["text"] == "Done: Add median, slowly."
+        beside = w.data / "sessions" / helper.session_id
+        assert "+Add median, slowly." in (beside / f"{number}.code.patch").read_text(encoding="utf-8") and not (beside / f"{number}.tests.patch").exists()
+
+        assert w.lead.work_out is False and _shots(w) == []
+        await w.until(lambda: w.of("user_message")[-1]["origin"] == "report")
+        said = w.of("user_message")[-1]
+        assert said["reports"] == [number]
+        assert said["blocks"][0]["text"].startswith(f'[Bridge] Report from DeepSeek V4.1 Flash 1214, high (through opencode, helper "{number}") after ')
+        assert "1 file changed (+1 -0), 1 command, $0.0005. The check passed after the last change: pytest -q" in said["blocks"][0]["text"]
+        assert "Changes to the code:" in said["blocks"][0]["text"] and "Done: Add median, slowly." in said["blocks"][0]["text"]
+        [row] = _rows(w)
+        assert (row["kind"], row["look_in"], row["outcome"], row["files_changed"], row["lines_added"], row["lines_removed"], row["commands"], row["commands_failed"], row["report_chars"]) == ("work", "work", "done", 1, 1, 0, 1, 0, len(report["text"]))
+
+    run(tmp_path, body)
+
+
+def test_many_pieces_in_one_turn(tmp_path):
+    """The ten per message count questions only."""
+
+    async def body(w: World) -> None:
+        await w.open(USE)
+        for n in range(11):
+            text, is_error = await w.give(f"Piece {n}")
+            assert "is at work" in text and not is_error, text
+            await w.report(n + 1)
+        assert not (await w.ask(ASK, harness="opencode", model="DeepSeek V4.1 Flash", look_in="folder"))[1]
+
+    run(tmp_path, body)
+
+
+def test_the_same_piece_twice_is_one(tmp_path):
+    async def body(w: World) -> None:
+        await w.open(USE)
+        got = await asyncio.gather(w.give("Do it."), w.give("Do it."))
+        assert got[0] == got[1] and "is at work" in got[0][0]
+        await w.report()
+        assert len(w.helpers()) == 1
+
+    run(tmp_path, body)
+
+
+def test_no_work_without_opencode(tmp_path):
+    async def body(w: World) -> None:
+        lead = await w.open(USE)
+        names = ["ask_helper", "helper_result", "give_work"]
+        assert [t["name"] for t in w.desk.tools()] == names == list(w.desk.server_for(lead).tools)
+        give = w.desk.tools()[2]
+        assert set(give["inputSchema"]["properties"]) == {"task", "check", "model", "harness", "effort", "helper"} and give["inputSchema"]["required"] == ["task"]
+        assert "readOnlyHint" not in give.get("annotations", {}) and give["description"] == work.GIVE_WORK
+        assert w.desk.tools()[1]["inputSchema"]["properties"]["changes"]["enum"] == ["code", "tests"]
+
+        del w.manager._adapters["opencode"]  # Claude and Vibe alone
+        assert [t["name"] for t in w.desk.tools()] == names[:2] == list(w.desk.server_for(lead).tools)
+        assert "changes" not in w.desk.tools()[1]["inputSchema"]["properties"]
+        assert await w.give() == ("There is no tool 'give_work' here.", True)
+
+    run(tmp_path, body)
+
+
+def test_what_cannot_be_given(tmp_path):
+    async def body(w: World) -> None:
+        await w.open(USE)
+        for args, word in (
+            ({"task": " "}, "`task` is missing"), ({"task": "x" * 20_001}, "20,000"), ({"model": None}, "Name the model, as the operator did."), ({"model": "GLM 9"}, "There is no model"),
+            ({"harness": "vibe"}, "Helpers that work run on opencode"), ({"effort": "medium"}, "low, high, max"), ({"check": "pytest | tail"}, "exit code"), ({"check": "git push"}, "`check`"),
+        ):
+            text, is_error = await w.give(**args)
+            assert is_error and word in text, text
+        assert w.helpers() == [] and _rows(w) == []
+        await w.end_turn()
+        assert "during a turn" in (await w.give())[0]
+
+    run(tmp_path, body)
+
+
+def test_goes_on(tmp_path):
+    async def body(w: World) -> None:
+        w.repository()
+        await w.open(USE)
+        await w.give("First, slowly", effort="high", check="pytest -q")
+        await w.working(w.opencode)
+        first = w.of("helper_call")[0]["question"]
+        assert "still at work" in (await w.give("Next", helper=first, model=None, harness=None))[0]
+        w.opencode.sessions[0].release.set()
+        await w.report()
+        (w.folder / "worked.txt").write_text("by hand\n", encoding="utf-8")
+        w.helpers()[0].options |= {"model": "opencode-go/glm-5.3", "effort": "low"}  # as when the operator tried another model in its chat
+
+        text, is_error = await w.give("Second", helper=first, model=None, harness=None)
+        assert not is_error
+        report = await w.report(2)
+        assert {k: w.opencode.starts[1][1][k] for k in ("model", "effort")} == {"model": DEEPSEEK.model, "effort": "high"}  # what is named is what works
+        second = w.of("helper_call")[1]
+        assert text.startswith(f'DeepSeek V4.1 Flash 1214 is at work (helper "{second["question"]}")') and second["question"] != first
+        [helper] = w.helpers()
+        assert (second["helper_id"], second["goes_on"], second["effort"]) == (helper.session_id, True, "high")
+        assert helper.helper["question"] == second["question"] and w.opencode.sessions[1].resume_id == w.opencode.sessions[0].harness_session_id
+        assert report["files"] == [["worked.txt", 1, 0]] and report["text"] == "Done: Second"  # nothing of the first piece
+
+        await w.give("Third", helper=second["question"], model="DeepSeek V4.1 Flash", harness="opencode", effort="high")  # the same one, by another of its numbers
+        await w.report(3)
+        assert len(w.helpers()) == 1 and w.of("helper_call")[2]["goes_on"] is True
+
+        for args, word in (
+            ({"helper": first, "model": "GLM-5.3"}, "DeepSeek V4.1 Flash 1214, high"), ({"helper": first, "model": None, "harness": None, "effort": "low"}, "DeepSeek V4.1 Flash 1214, high"),
+            ({"helper": "nobody", "model": None}, "No helper has the number 'nobody'"),
+        ):
+            text, is_error = await w.give("More", **args)
+            assert is_error and word in text, text
+
+        await w.manager.resume(helper.session_id)
+        text, is_error = await w.give("More", helper=first, model=None)
+        assert is_error and "The operator is writing with this helper" in text
+        await helper.stop()
+
+        await w.end_turn()
+        await w.end_turn()  # the one that the reports began
+        await w.turn("ask DeepSeek V4.1 Flash what it thinks")
+        await w.ask("One.", harness="opencode", model="DeepSeek V4.1 Flash")
+        question = w.of("helper_call")[-1]["question"]
+        assert "answered a question" in (await w.give("More", helper=question, model=None))[0]
+        other = await w.manager.create(w.folder, "claude", {})
+        await other.send(other.incarnation, [{"type": "text", "text": USE}])
+        assert "No helper has the number" in (await w.give("More", lead=other, helper=first, model=None))[0]
+        await w.manager.delete_session(helper.session_id)
+        assert "was deleted" in (await w.give("More", helper=first, model=None))[0]
+
+    run(tmp_path, body)
+
+
+def test_a_helper_that_goes_on_costs_what_the_totals_say(tmp_path):
+    """After a resume opencode's first turn has no cost, but its running total goes on."""
+    totals = iter([0.05, 0.08])
+
+    async def costs(fake: Any, turn_id: str) -> list[Event]:
+        total = next(totals)
+        known = {"dollars": 0.05, "dollars_source": "subscription"} if total == 0.05 else {"dollars": None, "dollars_source": "unknown"}
+        return [Event("text", {"text": "Done.", "message_id": "m"}), Event("usage", {**known, "cost_total": total}), Event("turn_done", {"ended": "normal"})]
+
+    async def body(w: World) -> None:
+        w.opencode._script |= {"One": [costs], "Two": [costs]}
+        await w.open(USE)
+        await w.give("One")
+        await w.report()
+        await w.give("Two", helper=w.of("helper_call")[0]["question"], model=None)
+        await w.report(2)
+        assert [r["seen"]["dollars"] for r in w.of("helper_report")] == [0.05, pytest.approx(0.03)]
+
+    run(tmp_path, body)
+
+
+NEEDS_AUTO = "This chat asks before it runs commands, so it cannot give work to a helper that does not. The operator can switch it to Auto."
+
+
+@pytest.mark.parametrize("mode", ["default", "acceptEdits", "plan"])
+def test_work_needs_auto(tmp_path, mode):
+    async def body(w: World) -> None:
+        w.lead = await w.manager.create(w.folder, "claude", {"mode": mode})
+        await w.turn(USE)
+        assert await w.give() == (NEEDS_AUTO, True)
+        assert w.of("request_opened") == [] and w.helpers() == []
+
+    run(tmp_path, body)
+
+
+def test_leaving_auto_ends_the_work(tmp_path):
+    async def body(w: World) -> None:
+        await w.open(USE)
+        await w.give("Do it slowly")
+        await w.working(w.opencode)
+        w.lead._append(Event("options", {"options": [{"name": "model", "value": "x"}, {"name": "mode", "value": "auto"}]}))
+        assert w.of("helper_report") == []
+        w.lead._append(Event("options", {"options": [{"name": "mode", "value": "default"}]}))
+        report = await w.report()
+        assert (report["outcome"], report["reason"]) == ("stopped", "The chat that asked is no longer in Auto.")
+        await w.all_stopped()
+
+    run(tmp_path, body)
+
+
+def test_one_at_a_time(tmp_path):
+    async def body(w: World) -> None:
+        w.repository()
+        (w.folder / "sub").mkdir()
+        await w.open(USE)
+        w.lead.rename("Fix the deck")
+        await w.give("Do it slowly")
+        fake = await w.working(w.opencode)
+        number = w.of("helper_call")[0]["question"]
+        text, is_error = await w.give("Another")
+        assert is_error and f'DeepSeek V4.1 Flash 1214 is still at work in this repository (helper "{number}")' in text
+
+        other = await w.manager.create(w.folder / "sub", "claude", {}, title="The parser")
+        await other.send(other.incarnation, [{"type": "text", "text": USE}])
+        text, is_error = await w.give("Another", lead=other)
+        assert is_error and f'(helper "{number}", for the chat "Fix the deck")' in text
+
+        away = await w.manager.create(w.repository(tmp_path / "elsewhere"), "claude", {})
+        await away.send(away.incarnation, [{"type": "text", "text": USE}])
+        assert not (await w.give("Another", lead=away))[1]
+        await w.report(lead=away)
+
+        fake.release.set()
+        report = await w.report()
+        assert report["meanwhile"] == ["The parser"]  # it had a turn here; the one elsewhere is not named
+        await w.end_turn()
+        await w.until(lambda: w.of("user_message")[-1]["origin"] == "report")
+        assert 'Another chat was at work here meanwhile ("The parser"), so some of the changes may be from there.' in w.of("user_message")[-1]["blocks"][0]["text"]
+
+    run(tmp_path, body)
+
+
+def test_who_else_was_at_work_here(tmp_path):
+    """Also a helper that the operator writes with by now. One that only reads changes nothing."""
+
+    async def body(w: World) -> None:
+        w.repository()
+        await w.open(f"{USE} Ask GLM 5.3 what it thinks.")
+        await w.give("One")
+        await w.report()
+        [former] = w.helpers()
+        await w.give("Two, slowly")
+        fake = await w.working(w.opencode, 2)
+        assert not (await w.ask("What do you think?"))[1]
+        await w.manager.resume(former.session_id)
+        await former.send(former.incarnation, [{"type": "text", "text": "hello"}])
+        await w.until(lambda: former.state == "idle" and len(w.of("user_message", former)) == 2)
+        fake.release.set()
+        await w.until(lambda: len(w.of("helper_report")) == 3)
+        assert w.of("helper_report")[-1]["meanwhile"] == [former.title]
+
+    run(tmp_path, body)
+
+
+def test_permission_for_work(tmp_path):
+    async def body(w: World) -> None:
+        await w.open("ask DeepSeek V4.1 Flash what it thinks")  # a yes to questions is none for work
+        giving = w.give("Do it.", check="pytest -q")
+        card = await w.card()
+        await asyncio.sleep(0.05)
+        assert not giving.done() and w.lead.state == "waiting" and w.of("helper_call") == []
+        raw = card["tool"]["raw"]
+        assert (raw["look_in"], raw["check"], raw["task"], raw["model_label"], raw["harness_label"]) == ("work", "pytest -q", "Do it.", "DeepSeek V4.1 Flash 1214", "opencode")
+        await w.answer(card, True)
+        assert "is at work" in (await giving)[0]
+        await w.report()
+        assert w.of("helper_rule") == [{"harness": "opencode", "model": DEEPSEEK.model, "look_in": "work", "allow": True, "by": "card"}]
+        await w.give("Again.")
+        await w.report(2)
+        assert len(w.of("request_opened")) == 1 and w.of("helper_call")[1]["allowed_by"] == "card"
+
+        w.desk.ask_first(w.lead.session_id, "opencode", DEEPSEEK.model)
+        denied = w.give("Once more.")
+        await w.answer(await w.card(2), False, "not now")
+        assert (await denied)[0] == "The operator said no: not now. Do not ask this model again unless they ask for it."
+        assert (await w.give("And again."))[0].startswith("The operator said no")  # no second card in this turn
+        assert len(w.of("request_opened")) == 2 and w.lead.work_out is False
+
+        await w.end_turn()
+        await w.end_turn()  # the one that the reports began
+        await w.turn("use DeepSeek V4.1 Flash for the coding")  # and a yes to work is none for questions
+        asking = w.ask("One.", harness="opencode", model="GLM-5.3")
+        await w.card(3)
+        await w.lead.interrupt(w.lead.incarnation)
+        await asking
+
+    run(tmp_path, body)
+
+
+def test_the_turn_ends_while_the_card_is_open(tmp_path):
+    async def body(w: World) -> None:
+        await w.open("Fix it.")
+        giving = w.give("Do it.")
+        await w.card()
+        await w.lead.interrupt(w.lead.incarnation)
+        assert (await giving)[0] == helpers._LEAD_ENDED and w.helpers() == [] and w.of("helper_report") == []
+
+    run(tmp_path, body)
+
+
+@pytest.mark.parametrize(
+    ("how", "outcome", "reason", "held"),
+    [
+        ("the lead is stopped", "stopped", helpers._LEAD_STOPPED, True), ("the helper is stopped", "stopped", helpers.STOPPED, True), ("the helper is interrupted", "stopped", helpers.STOPPED, True),
+        ("an hour is over", "stopped", helpers._TOO_LONG, False), ("the harness dies", "failed", "Fake harness process exited unexpectedly", False), ("Bridge closes", "stopped", helpers.BRIDGE_CLOSED, True),
+    ],
+)
+def test_how_work_ends(tmp_path, monkeypatch, how, outcome, reason, held):
+    async def body(w: World) -> None:
+        w.repository()
+        await w.open(USE)
+        await w.give("Do it slowly", check="pytest -q")
+        fake = await w.working(w.opencode)
+        [helper] = w.helpers()
+        await w.end_turn()
+        if how == "the lead is stopped":
+            await w.lead.stop()
+        elif how == "the helper is stopped":
+            await helper.stop()
+        elif how == "the helper is interrupted":
+            await helper.interrupt(helper.incarnation)
+        elif how == "an hour is over":
+            monkeypatch.setattr(work, "WORK_SECONDS", 0.0)
+        elif how == "the harness dies":
+            await fake._run_crash(helper.turn_id)
+        else:
+            await w.desk.close()
+        report = await w.report()
+        assert (report["outcome"], report["reason"], report["check"]) == (outcome, reason, None)
+        assert report["files"] == [["worked.txt", 1, 0]]  # what it had done until then
+        assert len(w.of("helper_report")) == 1 and helper.state in ("stopped", "failed") and helper.helper["open"] is False
+        assert fake._closed and w.lead.work_out is False and _shots(w) == [] and _rows(w)[0]["outcome"] == outcome
+        number = w.of("helper_call")[0]["question"]
+        if held:
+            await asyncio.sleep(0.05)
+            assert w.lead.held_reports == [number] and len(w.of("user_message")) == 1
+        else:
+            await w.until(lambda: w.of("user_message")[-1]["origin"] == "report")
+            text = w.of("user_message")[-1]["blocks"][0]["text"]
+            assert text.startswith("[Bridge] The work of DeepSeek V4.1 Flash 1214 (through opencode, helper ") and "before it was done: " + reason.rstrip(".") + ". What it changed is in the folder." in text
+
+    run(tmp_path, body)
+
+
+@pytest.mark.parametrize("how", ["interrupted", "failed"])
+def test_work_goes_on_when_the_leads_turn_ends_badly(tmp_path, how):
+    """The operator may only be stopping a side talk."""
+
+    async def body(w: World) -> None:
+        await w.open(USE)
+        await w.give("Do it slowly")
+        fake = await w.working(w.opencode)
+        if how == "interrupted":
+            await w.lead.interrupt(w.lead.incarnation)
+        else:
+            w.lead._adapter_session.ends = "failed"
+            w.lead._adapter_session.release.set()
+        await w.until(lambda: w.lead.state in ("idle", "failed"))
+        await asyncio.sleep(0.05)
+        assert w.of("helper_report") == [] and w.lead.work_out
+        fake.release.set()
+        assert (await w.report())["outcome"] == "done"
+        await w.until(lambda: w.lead.held_reports)  # and its report waits until they write
+
+    run(tmp_path, body)
+
+
+def test_the_lead_is_deleted(tmp_path):
+    async def body(w: World) -> None:
+        w.repository()
+        await w.open(USE)
+        await w.give("Do it slowly")
+        await w.working(w.opencode)
+        number = w.lead.session_id
+        await w.manager.delete_session(number)
+        await w.until(lambda: all(q.ended.is_set() for q in w.desk._questions))
+        await w.all_stopped()
+        assert not (w.data / "sessions" / number).exists() and _shots(w) == []
+
+    run(tmp_path, body)
+
+
+def test_work_that_cannot_begin(tmp_path):
+    async def body(w: World) -> None:
+        w.opencode.fails = "opencode would run plugins in a helper too"
+        await w.open(USE)
+        assert "is at work" in (await w.give())[0]
+        report = await w.report()
+        assert (report["outcome"], report["reason"], report["seen"]) == ("failed", "opencode would run plugins in a helper too", None)
+        await w.end_turn()
+        await w.until(lambda: w.of("user_message")[-1]["origin"] == "report")
+        assert "could not begin with the work: opencode would run plugins in a helper too." in w.of("user_message")[-1]["blocks"][0]["text"]
+        assert w.lead.work_out is False
+
+    run(tmp_path, body)
+
+
+def test_work_in_a_folder_without_a_repository(tmp_path):
+    async def body(w: World) -> None:
+        await w.open(USE)
+        await w.give()
+        report = await w.report()
+        assert (report["outcome"], report["files"], report["not_recorded"]) == ("done", None, "this folder is no git repository")
+        assert _rows(w)[0]["files_changed"] is None  # nobody counted, which is not zero
+        text, _ = await w.ask(tool="helper_result")
+        assert "Bridge could not record what changed: this folder is no git repository." in text
+        assert "no git repository" in (await w.ask(tool="helper_result", changes="tests"))[0]
+
+    run(tmp_path, body)
+
+
+def test_a_check_that_fails(tmp_path):
+    async def body(w: World) -> None:
+        w.repository()
+        w.opencode._script["exits"][:] = [1, 0]
+        await w.open(USE)
+        await w.give(check="pytest -q")
+        report = await w.report()
+        [helper] = w.helpers()
+        assert report["check"] == "passed" and [m["blocks"][0]["text"][:18] for m in w.of("user_message", helper)] == ["Add median.\n\nWhen ", "That did not pass."]
+        w.opencode._script["exits"][:] = [2] * 9
+        await w.give("Again", check="pytest -q")
+        report = await w.report(2)
+        assert (report["check"], report["check_output"], report["seen"]["commands"], report["seen"]["commands_failed"]) == ("failed", "exit code 2", 4, 4)
+
+    run(tmp_path, body)
+
+
+def test_a_worker_where_a_secret_lies(tmp_path):
+    async def body(w: World) -> None:
+        w.repository()
+        (w.folder / ".env").write_text("KEY=1\n", encoding="utf-8")
+        await w.open(USE)
+        await w.give("Look: `rg KEY` and `rg -g '!*.env*' KEY` and `npm install x`")
+        report = await w.report()
+        [helper] = w.helpers()
+        assert helper.helper["secrets_near"] is True and w.opencode.starts[0][1]["append_system_prompt"] == work.BRIEFING.replace("{secrets}", work.SECRETS_HERE)
+        assert report["seen"]["refused"] == [["rg KEY", "a .env file, or the whole environment"], ["npm install x", "installing packages"]] and report["seen"]["commands"] == 1
+        (w.folder / ".env").unlink()
+        await w.give("More", helper=w.of("helper_call")[0]["question"], model=None)
+        await w.report(2)
+        assert helper.helper["secrets_near"] is False and w.opencode.starts[1][1]["append_system_prompt"] == work.BRIEFING.replace("{secrets}", "")
+
+    run(tmp_path, body)
+
+
+def test_helper_result_for_work(tmp_path):
+    async def body(w: World) -> None:
+        w.repository()
+        await w.open(USE)
+        await w.give("Do it slowly", check="pytest -q")
+        fake = await w.working(w.opencode)
+        number = w.of("helper_call")[0]["question"]
+        began = time.monotonic()
+        text, is_error = await w.ask(tool="helper_result", helper=number)
+        assert "DeepSeek V4.1 Flash 1214 is still at work" in text and text.endswith("Its report comes as a message. End your turn.") and not is_error and time.monotonic() - began < 1
+        (w.folder / "tests").mkdir()
+        (w.folder / "tests" / "test_x.py").write_text("def test_x(): pass\n", encoding="utf-8")
+        fake.release.set()
+        await w.report()
+        await w.end_turn()
+        await w.until(lambda: w.of("user_message")[-1]["origin"] == "report")
+        message = w.of("user_message")[-1]["blocks"][0]["text"]
+        assert (await w.ask(tool="helper_result", helper=number)) == (message, False)
+        assert 'Changed tests, not shown (helper_result with changes "tests" has them): tests/test_x.py (+1 -0)' in message
+        tests, _ = await w.ask(tool="helper_result", helper=number, changes="tests")
+        code, _ = await w.ask(tool="helper_result", helper=number, changes="code")
+        assert "+def test_x(): pass" in tests and "worked.txt" not in tests and "+Do it slowly" in code and "test_x" not in code
+
+        await w.give("Another")
+        await w.report(2)
+        assert (await w.ask(tool="helper_result", helper=w.of("helper_call")[1]["question"], changes="tests"))[0] == "No tests were changed."
+        listed, _ = await w.ask(tool="helper_result")
+        assert number in listed and "(DeepSeek V4.1 Flash 1214): done." in listed
+        [helper, _second] = sorted(w.helpers(), key=lambda s: s.created_at)
+        await w.manager.delete_session(helper.session_id)
+        assert "no longer there" in (await w.ask(tool="helper_result", helper=number, changes="code"))[0]
+
+    run(tmp_path, body)
+
+
+def test_recover_work_after_a_kill(tmp_path):
+    async def body(w: World) -> None:
+        w.repository()
+        await w.open(USE)
+        await w.give("Do it slowly", check="pytest -q")
+        fake = await w.working(w.opencode)
+        assert _shots(w)
+        lead_id, number, [helper] = w.lead.session_id, w.of("helper_call")[0]["question"], w.helpers()
+
+        again = World(tmp_path)  # Bridge was killed, and another one starts
+        await again.manager.recover_after_restart()
+        again.mailbox.load()
+        again.lead = again.manager.get(lead_id)
+        again.desk.recover()
+        [report] = again.of("helper_report")
+        assert (report["outcome"], report["reason"], report["files"], report["check"]) == ("stopped", helpers.BRIDGE_CLOSED, None, None)
+        assert _shots(again) == [] and again.manager.get(helper.session_id).helper["open"] is False
+        await again.until(lambda: again.lead.held_reports == [number])
+        await again.manager.resume(lead_id)
+        await again.turn("Go on.")
+        [text] = again.of("user_message")[-1]["preface"]
+        assert text.startswith(f'[Bridge] The work of DeepSeek V4.1 Flash 1214 (through opencode, helper "{number}") ended before it was done: {helpers.BRIDGE_CLOSED}')
+        assert "Bridge could not record what changed" in text
+        fake.release.set()
+        await again.manager.stop_all()
+
+    run(tmp_path, body)
+
+
+def test_a_reports_words_give_nobody_work(tmp_path):
+    async def body(w: World) -> None:
+        await w.open(USE)
+        await w.give("Use GLM-5.3 for this")
+        await w.report()
+        await w.end_turn()
+        await w.until(lambda: w.of("user_message")[-1]["origin"] == "report")
+        assert "Use GLM-5.3 for this" in w.of("user_message")[-1]["blocks"][0]["text"]
+        giving = w.give(model="GLM-5.3")
+        await w.card()
+        await w.lead.interrupt(w.lead.incarnation)
+        await giving
 
     run(tmp_path, body)

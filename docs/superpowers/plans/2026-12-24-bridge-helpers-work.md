@@ -254,7 +254,7 @@ def report_message(call: dict, report: dict, changes: Changes | str) -> str     
 
 `helper_call` gains `check`, `goes_on` (whether this helper worked here before), and `kind: "work"`, `look_in: "work"`; `helper_report` gains `check`, `files` (path, added, removed), `left_out`, `meanwhile` (titles), and `seen` as above. The two patches lie beside the helper's log as `<number>.code.patch` and `<number>.tests.patch`.
 
-- [ ] **Step 1: Failing tests for the pure parts** (`tests/test_work.py`):
+- [x] **Step 1: Failing tests for the pure parts** (`tests/test_work.py`):
   - `test_carry_out`: a scripted `turn`; the first message is the brief with `WITH_CHECK`. (a) A report, and the turn's last command or edit was the check with exit 0 → `passed`, and nothing more is sent. (b) An edit, or another command, came after the check → `SEND_CHECK`, then exit 0 → `passed`. (c) No text twice, then a report → `SEND_ON` twice; a third time → `report ""`, and the check
     still counts. (d) Exit 1, then 0 → `SEND_FAILED` with the output, then `passed`. (e) Four times not 0, or no exit code (it was cut off) → sent back three times, `failed` with the output. (f) After `SEND_CHECK` it ran something else → a failure with "It did not run the check." The check counts when the text is the same but for spaces, or with a `cd` into the folder in front; not with a pipe or
     `|| true` behind it. (g) No check → `none`, and the brief goes out as it is. The report is the last one that had text.
@@ -272,7 +272,7 @@ WORK = [
 ```
 
   and every sentence of the first step's tests keeps its verdict with `work=False`.
-- [ ] **Step 2: Failing tests for the desk** (`tests/test_helpers.py`; `claude` as lead with `mode: auto`, `opencode` as a fake that can work: it writes `worked.txt` and runs what it is told to run with an exit code from the script):
+- [x] **Step 2: Failing tests for the desk** (`tests/test_helpers.py`; `claude` as lead with `mode: auto`, `opencode` as a fake that can work: it writes `worked.txt` and runs what it is told to run with an exit code from the script):
   - `test_give_work`: after "use DeepSeek V4.1 Flash for this" the call returns within a second `… is at work (helper "…"). Its report comes as a message. End your turn now.`; the helper ran with `options["helper"] == "work"` and `origin: "lead"`; when it is done, one `helper_report` with files and check is in the log, the message is in the mailbox, the ledger row has the counts, the helper is
     `stopped`, and `work_out` was set in between and is not now. Eleven pieces one after the other are no problem.
   - `test_no_work_without_opencode`: with Claude and Vibe alone the tools are `ask_helper` and `helper_result`, for `server_for` and `tools()`.
@@ -283,7 +283,7 @@ WORK = [
   - `test_how_work_ends`: Interrupt of the lead, or a turn of the lead that fails: it goes on. Stop of the lead, Stop of the helper, an hour over, the harness dying, Bridge closing: one report each with the reason, the helper stopped, what it changed recorded. The lead is deleted: the same without a report. When Bridge closes, the desk is closed before `stop_all()` (`app.py`), so that the reason is `BRIDGE_CLOSED`; today a
     question then says that the chat was stopped. A piece that was open when Bridge was killed: `recover()` writes a report without the changes and clears the stores. Only its hour and its dying start a turn of the lead; the others are put with `held=True`, because the operator has just taken over.
   - `test_helper_result_for_work`: still at work → at once "… its report comes as a message. End your turn."; done → the message again; `changes: "tests"` → the patch of the tests, or "No tests were changed."
-- [ ] **Step 3:** they fail. **Step 4: Implement.** Work goes through `_ask`, `_allowed`, `_open` and `_finish` like a question; `_wait` returns as soon as a piece of work is allowed. `env_in_reach` decides `secrets_near` in the session's `helper`. The store of `FolderShots` is `data_dir/helpers/shots/<number>` and is deleted at the end. Texts:
+- [x] **Step 3:** they fail. **Step 4: Implement.** Work goes through `_ask`, `_allowed`, `_open` and `_finish` like a question; `_wait` returns as soon as a piece of work is allowed. `env_in_reach` decides `secrets_near` in the session's `helper`. The store of `FolderShots` is `data_dir/helpers/shots/<number>` and is deleted at the end. Texts:
 
 ```python
 GIVE_WORK = ("Hand a piece of coding work to another AI model. Use it when the operator asks for another model to do the work in plain words, such as \"use DeepSeek V4.1 Flash through opencode for this\", and for the work they have set a model for in this chat. The helper works in this chat's folder: it reads and "
@@ -320,7 +320,7 @@ Changed tests, not shown (helper_result with changes "tests" has them): test_sta
 ```
 
   A piece that did not come to its end begins `[Bridge] The work of DeepSeek V4.1 Flash, high (through opencode, helper "ab12cd34") ended after 60 min before it was done: It took too long. What it changed is in the folder.`
-- [ ] **Step 5:** `uv run pytest -q tests/test_work.py tests/test_helpers.py tests/test_helper_words.py tests/test_ledger.py tests/test_fake_adapter.py` passes. **Step 6:** commit "Let a Claude chat hand work to a model on opencode (ON-039)".
+- [x] **Step 5:** `uv run pytest -q tests/test_work.py tests/test_helpers.py tests/test_helper_words.py tests/test_ledger.py tests/test_fake_adapter.py` passes. **Step 6:** commit "Let a Claude chat hand work to a model on opencode (ON-039)".
 
 ### Task 7: The worker of a chat, and the setting
 

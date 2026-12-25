@@ -406,3 +406,103 @@ def test_mistral_medium_is_a_model_not_the_harness(text):
 def test_a_request_after_a_no_counts_again():
     assert _after_a_yes("No more GLM.", "Ok, ask GLM 5.3 again.") is True
     assert _after_a_yes("Don't use any other models for this.", "Now ask GLM 5.3 through Vibe to review it.") is True
+
+
+# ---- work, not a question ----
+
+DW = Wanted(HARNESS_WORDS["opencode"], "DeepSeek V4.1 Flash", False, tuple(m for m in MODELS if m != "DeepSeek V4.1 Flash"), work=True)
+GW = Wanted(HARNESS_WORDS["opencode"], "GLM 5.3", False, tuple(m for m in MODELS if m != "GLM 5.3"), work=True)
+
+WORK = [
+ ("use DeepSeek V4.1 Flash medium through opencode to do all the work in this session for you, you just do the high level brainstorming and planning", True), ("use deepseek for this", True), ("have DeepSeek V4.1 Flash fix the failing tests", True),
+ ("let deepseek implement task 3", True), ("hand the implementation over to DeepSeek", True), ("use deepseek through opencode for the coding", True), ("have deepseek write the parser and its tests", True), ("get deepseek to refactor store.js", True),
+ ("ask DeepSeek what it thinks about the parser", None), ("have DeepSeek review my changes", None), ("use deepseek to search the web for the newest release", None), ("have deepseek research which client is best", None), ("get a second opinion from DeepSeek", None), ("have DeepSeek look at the code", None),
+ ("don't use DeepSeek for this", False), ("stop using deepseek", False), ("do this one yourself, not with deepseek", False), ("should we use deepseek for this?", None),
+]
+
+
+@pytest.mark.parametrize(("text", "verdict"), WORK)
+def test_work(text, verdict):
+    assert asked_for([text], DW)[0] is verdict
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Use DeepSeek V4.1 Flash through opencode to do the coding work in this chat",
+        "use DeepSeek V4.1 Flash through opencode for the coding work in this chat, high effort",
+        "For the rest of this chat use DeepSeek V4.1 Flash high through opencode to do the coding work. You only plan and check.",
+        "Please have DeepSeek V4.1 Flash do it",
+        "ask deepseek to add a test for that",
+        "I want DeepSeek to implement the plan in docs/plan.md",
+        "Plan it yourself, then let DeepSeek V4.1 Flash build it",
+        "give deepseek the task of porting the parser",
+        "delegate this to DeepSeek",
+        "hand this over to deepseek, please",
+        "can you have DeepSeek V4.1 Flash clean up the tests?",
+        "use DeepSeek V4.1 Flash for this and have GLM 5.3 review it",
+        "use deepseek and glm 5.3 for the refactoring",
+        "Use DeepSeek for the tests. You do the rest yourself.",
+        "use opencode for the coding",
+        "have deepseek carry out tasks 3 to 5 of the plan",
+        "try deepseek for the migration",
+        "tell DeepSeek to rename it everywhere",
+    ],
+)
+def test_requests_for_work(text):
+    assert asked_for([text], DW)[0] is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ask DeepSeek to review this and fix nothing",
+        "use deepseek for the review",
+        "use DeepSeek V4.1 Flash for the research on this task",
+        "have DeepSeek do the research",
+        "have deepseek do a review of the changes",
+        "have DeepSeek write a review",
+        "send the diff to DeepSeek for a review",
+        "have deepseek write a summary of the discussion",
+        "use DeepSeek V4.1 Flash",
+        "get deepseek's opinion on how to fix the parser",
+        "ask deepseek how it would implement task 3",
+        "ask DeepSeek whether it can do this",
+        "DeepSeek wrote the parser yesterday",
+        "my scripts use deepseek for this",
+        "we could let deepseek implement task 3",
+        "let me ask DeepSeek to do it",
+        "why does DeepSeek do the work here?",
+        "have GLM 5.3 review the code DeepSeek wrote",
+        "Add a test for deepseek in the picker",
+    ],
+)
+def test_no_request_for_work(text):
+    assert asked_for([text], DW)[0] is None
+
+
+def test_who_reviews_does_not_work():
+    text = "use DeepSeek V4.1 Flash for this and have GLM 5.3 review it"
+    assert asked_for([text], GW)[0] is None
+    assert asked_for([text], Wanted(GW.harness_names, GW.model_label, False, GW.others))[0] is True
+
+
+@pytest.mark.parametrize("text", ["let DeepSeek do it once I say so", "Use DeepSeek for the coding, but ask me first", "have deepseek do it. Actually, wait.", "Use DeepSeek for this? No, do it yourself."])
+def test_work_that_has_to_wait(text):
+    assert asked_for([text], DW)[0] is not True
+
+
+def test_talk_of_others_gives_nobody_work():
+    """The sentences others wrote for the first step: none that only mentions a model, and only those requests that ask for work."""
+
+    def allowed(text: str) -> bool:
+        return any(asked_for([text], Wanted(HARNESS_WORDS[h], label, False, tuple(o for _h, o in REAL if o != label), work=True))[0] for h, label in REAL)
+
+    for text in [*_written_by_others("B"), *_from_the_review("N"), *_from_the_review("H"), *_from_the_review("W")]:
+        assert not allowed(text), text
+    asked = {text for text in _written_by_others("A") if allowed(text)}
+    assert asked == ASK_FOR_WORK, sorted(asked ^ ASK_FOR_WORK)
+
+
+# Like "use DeepSeek for this", they count for both.
+ASK_FOR_WORK = {"Hand it to DeepSeek V4.1 Flash, please.", "Delegate this one to DeepSeek V4.1 Flash in opencode, high."}
