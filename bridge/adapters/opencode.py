@@ -53,6 +53,7 @@ _METHOD_NOT_FOUND = -32601
 _UNNAMED_TITLE_PREFIX = "New session -"
 _LIST_TIMEOUT = 10.0
 _REPLY_FLUSH_TIMEOUT = 2.0
+_STEP_SECONDS = 1.0  # the longest wait for a step that opencode asks about; it came within 0.02 s
 
 
 def _first_text(blocks: list[dict[str, Any]]) -> str:
@@ -90,6 +91,7 @@ class OpencodeAdapterSession:
         folder: Path,
         resolved: dict[str, Any] | None = None,
         restricted: bool = False,
+        works: bool = False,
     ) -> None:
         self._client = client
         self._emit = emit
@@ -99,6 +101,7 @@ class OpencodeAdapterSession:
         # The resolved config read at open, kept for the mode guard (round-table O10).
         self._resolved: dict[str, Any] = resolved if resolved is not None else {}
         self._restricted = restricted
+        self._works = works  # a helper whose commands Bridge judges
         self.harness_session_id: str = ""
         self.agent_info: dict[str, Any] = {}
 
@@ -204,17 +207,26 @@ class OpencodeAdapterSession:
             # it so every cancelled answer reaches opencode before session/cancel.
             self._permission_tasks[req_id] = task
 
-        await self._emit_locked(
-            permission_request_event(
-                params, self._state, request_id=req_id, turn_id=self._current_turn_id
-            )
-        )
         try:
+            if self._works:
+                await self._until_started(raw_call_id, fut)
+            if not fut.done():
+                await self._emit_locked(
+                    permission_request_event(
+                        params, self._state, request_id=req_id, turn_id=self._current_turn_id
+                    )
+                )
             answer = await fut
         finally:
             self._pending_permissions.pop(req_id, None)
             self._permission_tasks.pop(req_id, None)
         return permission_outcome(answer, options)
+
+    async def _until_started(self, call_id: str, answered: asyncio.Future[dict[str, Any]]) -> None:
+        """Until the step has said in which folder its command runs. opencode asks with the command alone, and may tell the rest just after it (1.19.5)."""
+        until = asyncio.get_running_loop().time() + _STEP_SECONDS
+        while call_id not in self._state.started and not answered.done() and asyncio.get_running_loop().time() < until:
+            await asyncio.sleep(0.02)
 
     async def _on_malformed(self, line: str) -> None:
         await self._emit_locked(
@@ -495,7 +507,8 @@ class OpencodeAdapter:
                     opencode_permission_set=permission_set,
                 )
             env["OPENCODE_CONFIG_CONTENT"] = json.dumps(launch.content, separators=(",", ":"))
-            problem = helper_agent_problem(await self._read_agent(folder, dict(env), helper_mode(helper)), helper) if helper else None
+            mode = helper_mode(helper) if helper else ""
+            problem = helper_agent_problem(await self._read_agent(folder, dict(env), mode), helper, launch.content["agent"][mode]["permission"]) if helper else None
         except ConfigError as exc:
             raise AdapterError(str(exc)) from exc
         if problem:
@@ -546,6 +559,7 @@ class OpencodeAdapter:
             folder=folder,
             resolved=resolved,
             restricted=restricted,
+            works=options.get("helper") == "work",
         )
         session_holder.append(session)
         client.on_exit = session._on_exit

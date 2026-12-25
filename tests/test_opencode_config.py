@@ -390,34 +390,48 @@ def _helper(kind="folder", res=None, **kw):
     return build_helper_config(resolved() if res is None else res, kind, **given)
 
 
+def _rules(launch):
+    """Bridge's rules are on the agent, so that they come after the operator's own, whatever those say (opencode 1.19.5)."""
+    assert "permission" not in launch.content
+    assert list(launch.content["agent"]) == [launch.open_mode] and list(launch.content["agent"][launch.open_mode]) == ["permission"]
+    return launch.content["agent"][launch.open_mode]["permission"]
+
+
+def _as_printed(rules, before=(("*", "*", "allow"), ("bash", "*", "ask"), ("bash", "git *", "allow"))):
+    """How `opencode debug agent` lists them: its own and the operator's in front, one line for its folder of long outputs at the end."""
+    flat = [(tool, pattern, action) for tool, value in rules.items() for pattern, action in ({"*": value} if isinstance(value, str) else value).items()]
+    after = ("external_directory", "C:\\Users\\x\\.local\\share\\opencode\\tool-output\\*", "allow")
+    return [dict(zip(("permission", "pattern", "action"), rule)) for rule in (*before, *flat, after)]
+
+
 def test_helper_config_is_a_closed_list():
     launch = _helper(instructions_path=Path("C:/data/i.md"))
-    assert launch.content["permission"] == {
+    assert _rules(launch) == {
         "*": "deny",
         "read": {"*": "allow", "*.env": "deny", "*.env.*": "deny", "*.env.example": "allow"},
         "grep": "allow", "glob": "allow", "list": "allow",
     }
-    assert list(launch.content["permission"])[0] == "*"  # the last rule that fits wins
-    assert list(launch.content["permission"]["read"])[0] == "*"
+    assert list(_rules(launch))[0] == "*"  # the last rule that fits wins
+    assert list(_rules(launch)["read"])[0] == "*"
     assert launch.content["mcp"] == {"searx": {"enabled": False}}
     assert launch.content["instructions"] == [str(Path("C:/data/i.md"))]
     assert {k: launch.content[k] for k in ("lsp", "formatter", "snapshot", "share")} == {"lsp": False, "formatter": False, "snapshot": False, "share": "disabled"}
     assert (launch.open_mode, launch.restricted, launch.notes) == ("plan", True, [])
-    assert _helper("web").content["permission"] == {"*": "deny", "websearch": "allow"}
+    assert _rules(_helper("web")) == {"*": "deny", "websearch": "allow"}
 
 
 def test_reading_helpers_are_launched_as_before():
     """Byte for byte: what a `folder` or `web` helper gets was tried with the real opencode."""
     after = '"mcp":{"searx":{"enabled":false}},"lsp":false,"formatter":false,"snapshot":false,"share":"disabled"}'
     read = '"read":{"*":"allow","*.env":"deny","*.env.*":"deny","*.env.example":"allow"}'
-    assert json.dumps(_helper().content, separators=(",", ":")) == f'{{"permission":{{"*":"deny",{read},"grep":"allow","glob":"allow","list":"allow"}},{after}'
-    assert json.dumps(_helper("web").content, separators=(",", ":")) == f'{{"permission":{{"*":"deny","websearch":"allow"}},{after}'
+    assert json.dumps(_helper().content, separators=(",", ":")) == f'{{"agent":{{"plan":{{"permission":{{"*":"deny",{read},"grep":"allow","glob":"allow","list":"allow"}}}}}},{after}'
+    assert json.dumps(_helper("web").content, separators=(",", ":")) == f'{{"agent":{{"plan":{{"permission":{{"*":"deny","websearch":"allow"}}}}}},{after}'
 
 
 def test_work_rules():
     launch = _helper("work", instructions_path=Path("C:/data/i.md"))
     no_env = {"*.env": "deny", "*.env.*": "deny", "*.env.example": "allow"}
-    assert launch.content["permission"] == {
+    assert _rules(launch) == {
         "*": "deny",
         "read": {"*": "allow", **no_env},
         "edit": {"*": "allow", **no_env, ".git/*": "deny", "*/.git/*": "deny"},
@@ -425,12 +439,48 @@ def test_work_rules():
         "bash": {"*": "ask"},
         "external_directory": "deny",
     }
-    assert list(launch.content["permission"])[0] == "*" and list(launch.content["permission"]["edit"])[0] == "*"  # the last rule that fits wins
+    assert list(_rules(launch))[0] == "*" and list(_rules(launch)["edit"])[0] == "*"  # the last rule that fits wins
     assert launch.content["experimental"] == {"continue_loop_on_deny": True}
-    rest = {k: v for k, v in launch.content.items() if k not in ("permission", "experimental")}
-    assert rest == {k: v for k, v in _helper(instructions_path=Path("C:/data/i.md")).content.items() if k != "permission"}
+    rest = {k: v for k, v in launch.content.items() if k not in ("agent", "experimental")}
+    assert rest == {k: v for k, v in _helper(instructions_path=Path("C:/data/i.md")).content.items() if k != "agent"}
     assert (launch.open_mode, launch.restricted, launch.notes) == ("build", True, [])
-    assert "grep" not in _helper("work", search=False).content["permission"]
+    assert "grep" not in _rules(_helper("work", search=False))
+
+
+def test_what_the_operators_own_rules_deny_stays_denied():
+    """Their rules come before Bridge's, so nothing in them can widen a helper. What they forbid has to be said again."""
+    own = {"*": "ask", "bash": {"*": "allow", "git push*": "deny", "npm *": "allow"}, "read": {"*": "allow", "private/**": "deny", "secret/**": "***"}, "grep": "deny", "glob": {"tmp/**": "deny"}}
+    rules = _rules(_helper("work", res=resolved(permission=own)))
+    assert rules["bash"] == {"*": "ask", "git push*": "deny"}
+    assert list(rules["read"].items())[-2:] == [("private/**", "deny"), ("secret/**", "deny")]  # opencode hides the value of the second
+    assert "grep" not in rules
+    assert rules["glob"] == {"*": "allow", "tmp/**": "deny"}
+    for own in (None, "allow", {"*": "allow"}, {"bash": "allow"}, {"edit": "ask"}, {"external_directory": {"~/x/**": "allow"}}, {"webfetch": "deny"}):
+        assert _rules(_helper("work", res=resolved(permission=own))) == _rules(_helper("work"))
+
+
+@pytest.mark.parametrize(
+    ("kind", "own", "word"),
+    [
+        ("work", {"bash": "deny"}, "bash"),  # also what `"tools": {"bash": false}` becomes
+        ("work", {"bash": {"*": "deny", "npm *": "allow"}}, "bash"),
+        ("work", {"edit": "deny"}, "edit"),
+        ("folder", "deny", "read"),
+        ("folder", {"re*": "deny"}, "read"),
+        ("web", {"websearch": "deny"}, "websearch"),
+    ],
+)
+def test_a_tool_that_the_operator_turned_off_stays_off(kind, own, word):
+    with pytest.raises(ConfigError, match=f"your opencode configuration turns `{word}` off"):
+        _helper(kind, res=resolved(permission=own))
+    _helper("web", res=resolved(permission={"bash": "deny"}))
+
+
+def test_a_helper_where_opencode_has_no_configuration_of_its_own():
+    """`opencode debug config` lists only the agents that are configured (1.19.5). `build` and `plan` are always there."""
+    for kind in ("folder", "web", "work"):
+        assert _rules(_helper(kind, res={"agent": {}})) == _rules(_helper(kind))
+    assert mode_refusal({}, "build")  # for a blueprint's list of tools nothing asks opencode afterwards
 
 
 def test_helper_mode():
@@ -440,10 +490,10 @@ def test_helper_mode():
 
 def test_helper_config_without_search_by_content():
     launch = _helper(search=False)
-    assert "grep" not in launch.content["permission"] and launch.content["permission"]["glob"] == "allow"
+    assert "grep" not in _rules(launch) and _rules(launch)["glob"] == "allow"
     assert len(launch.notes) == 1 and ".env" in launch.notes[0]
     assert _helper("web", search=False).notes == []
-    assert "grep" in _helper().content["permission"]  # the shared rules were not changed
+    assert "grep" in _rules(_helper())  # the shared rules were not changed
 
 
 @pytest.mark.parametrize(
@@ -454,7 +504,6 @@ def test_helper_config_without_search_by_content():
         ({"inherited": "{}"}, "OPENCODE_CONFIG_CONTENT"),
         ({"res": resolved(agent={"plan": {"permission": {"bash": "allow"}}})}, "plan"),
         ({"res": resolved(agent={"plan": {"tools": {"bash": True}}})}, "plan"),
-        ({"res": resolved(agent={})}, "plan"),
     ],
 )
 def test_helper_config_refusals(kw, word):
@@ -469,7 +518,6 @@ def test_helper_config_refusals(kw, word):
         ({"opencode_permission_set": True}, "OPENCODE_PERMISSION"),
         ({"inherited": "{}"}, "OPENCODE_CONFIG_CONTENT"),
         ({"res": resolved(agent={"build": {"permission": {"bash": "allow"}}})}, "build"),
-        ({"res": resolved(agent={"plan": {}})}, "build"),
     ],
 )
 def test_work_config_refusals(kw, word):
@@ -481,21 +529,51 @@ def test_rules_of_the_plan_agent_do_not_matter_for_work():
     _helper("work", res=resolved(agent={"build": {}, "plan": {"permission": {"bash": "allow"}}}))
 
 
+def _problem(agent, kind, printed=None, **kw):
+    rules = _rules(_helper(kind, **kw))
+    return helper_agent_problem({"permission": _as_printed(rules) if printed is None else printed, **agent}, kind, rules)
+
+
+def test_helper_rules_as_opencode_understood_them():
+    own = {"bash": {"*": "allow", "rm *": "deny"}, "read": {"~/x/**": "deny"}}
+    for kind, agent in (("folder", FOLDER_AGENT), ("web", WEB_AGENT), ("work", WORK_AGENT)):
+        rules = _rules(_helper(kind, res=resolved(permission=own)))
+        printed = _as_printed(rules)
+        assert _problem(agent, kind, printed, res=resolved(permission=own)) is None
+        for wrong in (
+            [*printed, {"permission": "bash", "pattern": "git *", "action": "allow"}],  # something of the operator's comes later
+            [r for r in printed if r["pattern"] != "*" or r["action"] != "deny"],  # not a closed list
+            [r for r in printed if (r["permission"], r["pattern"]) != ("read", "*.env")] if kind != "web" else [],
+            printed[::-1],
+            None,
+            "deny",
+        ):
+            assert "rules" in helper_agent_problem({**agent, "permission": wrong}, kind, rules), (kind, wrong)
+
+
+def test_a_helper_that_would_lack_a_tool_it_needs():
+    for kind, agent, name in (("work", WORK_AGENT, "bash"), ("work", WORK_AGENT, "read"), ("work", WORK_AGENT, "edit"), ("folder", FOLDER_AGENT, "read"), ("web", WEB_AGENT, "websearch")):
+        assert f"it would have no {name}" == _problem({**agent, "tools": {**agent["tools"], name: False}}, kind)
+    other = {k: v for k, v in WORK_AGENT["tools"].items() if k not in ("edit", "write")} | {"apply_patch": True}
+    assert _problem({**WORK_AGENT, "tools": other}, "work") is None  # what opencode gives some models instead of `edit`, under the same rules
+    assert "apply_patch" in _problem({**FOLDER_AGENT, "tools": {**FOLDER_AGENT["tools"], "apply_patch": True}}, "folder")
+
+
 def test_helper_agent_problem():
-    assert helper_agent_problem(FOLDER_AGENT, "folder") is None
-    assert helper_agent_problem(WEB_AGENT, "web") is None
-    assert "websearch" in helper_agent_problem(WEB_AGENT, "folder")
+    assert _problem(FOLDER_AGENT, "folder") is None
+    assert _problem(WEB_AGENT, "web") is None
+    assert "websearch" in _problem(WEB_AGENT, "folder")
     for name, on in (("bash", True), ("webfetch", True), ("newtool", True), ("newtool", None)):
-        assert name in helper_agent_problem({**FOLDER_AGENT, "tools": {**FOLDER_AGENT["tools"], name: on}}, "folder")
+        assert name in _problem({**FOLDER_AGENT, "tools": {**FOLDER_AGENT["tools"], name: on}}, "folder")
     for agent in ({}, {"tools": None}, {"tools": {}}, {"tools": ["read"]}):
-        assert helper_agent_problem(agent, "folder")
+        assert _problem(agent, "folder")
 
 
 def test_agent_problem_for_work():
-    assert helper_agent_problem(WORK_AGENT, "work") is None
-    assert "bash" in helper_agent_problem(WORK_AGENT, "folder")
+    assert _problem(WORK_AGENT, "work") is None
+    assert "bash" in _problem(WORK_AGENT, "folder")
     for name in ("task", "webfetch", "websearch", "skill", "question", "newtool"):
-        assert name in helper_agent_problem({**WORK_AGENT, "tools": {**WORK_AGENT["tools"], name: True}}, "work")
+        assert name in _problem({**WORK_AGENT, "tools": {**WORK_AGENT["tools"], name: True}}, "work")
 
 
 def test_helper_plugins(tmp_path):

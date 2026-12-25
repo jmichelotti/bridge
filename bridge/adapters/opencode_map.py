@@ -45,6 +45,7 @@ class OpencodeMapState:
     held: dict[str, _Held] = field(default_factory=dict)
     started: set[str] = field(default_factory=set)
     tool_names: dict[str, str] = field(default_factory=dict)
+    workdirs: dict[str, str] = field(default_factory=dict)  # the folder that a step's command runs in, where it names one
     task_ran: bool = False
     latest_commands: list[dict[str, str]] = field(default_factory=list)
     latest_options: list[dict[str, Any]] = field(default_factory=list)
@@ -170,6 +171,8 @@ def _start_event(
     state.held.pop(tool_id, None)
     if name == "task":
         state.task_ran = True
+    if isinstance(raw_input.get("workdir"), str):
+        state.workdirs[tool_id] = raw_input["workdir"]
     return Event(
         "tool_started",
         {
@@ -418,6 +421,8 @@ def permission_request_event(
     if isinstance(command, str):
         tool["shape"] = "command"
         tool["command"] = command
+        if state.workdirs.get(call_id):
+            tool["workdir"] = state.workdirs[call_id]
     elif isinstance(raw.get("filepath"), str):
         tool["path"] = raw["filepath"]
     return Event(

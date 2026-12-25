@@ -10,11 +10,13 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import subprocess
 import tempfile
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
@@ -91,8 +93,11 @@ HELPER_RULES: dict[str, dict[str, Any]] = {
 HELPER_ON: dict[str, frozenset[str]] = {
     "folder": frozenset({"read", "grep", "glob", "list"}),
     "web": frozenset({"websearch"}),
-    "work": frozenset({"read", "grep", "glob", "list", "edit", "write", "bash", "todowrite"}),
+    # Some models get `apply_patch` instead of `edit` and `write`. opencode asks the rules for `edit` about each file in a patch (1.19.5).
+    "work": frozenset({"read", "grep", "glob", "list", "edit", "write", "apply_patch", "bash", "todowrite"}),
 }
+HELPER_NEEDS: dict[str, tuple[str, ...]] = {"folder": ("read",), "web": ("websearch",), "work": ("read", "edit", "bash")}
+_OWN_OUTPUT = re.compile(r"[/\\]opencode[/\\]")  # opencode allows its folder of long outputs last, whatever it is given
 # Nothing the folder brings along is loaded, and no CLAUDE.md or outside skill comes in. opencode needs them for its `debug`
 # commands too: without them it installs a folder's plugins before it answers. They do not keep plugins out of a
 # session's first turn (1.19.5), so `helper_plugins` looks for those.
@@ -335,6 +340,17 @@ def _env_below(top: Path, until: float) -> bool:
     return False
 
 
+def _denied(own: Any, tool: str) -> list[str]:
+    """The patterns that the operator's own rules deny to a tool, or ["*"] when they turn it off."""
+    rules: list[tuple[str, Any]] = []
+    for name, value in ({"*": own} if isinstance(own, str) else own if isinstance(own, dict) else {}).items():
+        if fnmatchcase(tool, name):
+            rules += value.items() if isinstance(value, dict) else [("*", value)]
+    general = max((n for n, (pattern, _action) in enumerate(rules) if pattern == "*"), default=-1)
+    # The last rule that fits wins. `debug config` prints "***" for what looks like a secret by its name.
+    return [pattern for pattern, action in rules[max(general, 0) :] if action not in ("allow", "ask")]
+
+
 def build_helper_config(
     resolved: dict[str, Any],
     kind: str,
@@ -352,16 +368,26 @@ def build_helper_config(
         raise ConfigError(f"{cannot}OPENCODE_CONFIG_CONTENT is set in Bridge's environment")
     if resolved.get("plugin"):
         raise ConfigError(f"{cannot}opencode plugins are configured")
-    mode = helper_mode(kind)
-    reason = mode_refusal(resolved, mode)
+    mode = helper_mode(kind)  # `build` or `plan`, which opencode has also where no configuration names them (1.19.5)
+    reason = mode_refusal(resolved, mode) if mode in (resolved.get("agent") or {}) else None
     if reason:
         raise ConfigError(f"{cannot}{reason}")
 
     rules, notes = dict(HELPER_RULES[kind]), []
     if not search and rules.pop("grep", None):
         notes.append("search by content is off for a helper: opencode's search would show the .env files in this repository, or Bridge could not look through all of it")
+    for tool, value in list(rules.items()):
+        denied = _denied(resolved.get("permission"), tool) if tool not in ("*", "external_directory") else []
+        if denied[:1] != ["*"]:
+            rules[tool] = {**(value if isinstance(value, dict) else {"*": value}), **dict.fromkeys(denied, "deny")} if denied else value
+        elif tool in HELPER_NEEDS[kind]:
+            raise ConfigError(f"{cannot}your opencode configuration turns `{tool}` off")
+        else:
+            del rules[tool]
     content: dict[str, Any] = {
-        "permission": rules,
+        # On the agent, where they come after the operator's own. At the top they are merged into those key by key, and a `bash` of
+        # theirs either stood before `*` and was lost, or let commands through that Bridge was never asked about.
+        "agent": {mode: {"permission": rules}},
         "mcp": {name: {"enabled": False} for name in resolved.get("mcp") or {}},
         # No language servers or formatters run, and no copies of the folder are kept.
         "lsp": False,
@@ -376,13 +402,32 @@ def build_helper_config(
     return LaunchConfig(content=content, notes=notes, restricted=True, open_mode=mode)
 
 
-def helper_agent_problem(agent: dict[str, Any], kind: str) -> str | None:
-    """What is wrong with the tools ``opencode debug agent`` lists for a helper of this kind."""
-    tools = agent.get("tools")
+_Rule = tuple[str, str, str]  # tool, pattern, action
+
+
+def _in_order(rules: dict[str, Any]) -> list[_Rule]:
+    return [(tool, pattern, str(action)) for tool, value in rules.items() for pattern, action in (value if isinstance(value, dict) else {"*": value}).items()]
+
+
+def _in_force(rules: list[_Rule], kind: str) -> list[_Rule]:
+    """The rules that count: from the last that denies everything on. Without opencode's own, and without a denial that only narrows more."""
+    start = max((n for n, rule in enumerate(rules) if rule == ("*", "*", "deny")), default=len(rules))
+    ours = set(_in_order(HELPER_RULES[kind]))
+    return [r for r in rules[start:] if (r in ours if r[2] == "deny" else r[0] != "external_directory" or not _OWN_OUTPUT.search(r[1]))]
+
+
+def helper_agent_problem(agent: dict[str, Any], kind: str, rules: dict[str, Any]) -> str | None:
+    """What is wrong with what ``opencode debug agent`` says about a helper of this kind that was given these rules."""
+    tools, listed = agent.get("tools"), agent.get("permission")
     if not isinstance(tools, dict) or not tools:
         return "it did not say which tools it has"
-    extra = sorted(str(name) for name, on in tools.items() if on is not False and name not in HELPER_ON[kind])
-    return f"it would also have {', '.join(extra)}" if extra else None
+    on = {str(name) for name, is_on in tools.items() if is_on is not False}
+    if extra := sorted(on - HELPER_ON[kind]):
+        return f"it would also have {', '.join(extra)}"
+    if missing := [name for name in HELPER_NEEDS[kind] if name not in on and not (name == "edit" and "apply_patch" in on)]:
+        return f"it would have no {' and no '.join(missing)}"
+    understood = [(str(r.get("permission")), str(r.get("pattern")), str(r.get("action"))) for r in listed if isinstance(r, dict)] if isinstance(listed, list) else []
+    return None if _in_force(understood, kind) == _in_force(_in_order(rules), kind) else "its rules are not those that Bridge gave it"
 
 
 def build_launch_config(

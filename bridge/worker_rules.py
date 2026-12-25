@@ -35,14 +35,16 @@ _MANY = 5  # files that one `rm` may name
 _DEEP = 5  # commands inside commands
 
 
-def may_run(command: str, root: Path, *, secrets_near: bool = False) -> str | None:
+def may_run(command: str, root: Path, *, secrets_near: bool = False, workdir: str | None = None) -> str | None:
     """None when a worker may run it, else why not.
 
     ``root`` is the top of the repository, or the folder. Paths are resolved from there: too strict for a command that runs in
     a subfolder, never too loose. ``secrets_near``: a `.env` file lies in the repository, so a search by content could print it.
+    ``workdir``: the folder it runs in, where the worker named one.
     """
     try:
-        reasons = set(_Judge(root, secrets_near).text(command))
+        judge = _Judge(root, secrets_near)
+        reasons = {*judge.runs_in(workdir or ""), *judge.text(command)}
     except (_Unclear, RecursionError, OSError, ValueError):
         return OUTSIDE
     return min(reasons, key=_ORDER.index, default=None)
@@ -53,6 +55,9 @@ def may_run(command: str, root: Path, *, secrets_near: bool = False) -> str | No
 
 class _Unclear(Exception):
     """It cannot be said with certainty what this runs."""
+
+
+_HERE, _ABOVE = "$PWD", "$PWD/.."
 
 
 @dataclass
@@ -74,9 +79,10 @@ _ANSI = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.S)
 class _Splitter:
     """The simple commands of a command line, also those inside `$(…)`, backticks and brackets."""
 
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, here: set[str] | None = None) -> None:
         self.text, self.at = text, 0
         self.commands: list[_Command] = []
+        self._here = {"PWD"} if here is None else here  # the variables that hold the folder the command runs in
         self._waiting: list[tuple[str, bool, bool, _Command]] = []  # here-documents, whose text begins on the next line
 
     def split(self) -> list[_Command]:
@@ -93,6 +99,7 @@ class _Splitter:
             nonlocal command
             if command.words or command.files or command.given is not None:
                 self.commands.append(command)
+                self._remember(command.words)
             command = _Command(before=before, used=used)
 
         while self.at < len(self.text):
@@ -137,6 +144,34 @@ class _Splitter:
         if closer:
             raise _Unclear
         _next()
+
+    def _remember(self, words: list[str]) -> None:
+        """Which variables hold this folder from here on."""
+        for word in words[words[:1] in (["export"], ["local"], ["readonly"], ["declare"]) :]:
+            found = _ASSIGNED.match(word)
+            if found is None:
+                return
+            (self._here.add if word[found.end() :] == _HERE else self._here.discard)(found[1])
+
+    def _printed(self, start: int) -> str:
+        """What stands for the output of the commands from ``start`` on: the place that the last one prints, or "$()"."""
+        words = self.commands[-1].words if len(self.commands) > start else []
+        if not words:
+            return "$()"
+        name, args = _program(words[0]), words[1:]
+        of = [a for a in args if not a.startswith("-")]
+        if name == "pwd" or name in ("realpath", "readlink", "cygpath") and of in (["."], [_HERE]):
+            return _HERE
+        if name == "dirname" and of[:1] == [_HERE]:
+            return _ABOVE
+        if name == "git" and "rev-parse" in args:
+            if "--show-toplevel" in args:
+                return _HERE
+            if not {"--git-dir", "--absolute-git-dir", "--git-common-dir"}.isdisjoint(args):
+                return ".git"
+            if "--git-path" in args:
+                return "/".join([".git", *args[args.index("--git-path") + 1 :][:1]])
+        return "$()"
 
     def _condition(self, command: _Command) -> None:
         """What stands in `[[ … ]]`. Brackets, bars and signs in it start nothing, and what comes after `=~` is no file."""
@@ -195,7 +230,7 @@ class _Splitter:
             body = "\n".join(lines)
             command.given = f"{command.given or ''}{body}\n"
             if not quoted:  # bash fills in what a command in it prints
-                inside = _Splitter(body)
+                inside = _Splitter(body, self._here)
                 inside._quoted("")
                 self.commands += inside.commands
         self._waiting.clear()
@@ -266,11 +301,11 @@ class _Splitter:
             end += 2 if self.text[end] == "\\" else 1
         if end >= len(self.text):
             raise _Unclear
-        inside = _Splitter(re.sub(r"\\([\\`$])", r"\1", self.text[self.at + 1 : end]))
+        inside = _Splitter(re.sub(r"\\([\\`$])", r"\1", self.text[self.at + 1 : end]), self._here)
         inside._list("", used=True)
         self.commands += inside.commands
         self.at = end + 1
-        return "$()"
+        return inside._printed(0)
 
     def _filled_in(self, quoted: bool) -> str:
         """At a `$`: what bash puts there, as far as that can be said."""
@@ -278,8 +313,9 @@ class _Splitter:
             return "0"
         if self._peek("$("):
             self.at += 2
+            start = len(self.commands)
             self._list(")", used=True)
-            return "$()"
+            return self._printed(start)
         if self._peek("${"):
             start = self.at
             self.at += 2
@@ -297,6 +333,9 @@ class _Splitter:
                 else:
                     self.at += 2 if c == "\\" else 1
             self.at += 1
+            name = re.match(r"\$\{(\w+)([}%])", self.text[start : self.at])
+            if name is not None and name[1] in self._here:
+                return _HERE if name[2] == "}" else _ABOVE  # `${PWD%/*}`
             return self.text[start : self.at]
         if not quoted and self._peek('$"'):
             self.at += 2
@@ -310,7 +349,7 @@ class _Splitter:
         found = _NAMED.match(self.text, self.at)
         assert found is not None
         self.at = found.end()
-        return found[0]
+        return _HERE if found[0][1:] in self._here else found[0]
 
     def _sum(self) -> bool:
         """Step over `$((…))`. False when it is a command after all."""
@@ -333,7 +372,7 @@ def _set(words: str) -> frozenset[str]:
     return frozenset(words.split())
 
 
-_KEYWORDS = _set("if then elif else fi while until do done ! { } esac")
+_KEYWORDS = _set("if then elif else fi while until do done ! { } esac coproc")
 _ASSIGNED = re.compile(r"([A-Za-z_]\w*)(?:\[[^\]]*\])?\+?=")
 
 _SHELLS = _set("sh bash dash ash")
@@ -394,6 +433,7 @@ _NOT = {  # program -> its subcommands that fetch or change what is installed
     "pdm": _set("install add remove update sync publish self"),
     "rye": _set("add remove sync install fetch publish self"),
     "deno": _set("install add remove uninstall upgrade publish"),
+    "playwright": _set("install install-deps uninstall"),
 }
 _ALWAYS_PACKAGES = _set("uvx bunx pipx apt apt-get brew choco winget scoop dnf yum pacman snap nuget corepack nvm fnm volta pyenv rustup")
 
@@ -427,6 +467,7 @@ _PATTERN_LONG = _set("--regexp --file --glob --iglob --type --type-not --include
 _GIVES_PATTERN = _set("-e --regexp --expression --source")
 _NAMES_FILE = _set("-f --file --exclude-from")
 _NOT_FILES = _set("--exclude --exclude-dir --ignore --ignore-dir --include --glob --iglob")  # the word after it is a pattern, whatever the program
+_SEPARATOR = {"cut": "-d", "paste": "-d", "sort": "-t", "join": "-t", "column": "-s"}  # and the one after this is a sign
 _TEXT_ONLY = _set("echo printf : true false alias")
 _NAMES_ONLY = _set("ls test [ [[ stat find")  # they show that a file is there, not what is in it
 _ONLY_NAMES = _set("-l -L -c -q --files-with-matches --files-without-match --count --count-matches --quiet --silent --files")  # searches that print no line
@@ -444,16 +485,33 @@ _SCRIPT_NETWORK = re.compile(
     r"\bimport\s+(?:[\w.]+\s*,\s*)*(?:requests|urllib3|urllib(?!\.parse\b)|httpx|aiohttp|socket|smtplib|ftplib|imaplib|poplib|paramiko|telnetlib|websockets?|http\.client)\b"
     r"|\bfrom\s+(?:requests|urllib3|urllib(?!\.parse\b|\s+import\s+parse\b)|httpx|aiohttp|socket|smtplib|ftplib|imaplib|poplib|paramiko|telnetlib|websockets?|http\.client)\b"
     r"|\b(?:require\(|from\s)\s*['\"](?:node:)?(?:https?|http2|net|tls|dgram|axios|node-fetch|undici|got|ws|ssh2)['\"]"
+    r"|\b(?:__import__|import_module)\(\s*['\"](?:requests|urllib3|urllib(?!\.parse\b)|httpx|aiohttp|socket|http\.client)\b|\bopen_connection\("
 )
 _SCRIPT_FETCH = re.compile(r"(?<![\w.])fetch\s*\(")
 _SCRIPT_DELETES = re.compile(
     r"\brmtree\b|\bos\.(?:remove|unlink|rmdir|removedirs)\b|\.(?:unlink|rmdir)\(|\bfrom\s+os\s+import\b[^\n]*\b(?:remove|unlink|rmdir|removedirs)\b|\bsend2trash\b|\b(?:rm|rmdir|unlink)Sync\b"
     r"|\bfs(?:\.promises)?\.(?:rm|rmdir|unlink)\b|\brimraf\b|\bFile\.(?:delete|unlink)\b|\bFileUtils\.rm"
 )
-_SCRIPT_ENVIRONMENT = re.compile(r"(?:print|dumps|write|log|stringify|inspect|pprint)\(\s*(?:dict\(\s*)?(?:os\.environ|process\.env)\s*\)|\bos\.environ\.(?:items|values)\(")
-_SCRIPT_HOME = re.compile(r"\bPath\.home\(|\bhomedir\(")
+_SCRIPT_DELETES_TOO = re.compile(r"(?<![\w.])unlink\b|\b(?:rm|rmdir)\s*\(")  # in JavaScript and Perl
+_SCRIPT_PACKAGES = re.compile(r"\bpip\.main\(|\bpip\._internal\b|\bfrom\s+pip\b")
+_WHOLE = r"(?:[\w.]+\(\s*){0,5}(?:\b(?:os\.)?environ|\bprocess\.env)\b"
+_SCRIPT_ENVIRONMENT = re.compile(
+    rf"\b(?:print|dumps?|write|log|info|debug|warn|error|table|dir|stringify|inspect|pprint)\(\s*{_WHOLE}\s*[,)]"
+    r"|\benviron\.(?:items|values)\(|\bObject\.(?:entries|values)\(\s*process\.env\s*\)|\bdotenv_values\b"
+    rf"|\bfor\s+\w+(?:\s*,\s*\w+)?\s+in\s+{_WHOLE}(?!\s*[.\[])|\bfor\s*\(\s*(?:const|let|var)\s[^()\n]{{1,60}}\s(?:in|of)\s+{_WHOLE}(?!\s*[.\[])"
+    r"|%ENV\b|\$_ENV\b(?!\s*\[)|\bENV\.(?:to_h|to_a|each|map|values|inspect|sort)\b|\b(?:pp?|puts|print)\s+ENV\b(?!\s*[\[.])"
+)
+_HOME_NAMED = (
+    r"(?:\b(?:os\.)?(?:environ(?:\.get\(|\[)|getenv\()\s*['\"](?:HOME|HOMEPATH|USERPROFILE|(?:LOCAL)?APPDATA)['\"][^()\[\]\n]{0,40}[)\]]"
+    r"|\bprocess\.env\.(?:HOME|HOMEPATH|USERPROFILE|(?:LOCAL)?APPDATA)\b)"
+)
+_SCRIPT_HOME = re.compile(  # the home folder, and the one above
+    r"\bPath\.home\(|\bhomedir\(|\bos\.pardir\b|\bcwd\(\)\s*\.parents?\b|\bdirname\(\s*(?:os\.getcwd|process\.cwd|Path\.cwd)\("
+    rf"|\b(?:join|open|Path|resolve|\w+Sync|listdir|scandir|walk|i?glob|exists|isfile|isdir|chdir)\(\s*{_HOME_NAMED}|{_HOME_NAMED}\s*\)?\s*[+/]|\{{\s*{_HOME_NAMED}\s*\}}[/\\]"
+)
 _SCRIPT_SECRET = re.compile(r"['\"`]([^'\"`\n]*\.env(?:\.[\w-]+)*)['\"`]", re.I)
-_SCRIPT_GIT_FOLDER = re.compile(r"['\"`](?:[^'\"`\n]*[/\\])?\.git[/\\]+[\w.]", re.I)
+_SCRIPT_GIT_FOLDER = re.compile(r"['\"`](?:[^'\"`\n]*[/\\])?\.git[/\\]+[\w.]|['\"`]\.git['\"`]\s*\)?\s*/\s*['\"`\w]|\bjoin\([^()\n]{0,200}['\"`]\.git['\"`]\s*,", re.I)
+_SCRIPT_ROUTE = re.compile(r"(\.(?:get|post|put|patch|delete|head|options|websocket_connect|goto)\(\s*)(['\"`])/[^'\"`\n]{0,1000}\2")  # of a web app
 _SCRIPT_AWAY = re.compile(r"(['\"`])((?:\.\.(?=[/\\'\"`])|~(?=[/\\'\"`])|[A-Za-z]:[/\\]|/(?:[A-Za-z]|tmp|etc|usr|var|home|root|opt|mnt|proc|dev|bin|sbin)(?=[/'\"`])|\\\\\\\\)[^'\"`\n]{0,1000})")
 _SCRIPT_NAME = re.compile(r"['\"`]([\w. \-]+)[/\\][^'\"`\n]{0,1000}['\"`]")
 _SCRIPT_STARTS = re.compile(r"\bsubprocess\b|\bos\.(?:system|popen|exec\w*|spawn\w*)\b|\bchild_process\b|\bPopen\b|\bcreate_subprocess_\w+|\bsystem\s*\(")
@@ -465,10 +523,12 @@ _URL = re.compile(r"\b(?!file:)[a-z][a-z0-9+.-]{0,20}://\S*", re.I)
 _VARIABLE = re.compile(r"\$\{(\w+)[^}]{0,200}\}|\$(\w+)|%(\w+(?:\(x86\))?)%")
 _HOMES = _set("HOME HOMEPATH USERPROFILE")
 # Where in a word a path may begin that leads out: at its start, after a short option, and after what separates.
-_AWAY = re.compile(r"(?:^-\w|^|[=:,;@(<>\"'\[{|\s])(?=\.\.(?:[/\\]|$)|~(?:[/\\]|$)|[A-Za-z]:[/\\]|/[A-Za-z](?:/|$)|\\\\|\$\{?\w|%\w)")
+_AWAY = re.compile(r"(?:^-\w|^|:-|[=:,;@(<>\"'\[{|\s])(?=\.\.(?:[/\\]|$)|~(?:[/\\]|$)|[A-Za-z]:[/\\]|/[A-Za-z](?:/|$)|\\\\|\$\{?\w|\$\(\)|%\w)")
+_FILLED_IN = re.compile(r"^(?:\$\(\)|\$\{[^}]*\}|\$(?:\w+|[@*])|%\w+%)(?=[/\\]|$)")
+_ESCAPES = re.compile(r"(?:\\(?:[abefnrtv\\]|[0-7]{1,3}|x[0-9a-fA-F]{1,2}))+")  # `\\n` is no file
 _AFTER_SIGN = re.compile(r"-{0,2}[\w.\-]+=(.*)", re.S)
 _SECRET = re.compile(r"(?:^|[/\\:=])(?!\.env\.example$)[^/\\:]*\.env(?!\.example$)(?:\.[^/\\:]*)?(?::[^/\\]*)?$")
-_IN_GIT_FOLDER = re.compile(r"(?:^|[/\\:=])\.git[. ]*(?=[/\\]|$)")
+_IN_GIT_FOLDER = re.compile(r"(?:^|[/\\:=])(?:\.git[. ]*|git~\d)(?=[/\\]|$)")
 _EXCLUDES = re.compile(r":(?:!|\^|\(exclude)|!")  # `:!x` and `!x`: everything but x
 _SOME = re.compile(r"[*?\[{]")
 
@@ -627,6 +687,12 @@ class _Judge:
         self._out: dict[str, bool] = {}
         self._depth = 0
 
+    def runs_in(self, folder: str) -> Iterator[str]:
+        """The reasons against the folder that a command runs in."""
+        yield from self._path(folder)
+        if folder and not self._leads_out(folder):
+            self._places.append(os.path.join(self._root, folder))
+
     def text(self, command: str) -> Iterator[str]:
         """The reasons against a command line."""
         commands = _Splitter(command).split()
@@ -674,6 +740,9 @@ class _Judge:
         """The reasons against one program with its arguments. ``fed``: it gets names of files from another one."""
         word, args = words[0], words[1:]
         name = _program(word)
+        if re.match(r"https?://", word, re.I):  # `uv run https://…`
+            yield NETWORK
+            return
         if "$" in name or "`" in name or _SOME.search(word) and word not in ("[", "[["):
             yield OUTSIDE  # nobody can say what that starts
             return
@@ -712,14 +781,22 @@ class _Judge:
             return
         if self._secrets_near and name in _READERS and self._prints_secrets(name, args, c, fed):
             yield SECRETS
+        if name == "git" and {"show", "cat-file"} & set(args) and self._puts_back(args, c.files):
+            yield DISCARDS
         if name == "find":
             yield from self._find(args, c)
         if name.endswith("awk"):
             yield from self._script(" ".join(a for a in args if "{" in a), python=False)
-        if name in _TEXT_ONLY and not c.used:
+        if name in _TEXT_ONLY and not c.used or name == "tr":
             return
         for a in self._files(name, args):
             yield from (why for why in self._path(a) if not (why == SECRETS and name in _NAMES_ONLY))
+
+    @staticmethod
+    def _puts_back(args: list[str], files: list[str]) -> bool:
+        """`git show HEAD:a.py > a.py`"""
+        committed = {os.path.normpath(a.partition(":")[2]).lower() for a in args if ":" in a}
+        return any(os.path.normpath(name).lower() in committed for name in files)
 
     def _by_name(self, name: str, args: list[str], fed: bool) -> Iterator[str]:
         """The reasons that lie in what a program is for."""
@@ -734,8 +811,14 @@ class _Judge:
             yield SHELL
         elif name in _REACHES_BEYOND or name == "kill" and any(not re.fullmatch(r"%\d*|\$!|\$\{?[A-Za-z_]\w*\}?", a) for a in rest):
             yield BEYOND  # a job of its own it may end: `kill %1`, `kill $!`
-        elif name in _NETWORK_PROGRAMS:
+        elif name in _NETWORK_PROGRAMS or name == "deno" and any(re.match(r"https?://", a, re.I) for a in rest):
             yield NETWORK
+        elif name in ("source", ".") and rest[:1] == ["$()"]:
+            yield SHELL
+        elif name == "patch" and any(a == "--reverse" or re.fullmatch(r"-[A-Za-z]*R[A-Za-z]*", a) for a in args):
+            yield DISCARDS
+        elif name == "dotenv":
+            yield SECRETS
         elif _packages(name, args):
             yield PACKAGES
         elif name in ("rm", "unlink"):
@@ -771,6 +854,8 @@ class _Judge:
             return _after_options(rest[1:], _UV_RUN_OPTIONS)
         if name in _RUNNERS and args[:1] == ["run"]:
             return _after_options(args[1:], frozenset())
+        if name == "dotenv" and {"run", "--"} & set(args):
+            return _after_options(args[min(args.index(a) for a in ("run", "--") if a in args) + 1 :], frozenset())
         if name in ("npx", "pnpm", "npm", "yarn", "bun"):
             rest = args if name == "npx" else args[1:] if args[:1] in (["exec"], ["x"]) else None
             if rest is None or name == "npx" and any(a in ("-p", "-c", "--call") or a.startswith("--package") for a in args):
@@ -807,6 +892,8 @@ class _Judge:
                 yield from self.text(given)
             elif c.before is not None:
                 yield SHELL  # what it runs comes out of another program
+        elif rest[0] == "$()":  # `bash <(…)`
+            yield SHELL
         for a in rest:
             yield from self._path(a)
 
@@ -837,6 +924,8 @@ class _Judge:
             given = _given(c)
             if given is not None:
                 yield from self._script(given, python=True)
+        elif _program(args[at]) == "setup.py" and {"install", "develop"} & set(args[at:]):
+            yield PACKAGES
         for a in args[at:]:
             yield from self._path(a)
 
@@ -850,7 +939,8 @@ class _Judge:
             word = args[at]
             at += 1
             if word in ("--eval", "--print") or re.fullmatch(r"-[\w.]*[eEpr]", word):
-                yield from self._script(args[at] if at < len(args) else "", python=False)
+                text = args[at] if at < len(args) else ""
+                yield from self._script(f"print({text})" if word == "--print" or "p" in word[1:-1] + word[-1] else text, python=False)
                 at += 1
             elif found := re.fullmatch(r"(?:--eval=|--print=|-e)(.+)", word, re.S):
                 yield from self._script(found[1], python=False)
@@ -867,12 +957,15 @@ class _Judge:
             yield BEYOND
         if _SCRIPT_NETWORK.search(text) or not python and _SCRIPT_FETCH.search(text):
             yield NETWORK
-        if _SCRIPT_DELETES.search(text) or not python and re.search(r"(?<![\w.])unlink\b", text):
+        if _SCRIPT_DELETES.search(text) or not python and _SCRIPT_DELETES_TOO.search(text):
             yield DELETES
+        if _SCRIPT_PACKAGES.search(text):
+            yield PACKAGES
         if _SCRIPT_ENVIRONMENT.search(text) or any(_SECRET.search(found[1].lower()) for found in _SCRIPT_SECRET.finditer(text)):
             yield SECRETS
         if _SCRIPT_GIT_FOLDER.search(text):
             yield GIT_FOLDER
+        text = _SCRIPT_ROUTE.sub(r"\1", text)
         names = {found[2] for found in _SCRIPT_AWAY.finditer(text)} | {found[0][1:-1] for found in _SCRIPT_NAME.finditer(text) if self._lies_here(found[1])}
         if _SCRIPT_HOME.search(text) or any(self._leads_out(n.replace("\\\\", "\\")) for n in names):
             yield OUTSIDE
@@ -967,7 +1060,7 @@ class _Judge:
         for a in args:
             if skip:
                 skip = False
-            elif a in _NOT_FILES or name == "find" and a in _FIND_PATTERNS or name in ("tree", "ls", "diff") and a in ("-I", "-x"):
+            elif a in _NOT_FILES or a == _SEPARATOR.get(name) or name == "find" and a in _FIND_PATTERNS or name in ("tree", "ls", "diff") and a in ("-I", "-x"):
                 skip = True
             elif _EXCLUDES.match(a) or a.partition("=")[0] in _NOT_FILES:
                 continue
@@ -976,6 +1069,8 @@ class _Judge:
 
     def _path(self, word: str) -> Iterator[str]:
         """The reasons against a word, if it is the name of a file or holds one."""
+        if _ESCAPES.fullmatch(word):
+            return
         word = _URL.sub(" ", word)
         low = re.sub(r"(?<=[^/\\. ])[. ]+(?=$|[/\\])", "", word.lower())  # Windows drops dots and blanks at the end of a name
         if _SECRET.search(low) or re.match(r"(?:.*[/\\])?\.[^/\\]*$", low) and _SOME.search(low) and _fits_a_secret(low):
@@ -1027,7 +1122,7 @@ class _Judge:
                 if found.start() or not self._leads_out(value + name[found.end() :]):
                     return found.start() > 0
                 return True
-        name = re.sub(r"^(?:\$\{?PWD\}?|%CD%)", lambda _m: self._root, name)
+        name = _FILLED_IN.sub(lambda _m: self._root, name)  # nobody can say what that is, but `..` behind it leads out
         if re.match(r"~[\w.-]*(?:[/\\]|$)", name) and (name == "~" or re.search(r"[/\\]", name)):
             return True
         if drive := re.match(r"/([A-Za-z])(?=/|$)", name):

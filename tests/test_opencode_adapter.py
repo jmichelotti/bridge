@@ -1309,7 +1309,16 @@ def test_unrestricted_open_sends_no_mode(tmp_path: Path) -> None:
 _AGENT_TOOLS = {"bash": False, "edit": False, "read": True, "glob": True, "grep": True, "webfetch": False, "websearch": False}
 
 
-def _open_helper(tmp_path: Path, log: Path, kind: str, *, agent: Any = None, seen: list[Any] | None = None, **options: str) -> Any:
+def _as_opencode_prints(env: Any, *on: str) -> dict[str, Any]:
+    """`opencode debug agent` with the rules it was given: its own in front, and its folder of long outputs last."""
+    ((_mode, given),) = json.loads(env["OPENCODE_CONFIG_CONTENT"])["agent"].items()
+    rules = [("*", "*", "allow")]
+    rules += [(tool, pattern, action) for tool, value in given["permission"].items() for pattern, action in ({"*": value} if isinstance(value, str) else value).items()]
+    rules += [("external_directory", "C:\\Users\\x\\.local\\share\\opencode\\tool-output\\*", "allow")]
+    return {"permission": [dict(zip(("permission", "pattern", "action"), rule)) for rule in rules], "tools": {name: name in on for name in _AGENT_TOOLS}}
+
+
+def _open_helper(tmp_path: Path, log: Path, kind: str, *, agent: Any = None, seen: list[Any] | None = None, stub: str = "", rec: _Recorder | None = None, **options: str) -> Any:
     """Open a helper session; `agent` is what opencode says about its tools, or an error to raise."""
 
     async def config(folder: Path, env: Any) -> dict[str, Any]:
@@ -1322,12 +1331,11 @@ def _open_helper(tmp_path: Path, log: Path, kind: str, *, agent: Any = None, see
             seen.append(("agent", dict(env)))
         if isinstance(agent, Exception):
             raise agent
-        on = {"web": {"websearch"}, "work": {"bash", "edit", "read", "glob", "grep"}}.get(kind)
-        tools = {name: name in on for name in _AGENT_TOOLS} if on else _AGENT_TOOLS
-        return {"tools": tools} if agent is None else agent
+        on = {"web": ("websearch",), "work": ("bash", "edit", "read", "glob", "grep")}.get(kind, ("read", "glob", "grep"))
+        return _as_opencode_prints(env, *on) if agent is None else agent
 
-    adapter = OpencodeAdapter(_oc_stub(log, _MODE_STUB), data_dir=tmp_path / "data", config_reader=config, agent_reader=agents)
-    return adapter.open(tmp_path, {"helper": kind, **options}, None, _Recorder().emit)
+    adapter = OpencodeAdapter(_oc_stub(log, stub or _MODE_STUB), data_dir=tmp_path / "data", config_reader=config, agent_reader=agents)
+    return adapter.open(tmp_path, {"helper": kind, **options}, None, (rec or _Recorder()).emit)
 
 
 def _mode_and_client(kind: str) -> tuple[str, type]:
@@ -1357,7 +1365,7 @@ def test_a_helper_is_held_to_its_list(tmp_path: Path, monkeypatch: pytest.Monkey
     asyncio.run(run())
     content = _stub_env(log)
     assert content is not None
-    assert content["permission"] == HELPER_RULES[kind]
+    assert "permission" not in content and content["agent"] == {mode: {"permission": HELPER_RULES[kind]}}
     assert ("experimental" in content) is (kind == "work")
     assert content["mcp"] == {"searx": {"enabled": False}}
     assert Path(content["instructions"][0]).read_text(encoding="utf-8") == "Report."
@@ -1378,7 +1386,7 @@ def test_a_helper_has_no_search_where_an_env_file_is_in_reach(tmp_path: Path, ca
 
     asyncio.run(run())
     content = _stub_env(log)
-    assert content is not None and "grep" not in content["permission"]
+    assert content is not None and "grep" not in content["agent"][_mode_and_client(kind)[0]]["permission"]
     assert ".env" in capsys.readouterr().err
 
 
@@ -1405,6 +1413,54 @@ def test_a_helper_with_other_tools_never_starts(tmp_path: Path, agent: Any) -> N
     assert not log.exists()  # opencode was not started
 
 
+def test_the_folder_of_a_workers_command(tmp_path: Path) -> None:
+    """opencode asks with the command alone. The step names the folder, sometimes only after the request (1.19.5)."""
+    log = tmp_path / "log.jsonl"
+    stub = """
+    import time
+    def step(status, **raw):
+        update({"sessionUpdate": "tool_call" if status == "pending" else "tool_call_update", "toolCallId": call, "title": "bash", "kind": "execute", "status": status, "rawInput": raw})
+    def ask():
+        send({"jsonrpc": "2.0", "id": call, "method": "session/request_permission", "params": {"sessionId": SID, "toolCall": {"toolCallId": call, "rawInput": {"command": "ls"}},
+              "options": [{"optionId": "once", "kind": "allow_once", "name": "Allow once"}, {"optionId": "reject", "kind": "reject_once", "name": "Reject"}]}})
+    for msg in messages():
+        if common(msg):
+            continue
+        if msg.get("method") == "session/prompt":
+            prompt, call = msg, "first"
+            step("pending", cwd="C:/x")
+            step("in_progress", command="ls", workdir="C:/x/sub")
+            ask()
+        elif msg.get("id") == "first":
+            call = "late"
+            step("pending", cwd="C:/x")
+            ask()
+            time.sleep(0.15)
+            step("in_progress", command="ls", workdir=".git/hooks")
+        elif msg.get("id") == "late":
+            call = "none"
+            step("pending", cwd="C:/x")
+            ask()
+        elif msg.get("id") == "none":
+            reply(prompt, {"stopReason": "end_turn"})
+    """
+
+    async def run() -> None:
+        rec = _Recorder()
+        sess = await _open_helper(tmp_path, log, "work", stub=stub, rec=rec)
+        try:
+            await sess.send([{"type": "text", "text": "list it"}], "t1")
+            for call in ("first", "late", "none"):
+                asked = await rec.wait_for(lambda e, call=call: e.kind == "request_opened" and e.data["request_id"] == call)
+                await sess.answer(call, {"allow": True, "note": None})
+                assert asked.data["tool"].get("workdir") == {"first": "C:/x/sub", "late": ".git/hooks"}.get(call)
+            await rec.wait_for(_turn_done("t1"))
+        finally:
+            await sess.close()
+
+    asyncio.run(run())
+
+
 def test_a_plugin_in_the_folder_keeps_a_helper_from_starting(tmp_path: Path) -> None:
     log = tmp_path / "log.jsonl"
     seen: list[Any] = []
@@ -1427,9 +1483,9 @@ def test_helper_kinds(tmp_path: Path) -> None:
 def test_the_agent_that_is_checked_is_the_one_that_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, mode: str) -> None:
     asked: list[list[str]] = []
 
-    async def read(argv: list[str], _folder: Path, _env: Any = None, _timeout: float = 0, *, what: str = "config") -> dict[str, Any]:
+    async def read(argv: list[str], _folder: Path, env: Any = None, _timeout: float = 0, *, what: str = "config") -> dict[str, Any]:
         asked.append(argv[1:])
-        return json.loads(json.dumps(RESOLVED)) if what == "config" else {"tools": {"read": True}}
+        return json.loads(json.dumps(RESOLVED)) if what == "config" else _as_opencode_prints(env, "read", *(("edit", "bash") if kind == "work" else ()))
 
     monkeypatch.setattr(opencode_mod, "read_resolved_config", read)
 
