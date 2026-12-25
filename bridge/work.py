@@ -20,6 +20,8 @@ CHECK_ROUNDS = 3  # so often it is sent back for a check that fails
 REMINDERS = 2  # so often it is told to go on when it stopped without a report
 MAX_CHECK = 500
 MAX_PATCH = 60_000
+REVIEW_FROM = 30  # changed lines of code, tests not counted
+REVIEW_SECONDS = 900.0  # and never longer than the piece itself has left
 _OUTPUT = 1500
 _REFUSED_SHOWN = 5
 
@@ -37,6 +39,10 @@ GIVE_WORK = (
     "What is wrong goes back in one go, with `helper` set to its number, and so does the next piece of the same job; it still knows everything."
 )
 
+REVIEWER = (
+    "A second model, through opencode, that reviews the changes before you hear of them. Only if the operator asked for a review. One that is set for this chat reviews anyway."
+)
+
 # ---- for the helper ----
 
 BRIEFING = (
@@ -50,6 +56,19 @@ WITH_CHECK = "\n\nWhen the work is done, run exactly this as your last command, 
 SEND_ON = "You stopped without a report. Go on where you were, until the brief is done, and end with your report."
 SEND_CHECK = "Now run exactly this command, once, with nothing added and a timeout of 1200000 milliseconds, and change nothing:\n\n{check}"
 SEND_FAILED = "That did not pass. Fix the cause, not the command, run it again as your last command, and write your report again, for the whole work.\n\n{output}"
+SEND_REVIEW = (
+    "Another model reviewed your changes. Check each point against the code yourself. Fix those that are right, with a test that fails first; leave the others. The brief still holds. "
+    "Then write your report again, for the whole work, and name the points you left and why.\n\n{points}"
+)
+
+# ---- for the second model ----
+
+REVIEW_BRIEFING = "You review another AI model's changes. Nobody will answer you. You can read files in this folder and nothing else. {search}"
+REVIEW = (
+    "Review a piece of work by another model. Its brief is below, and the changes come after it. Find defects only: where the code does not do what the brief or the plan asks, breaks something that worked, "
+    "or misses a case that will happen. Read the code around the changes before you judge. For each defect: file and line, an input or sequence that shows it, what happens and what should. "
+    "Most serious first, at most ten, no remarks on style or naming, nothing you are not sure of. If you find none, say so.\n\n--- the brief ---\n\n{brief}\n\n--- the changes ---\n\n{changes}"
+)
 _NOT_RUN = "It did not run the check."
 _CUT_OFF = "(It was cut off before it came to its end.)"
 
@@ -64,10 +83,18 @@ class Done:
     output: str  # the last 1,500 characters of a check that failed
 
 
-async def carry_out(brief: str, check: str, turn: Callable[[str], Awaitable[list[dict[str, Any]]]], *, folder: Path | None = None) -> Done:
+async def carry_out(
+    brief: str,
+    check: str,
+    turn: Callable[[str], Awaitable[list[dict[str, Any]]]],
+    review: Callable[[], Awaitable[str]] | None = None,
+    *,
+    folder: Path | None = None,
+) -> Done:
     """Have a helper do the work, until it has written a report and the check has passed as the last thing it did.
 
-    ``turn`` sends one message to the helper and returns the records of its turn. ``folder`` is where it works.
+    ``turn`` sends one message to the helper and returns the records of its turn. ``review`` is asked once, when the work is done, and
+    returns points for the helper to deal with, or "". ``folder`` is where it works.
     """
     message = brief + WITH_CHECK.format(check=check) if check else brief
     report, state, output = "", "missing", ""
@@ -84,7 +111,14 @@ async def carry_out(brief: str, check: str, turn: Callable[[str], Awaitable[list
             reminders, alone, message = reminders + 1, False, SEND_ON
             continue
         if not check or state == "passed":
-            return Done(report[:REPORT_CHARS], "passed" if check else "none", "")
+            points = ""
+            if review is not None and report:
+                points, review = await review(), None
+            if not points:
+                return Done(report[:REPORT_CHARS], "passed" if check else "none", "")
+            rounds, alone = 0, False
+            message = SEND_REVIEW.format(points=points) + (WITH_CHECK.format(check=check) if check else "")
+            continue
         if state == "missing" and not alone:
             alone, message = True, SEND_CHECK.format(check=check)
             continue
@@ -242,6 +276,12 @@ def report_message(call: dict[str, Any], report: dict[str, Any], changes: Change
         lines.append(f"Bridge could not record what changed: {with_full_stop(changes)}")
     elif changes.left_out:
         lines.append(f"Changed too, but not recorded, because they are over 5 MB or could not be read: {', '.join(changes.left_out)}")
+    review = report.get("review")
+    if review and review["state"] != "done":
+        lines.append(f"{review['model_label']} did not review the changes: {with_full_stop(str(review.get('reason') or 'It ended without saying why.'))}")
+    elif review:
+        dealt_with = "and the helper has dealt with its points" if report["outcome"] == "done" else "but the helper had not finished with its points"
+        lines.append(f"{review['model_label']} reviewed the changes, {dealt_with}.")
     if seen["refused"]:
         shown = [f"`{_one_line(command, 100)}` ({why})" for command, why in seen["refused"][:_REFUSED_SHOWN]]
         more = len(seen["refused"]) - len(shown)

@@ -9,7 +9,7 @@ import pytest
 
 from bridge import worker_rules
 from bridge.foldershot import Changes
-from bridge.work import MAX_PATCH, SEND_CHECK, SEND_FAILED, SEND_ON, WITH_CHECK, Done, carry_out, check_problem, report_message, seen_at_work
+from bridge.work import MAX_PATCH, SEND_CHECK, SEND_FAILED, SEND_ON, SEND_REVIEW, WITH_CHECK, Done, carry_out, check_problem, report_message, seen_at_work
 
 ROOT = Path("C:/scratch/Prüf ordner")
 CHECK = "uv run pytest -q test_x.py"
@@ -115,6 +115,61 @@ def test_it_does_not_run_the_check():
     assert done == Done("Report 2.", "passed", "")
     done, sent = play([*text("Report 1.")], *[text("No.")] * 7)
     assert done == Done("No.", "failed", "It did not run the check.") and sent.count(SEND_CHECK.format(check=CHECK)) == 4
+
+
+# ---- a second model reads the changes first ----
+
+POINTS = "1. a.py, line 3: an empty list raises {IndexError}."
+FIX = SEND_REVIEW.format(points=POINTS)
+
+
+def play_reviewed(*turns: list[dict[str, Any]], points: str = POINTS, check: str = CHECK) -> tuple[Done, list[str]]:
+    """The same with a review. "review" stands among the messages for the moment it was asked."""
+    said: list[str] = []
+
+    async def turn(message: str) -> list[dict[str, Any]]:
+        said.append(message)
+        return turns[sum(s != "review" for s in said) - 1]
+
+    async def review() -> str:
+        said.append("review")
+        return points
+
+    done = asyncio.run(carry_out("The brief.", check, turn, review, folder=ROOT))
+    assert sum(s != "review" for s in said) == len(turns)
+    return done, said
+
+
+def _worked(n: int = 1, exit: int = 0) -> list[dict[str, Any]]:
+    return [*edit(), *command(CHECK, exit, f"{exit} failed"), *text(f"Report {n}.")]
+
+
+def test_carry_out_with_a_review():
+    done, said = play_reviewed(_worked(1), _worked(2))
+    assert (done, said) == (Done("Report 2.", "passed", ""), [FIRST, "review", FIX + WITH_CHECK.format(check=CHECK)])
+    done, said = play_reviewed([*edit(), *text("Report 1.")], [*edit(), *text("Report 2.")], check="")
+    assert (done, said) == (Done("Report 2.", "none", ""), ["The brief.", "review", FIX])
+    done, said = play_reviewed(_worked(1), points="")  # nobody reviewed it, or there was too little: the work is done
+    assert (done, said) == (Done("Report 1.", "passed", ""), [FIRST, "review"])
+
+
+def test_a_review_only_of_work_that_is_done():
+    done, said = play_reviewed(*[_worked(n, exit=1) for n in range(4)])
+    assert done.check == "failed" and "review" not in said
+    done, said = play_reviewed([*edit(), *command(CHECK)], [], [])
+    assert done == Done("", "passed", "") and "review" not in said
+
+
+def test_the_rounds_begin_anew_after_a_review():
+    done, said = play_reviewed(_worked(1, 1), _worked(2, 1), _worked(3), *[_worked(n, 1) for n in (4, 5, 6, 7)])
+    assert done == Done("Report 7.", "failed", "1 failed") and said.index("review") == 3 and said.count("review") == 1
+
+
+def test_nothing_to_correct():
+    done, said = play_reviewed(_worked(1), text("None of the points is right."))
+    assert done == Done("None of the points is right.", "passed", "") and len(said) == 3  # the check passed after the last change
+    done, said = play_reviewed(_worked(1), [*edit(), *command(CHECK)], [], [])
+    assert done == Done("Report 1.", "passed", "") and said[-2:] == [SEND_ON, SEND_ON]
 
 
 @pytest.mark.parametrize(
@@ -278,6 +333,16 @@ def test_report_with_what_else_happened():
     assert "I added it.\n\n(Bridge cut the report here, at 6,000 characters.)\n" in message
     message = report_message(CALL, {**report, "meanwhile": ["A", "B"]}, CHANGES)
     assert 'Other chats were at work here meanwhile ("A", "B"), so some of the changes may be from there.' in message
+
+
+def test_report_with_a_review():
+    review = {"model_label": "GLM-5.3", "state": "done", "reason": None}
+    assert "\nGLM-5.3 reviewed the changes, and the helper has dealt with its points.\n" in report_message(CALL, {**REPORT, "review": review}, CHANGES)
+    cut_off = {**REPORT, "outcome": "stopped", "reason": "It took too long.", "review": review}
+    assert "\nGLM-5.3 reviewed the changes, but the helper had not finished with its points.\n" in report_message(CALL, cut_off, CHANGES)
+    failed = {**review, "state": "failed", "reason": "Your plan is used up"}
+    assert "\nGLM-5.3 did not review the changes: Your plan is used up.\n" in report_message(CALL, {**REPORT, "review": failed}, CHANGES)
+    assert "review" not in report_message(CALL, {**REPORT, "review": None}, CHANGES)
 
 
 def test_report_with_a_long_patch():

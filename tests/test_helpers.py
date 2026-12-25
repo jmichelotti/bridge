@@ -1275,10 +1275,10 @@ def test_no_work_without_opencode(tmp_path):
         names = ["ask_helper", "helper_result", "give_work", "use_for_this_chat"]
         assert [t["name"] for t in w.desk.tools()] == names == list(w.desk.server_for(lead).tools)
         give = w.desk.tools()[2]
-        assert set(give["inputSchema"]["properties"]) == {"task", "check", "model", "harness", "effort", "helper"} and give["inputSchema"]["required"] == ["task"]
+        assert set(give["inputSchema"]["properties"]) == {"task", "check", "model", "harness", "effort", "helper", "reviewer"} and give["inputSchema"]["required"] == ["task"]
         assert "readOnlyHint" not in give.get("annotations", {}) and give["description"] == work.GIVE_WORK
         use = w.desk.tools()[3]
-        assert set(use["inputSchema"]["properties"]) == {"model", "harness", "effort", "off"} and "required" not in use["inputSchema"] and "`off` ends it" in use["description"]
+        assert set(use["inputSchema"]["properties"]) == {"model", "harness", "effort", "reviewer", "off"} and "required" not in use["inputSchema"] and "`off` ends it" in use["description"]
         assert w.desk.tools()[0]["description"].endswith(CHECK)
         assert w.desk.tools()[1]["inputSchema"]["properties"]["changes"]["enum"] == ["code", "tests"]
 
@@ -1403,8 +1403,8 @@ ALL_WORK = "Use DeepSeek V4.1 Flash high through opencode to do all the work in 
 SET = "Set. Bridge reminds you with every message. Hand the coding work over with give_work."
 
 
-def _worker(by: str, effort: str | None = "high") -> dict[str, Any]:
-    return {"harness": "opencode", "harness_label": "opencode", "model": DEEPSEEK.model, "model_label": DEEPSEEK.model_label, "effort": effort, "by": by}
+def _worker(by: str, effort: str | None = "high", reviewer: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {"harness": "opencode", "harness_label": "opencode", "model": DEEPSEEK.model, "model_label": DEEPSEEK.model_label, "effort": effort, "by": by, "reviewer": reviewer}
 
 
 def _set_for_new_chats(w: World, **other: Any) -> None:
@@ -1613,6 +1613,251 @@ def test_preface(tmp_path):
     run(tmp_path, body)
 
 
+# ---- a second model reviews the work first ----
+
+REVIEWED = "Use DeepSeek V4.1 Flash for this and have GLM 5.3 review it."
+GLM_5_3 = {"model": "opencode-go/glm-5.3", "model_label": "GLM-5.3", "effort": None}
+
+
+def _reviewers(w: World) -> list[Session]:
+    return [s for s in w.helpers() if s.helper.get("reviews")]
+
+
+def test_review(tmp_path, monkeypatch):
+    async def body(w: World) -> None:
+        monkeypatch.setattr(helpers, "MAX_OPEN", 1)  # a reviewer takes no place
+        w.repository()
+        await w.open(REVIEWED)
+        await w.give("Write 30 lines, slowly.", check="pytest -q", reviewer="GLM 5.3")
+        fake = await w.working(w.opencode)
+        (w.folder / "tests").mkdir()
+        (w.folder / "tests" / "test_x.py").write_text("def test_x(): pass\n", encoding="utf-8")
+        fake.release.set()
+        report = await w.report()
+        number = w.of("helper_call")[0]["question"]
+        [reviewer] = _reviewers(w)
+        [worker] = [s for s in w.helpers() if s is not reviewer]
+
+        assert reviewer.helper == {"question": number, "kind": "folder", "lead": w.lead.session_id, "open": False, "label": "GLM-5.3", "reviews": worker.session_id}
+        assert (reviewer.state, reviewer.relation, reviewer.parent_session_id) == ("stopped", "helper", w.lead.session_id)
+        options = w.opencode.starts[1][1]
+        assert (options["helper"], options["model"]) == ("folder", "opencode-go/glm-5.3") and options["append_system_prompt"] == work.REVIEW_BRIEFING.replace("{search}", helpers.SEARCH["opencode"])
+        [asked] = w.of("user_message", reviewer)
+        said = asked["blocks"][0]["text"]
+        assert asked["origin"] == "lead" and said.startswith("Review a piece of work by another model.")
+        assert "--- the brief ---\n\nWrite 30 lines, slowly.\n" in said and "+30: Write 30 lines, slowly." in said and "+def test_x(): pass" in said
+
+        reading, done = w.of("helper_review")
+        common = {"question": number, "helper_id": worker.session_id, "reviewer_id": reviewer.session_id, "harness": "opencode", **GLM_5_3}
+        assert reading == {**common, "state": "reading", "text": "", "reason": None, "seconds": None}
+        assert done == {**common, "state": "done", "text": "1. worked.txt, line 1: it does not say when.", "reason": None, "seconds": done["seconds"]} and done["seconds"] >= 0
+        assert [m["blocks"][0]["text"] for m in w.of("user_message", worker)][1] == work.SEND_REVIEW.format(points=done["text"]) + work.WITH_CHECK.format(check="pytest -q")
+        assert report["review"] == {"model_label": "GLM-5.3", "state": "done", "reason": None} and report["text"].startswith("Done: Another model reviewed your changes.")
+        worked, reviewed = sorted(_rows(w), key=lambda r: r["kind"], reverse=True)
+        assert (worked["kind"], reviewed["kind"], reviewed["look_in"], reviewed["outcome"], reviewed["model"], reviewed["helper_session"]) == ("work", "review", "folder", "done", "opencode-go/glm-5.3", reviewer.session_id)
+        assert (reviewed["dollars"], reviewed["report_chars"], reviewed["files_read"]) == (0.0005, len(done["text"]), 1) and reviewed["ended_at"]
+        await w.end_turn()
+        await w.until(lambda: w.of("user_message")[-1]["origin"] == "report")
+        assert "GLM-5.3 reviewed the changes, and the helper has dealt with its points." in w.of("user_message")[-1]["blocks"][0]["text"]
+        await w.all_stopped()
+
+    run(tmp_path, body)
+
+
+def test_too_little_for_a_review(tmp_path):
+    """Once in a piece from 30 changed lines of code. Tests do not count."""
+
+    async def body(w: World) -> None:
+        w.repository()
+        await w.open(REVIEWED)
+        for n, task in enumerate(("Write 29 lines.", "Write 40 lines, only tests."), 1):
+            await w.give(task, reviewer="GLM 5.3")
+            assert (await w.report(n))["review"] is None
+        assert w.of("helper_review") == [] and _reviewers(w) == []
+        for call in w.of("helper_call"):
+            assert "review" not in (await w.ask(tool="helper_result", helper=call["question"]))[0]
+
+    run(tmp_path, body)
+
+
+@pytest.mark.parametrize(
+    ("how", "state", "reason"),
+    [
+        ("it cannot start", "failed", "opencode would run plugins in a helper too"), ("its plan is used up", "failed", "Your plan is used up."), ("it writes nothing", "failed", "It wrote nothing."),
+        ("it takes too long", "stopped", helpers._TOO_LONG), ("the hour is over", "stopped", helpers._TOO_LONG), ("the operator stops it", "stopped", helpers.STOPPED),
+        ("too much to read", "failed", "The changes have "), ("nothing recorded", "failed", "this folder is no git repository"),
+    ],
+)
+def test_review_goes_wrong(tmp_path, monkeypatch, how, state, reason):
+    """The work goes on without it, and the report says so."""
+
+    async def body(w: World) -> None:
+        if how != "nothing recorded":
+            w.repository()
+        await w.open(REVIEWED)
+        said = {"its plan is used up": "The review fails.", "it writes nothing": "The review is empty.", "it takes too long": "The review waits.", "the hour is over": "The review waits.", "the operator stops it": "The review waits."}.get(how, "")
+        await w.give(f"Write 30 lines, slowly. {said}", check="pytest -q", reviewer="GLM 5.3")
+        fake = await w.working(w.opencode)
+        if how == "it cannot start":
+            w.opencode.fails = reason
+        elif how == "it takes too long":
+            monkeypatch.setattr(work, "REVIEW_SECONDS", 0.2)
+        elif how == "too much to read":
+            monkeypatch.setattr(helpers, "MAX_DIFF", 100)
+        fake.release.set()
+        if how in ("the hour is over", "the operator stops it"):
+            await w.working(w.opencode, 2)
+            [reviewer] = _reviewers(w)
+            if how == "the hour is over":
+                monkeypatch.setattr(work, "WORK_SECONDS", 0.0)
+            else:
+                await reviewer.stop()
+        report = await w.report()
+        assert (report["outcome"], report["check"], report["text"].startswith("Done: Write 30 lines")) == ("done", "passed", True)
+        assert (report["review"]["model_label"], report["review"]["state"]) == ("GLM-5.3", state) and report["review"]["reason"].startswith(reason)
+        review = w.of("helper_review")[-1]
+        assert (review["state"], review["reason"], review["text"]) == (state, report["review"]["reason"], "")
+        [worker] = [s for s in w.helpers() if not s.helper.get("reviews")]
+        assert len(w.of("user_message", worker)) == 1
+        assert f"GLM-5.3 did not review the changes: {reason.rstrip('.')}" in (await w.ask(tool="helper_result"))[0]
+        assert all(s.state in ("stopped", "failed") and s.helper["open"] is False for s in w.helpers()) and all(r["ended_at"] for r in _rows(w))
+
+    run(tmp_path, body)
+
+
+@pytest.mark.parametrize("who", ["the helper", "the lead", "Bridge"])
+def test_the_work_is_stopped_during_a_review(tmp_path, who):
+    async def body(w: World) -> None:
+        w.repository()
+        await w.open(REVIEWED)
+        await w.give("Write 30 lines. The review waits.", check="pytest -q", reviewer="GLM 5.3")
+        await w.working(w.opencode, 2)
+        [reviewer] = _reviewers(w)
+        await w.lead.interrupt(w.lead.incarnation)  # that is a side talk of the operator's, and stops neither
+        await asyncio.sleep(0.05)
+        assert w.of("helper_report") == [] and reviewer.state == "working"
+        worker = next(s for s in w.helpers() if s is not reviewer)
+        await {"the helper": worker.stop, "the lead": w.lead.stop, "Bridge": w.desk.close}[who]()
+        report = await w.report()
+        reason = {"the helper": helpers.STOPPED, "the lead": helpers._LEAD_STOPPED, "Bridge": helpers.BRIDGE_CLOSED}[who]
+        assert (report["outcome"], report["reason"], report["review"]) == ("stopped", reason, {"model_label": "GLM-5.3", "state": "stopped", "reason": reason})
+        assert report["files"] == [["worked.txt", 30, 0]]
+        await w.all_stopped()
+        await w.until(lambda: w.of("helper_review")[-1]["state"] == "stopped" and reviewer.helper["open"] is False)
+
+    run(tmp_path, body)
+
+
+def test_permission_for_a_review(tmp_path):
+    async def body(w: World) -> None:
+        w.repository()
+        await w.open(USE)  # the work is allowed, the review is not
+        giving = w.give("One.", reviewer="GLM 5.3", check="pytest -q")
+        card = await w.card()
+        raw = card["tool"]["raw"]
+        assert (raw["reviewer"], raw["model_label"], raw["look_in"], raw["check"]) == (GLM_5_3, DEEPSEEK.model_label, "work", "pytest -q") and w.of("helper_call") == []
+        await w.answer(card, True)
+        assert "is at work" in (await giving)[0]
+        await w.report()
+        assert (w.of("helper_call")[0]["allowed_by"], w.of("helper_call")[0]["sentence"]) == ("words", USE)
+        assert w.of("helper_rule") == [{"harness": "opencode", "model": GLM_5_3["model"], "look_in": "folder", "allow": True, "by": "card"}]
+        await w.give("Two.", reviewer="GLM 5.3")
+        await w.report(2)
+        assert len(w.of("request_opened")) == 1  # one yes for the chat
+
+        refused = w.give("Three.", reviewer="GLM-5.3 Fast")
+        await w.answer(await w.card(2), False, "one is enough")
+        text, is_error = await refused
+        assert text == "The operator said no to a review by GLM-5.3 Fast: one is enough. Go on without `reviewer`." and not is_error
+        assert (await w.give("Three.", reviewer="GLM-5.3 Fast"))[0].startswith("The operator said no to a review by GLM-5.3 Fast")  # no second card in this turn
+        assert "is at work" in (await w.give("Three."))[0]
+        await w.report(3)
+
+        await w.open("Fix it.")  # neither is allowed: one card for both
+        giving = w.give("Four.", reviewer="GLM 5.3 high")
+        card = await w.card()
+        assert card["tool"]["raw"]["reviewer"] == {**GLM_5_3, "effort": "high"}
+        await w.answer(card, True)
+        await giving
+        await w.report()
+        assert [(r["model"], r["look_in"], r["allow"]) for r in w.of("helper_rule")] == [(DEEPSEEK.model, "work", True), (GLM_5_3["model"], "folder", True)] and w.of("helper_call")[0]["allowed_by"] == "card"
+
+        for args, word in (({"reviewer": "DeepSeek V4.1 Flash"}, "Name another model than the one that does the work."), ({"reviewer": "GLM 9"}, "There is no model 'GLM 9'"), ({"reviewer": "GLM 5.3 medium"}, "medium")):
+            for call in (w.give, w.use):
+                text, is_error = await call(**args)
+                assert is_error and word in text, text
+
+    run(tmp_path, body)
+
+
+def test_a_reviewer_for_the_chat(tmp_path):
+    async def body(w: World) -> None:
+        w.repository()
+        await w.open(REVIEWED)
+        assert await w.use(reviewer="GLM 5.3") == (SET, False)
+        assert w.lead.worker == _worker("words", None, GLM_5_3)
+        await w.give("Write 30 lines.", model=None, harness=None)
+        await w.report()
+        assert w.of("helper_report")[0]["review"]["state"] == "done"
+        await w.end_turn()
+        await w.end_turn()  # the one that the report began
+        await w.turn("Now have GLM 5.3 write the tests.")
+        await w.give("Write 31 lines.", model="GLM-5.3")  # it does not review itself
+        assert (await w.report(2))["review"] is None and len(w.of("request_opened")) == 0
+
+    run(tmp_path, body)
+
+
+def test_a_setting_with_a_reviewer(tmp_path):
+    async def body(w: World) -> None:
+        w.repository()
+        _set_for_new_chats(w, reviewer={"model": GLM_5_3["model"], "effort": "high"})
+        await w.open("Fix the parser.")
+        reviewer = {**GLM_5_3, "effort": "high"}
+        assert w.lead.worker == _worker("setting", "high", reviewer)
+        await w.give("Write 30 lines.", model=None, harness=None)
+        assert (await w.report())["review"]["state"] == "done" and w.of("request_opened") == []
+        assert w.opencode.starts[1][1]["effort"] == "high"
+        asking = w.ask("One.", harness="opencode", model="GLM-5.3")  # to review work, not to answer questions
+        await w.answer(await w.card(), False)
+        await asking
+        await w.end_turn()
+        await w.end_turn()  # the one that the report began
+        await w.turn("Don't use GLM here.")
+        giving = w.give("Write 30 lines.", model=None, harness=None)
+        card = await w.card(2)
+        assert card["tool"]["raw"]["reviewer"] == reviewer
+        await w.answer(card, False)
+        await giving
+
+        _set_for_new_chats(w, reviewer={"model": "opencode-go/glm-5", "effort": None})  # it is gone: nobody reviews, and the worker is set
+        assert (await w.open()).worker == _worker("setting")
+
+    run(tmp_path, body)
+
+
+def test_recover_during_a_review(tmp_path):
+    async def body(w: World) -> None:
+        w.repository()
+        await w.open(REVIEWED)
+        await w.give("Write 30 lines. The review waits.", reviewer="GLM 5.3")
+        fake = await w.working(w.opencode, 2)
+        lead_id, [reviewer] = w.lead.session_id, _reviewers(w)
+
+        again = World(tmp_path)  # Bridge was killed, and another one starts
+        await again.manager.recover_after_restart()
+        again.mailbox.load()
+        again.lead = again.manager.get(lead_id)
+        again.desk.recover()
+        ended = {"model_label": "GLM-5.3", "state": "stopped", "reason": helpers.BRIDGE_CLOSED}
+        assert again.of("helper_report")[0]["review"] == ended
+        assert {k: again.of("helper_review")[-1][k] for k in ended} == ended and again.manager.get(reviewer.session_id).helper["open"] is False
+        assert all(r["ended_at"] and r["outcome"] == "stopped" for r in _rows(again))
+        fake.release.set()
+
+    run(tmp_path, body)
+
+
 def test_leaving_auto_ends_the_work(tmp_path):
     async def body(w: World) -> None:
         await w.open(USE)
@@ -1708,8 +1953,10 @@ def test_permission_for_work(tmp_path):
 
         await w.end_turn()
         await w.end_turn()  # the one that the reports began
-        await w.turn("use DeepSeek V4.1 Flash for the coding")  # and a yes to work is none for questions
-        asking = w.ask("One.", harness="opencode", model="GLM-5.3")
+        await w.turn("Have DeepSeek V4.1 Flash implement it.")  # and a yes to work is none for questions
+        await w.give("Once more.")
+        assert len(w.of("request_opened")) == 2
+        asking = w.ask("One.", harness="opencode", model="DeepSeek V4.1 Flash")
         await w.card(3)
         await w.lead.interrupt(w.lead.incarnation)
         await asking

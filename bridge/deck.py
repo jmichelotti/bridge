@@ -358,19 +358,34 @@ class DeckFeed:
             self._say("answer", YOU, f"s:{chat.session.session_id}", words, chat, record)
 
     def _on_helper_call(self, chat: _Chat, record: dict[str, Any], data: dict[str, Any]) -> None:
-        self._say("handover", f"s:{chat.session.session_id}", f"s:{data.get('helper_id')}", data.get("task"), chat, record, {"name": data.get("model_label"), "harness": data.get("harness")})
+        helper = f"s:{data.get('helper_id')}"
+        self._say("handover", f"s:{chat.session.session_id}", helper, data.get("task"), chat, record, {helper: data})
         self._asked[str(data.get("question"))] = {"lead": chat.session.session_id, **{k: data.get(k) for k in ("helper_id", "model_label", "harness")}}
 
     def _on_helper_report(self, chat: _Chat, record: dict[str, Any], data: dict[str, Any]) -> None:
         call = self._asked.pop(str(data.get("question")), None)
         if call is None:
             return
-        helper_id = str(call.get("helper_id"))
-        outcome = {"done": "done", "failed": "failed"}.get(str(data.get("outcome")), "stopped")
-        reason = one_line(data.get("reason") or "Stopped", MAX_DOING)
-        self._outcomes[helper_id] = (outcome, "Report sent" if outcome == "done" else reason, self._clock() + STAYS_AFTER_REPORT)
+        helper = f"s:{call.get('helper_id')}"
+        self._came_to_an_end(str(call.get("helper_id")), data.get("outcome"), data.get("reason"))
         words = data.get("text") or data.get("reason") or "It wrote no report."
-        self._say("report", f"s:{helper_id}", f"s:{chat.session.session_id}", words, chat, record, {"name": call.get("model_label"), "harness": call.get("harness")})
+        self._say("report", helper, f"s:{chat.session.session_id}", words, chat, record, {helper: call})
+
+    def _on_helper_review(self, chat: _Chat, record: dict[str, Any], data: dict[str, Any]) -> None:
+        """A second model reads what a helper changed, and its points go to that helper."""
+        if not data.get("reviewer_id"):
+            return  # it was never asked
+        worker, reviewer = f"s:{data.get('helper_id')}", f"s:{data['reviewer_id']}"
+        names = {worker: self._asked.get(str(data.get("question"))) or {}, reviewer: data}
+        if data.get("state") == "reading":
+            self._say("handover", worker, reviewer, "Review these changes", chat, record, names)
+            return
+        self._came_to_an_end(str(data["reviewer_id"]), data.get("state"), data.get("reason"))
+        self._say("report", reviewer, worker, data.get("text") or data.get("reason") or "It wrote nothing.", chat, record, names)
+
+    def _came_to_an_end(self, helper_id: str, how: Any, reason: Any) -> None:
+        outcome = {"done": "done", "failed": "failed"}.get(str(how), "stopped")
+        self._outcomes[helper_id] = (outcome, "Report sent" if outcome == "done" else one_line(reason or "Stopped", MAX_DOING), self._clock() + STAYS_AFTER_REPORT)
 
     def _on_turn_done(self, chat: _Chat, record: dict[str, Any], data: dict[str, Any]) -> None:
         for step in chat.steps.values():
@@ -379,8 +394,8 @@ class DeckFeed:
 
     # ---- the messages ----
 
-    def _say(self, kind: str, from_: str, to: str, text: Any, chat: _Chat, record: dict[str, Any], helper: dict[str, Any] | None = None) -> int:
-        """Add a message to the list. Its number comes back."""
+    def _say(self, kind: str, from_: str, to: str, text: Any, chat: _Chat, record: dict[str, Any], helpers: dict[str, dict[str, Any]] | None = None) -> int:
+        """Add a message to the list. Its number comes back. `helpers`: the helpers among the two, by id, with "model_label" and "harness"."""
 
         def _who(agent: str) -> tuple[str, str]:
             if agent == YOU:
@@ -389,8 +404,9 @@ class DeckFeed:
             if agent == f"s:{session_id}":
                 name = self._label(chat.session.harness, chat.session.options.get("model")) if chat.session.helper else chat.session.title
                 return one_line(name, 80), chat.session.harness
-            if helper is not None:
-                return one_line(short_label(str(helper.get("name") or "")) or "Helper", 80), str(helper.get("harness") or "")
+            if helpers is not None:
+                helper = helpers.get(agent) or {}
+                return one_line(short_label(str(helper.get("model_label") or "")) or "Helper", 80), str(helper.get("harness") or "")
             step = chat.steps.get(agent.rsplit(":", 1)[-1])
             if step is None:
                 return "Subagent", chat.session.harness
@@ -461,10 +477,10 @@ class DeckFeed:
 
     def _agents(self, sessions: list[Any]) -> dict[str, dict[str, Any]]:
         now = self._clock()
-        open_helpers: dict[str, list[str]] = {}
+        open_helpers: dict[str, list[str]] = {}  # by who waits for them
         for s in sessions:
             if s.helper and s.helper.get("open") and s.state not in ("stopped", "failed"):
-                open_helpers.setdefault(str(s.helper.get("lead")), []).append(short_label(str(s.helper.get("label") or "")) or "its helper")
+                open_helpers.setdefault(str(s.helper.get("reviews") or s.helper.get("lead")), []).append(short_label(str(s.helper.get("label") or "")) or "its helper")
 
         agents: dict[str, dict[str, Any]] = {}
         for session in sorted(sessions, key=lambda s: (s.created_at or 0.0, s.session_id)):

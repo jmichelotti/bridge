@@ -366,7 +366,7 @@ async def carry_out(brief, check, turn, review: Callable[[], Awaitable[str]] | N
 
 `helper_report` gains `review`: `{"model_label", "state", "reason"}` or `None`.
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - `test_carry_out_with_a_review`: the report is there and the check passed, or there is no check → `review` is called, once in a piece. Its text goes out in `SEND_REVIEW` with `WITH_CHECK`, the worker's next report is the one in `Done`, and the check has its three rounds anew. `""` → nothing more is sent. The check failed to the end, or there is no report → `review` is not called.
   - `test_review`: with a reviewer and 30 changed lines of code, a helper of kind `folder` on opencode gets `REVIEW` with the brief and all changes, tests included. The lead's log has `helper_review` "reading", then "done" with the text; the ledger has a row of kind `review` with its use; the report to Claude says "GLM-5.3 reviewed the changes, and the helper has dealt with its points." With 29 lines, or only tests
     changed, there is no review and no word of it. A reviewer takes none of the three places.
@@ -375,7 +375,7 @@ async def carry_out(brief, check, turn, review: Callable[[], Awaitable[str]] | N
     model than the one that does the work."
   - `test_setting_with_a_reviewer`: saved and read back; a setting without the key still counts, with nobody to review.
   - `test_a_review_on_the_deck`: the reviewer sits beside the lead, `working`, "Reading stats.py"; the worker says "Waiting for GLM-5.3"; the lead goes on saying "Waiting for DeepSeek V4.1 Flash", not "2 helpers"; the list has a hand-over from the worker to the reviewer and a report back.
-- [ ] **Step 2:** they fail. **Step 3:** implement. The texts are those that were measured:
+- [x] **Step 2:** they fail. **Step 3:** implement. The texts are those that were measured:
 
 ```python
 REVIEWER = "A second model, through opencode, that reviews the changes before you hear of them. Only if the operator asked for a review. One that is set for this chat reviews anyway."      # the argument's description
@@ -385,7 +385,7 @@ REVIEW = ("Review a piece of work by another model. Its brief is below, and the 
 SEND_REVIEW = ("Another model reviewed your changes. Check each point against the code yourself. Fix those that are right, with a test that fails first; leave the others. The brief still holds. Then write your report again, for the whole work, and name the points you left and why.\n\n{points}")
 ```
 
-- [ ] **Step 4:** `uv run pytest -q tests/test_work.py tests/test_helpers.py tests/test_paths.py tests/test_deck_sessions.py` passes. **Step 5:** commit "Let a second model review the work first (ON-039)".
+- [x] **Step 4:** `uv run pytest -q tests/test_work.py tests/test_helpers.py tests/test_paths.py tests/test_deck_sessions.py` passes. **Step 5:** commit "Let a second model review the work first (ON-039)".
 
 ### Task 9: The window
 

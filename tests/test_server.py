@@ -1928,13 +1928,14 @@ def test_the_worker_of_a_chat_in_the_window(tmp_path):
                 await _ws_call(ws, "probe", "1", harness="opencode")
                 reply, _ = await _ws_call(ws, "harnesses", "2")
                 assert {name: h["works"] for name, h in reply["result"]["harnesses"].items()} == {"claude": False, "opencode": True}
-                wanted = {"harness": "opencode", "model": "fake-1", "effort": "high"}
+                wanted = {"harness": "opencode", "model": "fake-1", "effort": "high", "reviewer": {"model": "fake-2", "effort": None}}
                 reply, _ = await _ws_call(ws, "save_settings", "3", patch={"new_chat_worker": wanted})
                 assert reply["result"]["settings"]["new_chat_worker"] == wanted
                 reply, _ = await _ws_call(ws, "create", "4", folder=str(tmp_path), harness="claude", options={})
                 chat = manager.get(reply["result"]["session_id"])
                 [summary] = (await _ws_call(ws, "list", "5"))[0]["result"]["sessions"]
-                assert summary["worker"] == {**wanted, "harness_label": "opencode", "model_label": "fake-1", "by": "setting"}
+                reviewer = {"model": "fake-2", "model_label": "fake-2", "effort": None}
+                assert summary["worker"] == {**wanted, "harness_label": "opencode", "model_label": "fake-1", "by": "setting", "reviewer": reviewer}
                 await _ws_call(ws, "send", "6", session=chat.session_id, incarnation=chat.incarnation, blocks=[{"type": "text", "text": "hello"}])
                 said = next(r["data"] for r in chat.log.read() if r["kind"] == "user_message")
                 assert said["preface"][0].startswith("[Bridge] The operator has set fake-1 (high, through opencode)")

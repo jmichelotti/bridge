@@ -26,7 +26,7 @@ def _default_settings() -> dict[str, Any]:
         "monthly_spend_cap": None,
         "model_aliases": {},
         "deck_look": "",  # the folder of a look for the deck (bridge/looks.py); "" is Bridge's own
-        "new_chat_worker": None,  # who does the coding work in new Claude chats: {"harness", "model", "effort"} (ON-039)
+        "new_chat_worker": None,  # who does the coding work in new Claude chats: {"harness", "model", "effort", "reviewer": {"model", "effort"} | None} (ON-039)
     }
 
 
@@ -182,17 +182,31 @@ def _normalize_model_aliases(value: Any, *, strict: bool) -> dict[str, str] | No
     return cleaned
 
 
+def _named_model(value: Any, *keys: str) -> dict[str, Any] | None:
+    """These names and an effort, or None when one of them is missing or something is no text."""
+    given = value if isinstance(value, dict) else {}
+    named = {key: given[key].strip() for key in keys if isinstance(given.get(key), str) and given[key].strip()}
+    effort = given.get("effort")
+    if len(named) < len(keys) or not (effort is None or isinstance(effort, str)):
+        return None
+    return {**named, "effort": (effort or "").strip() or None}
+
+
 def _normalize_worker(value: Any, *, strict: bool) -> dict[str, Any] | None:
     if value is None:
         return None
-    given = value if isinstance(value, dict) else {}
-    named = {key: given[key].strip() for key in ("harness", "model") if isinstance(given.get(key), str) and given[key].strip()}
-    effort = given.get("effort")
-    if len(named) < 2 or not (effort is None or isinstance(effort, str)):
+    worker = _named_model(value, "harness", "model")
+    if worker is None:
         if strict:
             raise ValueError("new_chat_worker must name a harness and a model, and may name an effort, or be null.")
         return None
-    return {**named, "effort": (effort or "").strip() or None}
+    second = value.get("reviewer")
+    reviewer = _named_model(second, "model")
+    if reviewer is not None and reviewer["model"] == worker["model"]:
+        reviewer = None
+    if reviewer is None and second is not None and strict:
+        raise ValueError("The reviewer of new_chat_worker must name another model, and may name an effort, or be null.")
+    return {**worker, "reviewer": reviewer}
 
 
 def _merge_settings(

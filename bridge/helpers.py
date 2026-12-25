@@ -63,6 +63,7 @@ SEEN = "Seen by Bridge: {files}, {searches}, {cost}."
 WORKING = '{model} is still working ({seconds} so far; now: {doing}). Call helper_result with helper "{id}" to go on waiting. Do not do this work yourself meanwhile.'
 ASKING = 'The operator has not said yet whether {model} may be asked. Call helper_result with helper "{id}" to go on waiting.'
 DENIED = "The operator said no{note}. Do not ask this model again unless they ask for it."
+DENIED_REVIEW = "The operator said no to a review by {model}{note}. Go on without `reviewer`."
 UNANSWERED = "The operator did not answer. Go on without a helper, or end your turn and ask them in your reply."
 STOPPED = "The operator stopped this helper."
 FAILED = "{model} could not do it: {message} Bridge did not try another model."
@@ -78,6 +79,8 @@ STILL_AT_WORK = '{model} is still at work ({seconds} so far; now: {doing}). Its 
 NEEDS_AUTO = "This chat asks before it runs commands, so it cannot give work to a helper that does not. The operator can switch it to Auto."
 _LEFT_AUTO = "The chat that asked is no longer in Auto."
 _NAME_IT = "Name the model, as the operator did."
+_ITSELF = "Name another model than the one that does the work."
+_NOTHING = "It wrote nothing."
 
 # ---- the worker of a chat ----
 
@@ -349,6 +352,7 @@ class _Piece:
     total: float | None = 0.0  # and what the helper had cost until then
     began: bool = False
     done: work.Done | None = None
+    review: dict[str, Any] | None = None  # how the review went, for the report
 
     @property
     def key(self) -> tuple[Any, ...]:
@@ -364,8 +368,10 @@ class _Question:
     task: str
     diff: str | None  # the git range
     tool_id: str | None
-    kind: str = "question"  # or "work", or "worker": who does the coding work in this chat from now on
+    kind: str = "question"  # or "work", "worker" (who does the coding work in this chat from now on), or "review"
     piece: _Piece | None = None  # for work
+    reviewer: Target | None = None  # for "work" and "worker": who reads the changes first
+    reviews: _Question | None = None  # for "review": the piece of work
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
     helper_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     asked_at: float = field(default_factory=time.time)
@@ -384,7 +390,7 @@ class _Question:
 
     @property
     def key(self) -> tuple[Any, ...]:
-        return self.kind, self.target, self.look_in, self.diff, self.task, self.piece.key if self.piece is not None else None
+        return self.kind, self.target, self.look_in, self.diff, self.task, self.reviewer, self.piece.key if self.piece is not None else None
 
     def stop(self, why: str) -> None:
         if self.stopped_by is None:
@@ -429,9 +435,13 @@ def _in_auto(session: Session) -> bool:
     return (session.options.get("mode") or "auto") == "auto"
 
 
-def _worker(target: Target, by: str) -> dict[str, Any]:
+def _named(target: Target | None) -> dict[str, Any] | None:
+    return None if target is None else {"model": target.model, "model_label": target.model_label, "effort": target.effort}
+
+
+def _worker(target: Target, by: str, reviewer: Target | None) -> dict[str, Any]:
     """What a chat keeps about who does its coding work."""
-    return {"harness": target.harness, "harness_label": target.harness_label, "model": target.model, "model_label": target.model_label, "effort": target.effort, "by": by}
+    return {"harness": target.harness, "harness_label": target.harness_label, **(_named(target) or {}), "by": by, "reviewer": _named(reviewer)}
 
 
 def _errors(session: Session, turn_id: str | None = None) -> list[str]:
@@ -503,8 +513,9 @@ class HelperDesk:
             "harness": {**text, "description": f"What it runs through, such as opencode. {_ONLY_IF_NAMED}"},
             "effort": {**text, "description": f"{_ONLY_IF_NAMED} If the model does not have that effort, tell the operator which there are; do not choose one."},
             "helper": {**text, "description": "The number of a helper that has worked in this chat, to have it go on."},
+            "reviewer": {**text, "description": work.REVIEWER},
         }
-        use = {**{name: give[name] for name in ("harness", "effort")}, "model": ask["model"], "off": {"type": "boolean", "description": "true: nobody is set any more."}}
+        use = {**{name: give[name] for name in ("harness", "effort", "reviewer")}, "model": ask["model"], "off": {"type": "boolean", "description": "true: nobody is set any more."}}
         if self._workers():
             result["changes"] = {**text, "enum": ["code", "tests"], "description": "For a piece of work: the exact changes to the code or to the tests, instead of the report."}
         tools: list[dict[str, Any]] = [
@@ -603,7 +614,7 @@ class HelperDesk:
 
     def _begin(self, q: _Question) -> _Question | str:
         """Write a question or a piece of work down, and start on it."""
-        if sum(o.kind != "worker" and not o.ended.is_set() for o in self._questions) >= MAX_OPEN:
+        if q.kind != "review" and sum(o.kind in ("question", "work") and not o.ended.is_set() for o in self._questions) >= MAX_OPEN:
             return "Three helpers are already at work in Bridge. Wait for one of them, or go on without."
         self._ledger.helper_opened(
             {
@@ -667,9 +678,12 @@ class HelperDesk:
         target = self._target(lead, args, goes_on)
         if isinstance(target, str):
             return target
+        reviewer = self._reads_first(lead, args, target)
+        if isinstance(reviewer, str):
+            return reviewer
         tool_id = meta.get("claudecode/toolUseId")
         piece = _Piece(check, os.path.normcase(os.path.realpath(top)), secrets_near, goes_on[1] if goes_on is not None else None)
-        q = _Question(lead, turn_id, target, "work", task, None, tool_id if isinstance(tool_id, str) else None, "work", piece)
+        q = _Question(lead, turn_id, target, "work", task, None, tool_id if isinstance(tool_id, str) else None, "work", piece, reviewer)
         if piece.goes_on is not None:
             q.helper_id = piece.goes_on.session_id
         same = next((o for o in self._questions if o.lead is lead and o.turn_id == turn_id and o.key == q.key), None)
@@ -722,6 +736,27 @@ class HelperDesk:
                 return f"Helper {call['question']!r} is {same.model_label}{f', {same.effort}' if same.effort else ''}, through {same.harness_label}. Leave `model` out to go on with it, or `helper` to start another one."
         return same
 
+    def _reads_first(self, lead: Session, args: dict[str, Any], target: Target) -> Target | str | None:
+        """Who reads the changes before the chat hears of them: the model that is named, or the one that is set for the chat."""
+        if str(args.get("reviewer") or "").strip():
+            return self._reviewer(args, target)
+        worker = lead.worker or {}
+        chosen = worker.get("reviewer")
+        if chosen is None or chosen["model"] == target.model:
+            return None
+        return Target(worker["harness"], worker["harness_label"], chosen["model"], chosen["model_label"], chosen["effort"])
+
+    def _reviewer(self, args: dict[str, Any], target: Target) -> Target | str | None:
+        """The second model that is named, if one is. An effort may stand behind its name: "GLM 5.3 high"."""
+        name = str(args.get("reviewer") or "").strip()
+        if not name:
+            return None
+        found = find_target(self._catalogue(), "", name, "", work=True)
+        with_effort = re.fullmatch(r"(.+?)[\s,(]+(minimal|low|medium|high|xhigh|max)\)?", name, re.I)
+        if isinstance(found, str) and with_effort:
+            found = find_target(self._catalogue(), "", with_effort[1], with_effort[2], work=True)
+        return _ITSELF if isinstance(found, Target) and (found.harness, found.model) == (target.harness, target.model) else found
+
     def _catalogue(self) -> dict[str, list[dict[str, Any]]]:
         """The models that can work."""
         return {h: self._manager.cached_options(h) or [] for h in self._workers()}
@@ -743,8 +778,11 @@ class HelperDesk:
         target = find_target(self._catalogue(), *(str(args.get(name) or "").strip() for name in ("harness", "model", "effort")), work=True)
         if isinstance(target, str):
             return target
+        reviewer = self._reviewer(args, target)
+        if isinstance(reviewer, str):
+            return reviewer
         tool_id = meta.get("claudecode/toolUseId")
-        q = _Question(lead, turn_id, target, "work", "", None, tool_id if isinstance(tool_id, str) else None, "worker")
+        q = _Question(lead, turn_id, target, "work", "", None, tool_id if isinstance(tool_id, str) else None, "worker", None, reviewer)
         same = next((o for o in self._questions if o.lead is lead and o.turn_id == turn_id and o.key == q.key and not o.ended.is_set()), None)
         return same or self._start(q)
 
@@ -752,7 +790,7 @@ class HelperDesk:
         allowed = await self._allowed(q, None)
         if allowed is None:
             return "denied", None
-        q.lead.set_worker(_worker(q.target, allowed[0]))
+        q.lead.set_worker(_worker(q.target, allowed[0], q.reviewer))
         self._end(q, "done", WORKER_SET)
         return "done", None
 
@@ -762,8 +800,13 @@ class HelperDesk:
         wanted = load_settings(self._data_dir).get("new_chat_worker")
         if not wanted or not self._workers() or adapter is None or not adapter.capabilities().asks_helpers or session.helper is not None or session.options.get("tools"):
             return None
-        target = find_target(self._catalogue(), wanted["harness"], wanted["model"], wanted["effort"] or "", work=True)
-        return _worker(target, "setting") if isinstance(target, Target) and target.model == wanted["model"] else None
+
+        def _there(named: dict[str, Any]) -> Target | None:
+            found = find_target(self._catalogue(), wanted["harness"], named["model"], named["effort"] or "", work=True)
+            return found if isinstance(found, Target) and found.model == named["model"] else None
+
+        target, second = _there(wanted), wanted["reviewer"]
+        return None if target is None else _worker(target, "setting", _there(second) if second else None)
 
     def end_worker(self, session_id: str) -> None:
         """The operator ended it with a click, and with it their yes: Claude still remembers the worker, and would go on."""
@@ -809,7 +852,7 @@ class HelperDesk:
     async def _run(self, q: _Question) -> None:
         cut = False
         try:
-            outcome, reason = await (self._do(q, q.piece) if q.piece is not None else self._set(q) if q.kind == "worker" else self._answer(q))
+            outcome, reason = await {"question": self._answer, "work": self._do, "worker": self._set, "review": self._read_changes}[q.kind](q)
         except _TurnFailed as exc:
             outcome, reason = "failed", str(exc) or None
         except _Ended:
@@ -847,16 +890,19 @@ class HelperDesk:
             return "denied", None
 
         self._note_call(q, *allowed, diff=self._diff_note(q, diff))
-        helper = await self._until(q, self._open(q), HELPER_SECONDS)
+        blocks = [{"type": "text", "text": q.task}]
+        if diff is not None:
+            blocks.append({"type": "text", "text": f"The changes to look at (git diff {q.diff}):\n\n{diff}"})
+        return await self._one_turn(q, blocks, lambda: HELPER_SECONDS - (_clock() - q.started))
 
+    async def _one_turn(self, q: _Question, blocks: list[dict[str, Any]], left: Callable[[], float]) -> tuple[str, str | None]:
+        """Open a helper that only reads, and have it answer."""
+        helper = await self._until(q, self._open(q), left)
         q.state, q.doing, q.last_sign = "working", "reading the brief", _clock()
         watching = asyncio.create_task(self._watch(q, helper))
         try:
-            blocks = [{"type": "text", "text": q.task}]
-            if diff is not None:
-                blocks.append({"type": "text", "text": f"The changes to look at (git diff {q.diff}):\n\n{diff}"})
-            await self._until(q, helper.send(helper.incarnation, blocks, origin="lead"), HELPER_SECONDS - (_clock() - q.started))
-            how = await self._until(q, q.turn_over, HELPER_SECONDS - (_clock() - q.started))
+            await self._until(q, helper.send(helper.incarnation, blocks, origin="lead"), left)
+            how = await self._until(q, q.turn_over, left)
         finally:
             watching.cancel()
         if how != "failed":
@@ -890,8 +936,10 @@ class HelperDesk:
         if q.piece is not None:
             q.answered.set()
 
-    async def _do(self, q: _Question, piece: _Piece) -> tuple[str, str | None]:
+    async def _do(self, q: _Question) -> tuple[str, str | None]:
         """A piece of work, until its helper is done with it."""
+        piece = q.piece
+        assert piece is not None
         allowed = await self._allowed(q, None)
         if allowed is None:
             return "denied", None
@@ -906,10 +954,78 @@ class HelperDesk:
         q.state, q.doing, q.last_sign, piece.began = "working", "reading the brief", _clock(), True
         watching = asyncio.create_task(self._watch(q, helper, piece.since + 1))
         try:
-            piece.done = await work.carry_out(q.task, piece.check, partial(self._turn, q, helper), folder=helper.folder)
+            review = partial(self._review, q, piece) if q.reviewer is not None else None
+            piece.done = await work.carry_out(q.task, piece.check, partial(self._turn, q, helper), review, folder=helper.folder)
         finally:
             watching.cancel()
         return "done", None
+
+    @staticmethod
+    async def _changes(piece: _Piece) -> Changes:
+        """What was changed since the work began. Raises NotRecorded."""
+        if piece.shots is None or piece.before is None:
+            raise NotRecorded(piece.not_recorded or BRIDGE_CLOSED)
+        return await piece.shots.changes(piece.before, await piece.shots.take())
+
+    # ---- a second model reads the changes first ----
+
+    async def _review(self, q: _Question, piece: _Piece) -> str:
+        """Have the second model read what was changed. Its points come back, or "": then the work goes on without them."""
+        assert q.reviewer is not None
+
+        def _none(reason: str) -> str:
+            self._note_review(q, "failed", reason=reason)
+            piece.review = {"model_label": q.reviewer.model_label, "state": "failed", "reason": reason}
+            return ""
+
+        try:
+            changes = await self._until(q, self._changes(piece), lambda: self._left(q))
+        except NotRecorded as exc:
+            return _none(with_full_stop(str(exc)))
+        if sum(added + removed for path, added, removed in changes.files if not is_test(path)) < work.REVIEW_FROM:
+            return ""
+        patch = "\n".join(part for part in (changes.code, changes.tests) if part)
+        if len(patch) > MAX_DIFF:
+            return _none(f"The changes have {len(patch):,} characters, and a reviewer gets at most {MAX_DIFF:,}.")
+        r = _Question(q.lead, q.turn_id, q.reviewer, "folder", work.REVIEW.format(brief=q.task, changes=patch), None, None, "review", reviews=q)
+        self._begin(r)
+        q.doing = f"waiting for {q.reviewer.model_label}"
+        try:
+            await self._until(q, r.ended.wait())
+        except _Ended:
+            r.stop(q.stopped_by or "")
+            piece.review = {"model_label": q.reviewer.model_label, "state": "stopped", "reason": q.stopped_by}
+            raise
+        said = r.call or {"state": "failed", "reason": r.text, "text": ""}
+        piece.review = {"model_label": q.reviewer.model_label, "state": said["state"], "reason": said["reason"]}
+        return str(said["text"])
+
+    async def _read_changes(self, q: _Question) -> tuple[str, str | None]:
+        """The second model's turn. It has its own limit, and never longer than the piece of work has left."""
+        of = q.reviews
+        assert of is not None
+        q.state, q.started = "opening", _clock()
+        q.call = self._note_review(of, "reading", reviewer_id=q.helper_id)
+        self._ledger.helper_updated(q.id, helper_session=q.helper_id, started_at=time.time())
+        return await self._one_turn(q, [{"type": "text", "text": q.task}], lambda: min(work.REVIEW_SECONDS - (_clock() - q.started), self._left(of)))
+
+    @staticmethod
+    def _note_review(q: _Question, state: str, *, reviewer_id: str | None = None, text: str = "", reason: str | None = None, seconds: float | None = None) -> dict[str, Any]:
+        """Write into the chat that asked how the review of a piece of work stands."""
+        assert q.reviewer is not None
+        record = {
+            "question": q.id,
+            "helper_id": q.helper_id,
+            "reviewer_id": reviewer_id,
+            "harness": q.reviewer.harness,
+            **(_named(q.reviewer) or {}),
+            "state": state,
+            "text": text,
+            "reason": reason,
+            "seconds": seconds,
+        }
+        q.lead.note("helper_review", record)
+        return record
 
     @staticmethod
     def _left(q: _Question) -> float:
@@ -928,22 +1044,21 @@ class HelperDesk:
         return records
 
     async def _allowed(self, q: _Question, diff: str | None) -> tuple[str, str] | None:
-        """How it was allowed, and the sentence. None when it was not; the question has ended then. One card at a time in a chat."""
+        """How it was allowed, and the sentence. None when it was not; the question has ended then. One card at a time in a chat, for the reviewer too."""
         lead, target = q.lead, q.target
-        place = (q.turn_id, target.harness, target.model, q.look_in)
+        wanted = [(target, q.look_in)] + ([(q.reviewer, "review")] if q.reviewer is not None else [])
         while True:
             if q.stopped.is_set() or lead.turn_id != q.turn_id:
                 q.stop(_LEAD_ENDED)
                 raise _Ended
-            if place in self._denied:
-                self._end(q, "denied", DENIED.format(note=""))
+            refused = [role for t, role in wanted if (q.turn_id, t.harness, t.model, role) in self._denied]
+            if refused:
+                self._deny(q, refused, "")
                 return None
-            verdict, by, sentence = newest_rule(lead.log.read(), target, q.look_in, self._other_models(target))
-            if verdict:
-                return by, sentence
-            worker = lead.worker if q.look_in == "work" else None
-            if verdict is None and worker is not None and (worker["harness"], worker["model"], worker["by"]) == (target.harness, target.model, "setting"):
-                return "setting", ""
+            said = {role: self._may(lead, t, role) for t, role in wanted}
+            missing = [(t, role) for t, role in wanted if not said[role][0]]
+            if not missing:
+                return said[q.look_in][1:]
             open_card = self._cards.get(lead.session_id)
             if open_card is None:
                 break
@@ -966,6 +1081,8 @@ class HelperDesk:
             raw["check"] = q.piece.check
         if q.kind == "worker":
             raw["for_chat"] = True
+        if q.reviewer is not None:
+            raw["reviewer"] = _named(q.reviewer)
         try:
             request_id, waiting = lead.open_own_card({"name": "Helper", "shape": "helper", "raw": raw})
             answer = await self._until(q, waiting, CARD_SECONDS)
@@ -981,14 +1098,30 @@ class HelperDesk:
         if answer is None:  # its turn ended, and the card with it
             q.stop(_LEAD_ENDED)
             raise _Ended
-        rule = {"harness": target.harness, "model": target.model, "look_in": q.look_in, "allow": bool(answer.get("allow")), "by": "card"}
-        if not rule["allow"]:
-            self._denied.add(place)
+        if not answer.get("allow"):
+            self._denied |= {(q.turn_id, t.harness, t.model, role) for t, role in missing}
             note = " ".join(str(answer.get("note") or "").split())
-            self._end(q, "denied", DENIED.format(note=f": {note}" if note else ""))
+            self._deny(q, [role for _t, role in missing], f": {note}" if note else "")
             return None
-        lead.note("helper_rule", rule)
-        return "card", ""
+        for t, role in missing:
+            lead.note("helper_rule", {"harness": t.harness, "model": t.model, "look_in": "folder" if role == "review" else role, "allow": True, "by": "card"})
+        return said[q.look_in][1:] if said[q.look_in][0] else ("card", "")
+
+    def _may(self, lead: Session, target: Target, role: str) -> tuple[bool | None, str, str]:
+        """What the operator said or clicked about a model, or else set for new chats. `role` is a place to look in, "work", or "review", which counts as a question about the folder."""
+        verdict, by, sentence = newest_rule(lead.log.read(), target, "folder" if role == "review" else role, self._other_models(target))
+        worker = lead.worker
+        if verdict is None and worker is not None and worker["by"] == "setting" and worker["harness"] == target.harness:
+            chosen = {"work": worker, "review": worker.get("reviewer")}.get(role)
+            if chosen is not None and chosen["model"] == target.model:
+                return True, "setting", ""
+        return verdict, by, sentence
+
+    def _deny(self, q: _Question, roles: list[str], note: str) -> None:
+        if roles == ["review"] and q.reviewer is not None:
+            self._end(q, "denied", DENIED_REVIEW.format(model=q.reviewer.model_label, note=note))
+        else:
+            self._end(q, "denied", DENIED.format(note=note))
 
     @staticmethod
     def _diff_note(q: _Question, diff: str | None) -> dict[str, Any] | None:
@@ -1001,8 +1134,12 @@ class HelperDesk:
     async def _open(self, q: _Question) -> Session:
         target, piece = q.target, q.piece
         given: dict[str, Any] = {"question": q.id, "kind": q.look_in, "lead": q.lead.session_id, "open": True, "label": target.model_label}
+        title = f"{target.model_label}: {' '.join(q.task.split())[:60]}"
         if piece is None:
-            briefing = BRIEFING[q.look_in].replace("{search}", SEARCH.get(target.harness, ""))
+            briefing = (BRIEFING[q.look_in] if q.reviews is None else work.REVIEW_BRIEFING).replace("{search}", SEARCH.get(target.harness, ""))
+            if q.reviews is not None:
+                given |= {"question": q.reviews.id, "reviews": q.reviews.helper_id}
+                title = f"{target.model_label}: Review of {' '.join(q.reviews.task.split())[:50]}"
         else:
             briefing = work.BRIEFING.replace("{secrets}", work.SECRETS_HERE if piece.secrets_near else "")
             given["secrets_near"] = piece.secrets_near
@@ -1026,7 +1163,7 @@ class HelperDesk:
             q.lead.folder,
             target.harness,
             options,
-            title=f"{target.model_label}: {' '.join(q.task.split())[:60]}",
+            title=title,
             parent_session_id=q.lead.session_id,
             relation="helper",
             helper=given,
@@ -1079,7 +1216,9 @@ class HelperDesk:
         if helper is not None:
             with _anyway("read what the helper wrote"):
                 records = helper.log.read()
-        text, too_long = read_report(records) if outcome == "done" or cut else ("", False)
+        text, too_long = read_report(records) if outcome == "done" or cut and q.kind != "review" else ("", False)
+        if q.kind == "review" and outcome == "done" and not text:
+            outcome, reason = "failed", _NOTHING
         report = {
             "question": q.id,
             "outcome": outcome,
@@ -1089,10 +1228,14 @@ class HelperDesk:
             "seconds": round(_clock() - q.started, 1),
             "seen": seen_by_bridge(records),
         }
-        answer, is_error = answer_text(q.call, report)
+        if q.kind == "review":
+            q.call |= {"state": outcome, "text": text, "reason": reason, "seconds": report["seconds"]}
+            kind, record, (answer, is_error) = "helper_review", q.call, (text, False)
+        else:
+            kind, record, (answer, is_error) = "helper_report", report, answer_text(q.call, report)
         self._end(q, outcome, answer, is_error=is_error, report=report)
         with _anyway("write the report into the chat that asked"):  # it may have been deleted
-            q.lead.note("helper_report", report)
+            q.lead.note(kind, record)
         if helper is not None:
             with _anyway("open the helper's chat for the operator"):
                 helper.end_helping()
@@ -1110,12 +1253,11 @@ class HelperDesk:
                     await helper.stop()
             with _anyway("read what the helper wrote"):
                 records = helper.log.read(piece.since + 1)
-        changes: Changes | str = piece.not_recorded or BRIDGE_CLOSED
-        if piece.shots is not None and piece.before is not None:
-            try:
-                changes = await piece.shots.changes(piece.before, await piece.shots.take())
-            except NotRecorded as exc:
-                changes = str(exc)
+        changes: Changes | str
+        try:
+            changes = await self._changes(piece)
+        except NotRecorded as exc:
+            changes = str(exc)
         done = piece.done
         text, too_long = (done.report, False) if done is not None else read_report(records) if cut else ("", False)
         report = {
@@ -1131,6 +1273,7 @@ class HelperDesk:
             "not_recorded": changes if isinstance(changes, str) else None,
             "left_out": [] if isinstance(changes, str) else list(changes.left_out),
             "meanwhile": self._others_at_work(q),
+            "review": piece.review,
             "seen": work.seen_at_work(records, piece.total) if piece.began else None,
         }
         if helper is not None and not isinstance(changes, str):
@@ -1198,8 +1341,13 @@ class HelperDesk:
                     session = self._manager.get(str(session_id))
                 except KeyError:
                     continue  # deleted since
-                if session.helper is not None and session.helper.get("question") == number:
+                if session_id == row["helper_session"]:
                     session.end_helping()
+                    continue
+                if row["kind"] == "review":
+                    last = next((r["data"] for r in reversed(session.log.read()) if r["kind"] == "helper_review" and r["data"]["reviewer_id"] == row["helper_session"]), None)
+                    if last is not None and last["state"] == "reading":
+                        session.note("helper_review", {**last, "state": "stopped", "reason": BRIDGE_CLOSED})
                     continue
                 ours = [r for r in session.log.read() if r["kind"] in ("helper_call", "helper_report") and r["data"].get("question") == number]
                 if [r["kind"] for r in ours] != ["helper_call"]:
@@ -1208,7 +1356,11 @@ class HelperDesk:
                 report: dict[str, Any] = {"question": number, "outcome": "stopped", "text": "", "cut": False, "reason": BRIDGE_CLOSED, "seconds": None, "seen": None}
                 if call["kind"] == "work":
                     seen = work.seen_at_work(self._records_of(call["helper_id"], ours[0]["ts"]), None)
-                    report |= {"check": None, "check_output": "", "files": None, "not_recorded": BRIDGE_CLOSED, "left_out": [], "meanwhile": [], "seen": seen}
+                    review = next((r["data"] for r in reversed(session.log.read()) if r["kind"] == "helper_review" and r["data"]["question"] == number), None)
+                    if review is not None:
+                        ended = review["state"] != "reading"
+                        review = {"model_label": review["model_label"], "state": review["state"] if ended else "stopped", "reason": review["reason"] if ended else BRIDGE_CLOSED}
+                    report |= {"check": None, "check_output": "", "files": None, "not_recorded": BRIDGE_CLOSED, "left_out": [], "meanwhile": [], "review": review, "seen": seen}
                     self._mailbox.put(session.session_id, number, work.report_message(call, report, BRIDGE_CLOSED), held=True)
                 session.note("helper_report", report)
             self._ledger.helper_updated(number, ended_at=time.time(), outcome="stopped")
@@ -1245,7 +1397,7 @@ class HelperDesk:
             elif q.lead is session:
                 if how == "stopped":
                     q.stop(_LEAD_STOPPED)
-                elif q.turn_id == turn_id and (q.state == "asking" or how != "normal" and q.piece is None):
+                elif q.turn_id == turn_id and (q.state == "asking" or how != "normal" and q.kind == "question"):
                     q.stop(_LEAD_ENDED)  # a helper at work goes on when its lead's turn ends by itself, and one with a piece of work in any case
         self._forget()
 
@@ -1326,7 +1478,7 @@ class HelperDesk:
                 "state": "waiting for the operator's answer" if q.state == "asking" else "still working",
             }
             for q in self._questions
-            if q.lead is lead and q.kind != "worker" and not q.ended.is_set() and q.asked_at > since
+            if q.lead is lead and q.kind in ("question", "work") and not q.ended.is_set() and q.asked_at > since
         ]
         return known
 

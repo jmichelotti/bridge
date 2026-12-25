@@ -67,6 +67,7 @@ def test_kinds_contains_all_spec_kinds():
         "error",
         "helper_call",
         "helper_report",
+        "helper_review",
         "helper_rule",
         "task_started",
         "task_ended",
@@ -103,6 +104,7 @@ def test_load_settings_missing_and_corrupt_return_defaults(tmp_path):
         "monthly_spend_cap": None,
         "model_aliases": {},
         "deck_look": "",
+        "new_chat_worker": None,
     }
     (tmp_path / "settings.json").write_text("{not json", encoding="utf-8")
     assert load_settings(tmp_path) == defaults

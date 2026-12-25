@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import subprocess
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +13,7 @@ from bridge.adapter import AdapterError
 from bridge.adapters.claude_map import MapState, map_message
 from bridge.events import Event
 from bridge.manager import Manager
+from bridge.server import DESK
 from bridge.session import Session
 from tests.test_server import _setup
 
@@ -51,7 +54,8 @@ async def _refused(_fake: Any, _turn_id: str) -> list[Event]:
 
 class World:
     def __init__(self, tmp_path: Path) -> None:
-        _app, self.manager, _ledger, hooks, _data = _setup(tmp_path)
+        app, self.manager, _ledger, hooks, _data = _setup(tmp_path)
+        self.desk = app[DESK]
         self.feed = hooks.deck.feed
         self.folder = tmp_path / "work"
         self.folder.mkdir()
@@ -163,6 +167,47 @@ def _setup_again(tmp_path: Path) -> tuple[Any, Manager, Any, Any, Path]:
     (tmp_path / "gui" / "index.html").unlink()
     (tmp_path / "gui").rmdir()
     return _setup(tmp_path)
+
+
+def test_a_review_on_the_deck(tmp_path):
+    async def body(w: World) -> None:
+        subprocess.run(["git", "init", "-q", str(w.folder)], check=True)
+        fake = w.manager.adapters["fake"]
+        fake._caps = replace(fake._caps, helper_kinds=frozenset({"folder", "work"}), asks_helpers=True)
+        lead = await w.chat()
+        await w.say(lead, "Use fake-1 for this and have fake-2 review it.")
+        await w.say(lead, "long", until="working")
+        given = {"task": "Write 30 lines. The review waits.", "model": "fake-1", "reviewer": "fake-2", "check": "pytest -q"}
+        text, is_error = await w.desk.call(lead.session_id, "give_work", given, {}, lambda _line: None)
+        assert not is_error, text
+        await lead.interrupt(lead.incarnation)
+
+        def reading() -> bool:
+            return any(a["doing"] == "Reading worked.txt" for a in w.agents().values())
+
+        async with asyncio.timeout(10):
+            while not reading():
+                await asyncio.sleep(0.01)
+        agents = {a["id"]: a for a in w.agents().values()}
+        [reviewer] = [a for a in agents.values() if a["doing"] == "Reading worked.txt"]
+        [worker] = [a for a in agents.values() if a["kind"] == "helper" and a is not reviewer]
+        me = f"s:{lead.session_id}"
+        assert (reviewer["kind"], reviewer["model"], reviewer["state"], reviewer["of"]) == ("helper", "fake-2", "working", me)
+        assert (worker["model"], worker["state"], worker["doing"], worker["of"]) == ("fake-1", "waiting", "Waiting for fake-2", me)
+        assert (agents[me]["state"], agents[me]["doing"], agents[me]["fresh"]) == ("waiting", "Waiting for fake-1", False)
+
+        fake.opened[-1].release.set()
+        async with asyncio.timeout(10):
+            while lead.work_out:
+                await asyncio.sleep(0.01)
+        w.feed.take_changes()
+        said = [(m["kind"], m["from"], m["to"], m["from_name"], m["to_name"], m["text"]) for m in w.feed.snapshot()["messages"]]
+        assert ("handover", worker["id"], reviewer["id"], "fake-1", "fake-2", "Review these changes") in said
+        assert ("report", reviewer["id"], worker["id"], "fake-2", "fake-1", "1. worked.txt, line 1: it does not say when.") in said
+        assert [s[:3] for s in said if s[0] in ("handover", "report")] == [("handover", me, worker["id"]), ("handover", worker["id"], reviewer["id"]), ("report", reviewer["id"], worker["id"]), ("report", worker["id"], me)]
+        assert w.agents()[reviewer["id"]]["doing"] == "Report sent"
+
+    run(tmp_path, body)
 
 
 def test_stop_and_resume_leave_nobody_behind(tmp_path):

@@ -38,7 +38,7 @@ _HELPER_ANSWERS: dict[str, tuple[dict[str, Any], str]] = {  # request kind -> Br
     "question": ({"answers": {}}, "lost"),
     "plan": ({"approve": False, "note": "Nobody can approve a plan here. Write your report."}, "rejected"),
 }
-_HELPER_RECORDS = ("helper_call", "helper_report", "helper_rule")
+_HELPER_RECORDS = ("helper_call", "helper_report", "helper_review", "helper_rule")
 _NO_COMMAND = "Bridge could not see what it would run"
 
 
@@ -67,7 +67,7 @@ def is_activity_record(record: dict[str, Any]) -> bool:
     """
     kind = record.get("kind")
     data = record.get("data") if isinstance(record.get("data"), dict) else {}
-    if kind in ("title", "helper_report", "helper_rule"):
+    if kind in ("title", "helper_report", "helper_review", "helper_rule"):
         return False
     if kind == "state" and data.get("state") == "stopped":
         return False
@@ -187,7 +187,8 @@ class Session:
         self.harness_session_id = harness_session_id
         self.parent_session_id = parent_session_id
         self.relation = relation  # what it is to its parent: "helper", "handoff" or "blueprint"
-        # For a session that answers another chat: {"question", "kind": "folder" | "web" | "work", "lead", "open"}.
+        # For a session that answers another chat: {"question", "kind": "folder" | "web" | "work", "lead", "open"}, and "reviews", the
+        # session whose changes it reads, for a second model.
         self.helper: dict[str, Any] | None = copy.deepcopy(helper) if isinstance(helper, dict) else None
         self.work_dir: Path | None = Path(work_dir) if work_dir else None  # where it runs, when that is not `folder`
         self.started_by_tool_id = started_by_tool_id
@@ -197,7 +198,8 @@ class Session:
         self.created_at: float | None = _valid_ts(created_at)
         self.last_active_at: float | None = _valid_ts(last_active_at)
         self.unseen_done = False
-        # The model that gets this chat's coding work: {"harness", "harness_label", "model", "model_label", "effort", "by": "words" | "card" | "setting"}.
+        # The model that gets this chat's coding work: {"harness", "harness_label", "model", "model_label", "effort", "by": "words" | "card" | "setting",
+        # "reviewer": {"model", "model_label", "effort"} | None}.
         self.worker: dict[str, Any] | None = copy.deepcopy(worker) if isinstance(worker, dict) else None
         self.work_out = False  # work handed over here is not finished, so an idle chat is not "done"
         self.held_reports: list[str] = []  # numbers of the reports that wait for the operator's next message

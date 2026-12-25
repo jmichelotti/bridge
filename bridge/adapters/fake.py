@@ -216,6 +216,8 @@ class FakeAdapterSession:
 
         if self.opened_options.get("helper") == "work":
             await self._run_work(text, turn_id)
+        elif self.opened_options.get("helper") == "folder" and text.startswith("Review a piece of work"):
+            await self._run_review(text, turn_id)
         elif self._tool_server is not None and text.startswith(("ask fake", "helper ", "work ")):
             await self._run_ask(self._tool_server, text, turn_id)
         elif text == "perm":
@@ -283,23 +285,23 @@ class FakeAdapterSession:
         """A helper at work (ON-039): it adds a line to `worked.txt`, runs what stands in backticks in its brief, and then the check it is told to run.
 
         How each check ends is taken from the script's "exits", or it passes. "slowly" in the brief: it waits until `release` is set, or somebody stops it.
+        "30 lines" makes it write so many, and "only tests" puts them into a test.
         """
         told = re.search(r"1200000 milliseconds[^\n]*:\n\n(.+)\Z", text, re.S)
         self._check = told[1] if told else self._check
         brief = text.split("\n\nWhen the work is done", 1)[0]
         first = brief.partition("\n")[0]
         if not text.startswith("Now run exactly"):
-            path, tool_id = self.folder / "worked.txt", f"tool-{uuid.uuid4().hex[:8]}"
+            path, tool_id = self.folder / ("tests/test_worked.txt" if "only tests" in brief else "worked.txt"), f"tool-{uuid.uuid4().hex[:8]}"
+            asked = re.search(r"(\d+) lines", first)
+            written = "".join(f"{n}: {first}\n" for n in range(1, int(asked[1]) + 1)) if asked else f"{first}\n"
             await self._emit(Event("tool_started", {"tool_id": tool_id, "name": "edit", "title": "edit", "shape": "edit", "input": {"filePath": str(path)}}, turn_id=turn_id))
+            path.parent.mkdir(exist_ok=True)
             with path.open("a", encoding="utf-8", newline="\n") as file:
-                file.write(f"{first}\n")
-            await self._emit(Event("tool_updated", {"tool_id": tool_id, "status": "done", "diff": {"path": str(path), "old_text": "", "new_text": f"{first}\n"}}, turn_id=turn_id))
+                file.write(written)
+            await self._emit(Event("tool_updated", {"tool_id": tool_id, "status": "done", "diff": {"path": str(path), "old_text": "", "new_text": written}}, turn_id=turn_id))
         if "slowly" in brief:
-            self.release = asyncio.Event()
-            waits = [asyncio.create_task(e.wait()) for e in (self.release, self._interrupted)]
-            await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
-            for wait in waits:
-                wait.cancel()
+            await self._wait_for_release()
         exits = (self._script or {}).get("exits") or []
         for command in [*re.findall(r"`([^`]+)`", brief), *([self._check] if self._check else [])]:
             if self._interrupted.is_set():
@@ -311,6 +313,28 @@ class FakeAdapterSession:
         await self._emit(Event("text", {"text": f"Done: {first}", "message_id": f"m-{uuid.uuid4().hex[:8]}"}, turn_id=turn_id))
         await self._emit(self._usage_event(turn_id))
         await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
+
+    async def _wait_for_release(self) -> None:
+        self.release = asyncio.Event()
+        waits = [asyncio.create_task(e.wait()) for e in (self.release, self._interrupted)]
+        await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+        for wait in waits:
+            wait.cancel()
+
+    async def _run_review(self, text: str, turn_id: str) -> None:
+        """A helper that reads what another one changed (ON-039). In the brief: "The review waits.", "The review fails." or "The review is empty."."""
+        step = {"tool_id": f"tool-{uuid.uuid4().hex[:8]}", "name": "read", "title": "read", "shape": "read", "input": {"filePath": str(self.folder / "worked.txt")}}
+        await self._emit(Event("tool_started", step, turn_id=turn_id))
+        if "The review waits." in text:
+            await self._wait_for_release()
+        await self._emit(Event("tool_updated", {"tool_id": step["tool_id"], "status": "done"}, turn_id=turn_id))
+        ended = "interrupted" if self._interrupted.is_set() else "failed" if "The review fails." in text else "normal"
+        if ended == "failed":
+            await self._emit(Event("error", {"message": "Your plan is used up."}, turn_id=turn_id))
+        elif ended == "normal" and "The review is empty." not in text:
+            await self._emit(Event("text", {"text": "1. worked.txt, line 1: it does not say when.", "message_id": f"m-{uuid.uuid4().hex[:8]}"}, turn_id=turn_id))
+        await self._emit(self._usage_event(turn_id))
+        await self._emit(Event("turn_done", {"ended": ended}, turn_id=turn_id))
 
     async def _run_command(self, turn_id: str, command: str, exit_code: int) -> None:
         """A command as opencode runs it: the step begins, asks, and says how it ended."""

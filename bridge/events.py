@@ -42,6 +42,7 @@ KINDS: frozenset[str] = frozenset(
         # A question to another model, in the log of the chat that asked (ON-039).
         "helper_call",
         "helper_report",
+        "helper_review",
         "helper_rule",
     }
 )

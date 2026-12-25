@@ -140,7 +140,7 @@ def test_save_settings_rejects_invalid_values(tmp_path, bad_patch):
 
 def test_the_worker_of_new_chats(tmp_path):
     assert load_settings(tmp_path)["new_chat_worker"] is None
-    worker = {"harness": "opencode", "model": "opencode-go/deepseek-v4.1-flash", "effort": "high"}
+    worker = {"harness": "opencode", "model": "opencode-go/deepseek-v4.1-flash", "effort": "high", "reviewer": None}
     assert save_settings(tmp_path, {"new_chat_worker": worker})["new_chat_worker"] == worker == load_settings(tmp_path)["new_chat_worker"]
     assert save_settings(tmp_path, {"new_chat_worker": {**worker, "effort": "", "extra": 1}})["new_chat_worker"] == {**worker, "effort": None}
     for wrong in ("deepseek", {"harness": "opencode"}, {**worker, "model": " "}, {**worker, "effort": 3}, [worker]):
@@ -150,6 +150,19 @@ def test_the_worker_of_new_chats(tmp_path):
     assert save_settings(tmp_path, {"new_chat_worker": None})["new_chat_worker"] is None
     (tmp_path / "settings.json").write_text(json.dumps({"new_chat_worker": {"model": 1}, "show_statusline": False}), encoding="utf-8")
     assert (load_settings(tmp_path)["new_chat_worker"], load_settings(tmp_path)["show_statusline"]) == (None, False)
+
+
+def test_a_setting_with_a_reviewer(tmp_path):
+    worker = {"harness": "opencode", "model": "opencode-go/deepseek-v4.1-flash", "effort": None}
+    reviewer = {"model": "opencode-go/glm-5.3", "effort": None}
+    assert save_settings(tmp_path, {"new_chat_worker": {**worker, "reviewer": reviewer}})["new_chat_worker"] == {**worker, "reviewer": reviewer} == load_settings(tmp_path)["new_chat_worker"]
+    for wrong in ("glm", {"effort": "high"}, {"model": 3}, {**reviewer, "effort": 3}, {"model": worker["model"]}):  # the last is the worker itself
+        with pytest.raises(ValueError, match="new_chat_worker"):
+            save_settings(tmp_path, {"new_chat_worker": {**worker, "reviewer": wrong}})
+        (tmp_path / "settings.json").write_text(json.dumps({"new_chat_worker": {**worker, "reviewer": wrong}}), encoding="utf-8")
+        assert load_settings(tmp_path)["new_chat_worker"] == {**worker, "reviewer": None}  # nobody to review, and the worker counts
+    (tmp_path / "settings.json").write_text(json.dumps({"new_chat_worker": worker}), encoding="utf-8")
+    assert load_settings(tmp_path)["new_chat_worker"] == {**worker, "reviewer": None}
 
 
 def test_save_settings_persists_model_aliases(tmp_path):
