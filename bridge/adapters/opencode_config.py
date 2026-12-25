@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from bridge.foldershot import repository
+
 ASK_PATTERNS: dict[str, str] = {
     "git push*": "ask",
     "git merge*": "ask",
@@ -290,17 +292,8 @@ async def env_in_reach(folder: Path) -> bool:
     cannot tell, the answer is yes.
     """
     until = time.monotonic() + _LOOK_SECONDS
-    tops = {_repository(Path(place)) for place in (os.path.abspath(folder), os.path.realpath(folder))}  # the folder may be a link
+    tops = {repository(Path(place)) for place in (os.path.abspath(folder), os.path.realpath(folder))}  # the folder may be a link
     return any(await asyncio.gather(*(asyncio.to_thread(_env_below, top, until) for top in tops)))
-
-
-def _repository(folder: Path) -> Path:
-    """The top of the repository this folder is in, or else the folder."""
-    for place in (folder, *folder.parents):
-        git = place / ".git"
-        if git.is_file() or (git / "HEAD").is_file():
-            return place
-    return folder
 
 
 def _env_below(top: Path, until: float) -> bool:

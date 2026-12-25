@@ -122,17 +122,17 @@ def is_test(path: str) -> bool      # tests/ or test/ or __tests__/ or e2e/ in i
 def repository(folder: Path) -> Path    # moved here from opencode_config._repository, which uses it from now on
 ```
 
-- [ ] **Step 1: Failing tests** in real scratch repositories, one of them called `Prüf ordner`:
+- [x] **Step 1: Failing tests** in real scratch repositories, one of them called `Prüf ordner`:
   - `test_only_what_came_after`: `a.py` has an uncommitted line of the operator's and `mine.txt` is staged; then `a.py` gets another line, `new.py` and `tests/test_new.py` appear and `old.py` is deleted. `files` names exactly the last four with their lines, `code` holds no line of the operator's as added, `tests` only the test. The same from a subfolder. Around each
     `take()`, `git status --porcelain=v2`, the bytes of `.git/index` and the list of files under `.git` are the same.
   - `test_a_commit_in_between_changes_nothing`: the worker's lines are committed before the second `take()` → the same `Changes`.
   - `test_left_out`: a new file of 6 MB is in `left_out` and not in the store; `.env`, `prod.env` and what git ignores appear nowhere.
   - `test_no_repository`: `take()` raises `NotRecorded` with the first text; with the limit set to 0 the second. A second work tree made with `git worktree add` works. A repository inside the repository is no error.
   - `test_starts_nothing`: a filter (`clean`, `process`, `required`), an external diff, a textconv and an fsmonitor program set in the repository's config are not started. Git LFS would write into `.git` otherwise, and two of the operator's repositories have it.
-- [ ] **Step 2:** they fail. **Step 3: Implement:** copy the index git names (`rev-parse --git-path index`) into the store, set `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY` and `GIT_ALTERNATE_OBJECT_DIRECTORIES`, exclude `.env` files (as in `helpers._NO_ENV`) and files above `MAX_FILE = 5 * 1024 * 1024` by path, then `add -A` and `write-tree`, all of it at `repository(folder)`. Diffs with
+- [x] **Step 2:** they fail. **Step 3: Implement:** copy the index git names (`rev-parse --git-path index`) into the store, set `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY` and `GIT_ALTERNATE_OBJECT_DIRECTORIES`, exclude `.env` files (as in `helpers._NO_ENV`) and files above `MAX_FILE = 5 * 1024 * 1024` by path, then `add -A` and `write-tree`, all of it at `repository(folder)`. Diffs with
   `--no-ext-diff --no-textconv --no-color --no-renames`, without `--relative` or a path. Every one of these git calls gets `-c core.fsmonitor=false` and, for each name that `git config --name-only --get-regexp '^filter\..*\.(clean|smudge|process|required)$'` lists, an empty value, or `false` for `required`: even `write-tree`
   starts them otherwise (tried with git 2.52).
-- [ ] **Step 4:** `uv run pytest -q tests/test_foldershot.py tests/test_gitinfo.py tests/test_opencode_config.py` passes. **Step 5:** commit "Record what changes while a helper works (ON-039)".
+- [x] **Step 4:** `uv run pytest -q tests/test_foldershot.py tests/test_gitinfo.py tests/test_opencode_config.py` passes. **Step 5:** commit "Record what changes while a helper works (ON-039)".
 
 ### Task 3: A worker on opencode
 

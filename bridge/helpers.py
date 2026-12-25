@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from bridge.adapter import ToolServer
+from bridge.foldershot import NO_ENV
 from bridge.gitinfo import run_git
 from bridge.helper_words import HARNESS_WORDS, Wanted, asked_for
 from bridge.ledger import Ledger
@@ -212,7 +213,6 @@ def newest_rule(records: list[dict[str, Any]], target: Target, look_in: str, oth
 # ---- what goes to the helper ----
 
 _RANGE = re.compile(r"[\w./~^@{}][\w./~^@{}-]{0,199}", re.ASCII)
-_NO_ENV = [f":(exclude,glob,icase)**/{name}" for name in (".env", ".env.*", "*.env", "*.env.*")]
 
 
 async def read_diff(folder: Path, rev: str) -> str:
@@ -221,12 +221,12 @@ async def read_diff(folder: Path, rev: str) -> str:
         raise ValueError(f"{rev!r} is no git range Bridge can use. Give one like HEAD, HEAD~1 or main...HEAD.")
     # Nothing the repository configured is started for it.
     plain = ["-c", "core.fsmonitor=false", "-c", "core.quotepath=off"]
-    show = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--relative", rev, "--", ".", *_NO_ENV]
+    show = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--relative", rev, "--", ".", *NO_ENV]
     code, text = await run_git(folder, [*plain, *show], timeout=30)
     if code != 0:
         raise ValueError(f"git could not show {rev!r} here. Check that this is a git repository and that the range exists.")
     if ".." not in rev:  # compared with the files as they are
-        code, names = await run_git(folder, [*plain, "ls-files", "-z", "--others", "--exclude-standard", "--", ".", *_NO_ENV], timeout=30)
+        code, names = await run_git(folder, [*plain, "ls-files", "-z", "--others", "--exclude-standard", "--", ".", *NO_ENV], timeout=30)
         new = [n for n in names.split("\0") if n] if code == 0 else []
         if new:
             more = f" and {len(new) - 50} more" if len(new) > 50 else ""

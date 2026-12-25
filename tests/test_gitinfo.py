@@ -148,3 +148,16 @@ def test_a_long_answer_and_a_slow_git(tmp_path: Path) -> None:
     assert asyncio.run(run_git(repo, ["diff", "--cached"], timeout=0.0001)) == (-1, "")
     code, _text = asyncio.run(run_git(repo, ["rev-parse", "nosuch"], timeout=10))
     assert code > 0
+
+
+def test_run_git_takes_more_environment(tmp_path: Path) -> None:
+    """Beside Bridge's own, which git needs to find its settings."""
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+    code, text = asyncio.run(run_git(repo, ["var", "GIT_AUTHOR_IDENT"], timeout=10, env={"GIT_AUTHOR_NAME": "Somebody Else"}))
+    assert (code, text.startswith("Somebody Else <test@example.com>")) == (0, True)
+
+
+def test_run_git_says_what_was_wrong(tmp_path: Path) -> None:
+    code, text = asyncio.run(run_git(tmp_path, ["rev-parse", "--verify", "HEAD"], timeout=10))
+    assert code > 0 and "not a git repository" in text

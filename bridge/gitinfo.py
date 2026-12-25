@@ -4,13 +4,14 @@ import asyncio
 import os
 import subprocess
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 
 
-async def run_git(folder: Path, args: list[str], *, timeout: float) -> tuple[int, str]:
-    """git's exit code and output; (-1, "") when it could not be run or took too long.
+async def run_git(folder: Path, args: list[str], *, timeout: float, env: Mapping[str, str] | None = None) -> tuple[int, str]:
+    """git's exit code and output, or its complaint when that is not 0; (-1, "") when it could not be run or took too long.
 
+    ``env`` is added to Bridge's own environment.
     It runs in a thread: asyncio's own processes wait for ever when the loop closes while one is just starting.
     """
 
@@ -20,13 +21,14 @@ async def run_git(folder: Path, args: list[str], *, timeout: float) -> tuple[int
                 ["git", "-C", str(folder), *args],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
                 timeout=timeout,
+                env={**os.environ, **env} if env else None,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         except (OSError, subprocess.TimeoutExpired):
             return -1, ""
-        return done.returncode, done.stdout.decode("utf-8", errors="replace").strip()
+        return done.returncode, (done.stderr if done.returncode else done.stdout).decode("utf-8", errors="replace").strip()
 
     return await asyncio.to_thread(_run)
 
