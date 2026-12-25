@@ -71,7 +71,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-040](#on-040--the-bridge-window-was-dead-after-remote-desktop) | 2026-12-23 | `done` | The Bridge window was dead after Remote Desktop |
 | [ON-041](#on-041--a-fresh-engine-for-the-window-when-remote-desktop-reconnects) | 2026-12-24 | `open` | A fresh engine for the window when Remote Desktop reconnects |
 | [ON-042](#on-042--opencode-in-the-statusline-shows-no-real-use) | 2026-12-24 | `done` | opencode in the statusline shows no real use |
-| [ON-043](#on-043--bridge-takes-more-than-5-seconds-to-start) | 2026-12-25 | `open` | Bridge takes more than 5 seconds to start |
+| [ON-043](#on-043--bridge-takes-more-than-5-seconds-to-start) | 2026-12-25 | `in-progress` | Bridge takes more than 5 seconds to start |
 
 ---
 
@@ -1039,10 +1039,21 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 ### ON-043 — Bridge takes more than 5 seconds to start
 
 - **Captured:** 2026-12-25
-- **Status:** `open`
+- **Status:** `in-progress`
 - **Operator (verbatim):**
   > # Investigate Bridge's 5+ second startup time
   >
   > Also possibly tie into Vikunja task 501 to make Bridge as optimized as possible
 - **Agent notes:**
   - Vikunja Dev task 501 ("Can we run this on Bridge?") is a link to a reel. Its method: profile first, make a ranked list of the bottlenecks from the profile, and measure every change before and after.
+  - Built on the local branch `2026-12-25-bridge-startup`; not merged. Measured with a copy of the operator's data (37 chats, 80 MB), the fake adapter and a hidden desktop, main and branch in turn, median of three:
+    from the launch to a page that can be used 4.19 s before and 1.89 s after; closing 11.5 s and 1.5 s. A real start adds about 0.3 s for `uvw run`. The operator's own start with the real harnesses was not measured after the change.
+  - Where the time went, and what was done:
+    1. 1.4 s: every line of every chat was taken apart, twice, for four facts that stand at its ends. Opening a log now looks at its end; all of it is looked at, and mended as before, when it is first read or written.
+    2. 1.0 s: the Claude SDK loads an MCP server with it. It is loaded with the first chat or limits lookup, in a thread (`bridge/adapters/claude_front.py`).
+    3. 0.4 s: git ran for every folder while .NET was loading. That, the Codex import and the limits lookups wait until the page has been there for 1.5 s (`QUIET_SECONDS`).
+    4. After the start, and up to once a minute: the month's dollars came from reading all of the month's Claude transcripts again, 1.8 GB and 11 s of processor time. Closing waited for that, and a new start waits for the closing.
+       What each file adds is kept now (`claude_spend.sqlite`), 0.2 s a time; the totals were the same to the last digit. The first start after the update reads the month once, about 7 s in the background.
+  - Tried and left out: opening the window before Bridge's service is loaded (the window comes 0.5 s sooner, the page does not), and loading .NET beside Python's imports. The second gains about 0.15 s (1.99 s to 1.83 s, median of five in turn),
+    not the 0.6 s that .NET takes, as both need Python's lock. It would need a small module of its own in front of `bridge.app` as the entry point.
+  - What is left of the 1.9 s: Python's imports 0.6 s, .NET 0.6 s, WebView2's start 0.3 s, the page 0.2 s.

@@ -135,6 +135,8 @@ All Bridge data is stored under `%LOCALAPPDATA%\Bridge` (overridable via `--data
 - `looks\<name>\` — looks of your own for the Deck: `look.json` and its pictures.
 - `rules.json` — `agy` approval rules, created on first run from `bridge/rules_default.json`.
 - `ledger.sqlite` — SQLite usage ledger recording tokens and cost per turn.
+- `claude_spend.sqlite` — what each Claude Code transcript of the month adds to the statusline's dollars,
+  so that only new lines are read. It can be deleted; Bridge then reads the month once more.
 - `options_cache.json` — cached models, effort levels, and modes reported by each harness.
 - `probe\` — empty folder used when probing a harness for its options so project hooks do not run.
 - `sessions\<session_id>\events.jsonl` & `session.json` — append-only event log and session state.
