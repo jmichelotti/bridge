@@ -49,13 +49,14 @@ It suits work that is clearly described and can be tested. It is not for researc
 2. Bridge itself tells Claude the cheap way to hand over. You only say "use DeepSeek for this".
 3. Claude may also decide by itself that something does not need it, once you turn on a setting for new chats. It is off until then. Your own words always win.
 4. What reaches beyond the folder is refused, without a card, and the worker goes on without it. Claude does that part itself under its own rules, or asks you. You know that Bridge judges a command by its text: that stops accidents, and is no wall.
+5. A second model can review the changes before Claude gets them. It is an option, off until you turn it on or ask for it.
 
 ### How it goes
 
 1. You write "use DeepSeek V4.1 Flash through opencode to do the coding work in this chat", or the setting is on. The chat's header says "Coding work goes to DeepSeek V4.1 Flash, high", with a button that ends it.
 2. For a piece of work Claude calls `give_work` with a brief and the command that proves it, says in a sentence what is under way, and ends its turn. It has not read the code. The sidebar says "Waiting for DeepSeek V4.1 Flash", and you can go on talking to Claude. On the Deck the worker sits beside Claude, with what it is doing.
 3. The worker reads, edits and runs commands in the same folder. It has no web, no tool servers, no agents of its own. It may not stage, commit or push.
-4. When it stops, Bridge sees to the simple things without Claude. Without a report the worker is told to go on. The command that proves the work has to be the last thing it did, and to pass; while it fails, the worker is sent back, up to three times.
+4. When it stops, Bridge sees to the simple things without Claude. Without a report the worker is told to go on. The command that proves the work has to be the last thing it did, and to pass; while it fails, the worker is sent back, up to three times. If you chose a reviewer, that model then reads the changes, and the worker deals with its points before Claude hears of the work.
 5. Bridge gives Claude the report as a message, as soon as the chat is idle: what Bridge saw (files, lines, whether the command passed, what was refused), the worker's report, and the exact changes to the code. Changed tests are only listed. Claude judges it in one look, sends back what is wrong, or commits as you asked.
 6. The next piece goes to the same worker, which still knows the project. Its program does not run in between.
 
@@ -88,6 +89,14 @@ It suits work that is clearly described and can be tested. It is not for researc
 - **What it starts, ends with it.** Commands left running in the background outlived opencode. The worker's process is held in a job, as Vibe's is.
 - **An hour** for one piece, then it is stopped, and Claude hears what there is so far. opencode ends a command after two minutes unless the worker asks for longer, so Bridge tells it to give the proving command 20.
 
+### A review first (an option)
+
+- **Off** until you choose a model in the settings, beside the worker ("Reviewed first by"), or write "…and have GLM 5.3 review it". It needs a yes of its own, as the code goes to one more model.
+- The reviewer is an ordinary reading helper on opencode: it gets the brief and the changes, can read the repository, and can change nothing. Its points go to the worker, which checks each one, corrects what is right, and has to pass the proving command again.
+- Once for each piece, when at least 30 lines of code changed (tests not counted). Corrections of a few lines are not reviewed again.
+- It has 15 minutes. If it fails, the work goes on without it, and the report says so.
+- Measured (below): two to three points of 20 better, for 3 to 4 more minutes and up to 0.5% of GLM's monthly allowance. It saves Claude nothing.
+
 ### What Bridge records
 
 Before and after a piece of work Bridge writes down the state of the repository with git itself, in an index and an object store of its own, so it touches neither yours nor `.git` (0.1 to 0.3 s in the operator's repositories). The difference is exactly what changed meanwhile, new files included, without what you had changed before. Nothing the repository has configured is started for it, such as Git LFS.
@@ -102,6 +111,7 @@ Before and after a piece of work Bridge writes down the state of the repository 
 | With the setting on, Claude is told to keep delicate work, such as design, security and concurrency | the worker's code was weaker in rare cases | Claude hands over too much or too little; your words correct it |
 | A yes to questions is no yes to work, and the other way round | decided in the first step | a click |
 | For a question, Claude is told to check what a decision rests on, and otherwise to pass the answer on as unchecked | checking everything ate up the saving | a wrong answer, marked as unchecked |
+| Only models of opencode review by themselves | that is what was measured, and the worker is there too. Claude can still ask one on Vibe with `ask_helper` | a small addition |
 | No Undo button | Claude can take changes back, and the record shows them | a small addition |
 | `/clear` ends a worker you set in words or on a card, as it ends your yes. One from the setting stays. A piece at work goes on, and its report waits for your next message | after `/clear` a chat is a new one, and should not start by itself | a sentence to write again |
 | Running a tool that is not installed (`npx`, `uvx`) counts as installing, unless it lies in the project. `uv run --with` does not | the first fetch whatever a model thinks up. The second is how small projects here run their tests | a refusal, or a package fetched for one run |
@@ -476,7 +486,7 @@ them: Claude $0.78 and $0.85, 13 and 15 minutes, no card. One result passes all 
   | after GLM's review and DeepSeek's corrections | 11 and 14 | 1 and 1 |
   | the whole way: that review, then Claude's own check | 16 and 17 | 0 and 1 |
 
-  In the two earlier rounds, work that only Claude had checked got 12 to 15 and Claude's own 18. Another round is only roughly comparable, and it is two runs each. The review is not in the plan; whether to add it is for the operator to decide.
+  In the two earlier rounds, work that only Claude had checked got 12 to 15 and Claude's own 18. Another round is only roughly comparable, and it is two runs each. The operator had the review added to the plan as an option.
 - **Reports as messages work.** In a chat with a worker set by one sentence (Opus, `high`, $0.84 in all), a hand-over cost 5 cents and a report 3 to 4. Claude answered another question meanwhile, fixed a typo itself, and still handed over after `/compact`.
 - **What a worker starts can outlive it.** Interrupt and Stop end the command in front, not one in the background.
 - **opencode says how a command ended** (`metadata.exit`), also in `acp`. Bridge ignores it so far and shows every command as done.

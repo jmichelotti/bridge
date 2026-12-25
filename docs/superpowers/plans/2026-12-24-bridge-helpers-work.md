@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task (the operator chose: in a worktree, tests first, one fresh reviewer at the end). Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** approved by the operator on 2026-12-24. Task 498 in Vikunja.
+**Status:** approved by the operator on 2026-12-24, with a review by a second model as an option (Task 8). Task 498 in Vikunja.
 
 **Goal:** In a Claude chat the operator writes "use DeepSeek V4.1 Flash through opencode to do the coding work in this chat"; Claude hands pieces of work over without reading the code first, and the finished work comes back as a message with the changes and what Bridge saw.
 
@@ -20,6 +20,7 @@ mailbox and start a turn when the chat is idle. A chat, or a setting for new one
 - Bridge writes nothing into the repository, its `.git`, or a harness's own folders. Unit tests run no harness.
 - Limits, exactly: a piece of work 3600 s; `check` one line of at most 500 characters; a worker is sent back at most 3 times for a check that fails, and told to go on at most 2 times when it stopped without a report; changes in a report at most 60,000 characters; a file above 5 MB is not recorded; 50 turns started by
   reports without a message from the operator; one worker at a time in a repository. The limits of the first step stay (3 helpers at once, a brief of 20,000 characters, a report of 6,000), but its ten per message count questions only.
+- A review by a second model happens only where the operator set or asked for it, once in a piece, from 30 changed lines of code, and never when the check failed. The reviewer is a `folder` helper on opencode: it reads, and changes nothing.
 - A worker has exactly `read`, `grep`, `glob`, `list`, `edit`, `write`, `bash`, `todowrite`. No card ever opens for what it asks.
 - "Cost unknown" is never zero. Text from a model goes on the page as text or through `renderMarkdown`.
 - **Gate** steps need the operator's yes first. Small checks on opencode in a scratch folder do not.
@@ -42,7 +43,7 @@ mailbox and start a turn when the chat is idle. A chat, or a setting for new one
 | `bridge/mailbox.py` (new) | reports that wait for a chat, and when they go out |
 | `bridge/helpers.py`, `helper_words.py` | the two new tools, permission for work, going on with a helper |
 | `bridge/adapters/held.py` (new), `opencode.py`, `opencode_config.py`, `opencode_map.py`, `vibe.py` | a worker on opencode: its limits, exit codes, and a process that takes along what it started |
-| `bridge/session.py`, `manager.py`, `gitinfo.py`, `paths.py`, `server.py` | the standing worker, words in front of a message, a turn started by reports, the setting, one op |
+| `bridge/session.py`, `manager.py`, `gitinfo.py`, `paths.py`, `server.py`, `events.py` | the standing worker, words in front of a message, a turn started by reports, the setting, one op |
 | `bridge/adapters/claude_map.py`, `bridge/deck.py` | names for the new steps |
 | `bridge/gui/js/helpers.js`, `chat.js`, `header.js`, `settings.js`, `store.js`, `index.html`, `style.css` | the card, the report, the header line, the setting |
 
@@ -347,33 +348,72 @@ BY_SETTING = ("[Bridge] The operator has set {model} ({effort}, through {harness
   `ASK_HELPER` and `FIRST_LINE` of the first step change their last sentence: "Check what a decision rests on. For a casual question pass the answer on and say that it is unchecked."
 - [ ] **Step 4:** `uv run pytest -q tests/test_helpers.py tests/test_server.py tests/test_paths.py` passes. **Step 5:** commit "Set a worker for a chat, or for every new one (ON-039)".
 
-### Task 8: The window
+### Task 8: A second model reviews first (an option)
+
+**Files:** Modify `bridge/work.py`, `bridge/helpers.py`, `bridge/events.py` and `bridge/session.py` (the record `helper_review`), `bridge/paths.py`, `bridge/deck.py`; `tests/test_work.py`, `tests/test_helpers.py`, `tests/test_paths.py`, `tests/test_deck_sessions.py`.
+
+**Interfaces, produced:**
+
+```python
+# work.py
+REVIEW_FROM = 30; REVIEW_SECONDS = 900.0                 # changed lines of code, tests not counted; the review's own limit, within the hour of the piece
+REVIEW: str; REVIEW_BRIEFING: str; SEND_REVIEW: str      # below
+async def carry_out(brief, check, turn, review: Callable[[], Awaitable[str]] | None = None) -> Done      # `review` returns the points for the worker, "" for none
+# helpers.py: `give_work` and `use_for_this_chat` take `reviewer`, the name of a model of opencode; Session.worker and the setting `new_chat_worker` gain "reviewer": {"model", "model_label", "effort"} | None
+# record `helper_review` in the lead's log: {"question", "helper_id", "reviewer_id", "harness", "model", "model_label", "effort", "state": "reading" | "done" | "failed" | "stopped", "text", "reason", "seconds"}
+# the reviewer's session: helper = {"question", "kind": "folder", "lead", "open", "label", "reviews": <the worker's session>}
+```
+
+`helper_report` gains `review`: `{"model_label", "state", "reason"}` or `None`.
+
+- [ ] **Step 1: Failing tests:**
+  - `test_carry_out_with_a_review`: the report is there and the check passed, or there is no check → `review` is called, once in a piece. Its text goes out in `SEND_REVIEW` with `WITH_CHECK`, the worker's next report is the one in `Done`, and the check has its three rounds anew. `""` → nothing more is sent. The check failed to the end, or there is no report → `review` is not called.
+  - `test_review`: with a reviewer and 30 changed lines of code, a helper of kind `folder` on opencode gets `REVIEW` with the brief and all changes, tests included. The lead's log has `helper_review` "reading", then "done" with the text; the ledger has a row of kind `review` with its use; the report to Claude says "GLM-5.3 reviewed the changes, and the helper has dealt with its points." With 29 lines, or only tests
+    changed, there is no review and no word of it. A reviewer takes none of the three places.
+  - `test_review_goes_wrong`: it cannot be started, its plan is used up, 900 s are over, it writes nothing, the changes have more than 100,000 characters, or the operator stops it → the work goes on without it, and the report says "GLM-5.3 did not review the changes: …". Stop of the worker or of the lead ends the reviewer too.
+  - `test_permission_for_a_review`: the operator's words count for that model as they do for a question about the folder: "use DeepSeek V4.1 Flash for this and have GLM 5.3 review it" allows both without a card. When either is not allowed yet, one card names both (`raw["reviewer"]`), and Allow covers both. A worker by the setting needs none for the setting's reviewer. The worker's own model → "Name another
+    model than the one that does the work."
+  - `test_setting_with_a_reviewer`: saved and read back; a setting without the key still counts, with nobody to review.
+  - `test_a_review_on_the_deck`: the reviewer sits beside the lead, `working`, "Reading stats.py"; the worker says "Waiting for GLM-5.3"; the lead goes on saying "Waiting for DeepSeek V4.1 Flash", not "2 helpers"; the list has a hand-over from the worker to the reviewer and a report back.
+- [ ] **Step 2:** they fail. **Step 3:** implement. The texts are those that were measured:
+
+```python
+REVIEWER = "A second model, through opencode, that reviews the changes before you hear of them. Only if the operator asked for a review. One that is set for this chat reviews anyway."      # the argument's description
+REVIEW_BRIEFING = "You review another AI model's changes. Nobody will answer you. You can read files in this folder and nothing else. {search}"
+REVIEW = ("Review a piece of work by another model. Its brief is below, and the changes come after it. Find defects only: where the code does not do what the brief or the plan asks, breaks something that worked, or misses a case that will happen. Read the code around the changes before you judge. For each defect: file and "
+ "line, an input or sequence that shows it, what happens and what should. Most serious first, at most ten, no remarks on style or naming, nothing you are not sure of. If you find none, say so.\n\n--- the brief ---\n\n{brief}\n\n--- the changes ---\n\n{changes}")
+SEND_REVIEW = ("Another model reviewed your changes. Check each point against the code yourself. Fix those that are right, with a test that fails first; leave the others. The brief still holds. Then write your report again, for the whole work, and name the points you left and why.\n\n{points}")
+```
+
+- [ ] **Step 4:** `uv run pytest -q tests/test_work.py tests/test_helpers.py tests/test_paths.py tests/test_deck_sessions.py` passes. **Step 5:** commit "Let a second model review the work first (ON-039)".
+
+### Task 9: The window
 
 **Files:** Modify the page's files named above, `bridge/adapters/claude_map.py`, `bridge/deck.py`, `bridge/adapters/fake.py` ("work fake-1: <task>" calls `give_work`, "use fake-1 here" calls `use_for_this_chat`), `bridge/app.py` (`--fake` registers the kind `work`); `tests/e2e/test_scenarios.py`, `tests/test_gui_layout.py`, `tests/test_claude_map.py`, `tests/test_deck.py`, `tests/test_deck_sessions.py`.
 
 | Where | What the operator sees |
 |---|---|
-| Card for permission | "Claude wants to give work to **DeepSeek V4.1 Flash** (high) through opencode". The brief, folded. "It can edit files and run commands in this folder, but not commit, push, install packages or use the web. What it reads goes to that service. Done when this passes: `…`". For the rest of a chat: "Claude wants **DeepSeek V4.1 Flash** (high) through opencode to do the coding work in this chat" |
-| Helper card | meta "works in this folder"; *Allowed because you wrote: "…"*, "You allowed it" or "Allowed by your setting for new chats"; while it works what it does and the time; then the report, "6 files changed (+210 -8) · check passed · 35 commands · 9 min · $0.07 of plan use", a folded list of files, "Refused: `npm install x`"; "Claude gets this with your next message." while its number is in `held_reports` |
+| Card for permission | "Claude wants to give work to **DeepSeek V4.1 Flash** (high) through opencode". The brief, folded. "It can edit files and run commands in this folder, but not commit, push, install packages or use the web. What it reads goes to that service. Done when this passes: `…`". For the rest of a chat: "Claude wants **DeepSeek V4.1 Flash** (high) through opencode to do the coding work in this chat". With a reviewer: "**GLM-5.3** reads the changes first and sends its points back." |
+| Helper card | meta "works in this folder"; *Allowed because you wrote: "…"*, "You allowed it" or "Allowed by your setting for new chats"; while it works what it does and the time; then the report, "6 files changed (+210 -8) · check passed · 35 commands · 9 min · $0.07 of plan use", a folded list of files, "Refused: `npm install x`"; "Claude gets this with your next message." while its number is in `held_reports`. While a reviewer reads: "GLM-5.3 reviews the changes"; then "reviewed by GLM-5.3" beside the check, and its points, folded |
 | The report in the chat | one line, "Report from DeepSeek V4.1 Flash · 9 min", which unfolds to the text Claude got, for a message of origin `report` and above a message of the operator's that took reports along |
 | Claude's steps | "Give work to DeepSeek V4.1 Flash", or "Give work to a helper" when the call names no model; "Let DeepSeek V4.1 Flash do the coding work", "End the arrangement"; on the deck "Handing over work" |
 | Sidebar and deck | an idle chat with work out says "Waiting for DeepSeek V4.1 Flash" and is not marked as new. The deck does so already, and shows the worker beside its lead with what it is doing. New there: a helper that is still on its piece never says "Done" or "Nothing sent yet", as it does today for a moment before its first message and between two rounds. It is at work: "Between two steps" |
-| Pane header | "Coding work goes to **DeepSeek V4.1 Flash**, high" with a button "End" |
-| Settings | "Coding work in new Claude chats": "Claude does it" or a model of opencode, and its effort, loaded as in the New chat dialog; below: "Claude hands over what does not need it, and checks what comes back." |
+| Pane header | "Coding work goes to **DeepSeek V4.1 Flash**, high", with a reviewer "…, reviewed by **GLM-5.3**", and a button "End" |
+| Settings | "Coding work in new Claude chats": "Claude does it" or a model of opencode, and its effort, loaded as in the New chat dialog; below: "Claude hands over what does not need it, and checks what comes back." Once a worker is chosen, "Reviewed first by": "Nobody", which is how it starts, or another model of opencode; below: "It finds mistakes before Claude looks, and takes a few minutes more for each piece." |
 
-- [ ] **Step 1: Failing tests:** the steps' titles (`tests/test_claude_map.py`, `tests/test_deck.py`); `test_a_worker_on_the_deck` (`tests/test_deck_sessions.py`: two pieces one after the other with the same helper and real sessions; the lead is `waiting`, "Waiting for DeepSeek V4.1 Flash" and not fresh from the hand-over to the report, the worker is `working` all that time, then "Report sent"; two hand-overs and two reports in the list; after the lead's own turn it is `done` and fresh); and e2e (`uv run pytest -m e2e tests/e2e/test_scenarios.py -k work`): `test_work` (the card, "Waiting for fake-1" while the chat is idle and takes a message, then the report line and the file list), `test_work_card` (Allow; reload while it is open), `test_worker_of_a_chat` (the header line appears, survives a
+- [ ] **Step 1: Failing tests:** the steps' titles (`tests/test_claude_map.py`, `tests/test_deck.py`); `test_a_worker_on_the_deck` (`tests/test_deck_sessions.py`: two pieces one after the other with the same helper and real sessions; the lead is `waiting`, "Waiting for DeepSeek V4.1 Flash" and not fresh from the hand-over to the report, the worker is `working` all that time, then "Report sent"; two hand-overs and two reports in the list; after the lead's own turn it is `done` and fresh); and e2e (`uv run pytest -m e2e tests/e2e/test_scenarios.py -k work`): `test_work` (the card, "Waiting for fake-1" while the chat is idle and takes a message, then the report line and the file list), `test_work_card` (Allow; reload while it is open), `test_work_review` (fake-1 works, fake-2 reviews: both on the card, and in the header of a chat that has them set), `test_worker_of_a_chat` (the header line appears, survives a
   reload, **End** removes it), `test_worker_setting` (set it, a new chat has the line, an old one does not), `test_work_stop` (**Stop** → "You stopped it", and the report is held), `test_work_text_is_text` (markup in a file name, a report and a refused command makes no element).
 - [ ] **Step 2:** they fail. **Step 3:** implement. **Step 4:** `uv run pytest -m e2e` and `uv run pytest -q tests/test_gui_layout.py tests/test_claude_map.py tests/test_deck.py tests/test_deck_sessions.py` pass; look at screenshots of a wide and a narrow pane. **Step 5:** commit "Show work that is handed over (ON-039)".
 
-### Task 9: Rules, the real thing, and measuring again
+### Task 10: Rules, the real thing, and measuring again
 
 **Files:** Modify `AGENTS.md`, `README.md` ("Asking another model" gets a paragraph on work), the design, `docs/notes/operator-notes.md` (agent notes of ON-039), `docs/spikes/README.md`, this plan.
 
 - [ ] **Step 1:** `AGENTS.md`: the design and this plan in "Where things are", and the helper rule's sentence "Bridge refuses whatever else a helper asks permission for, except the web searches of a web helper on Vibe" becomes "Bridge refuses whatever else a helper asks permission for, except the web searches of a web helper on Vibe and those commands of a worker on opencode that `bridge/worker_rules.py` lets
   through. A worker starts only from a Claude chat in `auto`, never commits or pushes, and reaches nothing outside its repository that the rule can see."
 - [ ] **Step 2:** the whole suite once: `uv run pytest -q`, then `uv run pytest -m e2e`.
-- [ ] **Step 3: Live, small** (Claude Opus 5.6 at `high` in a sandboxed Bridge and a scratch repo, about $1.50): the chat of `docs/spikes/helpers/worker_chat.py` (set a worker, a function with tests, a question meanwhile, a typo, `/compact`, another function); the setting on in a new chat with one simple and one delicate request; Interrupt and Stop while it works; Bridge restarted while it works; a check that
+- [ ] **Step 3: Live, small** (Claude Opus 5.6 at `high` in a sandboxed Bridge and a scratch repo, about $1.50): the chat of `docs/spikes/helpers/worker_chat.py` (set a worker, a function with tests, a question meanwhile, a typo, `/compact`, another function); a piece of over 30 lines with "and have GLM 5.3 review it"; the setting on in a new chat with one simple and one delicate request; Interrupt and Stop while it works; Bridge restarted while it works; a check that
   cannot pass. Look at the Deck meanwhile, with a screenshot of the worker at work and of its report. The settings files of opencode and Claude keep their hashes, and no process is left.
-- [ ] **Step 4: Gate. Measure the built thing** on another change from Bridge's history than the one it was tuned on, twice with Claude alone and twice with the worker, graded blind by Astra, with the scripts in `docs/notes/attachments/local-ON-039-measure/` (private: only in the main folder on the operator's PC, not in a worktree; its README explains them): about $8 of list price, 0.4% of a week, and about a quarter of a 5-hour window of Codex. Say plainly whether the saving and the quality hold.
+- [ ] **Step 4: Gate. Measure the built thing** on another change from Bridge's history than the one it was tuned on, twice with Claude alone and twice with the worker and a review by GLM 5.3, graded blind by Astra together with the worker's changes from before the review, with the scripts in `docs/notes/attachments/local-ON-039-measure/` (private: only in the main folder on the operator's PC, not in a worktree; its README explains them): about $8 of list price, 0.4% of a week, and about a quarter of a 5-hour window of Codex. Say plainly whether the saving and the quality hold.
 - [ ] **Step 5:** a fresh reviewer reads the whole branch against the design and tries to break the rule, the record and the mailbox. Fix what it finds, each with a test that failed first.
 - [ ] **Step 6:** results into the design, ON-039's agent notes, commit "Record helpers that do the work (ON-039)". Report to the operator. Ask before pushing and before closing task 498.
