@@ -70,6 +70,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-039](#on-039--any-model-can-call-any-other-as-a-helper-with-a-live-view-of-it) | 2026-12-23 | `open` | Any model can call any other as a helper, with a live view of it (2D, and a 3D bridge) |
 | [ON-040](#on-040--the-bridge-window-was-dead-after-remote-desktop) | 2026-12-23 | `done` | The Bridge window was dead after Remote Desktop |
 | [ON-041](#on-041--a-fresh-engine-for-the-window-when-remote-desktop-reconnects) | 2026-12-24 | `open` | A fresh engine for the window when Remote Desktop reconnects |
+| [ON-042](#on-042--opencode-in-the-statusline-shows-no-real-use) | 2026-12-24 | `open` | opencode in the statusline shows no real use |
 
 ---
 
@@ -976,3 +977,16 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     graphics chip back and make a dead window rarer. The page loads anew then; unsent text survives that since ON-040, but not attached files and pictures.
   - To design first: when the chip counts as lost, how long to wait after connecting, and what to do while something would be lost by the reload. What is known so far is in `docs/troubleshooting/webview2-crashes.md` and in the design of ON-039 under
     "Keeping the graphics chip".
+
+### ON-042 — opencode in the statusline shows no real use
+
+- **Captured:** 2026-12-24
+- **Status:** `open`
+- **Operator (verbatim, 2026-12-24):**
+  > Another thing I think we might need to add to the prompt for the next session is to investigate the display for opencode in the statusline of Bridge because it currently just shows 0 dollars and no usage % or anything. I can attach a screenshot for you to see and then when you are ready give me the full updated prompt.
+- **Attachment:** `docs/notes/attachments/local-ON-042-opencode-in-the-statusline.png` (private: it shows the operator's use). The line reads "opencode: $0.00 Go", while Claude and Codex show "5h" and "7d" in percent and Vibe the month.
+- **Agent notes:**
+  - 2026-12-24, looked at but not worked on: the number is right for what it counts, which is only opencode turns that ran in the operator's own Bridge this month (`ledger.range_totals(..., harness="opencode", with_quota=True)` in `server.py`), and there are none. All opencode use of that day ran in test copies with ledgers of their own.
+  - opencode keeps its whole history on this PC in `~/.local/share/opencode/opencode.db` (SQLite, 157 MB; table `message`: `time_created` in ms, `data` as JSON with `role`, `providerID`, `modelID`, `cost`). Read-only, it gave for December: GLM-5.3 $4.38 and DeepSeek V4.1 Flash $1.79, all of it on `opencode-go`. That covers helpers, terminal use and tests on this PC, but no other PC. Codex is counted from its own logs in the same way (ON-032), so that nothing is counted twice.
+  - For a percentage: the Go plan gives each model an allowance of its own for the month (on 2026-12-24 $100 for DeepSeek V4.1 Flash, $200 for GLM-5.3, $15 for GLM-5.4, $60 for Kimi K3.1 Pro), of which a fifth may go in five hours and half in a week. They change; check the plan's page again.
+  - Not known: whether opencode offers a live meter for the plan, as Claude, Codex and Vibe do. Its program names a `GoUsageLimitError` with the limit's name and a retry time, which comes only once a limit is reached. Look for a meter first, and mind the cost of reading a large database often (ON-035).
