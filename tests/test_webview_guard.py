@@ -477,6 +477,8 @@ class _Rig:
         self.panel: CrashRecord | None = None
         self.order: list[str] = []
         self.guard._wait_for_process_exit = lambda pid, *, timeout_ms=3000: self.order.append(f"gone {pid}")
+        self.would_lose = False
+        self.guard._would_lose_something = lambda: self.would_lose
 
     def _create(self, form):
         self.order.append("new engine")
@@ -503,6 +505,20 @@ class _Rig:
                 FailureSourceModulePath="",
             ),
         )
+
+    def loses_graphics(self, times: int = 1, core: _FakeCore | None = None) -> None:
+        core = core or self.core
+        for _ in range(times):
+            core.ProcessFailed.fire(
+                core,
+                SimpleNamespace(
+                    ProcessFailedKind="GpuProcessExited",
+                    Reason="Crashed",
+                    ExitCode=34,
+                    ProcessDescription="",
+                    FailureSourceModulePath="",
+                ),
+            )
 
     def fails(self) -> None:
         """The newest engine does not start, with the error of 2026-12-23."""
@@ -766,6 +782,134 @@ def test_the_log_tells_whether_the_window_came_back(tmp_path):
     assert not any("recovered_browser" in line for line in lines)
     assert "0x8007139F" in lines[1]["reason"] and "\n" not in lines[1]["reason"]
     assert lines[2]["tries"] == 2
+
+
+GRAPHICS = "bridge-webview-graphics"
+
+
+def test_when_somebody_is_back_a_window_that_lost_its_graphics_gets_a_fresh_engine(tmp_path):
+    """2026-12-25: Windows' window manager crashed when Remote Desktop disconnected at 11:59, and again at
+    the next connect at 12:22. The window lost its graphics five times and once more, and stayed broken
+    until Bridge was started again, which stopped the chats."""
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.later.screen = False
+    rig.loses_graphics(5)
+    back_at = rig.later.now + 22 * 60
+
+    def second(now: float) -> None:
+        rig.later.screen = now >= back_at
+        if now == back_at + 3:
+            rig.loses_graphics()
+
+    rig.later.on_second = second
+    assert [name for name, _ in rig.later.jobs] == [GRAPHICS]
+    assert rig.later.run(GRAPHICS) == 22 * 60 + 3 + 5  # not into the middle of it: five quiet seconds first
+    assert rig.first.disposed and rig.pages == [None]  # Bridge itself, not a page about a crash
+    core = rig.starts()
+    assert [line["kind"] for line in _log(tmp_path)] == ["GpuProcessExited"] * 6 + ["EngineReplaced", "EngineIsBack"]
+    assert [job for job in rig.later.jobs if job[0] == GRAPHICS] == []
+
+    rig.loses_graphics(1, core)  # what the old one lost does not count for the new one
+    rig.later.run(GRAPHICS)
+    assert len(rig.started) == 1
+
+
+def test_one_loss_is_enough_once_the_screen_was_away(tmp_path):
+    """A page that stands still notices only one."""
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.later.screen = False
+    rig.loses_graphics()
+    back_at = rig.later.now + 60
+    rig.later.on_second = lambda now: setattr(rig.later, "screen", now >= back_at)
+    assert rig.later.run(GRAPHICS) == 60 + 5
+    assert len(rig.started) == 1
+
+
+def test_with_a_screen_all_along_only_the_third_loss_counts(tmp_path):
+    """Chromium starts its graphics process again by itself, and gives up the chip after the third time."""
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.loses_graphics(2)
+    assert rig.later.run(GRAPHICS) == 5
+    assert rig.started == []
+    rig.loses_graphics()
+    rig.later.run(GRAPHICS)
+    assert len(rig.started) == 1
+
+
+def test_losses_of_long_ago_do_not_add_up(tmp_path):
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    for _ in range(5):
+        rig.loses_graphics()
+        rig.later.run(GRAPHICS)
+        rig.later.now += 3600
+    assert rig.started == []
+
+
+def test_a_fresh_engine_that_loses_its_graphics_too_is_left_alone_for_a_while(tmp_path):
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.loses_graphics(3)
+    rig.later.run(GRAPHICS)
+    core = rig.starts()
+    rig.loses_graphics(3, core)
+    rig.later.run(GRAPHICS)
+    assert len(rig.started) == 1  # another one would not do better, and each loads the page anew
+    rig.later.now += 601
+    rig.loses_graphics(1, core)
+    rig.later.run(GRAPHICS)
+    assert len(rig.started) == 2
+
+
+def test_what_a_new_page_would_lose_is_not_thrown_away(tmp_path):
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.would_lose = True
+    rig.loses_graphics(3)
+    sent_at = rig.later.now + 90
+    rig.later.on_second = lambda now: setattr(rig, "would_lose", now < sent_at)
+    assert rig.later.run(GRAPHICS) == 90
+    assert len(rig.started) == 1
+
+
+def test_the_watch_over_the_graphics_ends_with_its_engine_and_with_the_window(tmp_path):
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.loses_graphics(3)
+    rig.crash()
+    rig.starts()
+    rig.later.run(GRAPHICS)
+    assert len(rig.started) == 1  # the one after the crash, and no other
+
+    closing = _Rig(tmp_path)
+    closing.guard.attach()
+    closing.loses_graphics(3)
+    closing.guard.stop()
+    closing.later.run(GRAPHICS)
+    assert closing.started == []
+
+
+@pytest.mark.parametrize("answer, loses", [(True, True), (False, False), (None, False)])
+def test_the_page_is_asked_what_it_would_lose(tmp_path, answer, loses):
+    asked = []
+    window = SimpleNamespace(evaluate_js=lambda js: asked.append(js) or answer)
+    guard = WebViewGuard(window, "http://127.0.0.1:9999/", tmp_path, webview_storage_dir(tmp_path))
+    assert guard._would_lose_something() is loses
+    assert "composer-attachments" in asked[0] and "modal-backdrop" in asked[0]
+
+
+def test_a_page_that_does_not_answer_holds_nothing_up(tmp_path, monkeypatch):
+    monkeypatch.setattr("bridge.webview_guard.ASK_TIMEOUT_S", 0.05)
+    never = threading.Event()
+    window = SimpleNamespace(evaluate_js=lambda js: never.wait(20))
+    guard = WebViewGuard(window, "http://127.0.0.1:9999/", tmp_path, webview_storage_dir(tmp_path))
+    try:
+        assert guard._would_lose_something() is False
+    finally:
+        never.set()
 
 
 def test_after_a_quiet_time_the_page_about_the_crash_leads_back_by_itself(tmp_path):

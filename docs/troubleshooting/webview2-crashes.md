@@ -107,4 +107,29 @@
 
 ### Not covered
 - A Bridge that was started with `--browser` has no window to show, and one whose window hangs is not counted as open. A second start waits 30 s for it and then goes on beside it, as before there was a lock.
-- The graphics chip after Remote Desktop reconnects: see "Keeping the graphics chip" in `docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md`.
+- The graphics chip after Remote Desktop reconnects: done two days later, see the next incident.
+
+## Incident: the window is broken after going from one computer to another over Remote Desktop (2026-12-25, ON-045, ON-041)
+
+### Symptoms
+- The operator disconnected on one computer at 11:59 and connected with their phone at 12:22. Bridge's window was broken, and they started Bridge again 33 s later, which stopped the chats that were running. On 2026-12-24 they had done the same after 56 s.
+
+### What happened
+- **Windows' own window manager crashes.** Its application log has `dwm.exe` with `0xe0464645` ("Application Error" 1000) some seconds after a disconnect, and once more ("Dwminit", restart count 1) 1 to 2 s after the next connect. From 2026-12-19 to 25 that
+  happened at 7 of 44 disconnects, all of them from the same computer; where the next connect came from made no difference.
+- **Bridge's window loses its graphics each time.** All 32 failures in `crashes.jsonl` from these days came 1 to 27 s after such a crash, and none without one: three to five `GpuProcessExited` (34) after a disconnect and one more after the connect.
+- **After the third in a row Chromium gives up the graphics chip** (`--use-gl=disabled`) for as long as the engine runs. The page is drawn the same way then, as pictures of it show. What exactly was broken on the screen was not recorded; a new engine cures it.
+
+### Reproduced
+- The losses: `Browser.crashGpuProcess` over the browser's debugging address, three times. The crash of `dwm.exe` itself cannot be brought about at will.
+
+### Fix Implemented
+- **The window gets a fresh engine by itself (`WebViewGuard._watch_graphics`).** After a loss Bridge waits until somebody is connected and nothing more was lost for 5 s, counted from the connect too, because Windows' second crash comes up to 3 s after it. Then
+  it does what **Restart Display Engine** does: the page loads anew, the chats go on, and unsent text is still there. The chip is in use again.
+- If the screen was there all along, only the third loss within an hour counts, and only one fresh engine is given in ten minutes.
+- It waits while a file or picture is attached and not sent, or a dialog is open, because a new page would lose that.
+- `crashes.jsonl` says `EngineReplaced` with the number of losses, then `EngineIsBack`.
+
+### Not covered
+- Why `dwm.exe` crashes. This kind began on 2026-12-19, after the PC had been running for eight weeks. Worth trying, in this order: restart the PC; a newer driver for the graphics chip; the Windows policy "Use WDDM graphics display driver for Remote Desktop
+  Connections" set to Disabled, which helped others with crashes after a disconnect but makes remote sessions less smooth. The policy needs an administrator.

@@ -39,6 +39,17 @@ FIRST_START_TIMEOUT_S = 60.0
 # start may do so because of what Bridge shows, and then somebody has to decide.
 GO_BACK_MS = 4000
 GO_BACK_AFTER_S = 60.0
+# Chromium starts its graphics process again by itself, but after the third loss within an hour it
+# gives up the graphics chip for as long as the engine runs.
+CHIP_GIVEN_UP_AFTER = 3
+LOSSES_COUNT_FOR_S = 3600.0
+# The graphics have to be quiet for this long before the window gets a fresh engine, counted from the
+# connect too: what Windows does then costs the graphics once more, up to 3 s after it (2026-12-22 to 25).
+QUIET_BEFORE_FRESH_S = 5.0
+# How long the page may take to say whether a new page would lose something: a file or picture that is
+# attached and not sent, or an open dialog. Text in the message boxes is kept by Bridge (ON-040).
+ASK_TIMEOUT_S = 3.0
+_WOULD_LOSE_JS = "document.querySelector('.composer-attachments:not([hidden]), .modal-backdrop:not([hidden])') !== null"
 
 _TRUTHY_ENV = frozenset({"1", "true", "yes", "on"})
 _FALSY_ENV = frozenset({"0", "false", "no", "off"})
@@ -279,13 +290,9 @@ def record_crash(data_dir: Path, record: CrashRecord) -> Path:
     return path
 
 
-def note_engine_is_back(data_dir: Path, tries: int) -> None:
-    """Say in the same log that the window works again: a crash record alone cannot know."""
-    line = {
-        "timestamp": datetime.now().isoformat(timespec="seconds"),
-        "kind": "EngineIsBack",
-        "tries": tries,
-    }
+def _note(data_dir: Path, kind: str, said: str, **facts: Any) -> None:
+    """One more line in the same log: what became of the window after a crash."""
+    line = {"timestamp": datetime.now().isoformat(timespec="seconds"), "kind": kind, **facts}
     path = crash_log_path(data_dir)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -295,9 +302,14 @@ def note_engine_is_back(data_dir: Path, tries: int) -> None:
         pass
     if sys.stderr is not None:
         try:
-            print(f"bridge: webview engine is back (tries: {tries})", file=sys.stderr, flush=True)
+            print(f"bridge: {said}", file=sys.stderr, flush=True)
         except Exception:
             pass
+
+
+def note_engine_is_back(data_dir: Path, tries: int) -> None:
+    """Say that the window works again: a crash record alone cannot know."""
+    _note(data_dir, "EngineIsBack", f"webview engine is back (tries: {tries})", tries=tries)
 
 
 def screen_connected() -> bool:
@@ -762,6 +774,10 @@ class WebViewGuard:
         self._say_on_panel: Callable[[str], None] | None = None
         self._pending_recovery_restore: bool = False
         self._last_record: CrashRecord | None = None
+        self._lost_at: list[float] = []  # when the engine that runs now lost its graphics process
+        self._watched_core: Any = None  # the engine whose graphics are being watched
+        self._fresh_at: float | None = None  # when a window last got a fresh engine because of that
+        self._closed = threading.Event()
 
     def attach(self) -> None:
         """Hook the native WinForms WebView2 control once BrowserForm exists."""
@@ -831,6 +847,7 @@ class WebViewGuard:
             self._wired_core = core
             self._engine_pid = self._extract_browser_pid(core)
             self._started_at = self._clock()
+            self._lost_at = []
             try:
                 core.ProcessFailed += self._on_process_failed
             except Exception:
@@ -925,8 +942,68 @@ class WebViewGuard:
 
     def stop(self) -> None:
         """The window is closing: no more tries."""
+        self._closed.set()
         if self._waiting is not None:
             self._waiting.set()
+
+    # -- a window that lost its graphics -----------------------------------
+
+    def _graphics_lost(self, core: Any) -> None:
+        if self._wired_core is None or self._wired_core != core:
+            return  # an engine that has been replaced meanwhile
+        self._lost_at.append(self._clock())
+        if self._watched_core is None or self._watched_core != core:
+            self._watched_core, lost_at = core, self._lost_at
+            self._in_background(lambda: self._watch_graphics(core, lost_at), "bridge-webview-graphics")
+
+    def _watch_graphics(self, core: Any, lost_at: list[float]) -> None:
+        """Give the window a fresh engine once somebody can see it and the graphics are quiet.
+
+        At some disconnects of Remote Desktop Windows' own window manager crashes, and again at the
+        next connect. Each time the engine loses its graphics process, and what the window shows
+        after that can be broken until the engine is a new one. The chats notice nothing of it.
+        """
+        away, back_at = False, None
+        while not self._pause(self._closed, 1.0):
+            if self._wired_core is None or self._wired_core != core:
+                return  # replaced meanwhile, and the new one is watched for itself
+            now = self._clock()
+            if not self._screen_connected():
+                away, back_at = True, None
+                continue
+            if away and back_at is None:
+                back_at = now
+            if now - max(lost_at[-1], back_at or 0.0) < QUIET_BEFORE_FRESH_S:
+                continue
+            if not away:
+                recent = sum(now - at < LOSSES_COUNT_FOR_S for at in lost_at)
+                just_had_one = self._fresh_at is not None and now - self._fresh_at < STEADY_AFTER_S
+                if recent < CHIP_GIVEN_UP_AFTER or just_had_one:
+                    break  # Chromium helps itself, or a fresh engine did not help
+            if self._would_lose_something():
+                continue
+            self._fresh_at = now
+            if self.restart_engine()["ok"]:
+                losses = len(lost_at)
+                _note(self._data_dir, "EngineReplaced", f"the window gets a fresh engine (graphics lost: {losses})", losses=losses)
+            return
+        self._watched_core = None
+
+    def _would_lose_something(self) -> bool:
+        """Whether a new page would. One that does not answer is broken anyway."""
+        answer: list[Any] = []
+        answered = threading.Event()
+
+        def _ask() -> None:
+            try:
+                answer.append(self._window.evaluate_js(_WOULD_LOSE_JS))
+            except Exception:
+                pass
+            answered.set()
+
+        threading.Thread(target=_ask, name="bridge-webview-ask", daemon=True).start()
+        answered.wait(ASK_TIMEOUT_S)
+        return answer == [True]
 
     def _extract_record(
         self,
@@ -1007,6 +1084,8 @@ class WebViewGuard:
                 return
             self._recovering = True
             self._begin_invoke(form, lambda: self._recover_browser_process(form, record))
+        elif kind == "GpuProcessExited":
+            self._graphics_lost(sender)
         elif kind in {"RenderProcessExited", "FrameRenderProcessExited"}:
             err_html = render_error_html(record, self._app_url)
             self._begin_invoke(form, lambda: self._navigate_error_html(sender, err_html))

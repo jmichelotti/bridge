@@ -16,20 +16,35 @@ from bridge.testkit import Sandbox
 from bridge.testkit import sandbox as sb
 from bridge.testkit.cdp import CdpConnection, CdpError
 from bridge.testkit.winjob import JobProcess
+from bridge.webview_guard import screen_connected
 
 pytestmark = pytest.mark.e2e
 
 
-async def _crash_the_engine(app: Sandbox) -> None:
-    """Not a kill from outside: the engine ends as it does by itself, crash report and all."""
+async def _tell_the_engine(app: Sandbox, method: str, times: int = 1) -> None:
+    """`Browser.crash` is not a kill from outside: the engine ends as it does by itself, crash report and all."""
     port = sb._read_port(app.paths.data.joinpath(*sb._PORT_FILE))
     async with aiohttp.ClientSession() as http:
         async with http.get(f"http://127.0.0.1:{port}/json/version") as reply:
             address = (await reply.json(content_type=None))["webSocketDebuggerUrl"]
         engine = await CdpConnection.connect(address, http=http)
-        with contextlib.suppress(CdpError, TimeoutError):
-            await engine.call("Browser.crash", timeout=3.0)
+        for _ in range(times):
+            with contextlib.suppress(CdpError, TimeoutError):
+                await engine.call(method, timeout=3.0)
+            if times > 1:
+                await asyncio.sleep(1.0)
         await engine.close()
+
+
+def _kinds(app: Sandbox) -> list[str]:
+    log = app.paths.data / "logs" / "crashes.jsonl"
+    return [json.loads(line)["kind"] for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+
+
+async def _wait_for(app: Sandbox, kind: str, seconds: float) -> None:
+    until = time.monotonic() + seconds
+    while kind not in _kinds(app) and time.monotonic() < until:
+        await asyncio.sleep(0.2)
 
 
 # A Bridge that has been running since before it knew this request: its window loads the page of today.
@@ -74,19 +89,31 @@ def test_the_window_over_its_life(run):
 
             # Its engine dies. The sandbox's own connection ends with it, and the next engine opens
             # no debugging port, so the rest is read from Bridge's logs.
-            log = app.paths.data / "logs" / "crashes.jsonl"
-
-            def kinds() -> list[str]:
-                if not log.exists():
-                    return []
-                return [json.loads(line)["kind"] for line in log.read_text(encoding="utf-8").splitlines()]
-
             bridge = app._job.pid
-            await _crash_the_engine(app)
-            until = time.monotonic() + 15
-            while "EngineIsBack" not in kinds() and time.monotonic() < until:
-                await asyncio.sleep(0.2)
-            assert kinds() == ["BrowserProcessExited", "EngineIsBack"]
+            await _tell_the_engine(app, "Browser.crash")
+            await _wait_for(app, "EngineIsBack", 15)
+            assert _kinds(app) == ["BrowserProcessExited", "EngineIsBack"]
             assert bridge in app.pids()  # the process the chats run in noticed nothing of it
+
+    run(scenario())
+
+
+def test_a_window_that_lost_its_graphics_gets_a_fresh_engine(run):
+    """As when Windows' own window manager crashes at a disconnect of Remote Desktop (ON-041, ON-045)."""
+    if not screen_connected():
+        pytest.skip("nobody is connected to this session, and until then Bridge waits")
+
+    async def scenario():
+        async with Sandbox.launch() as app:
+            bridge = app._job.pid
+            dialog = "document.getElementById('settings-modal').hidden"
+            await app.eval(f"{dialog} = false")
+            await _tell_the_engine(app, "Browser.crashGpuProcess", times=3)
+            await asyncio.sleep(7)
+            assert _kinds(app) == ["GpuProcessExited"] * 3  # it would lose what is typed in an open dialog
+            await app.eval(f"{dialog} = true")
+            await _wait_for(app, "EngineIsBack", 15)
+            assert _kinds(app) == ["GpuProcessExited"] * 3 + ["EngineReplaced", "EngineIsBack"]
+            assert bridge in app.pids()
 
     run(scenario())
