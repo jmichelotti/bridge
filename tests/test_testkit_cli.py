@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 
 import pytest
 
@@ -10,6 +11,12 @@ from bridge.testkit import __main__ as cli
 from bridge.testkit import SandboxError
 
 WARNING = "look --real starts a real harness; a harness turn needs the operator's yes (AGENTS.md)."
+
+
+@pytest.fixture(autouse=True)
+def _own_temp_folder(monkeypatch, tmp_path):
+    """`look` without --out makes a folder in the temp folder, also when a test only plays it."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
 
 
 def test_parse_defaults():
