@@ -170,6 +170,87 @@ def test_a_repository_inside(repo: Path, tmp_path: Path) -> None:
     assert tuple(sorted(asyncio.run(_two(repo, tmp_path / "store", work)).files)) == FILES
 
 
+def _with_submodule(repo: Path, tmp_path: Path) -> Path:
+    _git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(_repo(tmp_path / "library")), "lib")
+    _git(repo, "commit", "-qm", "with a submodule")
+    _repo(repo / "inner")
+    return repo / "lib"
+
+
+@pytest.mark.parametrize("how", ["edited", "edited again", "new file", "deleted", "committed"])
+def test_a_repository_inside_that_changed_is_named(repo: Path, tmp_path: Path, how: str) -> None:
+    lib = _with_submodule(repo, tmp_path)
+    if how == "edited again":
+        _write(lib / "a.py", "one = 11\n")
+        _write(repo / "inner" / "a.py", "one = 11\n")
+
+    def work() -> None:
+        _work(repo)
+        for place in (lib, repo / "inner"):
+            if how == "deleted":
+                (place / "a.py").unlink()
+            else:
+                _write(place / ("new.py" if how == "new file" else "a.py"), "one = 12\n")
+            if how == "committed":
+                _git(place, "commit", "-qam", "second")
+
+    found = asyncio.run(_two(repo, tmp_path / "store", work))
+    assert tuple(sorted(found.files)) == FILES and found.left_out == ("inner/", "lib/")
+
+
+def test_a_repository_inside_that_did_not_change(repo: Path, tmp_path: Path) -> None:
+    lib = _with_submodule(repo, tmp_path)
+    _write(lib / "a.py", "changed before = 1\n")
+    found = asyncio.run(_two(repo, tmp_path / "store", lambda: _work(repo)))
+    assert tuple(sorted(found.files)) == FILES and found.left_out == ()
+
+
+def test_starts_nothing_in_a_repository_inside(repo: Path, tmp_path: Path) -> None:
+    lib, marker = _with_submodule(repo, tmp_path), tmp_path / "ran.txt"
+    program = f"sh -c 'echo x >> \"{marker.as_posix()}\"; cat'"
+    for place in (lib, repo / "inner"):
+        for key, value in {"filter.mine.clean": program, "filter.mine.required": "true", "core.fsmonitor": program}.items():
+            _git(place, "config", key, value)
+        _write(place / ".gitattributes", "*.py filter=mine\n")
+        _write(place / "a.py", "one = 9\n")  # git has to read it again, through the filter
+    found = asyncio.run(_two(repo, tmp_path / "store", lambda: _write(lib / "a.py", "one = 8\n")))
+    assert found.left_out == ("lib/",) and not marker.exists()
+
+
+@pytest.mark.parametrize("index", ["--no-sparse-index", "--sparse-index"])
+def test_a_sparse_checkout(repo: Path, tmp_path: Path, index: str) -> None:
+    _write(repo / "docs" / "d.md", "d\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "docs")
+    _git(repo, "sparse-checkout", "set", index, "sub")
+    assert not (repo / "docs").exists()
+
+    def work() -> None:
+        _write(repo / "sub" / "b.py", "b = 2\n")
+        _write(repo / "docs" / "new.md", "outside of it\n")
+
+    found = asyncio.run(_two(repo, tmp_path / "store", work))
+    assert tuple(sorted(found.files)) == (("docs/new.md", 1, 0), ("sub/b.py", 1, 1)) and found.left_out == ()
+
+
+def test_what_git_ignored_before_is_not_shown(repo: Path, tmp_path: Path) -> None:
+    """A worker may loosen `.gitignore`. The changes go to other models, and these files were nobody's work."""
+    _write(repo / ".gitignore", "ignored/\nsecrets.json\n*.log\n")
+    _git(repo, "commit", "-qam", "ignore more")
+    _write(repo / "secrets.json", '{"key": "heron"}\n')
+    _write(repo / "ignored" / "deep" / "x.txt", "built before\n")
+
+    def work() -> None:
+        _write(repo / ".gitignore", "node_modules/\n")
+        _write(repo / "ignored" / "deep" / "y.txt", "built since\n")
+        _write(repo / "run.log", "written since, and shown\n")
+        _write(repo / "a.py", "one = 2\n")
+
+    found = asyncio.run(_two(repo, tmp_path / "store", work))
+    assert tuple(sorted(found.files)) == ((".gitignore", 1, 3), ("a.py", 1, 1), ("run.log", 1, 0))
+    assert found.left_out == ("ignored/", "secrets.json") and "heron" not in found.code
+
+
 def test_a_repository_without_a_commit(tmp_path: Path) -> None:
     new = tmp_path / "new"
     subprocess.run(["git", "init", "-q", str(new)], check=True)

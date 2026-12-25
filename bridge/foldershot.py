@@ -30,7 +30,7 @@ _TOO_LONG = "it took longer than 20 s"
 NO_ENV = [f":(exclude,glob,icase)**/{name}" for name in (".env", ".env.*", "*.env", "*.env.*")]
 
 _TEST = re.compile(r"(?:^|/)(?:tests?|__tests__|e2e)/|(?:^|/)(?:test_[^/]*|conftest)\.py$|_test\.[^/.]+$|\.(?:test|spec)\.[^/.]+$")
-_PROGRAMS = r"^filter\..*\.(clean|smudge|process|required)$"  # settings that make git start a program for a file
+_PROGRAMS = r"^(filter\..*\.(clean|smudge|process|required)|core\.sparsecheckout)$"  # settings that make git start a program for a file, and one that `add` has to know of
 _MISSED = re.compile(r"unable to index file '([^\n]+)'")
 
 
@@ -39,7 +39,7 @@ class Changes:
     files: tuple[tuple[str, int, int], ...]  # path from the top of the repository, lines added, lines removed (0, 0 for a binary file)
     code: str  # the patch without the test files
     tests: str  # the patch of the test files
-    left_out: tuple[str, ...]  # files that changed and are not recorded, because they are above MAX_FILE or could not be read
+    left_out: tuple[str, ...]  # what is not recorded: files above MAX_FILE or that could not be read, repositories inside this one that changed, and what git ignored before
 
 
 class NotRecorded(Exception):
@@ -50,6 +50,8 @@ class NotRecorded(Exception):
 class _Look:
     tree: str
     large: dict[str, tuple[int, int]]  # a file above MAX_FILE -> its size and time, which show whether it changed
+    inside: dict[str, Any]  # a repository inside this one -> how it was
+    hidden: set[str]  # what git ignored at the first look and does not any more
     missed: set[str] = field(default_factory=set)
 
 
@@ -84,6 +86,8 @@ class FolderShots:
         self._top = repository(Path(folder))
         self._store = Path(store)
         self._env: dict[str, str] = {}
+        self._sparse = False
+        self._ignored: set[str] | None = None  # at the first look; a folder has a "/" behind it
         self._looks: list[_Look] = []
 
     async def take(self) -> str:
@@ -93,13 +97,19 @@ class FolderShots:
             await self._prepare(until)
         listed = await self._git(["ls-files", "-z", "--others", "--modified", "--exclude-standard"], until)
         names = [name for name in dict.fromkeys(listed.split("\0")) if name]
-        large, examples = await asyncio.to_thread(self._look_at, names)
-        # A repository inside this one, which git lists as a folder, is left alone.
-        leave = [*large, *(name.rstrip("/") for name in names if name.endswith("/"))]
+        if self._ignored is None:
+            ignored = await self._git(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"], until)
+            self._ignored = {name for name in ignored.split("\0") if name}
+        before = {name: place for name in names if (place := self._ignored_before(name))}
+        large, examples = await asyncio.to_thread(self._look_at, [name for name in names if name not in before])
+        # A repository inside this one is not recorded. Git lists it as a folder, or it is a submodule.
+        inside = sorted({name for name in names if name.endswith("/") and name not in before} | set(await self._submodules(until)))
+        states = await asyncio.gather(*(self._state_of(name, until) for name in inside))
+        leave = [*large, *(name.rstrip("/") for name in (*inside, *sorted(set(before.values()))))]
         missed = await self._add([".", *NO_ENV, *(f":(exclude,literal){name}" for name in leave)], until)
         if examples:
             missed |= await self._add([f":(literal){name}" for name in examples], until)
-        look = _Look(await self._git(["write-tree"], until), large, missed)
+        look = _Look(await self._git(["write-tree"], until), large, dict(zip(inside, states)), set(before.values()), missed)
         self._looks.append(look)
         return look.tree
 
@@ -122,17 +132,15 @@ class FolderShots:
         last = next((look for look in reversed(self._looks) if look.tree == after), None)
         left_out: set[str] = set()
         if first is not None and last is not None:
-            left_out = {name for name in {*first.large, *last.large} if first.large.get(name) != last.large.get(name)} | first.missed | last.missed
+            left_out = first.missed | last.missed | last.hidden
+            for one, other in ((first.large, last.large), (first.inside, last.inside)):
+                left_out |= {name for name in {*one, *other} if one.get(name) != other.get(name)}
         return Changes(files, "".join(parts[False]).strip("\n"), "".join(parts[True]).strip("\n"), tuple(sorted(left_out)))
 
     async def _prepare(self, until: float) -> None:
         """An index and an object store beside the repository's, and nothing configured that starts a program."""
-        settings = {"core.fsmonitor": "false", "core.hooksPath": str(self._store / "no-hooks"), "core.safecrlf": "false", "core.splitIndex": "false", "core.quotepath": "false", "advice.addEmbeddedRepo": "false"}
-        self._env = {"GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C", **_settings(settings)}
+        self._env, self._sparse = await self._quiet(self._top, until)
         index, objects = (await self._git(["rev-parse", "--git-path", "index", "--git-path", "objects"], until)).splitlines()
-        code, found = await run_git(self._top, ["config", "-z", "--name-only", "--get-regexp", _PROGRAMS], timeout=max(0.0, until - time.monotonic()), env=self._env)
-        if code == 0:
-            settings |= {name: "false" if name.endswith(".required") else "" for name in found.split("\0") if name}
 
         def _copy() -> None:
             (self._store / "objects").mkdir(parents=True, exist_ok=True)
@@ -144,12 +152,50 @@ class FolderShots:
         except OSError as exc:
             raise NotRecorded(str(exc)) from exc
         theirs = (self._top / objects).as_posix()
-        self._env |= _settings(settings)
         self._env |= {
             "GIT_INDEX_FILE": str(self._store / "index"),
             "GIT_OBJECT_DIRECTORY": str(self._store / "objects"),
             "GIT_ALTERNATE_OBJECT_DIRECTORIES": f'"{theirs}"' if ";" in theirs else theirs,
         }
+
+    async def _quiet(self, place: Path, until: float) -> tuple[dict[str, str], bool]:
+        """An environment in which git starts nothing that a repository has configured, and whether that one is checked out in part."""
+        settings = {"core.fsmonitor": "false", "core.hooksPath": str(self._store / "no-hooks"), "core.safecrlf": "false", "core.splitIndex": "false", "core.quotepath": "false", "advice.addEmbeddedRepo": "false"}
+        env = {"GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}
+        code, text = await run_git(place, ["config", "-z", "--name-only", "--get-regexp", _PROGRAMS], timeout=max(0.0, until - time.monotonic()), env=env | _settings(settings))
+        found = {name for name in text.split("\0") if name} if code == 0 else set()
+        settings |= {name: "false" if name.endswith(".required") else "" for name in found if name.startswith("filter.")}
+        return env | _settings(settings), "core.sparsecheckout" in found
+
+    async def _submodules(self, until: float) -> list[str]:
+        if not (self._top / ".gitmodules").is_file():
+            return []
+        code, text = await run_git(self._top, ["config", "-z", "-f", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$"], timeout=max(0.0, until - time.monotonic()), env=self._env)
+        paths = [entry.partition("\n")[2] for entry in text.split("\0")] if code == 0 else []
+        return [f"{path}/" for path in paths if path and ":" not in path and ".." not in path.split("/") and (self._top / path / ".git").exists()]
+
+    async def _state_of(self, inside: str, until: float) -> tuple[Any, ...]:
+        """How a repository inside this one is, by which one can tell later whether it changed."""
+        place = self._top / inside
+        env, _sparse = await self._quiet(place, until)
+        args = ["status", "--porcelain=v2", "--branch", "--no-ahead-behind", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=all"]
+        code, text = await run_git(place, args, timeout=max(0.0, until - time.monotonic()), env=env)
+
+        def _stamp(name: str) -> tuple[int, int] | None:
+            try:
+                info = os.lstat(place / name)
+            except (OSError, ValueError):
+                return None  # deleted
+            return info.st_size, info.st_mtime_ns
+
+        rows = [row for row in text.split("\0") if row[:2] in ("1 ", "u ", "? ")]
+        names = [row[2:] if row[0] == "?" else row.split(" ", 10 if row[0] == "u" else 8)[-1] for row in rows]
+        return code, text, await asyncio.to_thread(lambda: [_stamp(name) for name in names])
+
+    def _ignored_before(self, name: str) -> str | None:
+        """The file or folder this is or lies in, if git ignored that at the first look."""
+        parts = name.split("/")
+        return next((place for place in (name, *("/".join(parts[:n]) + "/" for n in range(1, len(parts)))) if place in (self._ignored or ())), None)
 
     def _look_at(self, names: list[str]) -> tuple[dict[str, tuple[int, int]], list[str]]:
         """The files that are too large, and the examples of `.env` files, which hold no secret."""
@@ -170,7 +216,7 @@ class FolderShots:
         """Take these into the index. The answer is what could not be read."""
         listed = self._store / "paths"
         listed.write_bytes("\0".join(paths).encode("utf-8", "replace"))
-        args = ["add", "-A", "--ignore-errors", f"--pathspec-from-file={listed}", "--pathspec-file-nul"]
+        args = ["add", "-A", "--ignore-errors", *(["--sparse"] if self._sparse else []), f"--pathspec-from-file={listed}", "--pathspec-file-nul"]
         code, text = await run_git(self._top, args, timeout=max(0.0, until - time.monotonic()), env=self._env)
         missed = set(_MISSED.findall(text)) if code else set()
         if code and not missed:
