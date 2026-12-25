@@ -161,9 +161,10 @@ _ASK_IT = re.compile(rf"\b{_NO}(?: \w+){{0,2}} (?:ask|asking|consult|consulting|
 _ASK_ME = re.compile(
     r"\b(?:ask|check with) me (?:first|before|each time|every time)\b|\b(?:ask|check with) me(?=[.,;!]|$)|\b(?:wait|waiting) for my (?:ok|okay|approval|permission|go)\b|\bget my (?:ok|okay|approval|permission)\b|\bneeds? my (?:ok|okay|approval|permission)\b"
 )
-# In the same message as the request, after it.
+# In the same message as the request, after it. "No, wait." takes it back, "No new dependencies." belongs to it.
+_NAY = r"no(?=\W*$|\s*[^\w\s]|\s+(?:wait|don't|do|not|need|more|longer|thanks?|hold|stop|never|leave|cancel|forget|let|i|it|that|this|just|actually|sorry|way|chance|other|one|helpers?|models?)\b)"
 _ON_SECOND_THOUGHT = re.compile(
-    r"^(?:but |though |well |hmm |actually,? |oh |no,? )*(?:no\b|not yet|not now|later\b|wait\b(?! for (?:its|the|his|their) (?:answer|report|reply|result|response|opinion))|hold on|hold off|never ?mind|forget it|scratch that|cancel|stop\b)"
+    rf"^(?:but |though |well,? |hmm,? |actually,? |oh,? |no,? )*(?:{_NAY}|not yet|not now|later\b|wait\b(?! for (?:its|the|his|their) (?:answer|report|reply|result|response|opinion))|hold on|hold off|never ?mind|forget it|scratch that|cancel|stop\b)"
     r"|\bnot yet\b|\b(?:do|you do) (?:it|this|that|the rest) yourself\b|^(?:only|but only)\b.*\b(?:i|my|me)\b|\b(?:show|send|give|tell) me\b.*\bfirst\b"
     r"|\b(?:don't|do not) (?:ask|start|send|call|use|run|consult|bother) (?:it|them|him|that|this|anyone|anybody|yet|now)\b|\b(?:don't|do not)[.!]?$"
 )
@@ -233,8 +234,12 @@ def _own_text(message: str) -> str:
     return re.sub(r"(?<![\w'])'(?=\w)[^'\n]{2,300}(?<=\w)'(?!\w)", " ", text)
 
 
+# A sentence ends before a capital, since "e.g. the parser" is one. Some words that take something back begin one in lower case too.
+_ENDS = re.compile(r"(?<=[.!?])\s+(?=[^a-z]|(?:no|not|wait|stop|actually|never|don't|do not|hold|cancel|forget|scratch|later|but)\b)|\n+")
+
+
 def _sentences(text: str) -> list[str]:
-    return [s.strip() for s in re.split(r"(?<=[.!?])\s+(?=[^a-z])|\n+", text) if s.strip()]
+    return [s.strip() for s in _ENDS.split(text) if s.strip()]
 
 
 def _names_another_route(low: str, at: int, wanted: Wanted, known: set[str]) -> bool:

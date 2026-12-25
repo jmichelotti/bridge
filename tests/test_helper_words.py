@@ -506,3 +506,26 @@ def test_talk_of_others_gives_nobody_work():
 
 # Like "use DeepSeek for this", they count for both.
 ASK_FOR_WORK = {"Hand it to DeepSeek V4.1 Flash, please.", "Delegate this one to DeepSeek V4.1 Flash in opencode, high."}
+
+
+@pytest.mark.parametrize(
+    ("after", "stays"),
+    [
+        ("No new dependencies.", True), ("No commits.", True), ("No check.", True), ("No changes to the tests, please.", True), ("No docs needed.", True),
+        ("No.", False), ("No, do it yourself.", False), ("No wait", False), ("No don't", False), ("No need, I changed my mind.", False), ("No, sorry.", False), ("no - wait", False), ("No more of that.", False),
+        ("No other model, please.", False), ("No helpers.", False), ("No way!", False), ("Actually no.", False), ("Oh no, leave it.", False), ("Hmm, no thanks", False),
+    ],
+)
+def test_no_as_a_condition_and_no_as_a_no(after, stays):
+    """"No new dependencies." belongs to the request. "No, wait." takes it back."""
+    for request, wanted in (("Use DeepSeek V4.1 Flash for this.", DW), ("Ask DeepSeek V4.1 Flash what it thinks of the parser.", D)):
+        assert asked_for([f"{request} {after}"], wanted)[0] is (True if stays else False), (request, after)
+
+
+@pytest.mark.parametrize("after", ["no wait", "no, do it yourself", "wait", "stop", "actually no", "don't start yet", "never mind", "hold on, i will do it", "not yet"])
+def test_taken_back_in_lower_case(after):
+    """Not everybody types capitals."""
+    for request, wanted in (("use deepseek for this", DW), ("ask deepseek what it thinks", D)):
+        for stop in (". ", "... ", "! "):
+            assert asked_for([f"{request}{stop}{after}"], wanted)[0] is not True, (request, stop, after)
+    assert asked_for(["use deepseek v4.1 flash for this. it has no tests yet"], DW)[0] is True

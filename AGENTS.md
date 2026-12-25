@@ -35,6 +35,11 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   operator asked for it, `bridge/toolserver.py` is the tool server. The second step is the Deck, the
   live view in 2D: plan `docs/superpowers/plans/2026-12-23-bridge-deck.md`, feed `bridge/deck.py`,
   drawing `bridge/gui/js/deck*.js`, the operator's own looks `bridge/looks.py` and `docs/looks.md`.
+  The third step is work: a Claude chat in `auto` hands coding work to a model on opencode. Its design
+  is the section "Work: the smaller version (2026-12-24)", its plan
+  `docs/superpowers/plans/2026-12-24-bridge-helpers-work.md`. `bridge/work.py` carries one piece out,
+  `bridge/worker_rules.py` judges each command, `bridge/foldershot.py` records what changed, and
+  `bridge/mailbox.py` brings the reports as messages.
 - Claude plan limits (ON-034): design `docs/superpowers/specs/2026-12-22-bridge-claude-limits-design.md`,
   plan `docs/superpowers/plans/2026-12-22-bridge-claude-limits.md`. `bridge/claude_limits.py` asks
   Claude Code for `get_usage` over a short SDK connection; it must never send a prompt.
@@ -92,10 +97,12 @@ reads it through `CLAUDE.md`; agy and others read it directly).
 - Bridge gives a harness session one tool server of its own (helpers, ON-039), only through that
   session's launch parameters, never through a config file. It answers the harness's permission
   request for its own tools itself. A helper starts only when the operator asked for it in their own
-  words in that chat or allowed it on a card. A helper that reads files has no web access, and one
-  with web access sees no files. Bridge refuses whatever else a helper asks permission for, except
-  the web searches of a web helper on Vibe. This is not auto-approve: it is one answer per request,
-  and no other session gets it.
+  words in that chat, allowed it on a card, or set a worker for new chats. A helper that reads files
+  has no web access, and one with web access sees no files. Bridge refuses whatever else a helper asks
+  permission for, except the web searches of a web helper on Vibe and those commands of a worker on
+  opencode that `bridge/worker_rules.py` lets through. A worker starts only from a Claude chat in
+  `auto`, never commits or pushes, and reaches nothing outside its repository that the rule can see.
+  This is not auto-approve: it is one answer per request, and no other session gets it.
 - "Cost unknown" is stored as unknown, never as zero.
 - The default "bridge" theme is original work: no Star Wars (or other film or game) names,
   logos, fonts, sounds or artwork.

@@ -78,6 +78,14 @@ uv run bridge --data-dir C:\tmp\b  # override the app data folder
   GLM 5.3 through Vibe what it thinks about X" or "have DeepSeek V4.1 Flash research Y". Claude waits
   for the report and goes on with it. If you did not ask in your own words, a card asks you first. A
   helper either reads the folder or searches the web, and cannot change anything.
+- **Handing over coding work** (needs opencode on `PATH`): in a Claude chat in Auto, write "use
+  DeepSeek V4.1 Flash through opencode to do the coding work in this chat". Claude hands pieces of
+  work over and ends its turn, so you can go on talking to it. The other model edits files and runs
+  commands in the same folder, and its report comes back as a message with the changes in it. It
+  cannot commit, push, install packages, use the web, or reach outside the repository. Bridge judges
+  its commands by their text, which stops accidents but is no wall. Add "and have GLM 5.3 review it",
+  and a second model reads the changes before Claude does. **Settings** has the same for every new
+  Claude chat.
 - **Deck**: a live picture of everybody at work, folder by folder, as the crew of a ship: who is
   working, who is done, who needs you, and what they hand each other. Click somebody to open their
   chat. You can give it a ship and figures of your own: see [docs/looks.md](docs/looks.md).
