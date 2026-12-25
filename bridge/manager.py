@@ -27,7 +27,7 @@ from bridge.events import Event
 from bridge.gitinfo import GitBranchCache
 from bridge.ledger import Ledger
 from bridge.paths import load_settings
-from bridge.session import Preface, Refused, Session, derive_session_timestamps
+from bridge.session import Preface, Refused, Session, derive_session_timestamps, is_activity_record
 
 logger = logging.getLogger(__name__)
 
@@ -240,6 +240,11 @@ class Manager:
         task = loop.create_task(_refresh())
         self._bg_tasks.add(task)
         task.add_done_callback(self._bg_tasks.discard)
+
+    def refresh_branches(self) -> None:
+        """Look up the git branch of every chat's folder, for the windows."""
+        for folder in {session.folder for session in self._sessions.values()}:
+            self._schedule_branch_refresh(folder)
 
     def _told(self, session: Session, record: dict[str, Any]) -> None:
         if self.on_record is None:
@@ -577,6 +582,7 @@ class Manager:
 
     async def recover_after_restart(self) -> None:
         sessions_root = self._data_dir / "sessions"
+        untitled: list[Session] = []  # Claude Code may have named them since
         if sessions_root.is_dir():
             for meta_path in sorted(sessions_root.glob("*/session.json")):
                 try:
@@ -589,7 +595,8 @@ class Manager:
                 if sid in self._sessions:
                     continue
                 log = EventLog(meta_path.with_name("events.jsonl"))
-                records = log.read()
+                # Not all of it: the chats of some months are a hundred megabytes (ON-043).
+                records = log.ends(is_activity_record, lambda rec: rec["kind"] == "state")
                 created_at, last_active_at = derive_session_timestamps(
                     records, raw, meta_path
                 )
@@ -647,15 +654,16 @@ class Manager:
                     and not session.title_custom
                     and session.harness_session_id
                 ):
-                    found_title = await asyncio.to_thread(
-                        read_claude_session_title,
-                        session.harness_session_id,
-                        session.folder,
-                    )
-                    if found_title:
-                        session.apply_auto_title(found_title, notify=False)
+                    untitled.append(session)
                 self._sessions[sid] = session
-                self._schedule_branch_refresh(session.folder, force=False)
+
+        def _titles() -> list[str | None]:
+            return [read_claude_session_title(str(s.harness_session_id), s.folder) for s in untitled]
+
+        if untitled:
+            for session, found_title in zip(untitled, await asyncio.to_thread(_titles)):
+                if found_title:
+                    session.apply_auto_title(found_title, notify=False)
 
         for session in list(self._sessions.values()):
             if session.state != "stopped":

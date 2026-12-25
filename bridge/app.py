@@ -25,7 +25,7 @@ import webview
 
 from bridge.adapter import Adapter
 from bridge.adapters.agy import AgyAdapter
-from bridge.adapters.claude import ClaudeAdapter
+from bridge.adapters.claude_front import ClaudeFront
 from bridge.adapters.codex import CodexAdapter, resolve_codex_argv
 from bridge.adapters.fake import FakeAdapter
 from bridge.adapters.opencode import OpencodeAdapter
@@ -434,7 +434,7 @@ def resolve_adapters(
 
     claude_path = which("claude")
     if claude_path:
-        adapters["claude"] = ClaudeAdapter(cli_path=claude_path)
+        adapters["claude"] = ClaudeFront(cli_path=claude_path)
     else:
         unavailable["claude"] = "Claude Code CLI ('claude') was not found on PATH."
 

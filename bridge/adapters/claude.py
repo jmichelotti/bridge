@@ -27,7 +27,8 @@ from claude_agent_sdk import (
     ToolPermissionContext,
 )
 
-from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo, ToolServer
+from bridge.adapter import AdapterError, Emit, ToolServer
+from bridge.adapters.claude_front import ClaudeFront
 from bridge.adapters.claude_map import (
     ALLOWED_MODE_VALUES,
     DEFERRING_TASK_TYPES,
@@ -826,39 +827,7 @@ class ClaudeAdapterSession:
             pass
 
 
-class ClaudeAdapter:
-    name: str = "claude"
-
-    def __init__(self, cli_path: str | None = None) -> None:
-        self._cli_path = cli_path
-
-    def capabilities(self) -> Capabilities:
-        return Capabilities(images=True, deny_note=True, app_rules=False, asks_helpers=True)
-
-    def options_signature(self) -> str | None:
-        """Identify the installed CLI build; its model list only changes with it.
-
-        Reads file size and time instead of running ``claude --version`` so it is
-        cheap enough to poll. An npm install leaves the ``claude.cmd`` shim as it
-        was on update, so the package behind it counts too.
-        """
-        cli_path = self._cli_path or shutil.which("claude")
-        if not cli_path:
-            return None
-        cli = Path(cli_path)
-        package = cli.parent / "node_modules" / "@anthropic-ai" / "claude-code" / "package.json"
-        parts: list[str] = []
-        for path in (cli, package):
-            try:
-                st = path.stat()
-            except OSError:
-                continue
-            parts.append(f"{path}|{st.st_size}|{st.st_mtime_ns}")
-        return "\n".join(parts) or None
-
-    async def list_sessions(self, folder: Path) -> list[SessionInfo]:
-        return []
-
+class ClaudeAdapter(ClaudeFront):
     async def open(
         self,
         folder: Path,

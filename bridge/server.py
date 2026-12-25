@@ -52,6 +52,10 @@ DECK_SECONDS = 0.15  # changes on the deck are collected for this long
 
 # How often to look for a replaced harness CLI (a file stat, not a CLI call).
 OPTIONS_CHECK_SECONDS = 60.0
+# Whatever Bridge begins by itself after a start waits until its page has been there for a moment: the
+# programs it runs for that would hold the window up, half a second for git alone (ON-043).
+QUIET_SECONDS = 1.5
+QUIET_WITHOUT_PAGE = 15.0  # when no page comes
 # How often to look for new Codex logs, and to ask Claude and Codex for their limits.
 CODEX_IMPORT_SECONDS = 60.0
 # After a Codex turn ends in Bridge: look soon, and once more if codex had not written it yet.
@@ -396,6 +400,7 @@ def build_app(
             pass
 
     window_connected = asyncio.Event()
+    quiet_over = asyncio.Event()
 
     async def handle_ws(request: web.Request) -> web.WebSocketResponse:
         _check_token(request, token)
@@ -1121,8 +1126,24 @@ def build_app(
             except Exception:
                 pass
 
+    async def _quiet_start(_app: web.Application) -> AsyncIterator[None]:
+        async def _wait() -> None:
+            try:
+                await asyncio.wait_for(window_connected.wait(), QUIET_WITHOUT_PAGE)
+                await asyncio.sleep(QUIET_SECONDS)
+            except TimeoutError:
+                pass
+            quiet_over.set()
+            manager.refresh_branches()
+
+        task = asyncio.create_task(_wait())
+        yield
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
     async def _watch_options(_app: web.Application) -> AsyncIterator[None]:
         async def _loop() -> None:
+            await quiet_over.wait()
             while True:
                 try:
                     await manager.refresh_stale_options()
@@ -1143,6 +1164,7 @@ def build_app(
                 pass
 
     async def _limits_loop(name: str, tracker: ClaudeLimitsTracker | CodexTracker | VibeLimits | OpencodeLimits) -> None:
+        await quiet_over.wait()
         while True:
             await window_connected.wait()
             if not hooks.sockets:
@@ -1184,6 +1206,7 @@ def build_app(
             return True
 
         async def _import_loop() -> None:
+            await quiet_over.wait()
             while True:
                 await _import()
                 try:
@@ -1220,6 +1243,7 @@ def build_app(
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
+    app.cleanup_ctx.append(_quiet_start)
     app.cleanup_ctx.append(_watch_options)
     if claude_limits is not None:
         app.cleanup_ctx.append(_watch_claude_limits)

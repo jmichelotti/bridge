@@ -105,7 +105,7 @@ def client(monkeypatch):
             self.calls.append("disconnect")
 
     Client.calls = []
-    monkeypatch.setattr(claude_limits, "ClaudeSDKClient", Client)
+    monkeypatch.setattr("claude_agent_sdk.ClaudeSDKClient", Client)
     return Client
 
 

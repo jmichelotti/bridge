@@ -11,6 +11,7 @@ from aiohttp import test_utils
 from bridge import helpers
 from bridge.adapters.fake import FakeAdapter
 from bridge.events import Event
+from bridge.gitinfo import GitBranchCache
 from bridge.ledger import Ledger
 from bridge.server import DESK, MAILBOX, Hooks, build_app, make_manager, serve
 from bridge.session import Refused
@@ -1726,6 +1727,49 @@ def test_limits_lookup_only_with_a_window_connected(tmp_path, monkeypatch):
             settled = tracker.limit_calls
             await asyncio.sleep(0.2)
             assert tracker.limit_calls == settled
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("page", [True, False])
+def test_nothing_else_begins_before_the_page_is_there(tmp_path, monkeypatch, page):
+    """What Bridge starts by itself takes its time from the window that is just opening (ON-043)."""
+    monkeypatch.setattr("bridge.server.QUIET_SECONDS", 0.3)
+    monkeypatch.setattr("bridge.server.QUIET_WITHOUT_PAGE", 30.0 if page else 0.3)
+    asked = []
+
+    async def branch(folder):
+        asked.append(folder)
+        return "main"
+
+    async def run():
+        tracker = _StubCodexTracker()
+        app, manager = _codex_app(tmp_path, tracker)
+        (tmp_path / "repo").mkdir(exist_ok=True)
+        chat = await manager.create(tmp_path / "repo", next(iter(manager.adapters)), {})
+        await chat.stop()
+        await asyncio.sleep(0.05)
+        manager._sessions.clear()
+        manager._git_cache = GitBranchCache(lookup=branch)
+        options = []
+        monkeypatch.setattr(manager, "refresh_stale_options", lambda: options.append(1) or asyncio.sleep(0))
+        await manager.recover_after_restart()
+
+        def begun():
+            return [bool(asked), bool(options), tracker.import_calls > 0, tracker.limit_calls > 0]
+
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            await asyncio.sleep(0.15)
+            assert not any(begun())
+            if page:
+                async with client.ws_connect("/ws?token=secret-token"):
+                    await asyncio.sleep(0.15)
+                    assert not any(begun())
+                    await _wait_for(lambda: all(begun()))
+                    assert manager.summaries()[0]["git_branch"] == "main"
+            else:  # nobody looks: the rest begins all the same, except what is only for a window
+                await _wait_for(lambda: begun() == [True, True, True, False])
         await manager.stop_all()
 
     asyncio.run(run())

@@ -7,7 +7,7 @@ from pathlib import Path
 from aiohttp import test_utils
 
 from bridge.adapters.agy import AgyAdapter
-from bridge.adapters.claude import ClaudeAdapter
+from bridge.adapters.claude_front import ClaudeFront
 from bridge.adapters.fake import FakeAdapter
 from bridge.app import (
     _JsApi,
@@ -37,7 +37,7 @@ def test_resolve_adapters_both_present():
     paths = {"claude": r"C:\bin\claude.exe", "agy": r"C:\bin\agy.exe"}
     adapters, unavailable = resolve_adapters(fake=False, which=paths.get)
     assert set(adapters.keys()) == {"claude", "agy"}
-    assert isinstance(adapters["claude"], ClaudeAdapter)
+    assert isinstance(adapters["claude"], ClaudeFront)
     assert isinstance(adapters["agy"], AgyAdapter)
     assert unavailable == {}
 

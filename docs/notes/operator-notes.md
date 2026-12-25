@@ -71,6 +71,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-040](#on-040--the-bridge-window-was-dead-after-remote-desktop) | 2026-12-23 | `done` | The Bridge window was dead after Remote Desktop |
 | [ON-041](#on-041--a-fresh-engine-for-the-window-when-remote-desktop-reconnects) | 2026-12-24 | `open` | A fresh engine for the window when Remote Desktop reconnects |
 | [ON-042](#on-042--opencode-in-the-statusline-shows-no-real-use) | 2026-12-24 | `done` | opencode in the statusline shows no real use |
+| [ON-043](#on-043--bridge-takes-more-than-5-seconds-to-start) | 2026-12-25 | `open` | Bridge takes more than 5 seconds to start |
 
 ---
 
@@ -1034,3 +1035,14 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - What it says when something is missing: without the key only the dollars; while the meter does not answer the last percentages, with their time in the tooltip (three quick tries, then every half hour); with a history it cannot read a dash, never a zero. Requests that were interrupted are not in the dollars, because opencode writes down no use for them; the percentages have them.
   - The first turn of an opencode chat after a resume still has no cost in Bridge's own ledger (ruling of 2026-12-20), so the Usage tab can show less than the statusline. Such a turn on a Go model no longer counts as unknown money in "today" and in the Usage tab's total: it is plan use, as with Codex and Vibe.
   - GLM 5.3 read the change, because it handles the key. It found nothing wrong with that, and three other faults, each fixed with a test that failed first: after a logout the old percentages would have stayed as if they were live, offline Bridge would have asked every five minutes without end, and the Usage tab still counted those turns as unknown money.
+
+### ON-043 — Bridge takes more than 5 seconds to start
+
+- **Captured:** 2026-12-25
+- **Status:** `open`
+- **Operator (verbatim):**
+  > # Investigate Bridge's 5+ second startup time
+  >
+  > Also possibly tie into Vikunja task 501 to make Bridge as optimized as possible
+- **Agent notes:**
+  - Vikunja Dev task 501 ("Can we run this on Bridge?") is a link to a reel. Its method: profile first, make a ranked list of the bottlenecks from the profile, and measure every change before and after.

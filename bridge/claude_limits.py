@@ -15,8 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
-
+from bridge.adapters.claude_front import load
 from bridge.codex_limits import expire_windows
 
 logger = logging.getLogger(__name__)
@@ -77,8 +76,9 @@ def _blanked_env() -> dict[str, str]:
 
 
 async def _ask(cli_path: str, cwd: Path) -> dict[str, Any]:
-    client = ClaudeSDKClient(
-        options=ClaudeAgentOptions(
+    sdk = await load("claude_agent_sdk")
+    client = sdk.ClaudeSDKClient(
+        options=sdk.ClaudeAgentOptions(
             cli_path=cli_path,
             cwd=str(cwd),
             # Nothing of the operator's runs for a lookup: no hooks, tools or MCP servers.
