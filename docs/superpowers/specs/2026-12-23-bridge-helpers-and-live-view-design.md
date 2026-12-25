@@ -38,9 +38,9 @@ The rest of this document is the coordinator's proposal.
 
 ## Work: the smaller version (2026-12-24)
 
-Status: **approved by the operator on 2026-12-24, together with its plan** (`docs/superpowers/plans/2026-12-24-bridge-helpers-work.md`). **Built the same day** and tried with the real harnesses (below); measuring the built thing (Task 10, Step 4) waits for the operator's yes. It replaces what Part A says about the later step wherever the two differ. What was measured before is under "Measured (2026-12-24)".
+Status: **approved by the operator on 2026-12-24, together with its plan** (`docs/superpowers/plans/2026-12-24-bridge-helpers-work.md`). **Built the same day**, tried with the real harnesses, and measured again as built (2026-12-25, both below). It replaces what Part A says about the later step wherever the two differ. What was measured before is under "Measured (2026-12-24)".
 
-**What it is for.** Claude hands coding work that does not need it to a cheaper model, and spends little on doing so. Measured on one task, four times: a third of the usage or less, all 161 tests of the original change passed three times and all but one the fourth time, more mistakes in rare cases than in Claude's own code, two to two and a half times as long.
+**What it is for.** Claude hands coding work that does not need it to a cheaper model, and spends little on doing so. Measured on one task, four times: a third of the usage or less, all 161 tests of the original change passed three times and all but one the fourth time, more mistakes in rare cases than in Claude's own code, two to two and a half times as long. Measured again as built, on a second and smaller task: half of the usage, all original tests passed, again weaker in rare cases, and two and a half to almost five times as long.
 It suits work that is clearly described and can be tested. It is not for research, where it saved next to nothing, nor for delicate code.
 
 **Decided by the operator on 2026-12-24:**
@@ -108,7 +108,7 @@ Named in the report but not shown: files above 5 MB or that could not be read, r
 
 | Call | Why | If it is wrong |
 |---|---|---|
-| Changed tests are listed, not shown, in the report | they were over half of the changes, and they pass. Claude can fetch them | a weak test is noticed later. Not measured yet |
+| Changed tests are listed, not shown, in the report | they were over half of the changes, and they pass. Claude can fetch them | a weak test is noticed later. Measured: Opus fetches them after the first report anyway, Sonnet did not |
 | A worker may edit the whole repository, not only the chat's subfolder | opencode and Claude do as well | – |
 | Edits of a few lines Claude does itself | handing over would cost more | a wording to change |
 | With the setting on, Claude is told to keep delicate work, such as design, security and concurrency | the worker's code was weaker in rare cases | Claude hands over too much or too little; your words correct it |
@@ -161,7 +161,26 @@ What Opus cost in the long chat: 4 cents for judging a report without faults (tw
 - Smaller: Stop in the first half second after the hand-over; a chat that waited for good when a file was locked; another chat in one long turn that was not named; changes with Windows line ends; submodules, partial checkouts and formerly ignored files in the record; a command that runs in another folder; "nah, you do it" as a no; and an older fault, a chat that counted as idle with no program behind it after a Stop at a bad moment.
 - Not changed: `curl http://localhost…` stays refused, because on your PC your own services answer there, Bridge among them.
 
-**Seen, and left for the measurement:** Opus fetched the changed tests after every report (4 of 4, one step each), Sonnet did not. So listing them instead of showing them saves less than was thought.
+### Measured again, as built (2026-12-25)
+
+Another piece of coding from Bridge's history, done again: Task 1 of the plan for Codex usage (`1839239`), which is a module that reads logs, a change to the ledger, and their tests. Real Claude chats (Opus 5.6, `high`, mode `auto`) in Bridge's own server with the code of `5f91940`, and the same message each time but for one sentence: "Use DeepSeek V4.1 Flash high through opencode to do the work for you, and have GLM 5.3 high review it first." Twice each way, $3.61 of Claude at list price, no card, no error. GPT 6.3 Astra graded the results blind, together with the worker's code from before the review, in two rounds with another order each. The rounds differ by one point at most.
+
+| | Claude | of its week | the helpers | time | failed, of the 32 original tests | failed, of 6 awkward cases | grade, of 20 |
+|---|---|---|---|---|---|---|---|
+| Claude alone | $1.30 and $1.13 | 0.05% | – | 4 min each | 0 and 0 | 0 and 0 | 18 and 16.5 |
+| the whole way: DeepSeek, GLM's review, Claude's own check | $0.62 and $0.57 | 0.03% | 0.35% and 0.19% of the Go month | 18 and 10 min | 0 and 0 | 1 and 0 | 13.5 and 13 |
+| DeepSeek's work before the review | | | | | 0 and 0 | 5 and 4 | 9 and 10 |
+
+The awkward cases are broken or unusual logs, such as a count that cannot be, an event without tokens, or a write to the ledger that fails once. They were written after Claude's corrections had been read, so they flatter the whole way.
+
+- **The saving holds, but it is smaller:** half of Claude's usage, not two thirds. The whole way cost Claude about the same for both tasks, $0.57 to $0.85 in four runs, because most of it goes into judging the first report ($0.37 and $0.39, with the plan and the tests). Alone it took $2.57 for the first task and $1.21 for this one. So the larger the piece, the more a hand-over saves, and one that Claude does for about 60 cents saves nothing.
+- **The quality holds only in part.** Whatever the plan asks for works, and no original test failed. In what a plan does not spell out, Claude's own code was better in both rounds, by 17 to 13. On the first task it was 18 to 16 and 17, in different rounds.
+- **Both checks earn their price.** GLM found one fault that counts in the first run (one impossible request dropped a whole log) and none in the second. Claude then found three more in each and sent them back in one go. DeepSeek corrected them all, each with a test.
+- **In the longer run more than half of the time went to the reviewer.** GLM read for 3 to 6 minutes each time, longest over a correction of 41 lines, for which Claude had asked again by itself. It found nothing there.
+- Opus fetched the changed tests after the first report both times, as in the live checks (one step each). Listing them saves something only with models that do not.
+- The chat grew by 41,000 tokens instead of 66,000.
+
+**What follows:** hand over large pieces with a clear plan. What is small, and what has to stand up to broken input, is better left to Claude.
 
 ## Calls made after the reviews
 
