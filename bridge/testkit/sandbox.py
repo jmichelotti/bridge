@@ -30,11 +30,12 @@ import json
 import os
 import shutil
 import socket
+import stat
 import struct
 import sys
 import tempfile
 import time
-from collections.abc import AsyncIterator, Awaitable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
@@ -276,12 +277,19 @@ def _newest_log(data: Path) -> Path | None:
     return max(logs, key=lambda p: p.stat().st_mtime_ns, default=None)
 
 
+def _writable(remove: Callable[[str], Any], path: str, exc: BaseException) -> None:
+    if not isinstance(exc, PermissionError):
+        raise exc
+    os.chmod(path, stat.S_IWRITE)  # git writes its objects read-only
+    remove(path)
+
+
 async def _remove_tree(root: Path) -> None:
     # WebView2 can hold profile files for a moment after it exits.
     deadline = time.monotonic() + _REAP
     while True:
         try:
-            shutil.rmtree(root)
+            shutil.rmtree(root, onexc=_writable)
             return
         except FileNotFoundError:
             return

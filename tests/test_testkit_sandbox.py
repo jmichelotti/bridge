@@ -307,3 +307,14 @@ def test_check_expected_harness():
     for pane in ({"harness": "codex"}, {}, None):
         with pytest.raises(SandboxError, match="not 'claude'"):
             check_expected_harness("claude", pane)
+
+
+def test_a_scratch_folder_with_read_only_files_goes_away(tmp_path):
+    """Git writes its objects read-only, so a scratch repository with a commit could not be deleted."""
+    root = tmp_path / "bridge-sandbox-x"
+    (root / "repo").mkdir(parents=True)
+    file = root / "repo" / "object"
+    file.write_text("x", encoding="utf-8")
+    file.chmod(0o444)
+    asyncio.run(sb._remove_tree(root))
+    assert not root.exists()
