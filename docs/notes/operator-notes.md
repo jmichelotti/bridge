@@ -72,6 +72,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-041](#on-041--a-fresh-engine-for-the-window-when-remote-desktop-reconnects) | 2026-12-24 | `open` | A fresh engine for the window when Remote Desktop reconnects |
 | [ON-042](#on-042--opencode-in-the-statusline-shows-no-real-use) | 2026-12-24 | `done` | opencode in the statusline shows no real use |
 | [ON-043](#on-043--bridge-takes-more-than-5-seconds-to-start) | 2026-12-25 | `done` | Bridge takes more than 5 seconds to start |
+| [ON-044](#on-044--add-linux-support-for-bridge) | 2026-12-25 | `open` | Add Linux support for Bridge, with usage kept in step between two machines |
+| [ON-045](#on-045--the-window-is-broken-after-connecting-from-the-phone) | 2026-12-25 | `open` | The window is broken after connecting from the phone |
 
 ---
 
@@ -1009,6 +1011,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     graphics chip back and make a dead window rarer. The page loads anew then; unsent text survives that since ON-040, but not attached files and pictures.
   - To design first: when the chip counts as lost, how long to wait after connecting, and what to do while something would be lost by the reload. What is known so far is in `docs/troubleshooting/webview2-crashes.md` and in the design of ON-039 under
     "Keeping the graphics chip".
+  - 2026-12-25: built together with ON-045, which has the cause and what was decided. Open until the operator has seen it work after going from one computer to another; task 496 can be closed then.
 
 ### ON-042 — opencode in the statusline shows no real use
 
@@ -1059,3 +1062,44 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Tried and left out: opening the window before Bridge's service is loaded (the window comes 0.5 s sooner, the page does not), and loading .NET beside Python's imports. The second gains about 0.15 s (1.99 s to 1.83 s, median of five in turn),
     not the 0.6 s that .NET takes, as both need Python's lock. It would need a small module of its own in front of `bridge.app` as the entry point.
   - What is left of the 1.9 s: Python's imports 0.6 s, .NET 0.6 s, WebView2's start 0.3 s, the page 0.2 s.
+
+### ON-044 — Add Linux support for Bridge
+
+- **Captured:** 2026-12-25
+- **Status:** `open`
+- **Operator (verbatim; the name of the Linux machine elided for this public repo, full text in the gitignored `attachments/local-ON-044-verbatim.md`):**
+  > # Add Linux Support for Bridge
+  >
+  > I have a linux mint machine, … (details can be found in the katana-fleet repo), that I am planning to start to move some of my dev project work to because it is a much more powerful compute machine than this thunderhead machine.
+  >
+  > I'm wondering what it would take to get the Bridge app to work on the linux mint … machine so I can do Dev work there. In my head this is just a python app and I should have python on … already but not sure if we made any other windows specific stuff that would need to be changed on linux and if this would need to be a bigger change where we have some kind of installer or package or versioning to make sure that any changes that are made to one version either windows or linux also works on the other version and makes it there. Also not sure if we would need to have better setup instructions for each harness+model combo because I'm pretty sure I have codex already on … but I don't think I have any opencode stuff so that would need to get added and then if we add codex or mistralVibe to Bridge in the future we would need to make sure that it works on both this windows thunderhead machine and the linux mint … machine.
+  >
+  > Also will need to consider how to keep usage synced between my personal accounts that are logged in on both this thunderhead machine and the linux … machine (claude, codex, opencode, mistral). Also it would be great if we can just copy the credential and env files from this machine so I don't have to do a bunch of setup in the admin consoles for each of my subscriptions again.
+  >
+  > I can answer any questions that come up during your investigation
+- **Operator (verbatim, 2026-12-25; the name of the Linux machine elided. Answer to the two ways offered: A, Bridge with its own window on the Linux machine, each machine with its own chats; B, the window here showing both machines. The design sent with A: one codebase tested on both systems on every push, a notice and one click for updates, a setup check, combined dollars, opencode's key and settings copied, and two project rules changed, "Windows only" and the dependency list):**
+  > I'm good to start with A and have B be the "second phase" if you will. Like at a basic level I would just want to be able to launch Bridge on my linux computer the same way I currently do from the Windows computer, and it is fine if the chats are not synced across and it's just sessions I start on the linux machine run on folders on the linux machine and vice versa for windows. And then second it would definitely be nice to have it synced between machines so I could theoretically be on this thunderhead windows machine and have Bridge launch the sessions and do the work on the linux machine which has better specs than this Windows machine (… is the intended target)
+- **Agent notes:**
+  - 2026-12-25: design `docs/superpowers/specs/2026-12-25-bridge-linux-design.md` and plan `docs/superpowers/plans/2026-12-25-bridge-linux.md` written; both wait for the operator's yes. A fresh agent read the design as its builder, and what it found is in both.
+  - 2026-12-25, investigated; nothing built. Private details of the two machines (what is installed, sign-ins, month figures) are in the gitignored `attachments/local-ON-044-findings.md`.
+  - Bridge does not start on Linux today: `bridge/flash.py`, `bridge/one_bridge.py` and the Windows structures in `bridge/app.py` fail while they are imported. Tried in a throwaway Ubuntu 24.04 container at `705048e` (Python 3.12):
+    unchanged, 2,039 unit tests pass, 605 fail and 12 files do not load. With quick stand-ins for the Windows-only parts and Node 24 the real window opens with the fake adapter and the page's tests pass.
+  - What needs a Linux side of its own: ending a chat's processes (job objects), one Bridge per data folder, the taskbar flash, the data folder, file links and openers, the shortcut, the WebView2 guard, and the test kit's hidden desktop.
+  - `bridge/worker_rules.py` breaks on Linux at one Windows-only file attribute (about 390 of the failures). It also ignores upper and lower case and refuses every absolute Linux path, so it needs Linux rules and tests of its own, not only that line.
+  - Codex 0.179.0 and opencode 1.19.5 answer the same protocol on Linux. Codex answers `windowsSandbox/readiness` with `notConfigured` there, so Bridge would refuse every mode in which Codex writes.
+  - Window engines, both tried with pywebview 6.2.1: Qt WebEngine (Chromium 140, from PyPI, has the debugging port that the real-window tests need) and GTK WebKit 2.52 (from the system, has none).
+  - The plan percentages are for the whole account already. The dollars and the Usage tab are per machine.
+
+### ON-045 — The window is broken after connecting from the phone
+
+- **Captured:** 2026-12-25
+- **Status:** `open`
+- **Operator (verbatim):**
+  > The Bridge display seems to have issues every time i remote in to this machine from my Razor app (everything-razor repo). ive relaunched now so you can continue the linux work here but it would also be nice if you can figure out whatbis going wrong here too or file as a follow up task if you don't want to fix it now
+- **Agent notes:**
+  - Cause, from Windows' own logs: its window manager (`dwm.exe`) crashes with `0xe0464645` at some Remote Desktop disconnects, and once more at the next connect. All 32 recorded failures of Bridge's window since 2026-12-21 came within 27 seconds after such a crash, none without one.
+    The phone is not the cause: all 7 crashes since 2026-12-19 came when the operator's main PC disconnected (29 times), none when the phone (10) or the work laptop (5) did. The phone is only where it is seen.
+  - Fixed in Bridge on 2026-12-25 (ON-041): some seconds after somebody connects, a window that lost its graphics gets a fresh engine by itself. The page loads anew, the chats go on, unsent text is kept. If a new page would lose something, such as an attached picture, a bar above the page says so and has a button.
+    Story, limits and what was measured: `docs/troubleshooting/webview2-crashes.md`, last section.
+  - Not shown yet: that this cures the window after a real crash of `dwm.exe`, which cannot be brought about at will. So this stays open until the operator has seen it work.
+  - What is left is Windows' part, `dwm.exe` itself. Filed as Vikunja Dev task 504: restart the PC, a newer graphics driver, or a Windows policy, each only on the operator's word.
