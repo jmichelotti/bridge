@@ -742,7 +742,7 @@ The plan was approved, so these are only the places where it was silent, or coul
 | `npx` runs what lies in `node_modules/.bin`, also one folder below the top | many repositories keep their page in a subfolder | a tool of a subproject runs that the plan's wording leaves out |
 | Where a `.env` lies, a search that prints only names or counts may run without leaving it out | it prints no line of it | a worker can find out whether a word is in it |
 | A file above 5 MB is named in the report only if it changed | else every report names it | one that changed with the same size and time is missed |
-| `.env.example` is recorded, and a repository inside the repository is left alone | the first holds no secret; the second is another project | changes in an inner repository are not shown |
+| `.env.example` is recorded, and a repository inside the repository is only named when it changed | the first holds no secret; the second is another project | you look there yourself |
 | The worker's program ends before Bridge looks at what changed | nothing it left running can change files after that | the report comes a second later |
 | Naming only the harness counts for work only with "use" ("use opencode for this") | "get Mistral to fix it" may mean the company | a card |
 | "For the rest of this chat use …" at the start of a message counts, for questions too | it is how one writes it | – |
@@ -759,6 +759,8 @@ The plan was approved, so these are only the places where it was silent, or coul
 | `apply_patch` counts as an edit tool | opencode gives it to some models instead of `edit`, under the same rules (read in its program, not tried) | a patch that moves a file onto a closed name |
 | After a PC slept for over an hour, the report starts a turn by itself, as for every piece that took too long | the same rule carries a long plan through a night | one turn of Claude after waking the PC that nobody asked for |
 | Claude going into plan mode by itself ends a piece of work | the chat is no longer in Auto then | a piece to give again |
+| Behind a command such as `/commit`, a report that waited starts a turn by itself. The plan let it wait on | the card promises it with your next message | the chat goes on once more by itself |
+| What you change by hand while a worker works shows as its change; only other chats are named | the record is everything that changed meanwhile | Claude takes your lines for the worker's |
 
 Calls without any effect the operator could notice are not in the tables: a few names and signatures that differ from the plans, one scene that draws both kinds of look, a made-up list for pictures and measurements, and four older window and adapter tests that were made steadier.
 
