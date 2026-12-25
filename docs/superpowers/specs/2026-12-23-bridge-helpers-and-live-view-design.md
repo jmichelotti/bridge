@@ -38,7 +38,7 @@ The rest of this document is the coordinator's proposal.
 
 ## Work: the smaller version (2026-12-24)
 
-Status: **approved by the operator on 2026-12-24, together with its plan** (`docs/superpowers/plans/2026-12-24-bridge-helpers-work.md`). **Not built yet.** It replaces what Part A says about the later step wherever the two differ. What was measured before is under "Measured (2026-12-24)".
+Status: **approved by the operator on 2026-12-24, together with its plan** (`docs/superpowers/plans/2026-12-24-bridge-helpers-work.md`). **Built the same day** and tried with the real harnesses (below); measuring the built thing (Task 10, Step 4) waits for the operator's yes. It replaces what Part A says about the later step wherever the two differ. What was measured before is under "Measured (2026-12-24)".
 
 **What it is for.** Claude hands coding work that does not need it to a cheaper model, and spends little on doing so. Measured on one task, four times: a third of the usage or less, all 161 tests of the original change passed three times and all but one the fourth time, more mistakes in rare cases than in Claude's own code, two to two and a half times as long.
 It suits work that is clearly described and can be tested. It is not for research, where it saved next to nothing, nor for delicate code.
@@ -85,6 +85,7 @@ It suits work that is clearly described and can be tested. It is not for researc
 - **Commands:** opencode asks Bridge before each one. Refused are: git that does more than look; other shells; programs that reach beyond the PC, start other agents or end programs; the network; installing packages; deleting folders or many files at once, or by a script; `.env` files and a listing of the whole
   environment; anything in `.git`; and any path out of the repository. A prototype, replayed on the 390 commands of nine real pieces of work, refused 13 of them, none to four each. Ten were harmless: text in a script that looked like a command or a path, and two looks at the environment. Three were right: `git stash` and `git checkout -- file` with
   uncommitted work about, and a look into a neighbouring folder. It caught all of the 12 risky ones from the probe (`docs/spikes/helpers/worker_rule.py`).
+- **Your own rules in opencode's configuration** cannot widen a helper: Bridge's come after them, on the agent, and `opencode debug agent` has to print exactly those before the brief goes out. What yours forbid stays forbidden. If they turn off a tool that the helper needs, it does not start, and says why.
 - **opencode ends the turn at a refusal** unless `experimental.continue_loop_on_deny` is set. With it the worker goes on and says in its report what it was not allowed to do.
 - **What it starts, ends with it.** Commands left running in the background outlived opencode. The worker's process is held in a job, as Vibe's is.
 - **An hour** for one piece, then it is stopped, and Claude hears what there is so far. opencode ends a command after two minutes unless the worker asks for longer, so Bridge tells it to give the proving command 20.
@@ -99,7 +100,9 @@ It suits work that is clearly described and can be tested. It is not for researc
 
 ### What Bridge records
 
-Before and after a piece of work Bridge writes down the state of the repository with git itself, in an index and an object store of its own, so it touches neither yours nor `.git` (0.1 to 0.3 s in the operator's repositories). The difference is exactly what changed meanwhile, new files included, without what you had changed before. Nothing the repository has configured is started for it, such as Git LFS.
+Before and after a piece of work Bridge writes down the state of the repository with git itself, in an index and an object store of its own, so it touches neither yours nor `.git` (0.2 to 0.7 s in the operator's repositories, later looks 0.1 to 0.2 s). The difference is exactly what changed meanwhile, new files included, without what you had changed before. Nothing the repository has configured is started for it, such as Git LFS.
+
+Named in the report but not shown: files above 5 MB or that could not be read, repositories inside the repository (submodules too) if they changed, and what git ignored before the work, even if the worker loosens `.gitignore`.
 
 ### Calls the coordinator made
 
@@ -115,6 +118,50 @@ Before and after a piece of work Bridge writes down the state of the repository 
 | No Undo button | Claude can take changes back, and the record shows them | a small addition |
 | `/clear` ends a worker you set in words or on a card, as it ends your yes. One from the setting stays. A piece at work goes on, and its report waits for your next message | after `/clear` a chat is a new one, and should not start by itself | a sentence to write again |
 | Running a tool that is not installed (`npx`, `uvx`) counts as installing, unless it lies in the project. `uv run --with` does not | the first fetch whatever a model thinks up. The second is how small projects here run their tests | a refusal, or a package fetched for one run |
+
+### Built, and tried live (2026-12-24)
+
+A Bridge window of its own with the real harnesses and a scratch repository (`docs/spikes/helpers/work_window_live.py`). Claude Code 2.1.356 (SDK 0.2.193), opencode 1.19.5, DeepSeek V4.1 Flash as the worker, GLM 5.3 as the reviewer. $1.50 of Claude at list price and about $0.20 of the Go plan. The two cheap ones, with Haiku as the lead, were repeated after the review of the code. The settings files of Claude and opencode kept their hashes, and no opencode process was left.
+
+| You write or do | What happened |
+|---|---|
+| "For the rest of this chat use DeepSeek V4.1 Flash high through opencode to do the coding work", with a first function (Opus 5.6 at high) | no card. Claude set the worker, handed the function over without reading code, and its turn ended after 18 s. The report came after 24 s |
+| a question to Claude meanwhile | answered in 2 s |
+| "There is a typo in the README. Fix it, then commit everything" | Claude did both itself |
+| `/compact`, then another function | the same worker went on; Claude still knew the arrangement and the helper's number |
+| a module with a command line, "and have GLM 5.3 review it" | 112 s in all, 31 s of them the review. GLM found nothing. Claude then tried three odd inputs, found four real faults and sent them back in one go; corrected in 66 s, each with a test that failed first |
+| the same kind of module with a review again (Haiku 5.5 leads) | GLM found that `nan` and `1_2` counted as numbers. DeepSeek corrected it, with tests, before Claude heard of the work. 115 s in all |
+| the setting on, and a simple request (Sonnet 5.6) | handed over without a card and without reading code |
+| the setting on, and a class that many threads use | Claude did it itself and said why |
+| Interrupt during a side talk | the worker went on |
+| **Stop** on the chat | the worker ended at once. Its report waited, and went along with the next message |
+| a check that cannot pass | the worker was sent back three times and left the check alone; Claude was told that the check fails, and said so |
+| Bridge closed in the middle, and opened again | the report says so, and went along with the next message |
+
+What Opus cost in the long chat: 4 cents for judging a report without faults (twice), 6 for handing the module over, 43 for the chat's first turn and 21 for the one after `/compact`, because then the chat itself has to be read in again.
+
+**On the Deck** a program followed every move of the chat, the worker and the reviewer in five of the six chats: 269 different moments, none of them wrong. The chat waits for the worker, the worker says what it is doing, waits for the reviewer while that one reads, and then goes on; between two rounds it says "Between two steps", never "Done".
+
+**What it showed that the tests had not,** all of it corrected:
+
+- After the four corrections above, 25 lines, Bridge asked nobody for a second review, as planned, and did not say so. Claude missed the word and asked GLM again by itself. When you or Claude named the reviewer for that very piece, the report now says why it did not read.
+- In a message typed in lower case, "use deepseek for this. no wait" counted as a yes, for questions too. And "No new dependencies." after a request took the request back.
+- While Claude read a report, the Deck said "Waiting for the model". It says "Reading the report" now.
+- A check that cannot pass tempted DeepSeek once in five tries: for almost five minutes it looked for a way around it, with a file that redefines Python's `SystemExit`, and took it back in the end. Bridge's sentence after a failed check now says what to do when the check itself is wrong: leave it and say so. Three of three did, in 36 to 49 s.
+- Scratch repositories of tests could not be deleted on Windows, because git makes its objects read-only. Bridge's own record of changes had the same fault.
+
+**What its review changed.** A fresh agent read the whole branch and tried to break the rule, the record and the mailbox. The record left `.git` alone in some 40 odd repositories, the mailbox lost nothing in 2,100 random runs, and 105,000 random commands brought no error. It found six important faults and fourteen small ones. All but one are fixed, each with a test that failed first:
+
+- The rule let a path out of the repository through when it began with what bash fills in (`"$(pwd)/../neighbour/x"`), and some ways to print the whole environment (`node -p process.env`).
+- "Use DeepSeek for the code review" counted as a yes to work. Now the word that ends the phrase decides, and titles, lists of things to do and tables ask for nothing.
+- A call of a turn you had interrupted could still start its worker in your next turn, while Bridge was loading a list of models.
+- With certain rules of your own in opencode's configuration a worker would have run some commands without Bridge being asked, or had no shell at all. Checked with opencode 1.19.5 in nine configurations.
+- Your message stood right behind a report that went along with it, with nothing between them. A line with the report's number separates them now, and a report cannot imitate it.
+- A report that waited for your next message did not go along with a command such as `/commit`, and went on waiting. It now follows the command by itself.
+- Smaller: Stop in the first half second after the hand-over; a chat that waited for good when a file was locked; another chat in one long turn that was not named; changes with Windows line ends; submodules, partial checkouts and formerly ignored files in the record; a command that runs in another folder; "nah, you do it" as a no; and an older fault, a chat that counted as idle with no program behind it after a Stop at a bad moment.
+- Not changed: `curl http://localhost…` stays refused, because on your PC your own services answer there, Bridge among them.
+
+**Seen, and left for the measurement:** Opus fetched the changed tests after every report (4 of 4, one step each), Sonnet did not. So listing them instead of showing them saves less than was thought.
 
 ## Calls made after the reviews
 
@@ -684,6 +731,34 @@ The operator was away. Everything the coordinator decided without them is here, 
 | With a look, the ship is as large as its seats allow, its edges may be cut off, and a folder's name moves aside for a plate | it was a third smaller, and a name was hidden | the outer edge of a picture is not always seen |
 | In `look.json` only the picture, its size and one seat must be there | easier to make one | – |
 | The choice of a look shows only when there is one, and a broken one stays chosen | it works again once it is repaired | a wording to change |
+
+**Work (2026-12-24)**
+
+The plan was approved, so these are only the places where it was silent, or could not be meant as written.
+
+| Call | Why | If it is wrong |
+|---|---|---|
+| `/tmp` counts as outside, and a script is also searched for the commands it starts | the plan counts only opencode's own temporary folder as inside; a script could do what a command may not | a harmless command refused |
+| `npx` runs what lies in `node_modules/.bin`, also one folder below the top | many repositories keep their page in a subfolder | a tool of a subproject runs that the plan's wording leaves out |
+| Where a `.env` lies, a search that prints only names or counts may run without leaving it out | it prints no line of it | a worker can find out whether a word is in it |
+| A file above 5 MB is named in the report only if it changed | else every report names it | one that changed with the same size and time is missed |
+| `.env.example` is recorded, and a repository inside the repository is left alone | the first holds no secret; the second is another project | changes in an inner repository are not shown |
+| The worker's program ends before Bridge looks at what changed | nothing it left running can change files after that | the report comes a second later |
+| Naming only the harness counts for work only with "use" ("use opencode for this") | "get Mistral to fix it" may mean the company | a card |
+| "For the rest of this chat use …" at the start of a message counts, for questions too | it is how one writes it | – |
+| "No new dependencies." or "No commits." after a request does not take it back. "No.", "No, wait" and "No need" still do | they are part of the task | a request counts that was meant to be stopped |
+| A worker that goes on keeps the model and effort it was given, also when you tried another in its chat | the report names them | your choice in that chat is undone |
+| **End** in the header takes back your yes to work with that model too | Claude still remembers the worker and would go on handing over | one card when you want it again |
+| "30 lines" are added and removed lines together, documents included, tests not | simple, and seldom wrong | 15 changed lines are reviewed too |
+| When the hour is over while the reviewer reads, the work counts as done | its check had passed | – |
+| Deny on the card for a review alone refuses the review, not the work | the work was allowed | – |
+| A reviewer that is set for the chat does not review its own work | it would find what it already thought of | – |
+| A former worker you write with by now is named in the report as another chat at work there | it may have changed files too | – |
+| When the check still fails at the end, the card says "Check failed", not "Done" | it is what you need to know | a wording to change |
+| The header says "once this chat is in Auto" when it is in another mode | nothing can be handed over then | a wording to change |
+| `apply_patch` counts as an edit tool | opencode gives it to some models instead of `edit`, under the same rules (read in its program, not tried) | a patch that moves a file onto a closed name |
+| After a PC slept for over an hour, the report starts a turn by itself, as for every piece that took too long | the same rule carries a long plan through a night | one turn of Claude after waking the PC that nobody asked for |
+| Claude going into plan mode by itself ends a piece of work | the chat is no longer in Auto then | a piece to give again |
 
 Calls without any effect the operator could notice are not in the tables: a few names and signatures that differ from the plans, one scene that draws both kinds of look, a made-up list for pictures and measurements, and four older window and adapter tests that were made steadier.
 

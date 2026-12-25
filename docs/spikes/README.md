@@ -29,6 +29,7 @@ For the same design, "Work: the smaller version (2026-12-24)":
 - `helpers/worker_rule.py`: a prototype of the rule for a worker's commands, and its verdict on `helpers/worker-commands.jsonl`: 338 commands that DeepSeek V4.1 Flash and GLM 5.3 ran in nine pieces of work on this repository, up to 3,000 characters each, with neutral paths. Costs nothing.
 - `helpers/work_live.py`: a worker on the real opencode, held by Bridge's own adapter and answered by `bridge/worker_rules.py`: what it may not do, what it sees of a `.env`, how it goes on after a refusal, and what is left when it is closed. Run it again after an update of opencode; $0.01 of the Go plan.
 - `helpers/worker_chat.py`: a Claude chat with a standing worker whose reports come as messages, with a stand-in for the thing. About $0.90 of Claude at list price.
+- `helpers/work_window_live.py`: the built thing in a Bridge window of its own with the real harnesses, while a program follows the Deck. `ends` (Interrupt, Stop, a check that cannot pass, a restart; Haiku, $0.01), `review` (a piece with a reviewer; Haiku, $0.01), `setting` (a worker for new chats; $0.30) and `chat` (the long one with Opus; $1.20). Run `ends` and `review` again after an update of opencode.
 
 ## The Deck (2026-12-23)
 

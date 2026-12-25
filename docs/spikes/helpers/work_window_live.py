@@ -243,8 +243,8 @@ async def ends(run: Run, repo: Path) -> None:
         return [r for r in run.log() if r["kind"] == "helper_call"][-1]["data"]["helper_id"]
 
     await run.until(lambda: any(r["kind"] == "tool_started" for r in run.log(helper())), 120)
-    await run.say("Count from 1 to 300, one number per line, and nothing else.")
-    await run.until(lambda: run.log()[-1]["kind"] in ("text", "thinking"), 30)
+    await run.say("Count from 1 to 3000, one number per line, and nothing else.")
+    await run.until(lambda: run.state()["state"] == "working" and any(r["kind"] in ("text", "thinking") for r in run.log()[-4:]), 30)
     await run.ws("interrupt", session=run.sid, incarnation=run.state()["incarnation"])
     await run.until(lambda: run.state()["state"] == "idle", 20)
     await asyncio.sleep(2)

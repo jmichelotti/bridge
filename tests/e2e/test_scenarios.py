@@ -1009,6 +1009,7 @@ def test_work_review(app, run, repo):
             await _says(app, f"{rows} .helper-row[data-session={json.dumps(helper)}]", name, doing, timeout=1.5)
         await _says(app, _badge(sid), "Waiting for fake-1", timeout=1.5)
         await _says(app, card, "check passed \u00b7 reviewed by fake-2", "Done: Another model reviewed your changes.")
+        await _says(app, _badge(sid), "Done")  # the turn of the report is over, and nothing moves under the mouse any more
         await app.click_text("What fake-2 found", within=card)
         await _says(app, card, "worked.txt, line 1: it does not say when.")
         points = await app.box(f"{card} .helper-details .helper-report")
