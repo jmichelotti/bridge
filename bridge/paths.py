@@ -26,6 +26,7 @@ def _default_settings() -> dict[str, Any]:
         "monthly_spend_cap": None,
         "model_aliases": {},
         "deck_look": "",  # the folder of a look for the deck (bridge/looks.py); "" is Bridge's own
+        "new_chat_worker": None,  # who does the coding work in new Claude chats: {"harness", "model", "effort"} (ON-039)
     }
 
 
@@ -181,6 +182,19 @@ def _normalize_model_aliases(value: Any, *, strict: bool) -> dict[str, str] | No
     return cleaned
 
 
+def _normalize_worker(value: Any, *, strict: bool) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    given = value if isinstance(value, dict) else {}
+    named = {key: given[key].strip() for key in ("harness", "model") if isinstance(given.get(key), str) and given[key].strip()}
+    effort = given.get("effort")
+    if len(named) < 2 or not (effort is None or isinstance(effort, str)):
+        if strict:
+            raise ValueError("new_chat_worker must name a harness and a model, and may name an effort, or be null.")
+        return None
+    return {**named, "effort": (effort or "").strip() or None}
+
+
 def _merge_settings(
     base: dict[str, Any],
     patch: dict[str, Any],
@@ -245,6 +259,8 @@ def _merge_settings(
                     raise ValueError("deck_look must be the name of a look's folder.")
                 continue
             merged["deck_look"] = value
+        elif key == "new_chat_worker":
+            merged["new_chat_worker"] = _normalize_worker(value, strict=strict)
         else:
             merged[key] = value
     return merged

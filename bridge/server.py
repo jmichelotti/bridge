@@ -37,7 +37,7 @@ from bridge.mailbox import Mailbox
 from bridge.manager import Manager
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings, save_settings
-from bridge.session import Preface, Refused, Session
+from bridge.session import Refused, Session
 from bridge.toolserver import add_tool_routes
 from bridge.unsent import Unsent, is_new_chat
 from bridge.vibe_limits import VibeLimits
@@ -308,7 +308,8 @@ def build_app(
     desk = app[DESK] = HelperDesk(manager, ledger, data_root, mailbox)
     manager.tool_server_for = desk.server_for
     manager.on_session_idle = mailbox.on_idle
-    manager.preface = lambda session, origin: mailbox.take(session) if origin == "operator" else Preface()
+    manager.preface = desk.preface
+    manager.worker_for = desk.worker_for_new
 
     def _on_session_ended(session: Session, turn_id: str | None, how: str) -> None:
         desk.on_session_ended(session, turn_id, how)
@@ -442,6 +443,7 @@ def build_app(
                             "app_rules": caps.app_rules,
                         },
                         "options": manager.cached_options(name),
+                        "works": "work" in caps.helper_kinds,
                     }
                 return {
                     "harnesses": harnesses,
@@ -545,6 +547,10 @@ def build_app(
 
             if op == "helper_ask_first":
                 desk.ask_first(str(msg["session"]), str(msg["harness"]), str(msg["model"]))
+                return {}, None
+
+            if op == "end_worker":
+                desk.end_worker(str(msg["session"]))
                 return {}, None
 
             if op == "send_queued":

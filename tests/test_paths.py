@@ -138,6 +138,20 @@ def test_save_settings_rejects_invalid_values(tmp_path, bad_patch):
     assert not (tmp_path / "settings.json").exists()
 
 
+def test_the_worker_of_new_chats(tmp_path):
+    assert load_settings(tmp_path)["new_chat_worker"] is None
+    worker = {"harness": "opencode", "model": "opencode-go/deepseek-v4.1-flash", "effort": "high"}
+    assert save_settings(tmp_path, {"new_chat_worker": worker})["new_chat_worker"] == worker == load_settings(tmp_path)["new_chat_worker"]
+    assert save_settings(tmp_path, {"new_chat_worker": {**worker, "effort": "", "extra": 1}})["new_chat_worker"] == {**worker, "effort": None}
+    for wrong in ("deepseek", {"harness": "opencode"}, {**worker, "model": " "}, {**worker, "effort": 3}, [worker]):
+        with pytest.raises(ValueError, match="new_chat_worker"):
+            save_settings(tmp_path, {"new_chat_worker": wrong})
+        assert load_settings(tmp_path)["new_chat_worker"] == {**worker, "effort": None}
+    assert save_settings(tmp_path, {"new_chat_worker": None})["new_chat_worker"] is None
+    (tmp_path / "settings.json").write_text(json.dumps({"new_chat_worker": {"model": 1}, "show_statusline": False}), encoding="utf-8")
+    assert (load_settings(tmp_path)["new_chat_worker"], load_settings(tmp_path)["show_statusline"]) == (None, False)
+
+
 def test_save_settings_persists_model_aliases(tmp_path):
     saved = save_settings(
         tmp_path,

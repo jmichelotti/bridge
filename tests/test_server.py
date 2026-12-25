@@ -1118,8 +1118,8 @@ def test_replies_identical_without_opencode(tmp_path):
                 fake_caps = {"images": True, "deny_note": True, "app_rules": True}
                 assert r_h["result"] == {
                     "harnesses": {
-                        "claude": {"capabilities": fake_caps, "options": manager.cached_options("claude")},
-                        "agy": {"capabilities": fake_caps, "options": manager.cached_options("agy")},
+                        "claude": {"capabilities": fake_caps, "options": manager.cached_options("claude"), "works": False},
+                        "agy": {"capabilities": fake_caps, "options": manager.cached_options("agy"), "works": False},
                     },
                     "unavailable": {},
                     "hidden_commands": {"claude": [], "agy": []},
@@ -1910,6 +1910,37 @@ def test_work_goes_out_and_comes_back_over_http(tmp_path):
             await app[DESK].close()
             await manager.stop_all()
             await runner.cleanup()
+
+    asyncio.run(run())
+
+
+def test_the_worker_of_a_chat_in_the_window(tmp_path):
+    """The setting reaches a new chat, its worker is in the chat's summary and in front of its messages, and the window ends it."""
+
+    async def run():
+        data = tmp_path / "app"
+        hooks, ledger = Hooks(), Ledger(data / "ledger.sqlite", PRICES)
+        adapters = {"claude": FakeAdapter(name="claude", asks_helpers=True), "opencode": FakeAdapter(name="opencode", helper_kinds=frozenset({"folder", "work"}))}
+        manager = make_manager(data, adapters, ledger, hooks)
+        app = build_app(manager, ledger, hooks, "secret-token", tmp_path, data)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                await _ws_call(ws, "probe", "1", harness="opencode")
+                reply, _ = await _ws_call(ws, "harnesses", "2")
+                assert {name: h["works"] for name, h in reply["result"]["harnesses"].items()} == {"claude": False, "opencode": True}
+                wanted = {"harness": "opencode", "model": "fake-1", "effort": "high"}
+                reply, _ = await _ws_call(ws, "save_settings", "3", patch={"new_chat_worker": wanted})
+                assert reply["result"]["settings"]["new_chat_worker"] == wanted
+                reply, _ = await _ws_call(ws, "create", "4", folder=str(tmp_path), harness="claude", options={})
+                chat = manager.get(reply["result"]["session_id"])
+                [summary] = (await _ws_call(ws, "list", "5"))[0]["result"]["sessions"]
+                assert summary["worker"] == {**wanted, "harness_label": "opencode", "model_label": "fake-1", "by": "setting"}
+                await _ws_call(ws, "send", "6", session=chat.session_id, incarnation=chat.incarnation, blocks=[{"type": "text", "text": "hello"}])
+                said = next(r["data"] for r in chat.log.read() if r["kind"] == "user_message")
+                assert said["preface"][0].startswith("[Bridge] The operator has set fake-1 (high, through opencode)")
+                reply, _ = await _ws_call(ws, "end_worker", "7", session=chat.session_id)
+                assert reply["ok"] and chat.worker is None
+        await manager.stop_all()
 
     asyncio.run(run())
 

@@ -113,6 +113,8 @@ class Manager:
         self.on_session_idle: Callable[[Session], None] | None = None
         # Told every record of every session as it is logged (ON-039).
         self.on_record: Callable[[Session, dict[str, Any]], None] | None = None
+        # Who does the coding work in a chat that is just being opened, by the operator's setting (ON-039).
+        self.worker_for: Callable[[Session], dict[str, Any] | None] | None = None
 
     def _load_options_cache(self) -> dict[str, list[dict[str, Any]]]:
         try:
@@ -327,6 +329,8 @@ class Manager:
             started_by_tool_id=started_by_tool_id,
             blueprint=blueprint,
         )
+        if self.worker_for is not None:
+            session.worker = self.worker_for(session)
         self._sessions[session_id] = session
         self._schedule_branch_refresh(Path(folder), force=True)
         self._session_signatures[session_id] = self._options_signature(harness)

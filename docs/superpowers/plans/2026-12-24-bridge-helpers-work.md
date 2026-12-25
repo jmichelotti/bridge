@@ -328,7 +328,7 @@ Changed tests, not shown (helper_result with changes "tests" has them): test_sta
 
 **Interfaces, produced:** tool `use_for_this_chat` `{model, harness, effort, off}`; op `end_worker {session}`; setting `new_chat_worker: {harness, model, effort} | null`, `null` by default; the op `harnesses` says for each whether it can work (`works: bool`); `HelperDesk.preface(session, origin) -> Preface`; `HelperDesk.on_record(session, record)`, called by the server beside the deck's.
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - `test_use_for_this_chat`: after "use DeepSeek V4.1 Flash high through opencode to do all the work in this session" → `worker` with `by: "words"`; without such words a card, and `by: "card"`. The words are those of `give_work`: a yes to work lasts for the rest of the chat anyway, and the header shows the worker and ends it with a click. `off` ends it without asking; a model that is not there → the names, nothing set; a chat that is not in `auto` → the text of `test_work_needs_auto`. The answer: "Set. Bridge reminds you with every message. Hand
     the coding work over with give_work."
   - `test_give_work_without_a_model` uses the chat's worker; with none set → "Name the model, as the operator did."
@@ -336,7 +336,7 @@ Changed tests, not shown (helper_result with changes "tests" has them): test_sta
     usual, without a worker.
   - `test_clear`: `/clear` ends a worker set by words or a card, as it ends their yes; one by the setting stays.
   - `test_preface`: a worker by words or card → `BY_WORDS`; by the setting → `BY_SETTING`; without an effort the bracket names only the harness; no worker, a chat that is not in `auto`, a helper → no reminder. For the origin `operator` what waits in the mailbox follows, also where there is no reminder; for `report` it is the reminder alone.
-- [ ] **Step 2:** they fail. **Step 3:** implement. Texts:
+- [x] **Step 2:** they fail. **Step 3:** implement. Texts:
 
 ```python
 USE_FOR_THIS_CHAT = "Sets the model that does the coding work for the rest of this chat, when the operator asks for that in plain words, such as \"use DeepSeek V4.1 Flash through opencode to do all the work in this session\". `off` ends it. Bridge reminds you of it with every message."
@@ -346,7 +346,7 @@ BY_SETTING = ("[Bridge] The operator has set {model} ({effort}, through {harness
 ```
 
   `ASK_HELPER` and `FIRST_LINE` of the first step change their last sentence: "Check what a decision rests on. For a casual question pass the answer on and say that it is unchecked."
-- [ ] **Step 4:** `uv run pytest -q tests/test_helpers.py tests/test_server.py tests/test_paths.py` passes. **Step 5:** commit "Set a worker for a chat, or for every new one (ON-039)".
+- [x] **Step 4:** `uv run pytest -q tests/test_helpers.py tests/test_server.py tests/test_paths.py` passes. **Step 5:** commit "Set a worker for a chat, or for every new one (ON-039)".
 
 ### Task 8: A second model reviews first (an option)
 
