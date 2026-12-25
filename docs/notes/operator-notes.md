@@ -915,6 +915,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > Read and understand and respond to what I have said here before starting more work
   >
   > go
+- **Operator (verbatim, 2026-12-24; answer to "who decides that a task doesn't need a frontier model?", where the recommendation was: Claude, once a setting for new chats is turned on, off until then; the operator's own words always win):**
+  > go with your recommendation
 - **Operator (verbatim, earlier text of the same request, 2026-12-06; the task's title, its description, then two comments):**
   > Look into getting github repo set up for specific logic to have claude code be main orchestrator for other services like Codex, OpenCode, Mistral, local ai through our llm tool, etc.
   >
