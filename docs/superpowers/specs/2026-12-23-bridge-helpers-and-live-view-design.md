@@ -38,7 +38,7 @@ The rest of this document is the coordinator's proposal.
 
 ## Work: the smaller version (2026-12-24)
 
-Status: **proposed, not built. Waits for the operator's yes, together with its plan** (`docs/superpowers/plans/2026-12-24-bridge-helpers-work.md`). It replaces what Part A says about the later step wherever the two differ. What was measured before is under "Measured (2026-12-24)".
+Status: **approved by the operator on 2026-12-24, together with its plan** (`docs/superpowers/plans/2026-12-24-bridge-helpers-work.md`). **Not built yet.** It replaces what Part A says about the later step wherever the two differ. What was measured before is under "Measured (2026-12-24)".
 
 **What it is for.** Claude hands coding work that does not need it to a cheaper model, and spends little on doing so. Measured on one task, four times: a third of the usage or less, all 161 tests of the original change passed three times and all but one the fourth time, more mistakes in rare cases than in Claude's own code, two to two and a half times as long.
 It suits work that is clearly described and can be tested. It is not for research, where it saved next to nothing, nor for delicate code.
@@ -53,7 +53,7 @@ It suits work that is clearly described and can be tested. It is not for researc
 ### How it goes
 
 1. You write "use DeepSeek V4.1 Flash through opencode to do the coding work in this chat", or the setting is on. The chat's header says "Coding work goes to DeepSeek V4.1 Flash, high", with a button that ends it.
-2. For a piece of work Claude calls `give_work` with a brief and the command that proves it, says in a sentence what is under way, and ends its turn. It has not read the code. The sidebar says "Waiting for DeepSeek V4.1 Flash", and you can go on talking to Claude.
+2. For a piece of work Claude calls `give_work` with a brief and the command that proves it, says in a sentence what is under way, and ends its turn. It has not read the code. The sidebar says "Waiting for DeepSeek V4.1 Flash", and you can go on talking to Claude. On the Deck the worker sits beside Claude, with what it is doing.
 3. The worker reads, edits and runs commands in the same folder. It has no web, no tool servers, no agents of its own. It may not stage, commit or push.
 4. When it stops, Bridge sees to the simple things without Claude. Without a report the worker is told to go on. The command that proves the work has to be the last thing it did, and to pass; while it fails, the worker is sent back, up to three times.
 5. Bridge gives Claude the report as a message, as soon as the chat is idle: what Bridge saw (files, lines, whether the command passed, what was refused), the worker's report, and the exact changes to the code. Changed tests are only listed. Claude judges it in one look, sends back what is wrong, or commits as you asked.

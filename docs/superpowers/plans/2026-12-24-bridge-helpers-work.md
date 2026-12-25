@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task (the operator chose: in a worktree, tests first, one fresh reviewer at the end). Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Status:** approved by the operator on 2026-12-24. Task 498 in Vikunja.
+
 **Goal:** In a Claude chat the operator writes "use DeepSeek V4.1 Flash through opencode to do the coding work in this chat"; Claude hands pieces of work over without reading the code first, and the finished work comes back as a message with the changes and what Bridge saw.
 
 **Architecture:** Work is a third kind of helper beside `folder` and `web`: `HelperDesk` keeps names, permission, cards, limits and records, and `bridge/work.py` carries one piece out. An opencode session is held to a closed list of tools, and Bridge answers each of its commands by its own rule. Reports wait in a
@@ -347,7 +349,7 @@ BY_SETTING = ("[Bridge] The operator has set {model} ({effort}, through {harness
 
 ### Task 8: The window
 
-**Files:** Modify the page's files named above, `bridge/adapters/claude_map.py`, `bridge/deck.py`, `bridge/adapters/fake.py` ("work fake-1: <task>" calls `give_work`, "use fake-1 here" calls `use_for_this_chat`), `bridge/app.py` (`--fake` registers the kind `work`); `tests/e2e/test_scenarios.py`, `tests/test_gui_layout.py`, `tests/test_claude_map.py`, `tests/test_deck.py`.
+**Files:** Modify the page's files named above, `bridge/adapters/claude_map.py`, `bridge/deck.py`, `bridge/adapters/fake.py` ("work fake-1: <task>" calls `give_work`, "use fake-1 here" calls `use_for_this_chat`), `bridge/app.py` (`--fake` registers the kind `work`); `tests/e2e/test_scenarios.py`, `tests/test_gui_layout.py`, `tests/test_claude_map.py`, `tests/test_deck.py`, `tests/test_deck_sessions.py`.
 
 | Where | What the operator sees |
 |---|---|
@@ -355,11 +357,11 @@ BY_SETTING = ("[Bridge] The operator has set {model} ({effort}, through {harness
 | Helper card | meta "works in this folder"; *Allowed because you wrote: "…"*, "You allowed it" or "Allowed by your setting for new chats"; while it works what it does and the time; then the report, "6 files changed (+210 -8) · check passed · 35 commands · 9 min · $0.07 of plan use", a folded list of files, "Refused: `npm install x`"; "Claude gets this with your next message." while its number is in `held_reports` |
 | The report in the chat | one line, "Report from DeepSeek V4.1 Flash · 9 min", which unfolds to the text Claude got, for a message of origin `report` and above a message of the operator's that took reports along |
 | Claude's steps | "Give work to DeepSeek V4.1 Flash", or "Give work to a helper" when the call names no model; "Let DeepSeek V4.1 Flash do the coding work", "End the arrangement"; on the deck "Handing over work" |
-| Sidebar and deck | an idle chat with work out says "Waiting for DeepSeek V4.1 Flash" and is not marked as new. The deck does so already |
+| Sidebar and deck | an idle chat with work out says "Waiting for DeepSeek V4.1 Flash" and is not marked as new. The deck does so already, and shows the worker beside its lead with what it is doing. New there: a helper that is still on its piece never says "Done" or "Nothing sent yet", as it does today for a moment before its first message and between two rounds. It is at work: "Between two steps" |
 | Pane header | "Coding work goes to **DeepSeek V4.1 Flash**, high" with a button "End" |
 | Settings | "Coding work in new Claude chats": "Claude does it" or a model of opencode, and its effort, loaded as in the New chat dialog; below: "Claude hands over what does not need it, and checks what comes back." |
 
-- [ ] **Step 1: Failing tests:** the steps' titles (`tests/test_claude_map.py`, `tests/test_deck.py`), and e2e (`uv run pytest -m e2e tests/e2e/test_scenarios.py -k work`): `test_work` (the card, "Waiting for fake-1" while the chat is idle and takes a message, then the report line and the file list), `test_work_card` (Allow; reload while it is open), `test_worker_of_a_chat` (the header line appears, survives a
+- [ ] **Step 1: Failing tests:** the steps' titles (`tests/test_claude_map.py`, `tests/test_deck.py`); `test_a_worker_on_the_deck` (`tests/test_deck_sessions.py`: two pieces one after the other with the same helper and real sessions; the lead is `waiting`, "Waiting for DeepSeek V4.1 Flash" and not fresh from the hand-over to the report, the worker is `working` all that time, then "Report sent"; two hand-overs and two reports in the list; after the lead's own turn it is `done` and fresh); and e2e (`uv run pytest -m e2e tests/e2e/test_scenarios.py -k work`): `test_work` (the card, "Waiting for fake-1" while the chat is idle and takes a message, then the report line and the file list), `test_work_card` (Allow; reload while it is open), `test_worker_of_a_chat` (the header line appears, survives a
   reload, **End** removes it), `test_worker_setting` (set it, a new chat has the line, an old one does not), `test_work_stop` (**Stop** → "You stopped it", and the report is held), `test_work_text_is_text` (markup in a file name, a report and a refused command makes no element).
 - [ ] **Step 2:** they fail. **Step 3:** implement. **Step 4:** `uv run pytest -m e2e` and `uv run pytest -q tests/test_gui_layout.py tests/test_claude_map.py tests/test_deck.py tests/test_deck_sessions.py` pass; look at screenshots of a wide and a narrow pane. **Step 5:** commit "Show work that is handed over (ON-039)".
 
@@ -371,7 +373,7 @@ BY_SETTING = ("[Bridge] The operator has set {model} ({effort}, through {harness
   through. A worker starts only from a Claude chat in `auto`, never commits or pushes, and reaches nothing outside its repository that the rule can see."
 - [ ] **Step 2:** the whole suite once: `uv run pytest -q`, then `uv run pytest -m e2e`.
 - [ ] **Step 3: Live, small** (Claude Opus 5.6 at `high` in a sandboxed Bridge and a scratch repo, about $1.50): the chat of `docs/spikes/helpers/worker_chat.py` (set a worker, a function with tests, a question meanwhile, a typo, `/compact`, another function); the setting on in a new chat with one simple and one delicate request; Interrupt and Stop while it works; Bridge restarted while it works; a check that
-  cannot pass. The settings files of opencode and Claude keep their hashes, and no process is left.
-- [ ] **Step 4: Gate. Measure the built thing** on another change from Bridge's history than the one it was tuned on, twice with Claude alone and twice with the worker, graded blind by Astra: about $8 of list price, 0.4% of a week, and about a quarter of a 5-hour window of Codex. Say plainly whether the saving and the quality hold.
+  cannot pass. Look at the Deck meanwhile, with a screenshot of the worker at work and of its report. The settings files of opencode and Claude keep their hashes, and no process is left.
+- [ ] **Step 4: Gate. Measure the built thing** on another change from Bridge's history than the one it was tuned on, twice with Claude alone and twice with the worker, graded blind by Astra, with the scripts in `docs/notes/attachments/local-ON-039-measure/` (private: only in the main folder on the operator's PC, not in a worktree; its README explains them): about $8 of list price, 0.4% of a week, and about a quarter of a 5-hour window of Codex. Say plainly whether the saving and the quality hold.
 - [ ] **Step 5:** a fresh reviewer reads the whole branch against the design and tries to break the rule, the record and the mailbox. Fix what it finds, each with a test that failed first.
 - [ ] **Step 6:** results into the design, ON-039's agent notes, commit "Record helpers that do the work (ON-039)". Report to the operator. Ask before pushing and before closing task 498.

@@ -919,6 +919,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > go with your recommendation
 - **Operator (verbatim, 2026-12-24; answer to "should Bridge refuse what reaches beyond a worker's folder, or ask you each time?", where the recommendation was to refuse, told that a rule on a command's text stops accidents and is no wall):**
   > go with your recommendation
+- **Operator (verbatim, 2026-12-24; on the plan for helpers that do work, which had asked whether to build it as planned in a worktree with small live checks for about $1.50 of Claude, and still to ask before the final $8 measurement, before pushing and before closing task 498):**
+  > that all sounds good to me, so you want to build it now in this session or would it be better to have you wrap up here and give me a prompt to feed to a fresh session? And do we have the visualization aspect ready for this as well to get our Deck showing all the agents that are working correctly?
 - **Operator (verbatim, earlier text of the same request, 2026-12-06; the task's title, its description, then two comments):**
   > Look into getting github repo set up for specific logic to have claude code be main orchestrator for other services like Codex, OpenCode, Mistral, local ai through our llm tool, etc.
   >
@@ -946,6 +948,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     one from the pictures they bought lies in Bridge's data folder on their PC and is not chosen. Not seen by the operator yet.
   - 2026-12-24: Vikunja task 402 is closed on the operator's word. What this note asks for and is not built yet stays open here: helpers that edit files, other harnesses as the one that asks, a standing helper for a whole chat, and 3D.
   - 2026-12-24: the next step, helpers that do work, is Vikunja task 498; the deck in 3D is task 497, for a later session. The order the operator set is in their prompt above: measure first, no building before the plan is approved.
+  - 2026-12-24: measured, and the smaller version chosen: Claude chats hand coding work to models on opencode. Design "Work: the smaller version (2026-12-24)", plan `docs/superpowers/plans/2026-12-24-bridge-helpers-work.md`, approved with the words above, not built yet. The Deck shows such a worker already, but for a moment between two rounds as "Done"; that is in the plan (Task 8).
 
 ### ON-040 — The Bridge window was dead after Remote Desktop
 - **Captured:** 2026-12-23
