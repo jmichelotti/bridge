@@ -210,6 +210,59 @@ def test_nobody_answered_so_it_asks_again_soon(tmp_path: Path, monkeypatch: pyte
     asyncio.run(main())
 
 
+def test_offline_it_does_not_ask_without_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [time.time()]
+    monkeypatch.setattr(opencode_limits, "_clock", lambda: clock[0])
+
+    async def main() -> None:
+        async with Meter(_reply(12), *[HANGS_UP] * 90) as meter:
+            limits = OpencodeLimits(_login(tmp_path / "home"), meter.url)
+            await limits.refresh_limits()
+            for _ in range(12 * 12):  # half a day, and Bridge looks every five minutes; the five hours are over meanwhile
+                clock[0] += 300
+                await limits.refresh_limits()
+            tries = (len(meter.asked) - 1) // 2
+            assert 24 <= tries <= 30, tries
+            meter.answers.clear()
+            clock[0] += 1800
+            assert await limits.refresh_limits() and limits.limits(clock[0])["source"] == "live"
+
+    asyncio.run(main())
+
+
+def test_logged_out_no_old_reading_is_left(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(opencode_limits, "MIN_AGE", 0.0)
+
+    async def main() -> None:
+        async with Meter() as meter:
+            limits = OpencodeLimits(_login(tmp_path / "home"), meter.url)
+            assert await limits.refresh_limits() and limits.limits(time.time()) is not None
+            (tmp_path / "home" / "auth.json").write_text("{}", encoding="utf-8")
+            assert await limits.refresh_limits() and limits.limits(time.time()) is None
+            assert not await limits.refresh_limits() and len(meter.asked) == 1
+
+    asyncio.run(main())
+
+
+def test_a_refusal_after_a_reset_is_enough_for_half_an_hour(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [time.time()]
+    monkeypatch.setattr(opencode_limits, "_clock", lambda: clock[0])
+
+    async def main() -> None:
+        async with Meter(_reply(80, begun=5 * 3600 - 400), *[web.Response(status=500) for _ in range(9)]) as meter:
+            limits = OpencodeLimits(_login(tmp_path / "home"), meter.url)
+            await limits.refresh_limits()
+            for _ in range(6):
+                clock[0] += 300
+                await limits.refresh_limits()
+            assert len(meter.asked) == 2  # once when the five hours were over
+            clock[0] += 900
+            await limits.refresh_limits()
+            assert len(meter.asked) == 3
+
+    asyncio.run(main())
+
+
 def test_asked_again_once_a_window_has_begun_anew(tmp_path: Path) -> None:
     async def main() -> None:
         now = time.time()

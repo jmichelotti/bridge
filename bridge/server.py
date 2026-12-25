@@ -19,7 +19,6 @@ from aiohttp import WSMsgType, web
 
 from bridge import looks
 from bridge.adapter import Adapter
-from bridge.adapters.opencode_map import GO_MODEL_PREFIX
 from bridge.backlog import BacklogError, BacklogStore
 from bridge.blueprints import (
     BlueprintError,
@@ -669,10 +668,6 @@ def build_app(
                             "turns": used.turns,
                             "limits": opencode.limits(time.time()),
                         }
-                    # Plan usage, as below. opencode runs models that are paid by the turn too.
-                    for total, since in ((today, today_ts), (month, month_ts)):
-                        on_go = ledger.range_totals(since, harness="opencode", models=GO_MODEL_PREFIX)
-                        total["unknown_turns"] -= on_go["unknown_turns"]
                 on_plan: dict[str, CodexTracker | VibeLimits | None] = {}
                 if codex is not None:
                     on_plan["codex"] = codex
@@ -690,6 +685,8 @@ def build_app(
                     plan_today = ledger.range_totals(today_ts, harness=name)
                     today["unknown_turns"] -= plan_today["unknown_turns"]
                     month["unknown_turns"] -= plan_month["unknown_turns"]
+                for total in (today, month):
+                    total["unknown_turns"] -= total.pop("unknown_go_turns", 0)  # the same, for opencode
 
                 return {
                     "today": today,

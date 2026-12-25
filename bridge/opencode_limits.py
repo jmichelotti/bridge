@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 METER = "https://opencode.ai/inference/go/v1/usage"  # https://opencode.ai/docs/go/, "Usage"
 MIN_AGE = 1800.0
+QUICK_TRIES = 3  # after nobody answered, before it waits for MIN_AGE again: the PC may just have woken up
 HISTORY_AGE = 10.0  # every open page asks when a turn ends
 _TIMEOUT = 15.0
 _WINDOWS = (("rolling", "5h", 300), ("weekly", "7d", 10080), ("monthly", "month", 43200))
@@ -47,7 +48,7 @@ _MONTH = """
 
 
 def _clock() -> float:
-    return time.monotonic()
+    return time.time()
 
 
 class GoUsageError(Exception):
@@ -55,7 +56,7 @@ class GoUsageError(Exception):
 
 
 class _NoAnswer(GoUsageError):
-    """Nobody answered, so the next try is soon."""
+    """Nobody answered."""
 
 
 def opencode_home() -> Path:
@@ -163,6 +164,7 @@ class OpencodeLimits:
         self._url = url
         self._reading: dict[str, Any] | None = None
         self._asked_at = -math.inf
+        self._unanswered = 0  # in a row
         self._history = asyncio.Lock()
         self._month: GoMonth | None = None
         self._since = 0.0
@@ -172,20 +174,28 @@ class OpencodeLimits:
     async def refresh_limits(self) -> bool:
         """Ask the meter if its last answer is old enough, and look into the history; true when what Bridge shows changed."""
         before = self._shown()
-        key = _go_key(self.home) if self._is_due(time.time()) else None
-        if key is not None:
-            asked_at, self._asked_at = self._asked_at, _clock()
-            try:
-                self._reading = normalize_go_usage(await _ask(self._url, key), as_of=time.time())
-            except GoUsageError as exc:
-                logger.warning("Asking for the use of OpenCode Go failed: %s", exc)
-                if self._reading is not None:
-                    self._reading = {**self._reading, "source": "log"}
-                if isinstance(exc, _NoAnswer):
-                    self._asked_at = asked_at
+        if self._is_due(_clock()):
+            key = _go_key(self.home)
+            if key is None:
+                self._reading = None  # logged out, so nobody can say how much is used now
+            else:
+                await self._read_meter(key)
         if self._month is not None:
             await self.month(self._since)
         return self._shown() != before
+
+    async def _read_meter(self, key: str) -> None:
+        self._asked_at = _clock()
+        try:
+            self._reading = normalize_go_usage(await _ask(self._url, key), as_of=time.time())
+            self._unanswered = 0
+        except GoUsageError as exc:
+            logger.warning("Asking for the use of OpenCode Go failed: %s", exc)
+            if self._reading is not None:
+                self._reading = {**self._reading, "source": "log"}
+            self._unanswered = self._unanswered + 1 if isinstance(exc, _NoAnswer) else 0
+            if 0 < self._unanswered <= QUICK_TRIES:
+                self._asked_at = -math.inf
 
     def limits(self, now: float) -> dict[str, Any] | None:
         return None if self._reading is None else expire_windows(self._reading, now)
@@ -210,10 +220,10 @@ class OpencodeLimits:
             return month
 
     def _is_due(self, now: float) -> bool:
-        if _clock() - self._asked_at >= MIN_AGE:
+        if now - self._asked_at >= MIN_AGE:
             return True
-        reading = self._reading  # a window that began anew since then has no number until the next answer
-        return reading is not None and any(w["resets_at"] is not None and reading["as_of"] < w["resets_at"] <= now for w in reading["windows"])
+        windows = self._reading["windows"] if self._reading is not None else []  # one that began anew since then has no number now
+        return any(w["resets_at"] is not None and self._asked_at < w["resets_at"] <= now for w in windows)
 
     def _shown(self) -> Any:
         # The time of a live answer is not shown, so a newer one that says the same is not a change.

@@ -13,6 +13,9 @@ _VALID_GROUPS = frozenset({"harness", "model", "folder", "day"})
 _MONEY_SUM = "SUM(CASE WHEN dollars_source != 'subscription' THEN dollars END)"
 _QUOTA_SUM = "SUM(CASE WHEN dollars_source = 'subscription' THEN dollars END)"
 _UNTOKENED_SUM = "COALESCE(SUM(CASE WHEN input_tokens IS NULL THEN 1 ELSE 0 END), 0)"
+# opencode runs models that are paid by the turn too, so only the model tells that an unknown cost is plan use.
+_UNKNOWN_GO_SUM = "COALESCE(SUM(CASE WHEN dollars IS NULL AND model LIKE 'opencode-go/%' THEN 1 ELSE 0 END), 0)"
+_QUOTA_COLS = f",\n                {_QUOTA_SUM} AS quota_sum,\n                {_UNTOKENED_SUM} AS untokened,\n                {_UNKNOWN_GO_SUM} AS unknown_go"
 
 _IMPORT_COLUMNS = (
     "ts",
@@ -369,11 +372,7 @@ class Ledger:
         else:
             key_expr = group_by
 
-        quota_cols = (
-            f",\n                {_QUOTA_SUM} AS quota_sum,\n                {_UNTOKENED_SUM} AS untokened"
-            if with_quota
-            else ""
-        )
+        quota_cols = _QUOTA_COLS if with_quota else ""
         query = f"""
             SELECT
                 {key_expr} AS grp_key,
@@ -412,6 +411,7 @@ class Ledger:
             if with_quota:
                 item["quota_dollars"] = _safe_dollars(row[9])
                 item["untokened_turns"] = int(row[10] or 0)
+                item["unknown_go_turns"] = int(row[11] or 0)
             out.append(item)
         return out
 
@@ -421,7 +421,7 @@ class Ledger:
             result: dict[str, Any] = {"dollars": None, "unknown_turns": 0, "turns": 0}
             if with_quota:
                 result["quota_dollars"] = None
-                result["untokened_turns"] = 0
+                result["untokened_turns"] = result["unknown_go_turns"] = 0
             return result
         result = {
             "dollars": _safe_dollars(row[0]),
@@ -431,14 +431,11 @@ class Ledger:
         if with_quota:
             result["quota_dollars"] = _safe_dollars(row[3])
             result["untokened_turns"] = int(row[4] or 0)
+            result["unknown_go_turns"] = int(row[5] or 0)
         return result
 
     def _summary_query(self, where: str, params: tuple[Any, ...], with_quota: bool) -> Any:
-        quota_cols = (
-            f",\n                {_QUOTA_SUM} AS quota_sum,\n                {_UNTOKENED_SUM} AS untokened"
-            if with_quota
-            else ""
-        )
+        quota_cols = _QUOTA_COLS if with_quota else ""
         query = f"""
             SELECT
                 {_MONEY_SUM} AS dollars_sum,
@@ -470,16 +467,15 @@ class Ledger:
         since_ts: float,
         *,
         harness: str | None = None,
-        models: str | None = None,
         with_quota: bool = False,
     ) -> dict[str, Any]:
-        """Totals since then, of one harness or all, and of all models or those whose names begin with ``models``."""
-        where, params = "ts >= ?", [float(since_ts)]
         if harness is not None:
-            where, params = f"{where} AND harness = ?", [*params, str(harness)]
-        if models is not None:
-            where, params = f"{where} AND substr(model, 1, ?) = ?", [*params, len(models), models]
-        return self._totals_result(self._summary_query(where, tuple(params), with_quota), with_quota)
+            row = self._summary_query(
+                "ts >= ? AND harness = ?", (float(since_ts), str(harness)), with_quota
+            )
+        else:
+            row = self._summary_query("ts >= ?", (float(since_ts),), with_quota)
+        return self._totals_result(row, with_quota)
 
     def harness_session_ids(self, since_ts: float, harness: str) -> set[str]:
         query = """

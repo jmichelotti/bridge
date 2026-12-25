@@ -481,6 +481,17 @@ def test_with_quota_adds_fields(tmp_path):
     assert by_harness["claude"]["untokened_turns"] == 0
 
 
+def test_unpriced_turns_on_a_go_model_are_told_apart(tmp_path):
+    """opencode also runs models that are paid by the turn. Only with those is an unknown cost unknown money (ON-042)."""
+    ledger, ts = _mixed_ledger(tmp_path)
+    for model in ("opencode-go/glm-5.3", "opencode-go/glm-5.3", "anthropic/claude-haiku-5-5", "opencode-gopher/x"):
+        ledger.record("s3", "f", "opencode", None, {"model": model, "dollars": None, "dollars_source": "unknown"}, ts)
+    total = ledger.range_totals(0, with_quota=True)
+    assert (total["unknown_turns"], total["unknown_go_turns"]) == (4, 2)
+    rows = {r["key"]: r for r in ledger.totals(0, "harness", with_quota=True)}
+    assert (rows["opencode"]["unknown_turns"], rows["opencode"]["unknown_go_turns"], rows["claude"]["unknown_go_turns"]) == (4, 2, 0)
+
+
 def test_without_quota_keys_unchanged(tmp_path):
     ledger, ts = _mixed_ledger(tmp_path)
     assert set(ledger.range_totals(0)) == {"dollars", "unknown_turns", "turns"}

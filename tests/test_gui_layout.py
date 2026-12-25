@@ -7294,11 +7294,13 @@ async function usageHeaders(rows) {{
   await u.refresh();
   const heads = [];
   const cells = [];
+  let all = "";
   el.walk((n) => {{
     if (n.tagName === "TH" && !n.hidden) heads.push(n.textContent);
     if (n.tagName === "TD") cells.push(n.textContent);
+    all += ` ${{n.textContent}}`;
   }});
-  return {{ heads, cells }};
+  return {{ heads, cells, all }};
 }}
 const plain = await usageHeaders([{{ key: "claude", turns: 2, input: 5, cache_read: 0, output: 3, thinking: 0, dollars: 0.5, unknown_turns: 0 }}]);
 if (plain.heads.some((h) => /(Go|Plan) usage/.test(h))) throw new Error("Plan usage header without quota rows");
@@ -7308,6 +7310,12 @@ const go = await usageHeaders([
 if (!go.heads.some((h) => h === "Plan usage")) throw new Error("Plan usage header missing: " + go.heads);
 if (!go.cells.includes("not reported")) throw new Error("tokens should read not reported: " + go.cells);
 if (!go.cells.includes("$0.0040 Go")) throw new Error("Go cell missing: " + go.cells);
+// A Go turn without a price is plan use. One of another provider is unknown money (ON-042).
+const unpriced = {{ key: "opencode", turns: 3, input: null, cache_read: null, output: null, thinking: null, dollars: null, quota_dollars: 0.5 }};
+let kpi = await usageHeaders([{{ ...unpriced, unknown_turns: 2, unknown_go_turns: 2 }}]);
+if (/unknown cost/.test(kpi.all)) throw new Error("an unpriced Go turn shown as unknown spend: " + kpi.all);
+kpi = await usageHeaders([{{ ...unpriced, unknown_turns: 3, unknown_go_turns: 2 }}]);
+if (!/\+1 turn unknown cost/.test(kpi.all)) throw new Error("an unpriced paid turn is not shown: " + kpi.all);
 """
     proc = subprocess.run(
         [node, "--input-type=module", "-e", script],

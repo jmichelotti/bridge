@@ -275,8 +275,8 @@ export function initUsage(usageEl, ctx) {
       totalCache += Number(r.cache_read) || 0;
       totalOutput += Number(r.output) || 0;
       totalThinking += Number(r.thinking) || 0;
-      // Codex and Vibe are plan usage: their unpriced turns show on their own rows, not as unknown spend.
-      if (r.key !== "codex" && r.key !== "vibe") totalUnknown += Number(r.unknown_turns) || 0;
+      // Codex, Vibe and OpenCode Go are plan usage: their unpriced turns show on their own rows, not as unknown spend.
+      if (r.key !== "codex" && r.key !== "vibe") totalUnknown += (Number(r.unknown_turns) || 0) - (Number(r.unknown_go_turns) || 0);
       if (r.dollars != null) {
         knownDollars += Number(r.dollars);
         hasAnyKnownDollars = true;

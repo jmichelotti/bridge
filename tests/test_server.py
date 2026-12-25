@@ -1343,6 +1343,8 @@ def test_opencode_shows_the_use_of_its_plan(tmp_path):
                 assert tracker.asked == [datetime.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()]
                 assert (res["today"]["unknown_turns"], res["month"]["unknown_turns"]) == (1, 1)
                 assert res["month"]["dollars"] is None
+                reply, _ = await _ws_call(ws, "usage", "2", since=0.0, group_by="harness")
+                assert [(r["unknown_turns"], r["unknown_go_turns"]) for r in reply["result"]["rows"]] == [(2, 1)]
         await manager.stop_all()
 
     asyncio.run(run())
