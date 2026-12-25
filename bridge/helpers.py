@@ -352,6 +352,7 @@ class _Piece:
     total: float | None = 0.0  # and what the helper had cost until then
     began: bool = False
     done: work.Done | None = None
+    review_named: bool = False  # the chat asked for a review of this very piece
     review: dict[str, Any] | None = None  # how the review went, for the report
 
     @property
@@ -682,7 +683,7 @@ class HelperDesk:
         if isinstance(reviewer, str):
             return reviewer
         tool_id = meta.get("claudecode/toolUseId")
-        piece = _Piece(check, os.path.normcase(os.path.realpath(top)), secrets_near, goes_on[1] if goes_on is not None else None)
+        piece = _Piece(check, os.path.normcase(os.path.realpath(top)), secrets_near, goes_on[1] if goes_on is not None else None, review_named=bool(_arg("reviewer")))
         q = _Question(lead, turn_id, target, "work", task, None, tool_id if isinstance(tool_id, str) else None, "work", piece, reviewer)
         if piece.goes_on is not None:
             q.helper_id = piece.goes_on.session_id
@@ -984,7 +985,11 @@ class HelperDesk:
             changes = await self._until(q, self._changes(piece), lambda: self._left(q))
         except NotRecorded as exc:
             return _none(with_full_stop(str(exc)))
-        if sum(added + removed for path, added, removed in changes.files if not is_test(path)) < work.REVIEW_FROM:
+        lines = sum(added + removed for path, added, removed in changes.files if not is_test(path))
+        if lines < work.REVIEW_FROM:
+            if piece.review_named:
+                why = f"{count(lines, 'changed line', 'changed lines')} of code, and a review starts at {work.REVIEW_FROM}."
+                piece.review = {"model_label": q.reviewer.model_label, "state": "skipped", "reason": why}
             return ""
         patch = "\n".join(part for part in (changes.code, changes.tests) if part)
         if len(patch) > MAX_DIFF:

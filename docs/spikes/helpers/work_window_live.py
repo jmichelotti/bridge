@@ -97,9 +97,9 @@ class Run:
 
         def quiet() -> bool:
             log = self.log()
-            out = {r["data"]["question"] for r in log if r["kind"] == "helper_call"} - {r["data"]["question"] for r in log if r["kind"] == "helper_report"}
+            work = {r["data"]["question"] for r in log if r["kind"] == "helper_call" and r["data"]["kind"] == "work"}  # the answer to a question comes in its call
             told = {n for r in log if r["kind"] == "user_message" for n in r["data"].get("reports", [])}
-            return not out and {r["data"]["question"] for r in log if r["kind"] == "helper_report"} <= told and self.state()["state"] == "idle"
+            return work <= told and self.state()["state"] == "idle"
 
         since, t = self.log()[-1]["seq"], time.monotonic()
         await self.until(quiet, seconds)

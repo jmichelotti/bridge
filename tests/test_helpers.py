@@ -1665,17 +1665,21 @@ def test_review(tmp_path, monkeypatch):
 
 
 def test_too_little_for_a_review(tmp_path):
-    """Once in a piece from 30 changed lines of code. Tests do not count."""
+    """Once in a piece from 30 changed lines of code. Tests do not count. Who named the reviewer for this piece hears why there was none, or it asks again by itself."""
 
     async def body(w: World) -> None:
         w.repository()
         await w.open(REVIEWED)
-        for n, task in enumerate(("Write 29 lines.", "Write 40 lines, only tests."), 1):
+        for n, (task, lines) in enumerate((("Write 29 lines.", 29), ("Write 40 lines, only tests.", 0)), 1):
             await w.give(task, reviewer="GLM 5.3")
-            assert (await w.report(n))["review"] is None
+            why = f"{lines} changed lines of code, and a review starts at 30."
+            assert (await w.report(n))["review"] == {"model_label": "GLM-5.3", "state": "skipped", "reason": why}
+            assert f"\nGLM-5.3 did not review the changes: {why}\n" in (await w.ask(tool="helper_result", helper=w.of("helper_call")[-1]["question"]))[0]
+        await w.use(reviewer="GLM 5.3")
+        await w.give("Write 28 lines.")  # it is set for the chat: no word of it
+        assert (await w.report(3))["review"] is None
+        assert "review" not in (await w.ask(tool="helper_result", helper=w.of("helper_call")[-1]["question"]))[0]
         assert w.of("helper_review") == [] and _reviewers(w) == []
-        for call in w.of("helper_call"):
-            assert "review" not in (await w.ask(tool="helper_result", helper=call["question"]))[0]
 
     run(tmp_path, body)
 
