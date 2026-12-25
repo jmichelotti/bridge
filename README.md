@@ -216,6 +216,10 @@ PATH and has no turns this month.
 - **Antigravity (`agy`)** dollar figures are **list-price estimates** computed from
   [`bridge/prices.json`](bridge/prices.json), **not** what the shared org credit pool is actually
   charged.
+- **Codex, Mistral Vibe and OpenCode Go** are plans. The statusline shows how much of each limit is used, for the whole account, and
+  what this month's use comes to at list prices (`~`), which nobody bills. For OpenCode Go the percentages come from
+  [opencode's usage meter](https://opencode.ai/docs/go/), which Bridge asks about every half hour with the Go key from opencode's
+  login file, and the dollars from opencode's own history on this PC. Bridge only reads both, and the key goes nowhere else.
 - Any turn whose model has no price entry or that reports no token counts (such as a cancelled `agy`
   turn) is stored and displayed as **unknown** (shown as `+N?` beside the dollar total), never as
   `$0.00`.

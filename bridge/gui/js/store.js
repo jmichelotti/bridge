@@ -1143,7 +1143,7 @@ function expireLimits() {
   clearTimeout(limitsExpiryTimer);
   const now = Date.now() / 1000;
   let next = Infinity;
-  for (const harness of ["claude", "codex", "vibe"]) {
+  for (const harness of ["claude", "opencode", "codex", "vibe"]) {
     const month = store.usageSummary.month_by_harness?.[harness];
     if (!month?.limits) continue;
     const windows = month.limits.windows.map((w) =>
@@ -1193,15 +1193,7 @@ export function setUsageSummary(summary) {
     if (rawAgy && typeof rawAgy === "object") {
       monthByHarness.agy = norm(rawAgy);
     }
-    const rawOpencode = summary.month_by_harness.opencode;
-    if (rawOpencode && typeof rawOpencode === "object") {
-      monthByHarness.opencode = {
-        quota_dollars: safeDollar(rawOpencode.quota_dollars),
-        unknown_turns: Number(rawOpencode.unknown_turns) || 0,
-        turns: Number(rawOpencode.turns) || 0,
-      };
-    }
-    for (const harness of ["codex", "vibe"]) {
+    for (const harness of ["opencode", "codex", "vibe"]) {
       const raw = summary.month_by_harness[harness];
       if (!raw || typeof raw !== "object") continue;
       monthByHarness[harness] = {

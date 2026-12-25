@@ -21,3 +21,9 @@ def _isolate_codex_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def _isolate_vibe_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Ensure unit tests never read the operator's real ~/.vibe."""
     monkeypatch.setenv("VIBE_HOME", str(tmp_path / "_isolated_vibe"))
+
+
+@pytest.fixture(autouse=True)
+def _isolate_opencode_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ensure unit tests never read the operator's real opencode login or history."""
+    monkeypatch.setenv("BRIDGE_OPENCODE_DIR", str(tmp_path / "_isolated_opencode"))

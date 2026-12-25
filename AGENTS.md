@@ -83,6 +83,11 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   against `opencode acp` in a scratch folder outside this repo need no yes; anything long or
   multi-turn-heavy needs the operator's yes first. Unit tests never call opencode; use the
   recorded fixtures under `tests/fixtures/opencode/`.
+- Where `opencode` is on PATH, Bridge reads two things in opencode's data folder and writes nothing there (ON-042,
+  `bridge/opencode_limits.py`): the history `opencode.db`, for what this PC used of the Go plan, and the Go key in
+  `auth.json`, only to ask opencode's own usage meter how much of the plan is used, about every half hour. The key goes
+  nowhere else and is never kept, logged or shown. Tests never read the real folder (`tests/conftest.py` isolates
+  `BRIDGE_OPENCODE_DIR`) and never ask the real meter.
 - Bridge may run Codex sessions through `codex app-server` only, never edits Codex's config, login or
   rules files, and never offers full access. Small live checks in a scratch folder need no yes. Unit
   tests never run Codex. Where `codex` is on PATH, Bridge also reads its session logs

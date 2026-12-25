@@ -1291,6 +1291,63 @@ def test_usage_summary_with_opencode_has_quota(tmp_path):
     asyncio.run(run())
 
 
+class _StubOpencodeLimits:
+    """What the meter says and what opencode's history says, without either."""
+
+    def __init__(self, limits, month):
+        self._limits, self._month = limits, month
+        self.looks, self.asked = 0, []
+
+    async def refresh_limits(self) -> bool:
+        self.looks += 1
+        return False
+
+    def limits(self, _now):
+        return self._limits
+
+    async def month(self, since):
+        self.asked.append(since)
+        return self._month
+
+
+def test_opencode_shows_the_use_of_its_plan(tmp_path):
+    """ON-042: percentages from the meter, dollars from opencode's own history, which knows its turns outside Bridge too."""
+    import time
+    from datetime import datetime
+
+    from bridge.opencode_limits import GoMonth
+
+    async def run():
+        gui_dir, data_dir = _opencode_gui(tmp_path), tmp_path / "app"
+        hooks, ledger = Hooks(), Ledger(data_dir / "ledger.sqlite", PRICES)
+        now = time.time()
+        for model, dollars, source in (
+            ("opencode-go/deepseek-v4.1-flash", 0.07, "subscription"),
+            ("opencode-go/deepseek-v4.1-flash", None, "unknown"),  # the first turn after a resume: plan use, not unknown money
+            ("anthropic/claude-haiku-5-5", None, "unknown"),  # paid by the turn, so this one is
+        ):
+            ledger.record("s-oc", "f", "opencode", "low", {"model": model, "dollars": dollars, "dollars_source": source}, now)
+        limits = {"source": "live", "as_of": 1.0, "windows": [{"label": "month", "minutes": 43200, "used_percent": 4, "resets_at": None}]}
+        tracker = _StubOpencodeLimits(limits, GoMonth(6.42, 80, 2))
+        adapters = {"claude": FakeAdapter(name="claude"), "opencode": FakeAdapter(name="opencode")}
+        manager = make_manager(data_dir, adapters, ledger, hooks)
+        app = build_app(manager, ledger, hooks, "secret-token", gui_dir, data_dir, claude_dir=tmp_path / "claude_home", opencode=tracker)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            await asyncio.sleep(0.1)
+            assert tracker.looks == 0  # no window connected yet
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                await _wait_for(lambda: tracker.looks == 1)
+                reply, _ = await _ws_call(ws, "usage_summary", "1")
+                res = reply["result"]
+                assert res["month_by_harness"]["opencode"] == {"quota_dollars": 6.42, "unknown_turns": 2, "turns": 80, "limits": limits}
+                assert tracker.asked == [datetime.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()]
+                assert (res["today"]["unknown_turns"], res["month"]["unknown_turns"]) == (1, 1)
+                assert res["month"]["dollars"] is None
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
 def test_retained_opencode_session_without_adapter(tmp_path):
     import time
 

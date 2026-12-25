@@ -61,7 +61,7 @@ function formatClock(seconds) {
   });
 }
 
-// Plan limits (Claude, Codex, Vibe): percent used of each window, reset times for the tooltip, and a tone.
+// Plan limits (Claude, OpenCode Go, Codex, Vibe): percent used of each window, reset times for the tooltip, and a tone.
 function describeLimits(limits) {
   const windows = limits?.windows || [];
   const parts = windows.map((w) =>
@@ -103,6 +103,8 @@ function strongerTone(a, b) {
 }
 
 const PLAN_MONTH_NOTES = {
+  opencode:
+    "Percent: all OpenCode Go use on your account. Dollars: Go use on this PC this month at opencode's list prices; not billed per turn",
   codex: "Dollars: Codex use on this PC this month at OpenAI's list prices; not billed per turn on a ChatGPT plan",
   vibe: "Percent: all Vibe use on your account. Dollars: Bridge's own Vibe turns this month at Mistral's list prices, counted against your plan",
 };
@@ -112,7 +114,7 @@ const PLAN_SESSION_NOTES = {
   vibe: "This session at Mistral's list prices, subagents included, counted against your plan's monthly allowance",
 };
 
-// Codex and Vibe: what is used of each limit window, then this month's list-price estimate.
+// OpenCode Go, Codex and Vibe: what is used of each limit window, then this month's list-price estimate.
 function planSegment(harness, month) {
   const { parts, notes, tone } = describeLimits(month.limits);
   const unknown = month.unknown_turns;
@@ -338,21 +340,6 @@ export function formatStatuslineSegments({
           tone: "",
         });
       }
-    }
-
-    const oc = byHarness.opencode;
-    if (oc && typeof oc === "object") {
-      const oUnk = Number(oc.unknown_turns) || 0;
-      const oTurns = Number(oc.turns) || 0;
-      // No known Go figure but turns this month: a dash, never a zero beside unknown turns.
-      const oBase = oc.quota_dollars == null && oTurns > 0 ? "—" : formatDollars(oc.quota_dollars ?? 0);
-      segs.push({
-        kind: "month-opencode",
-        text: `opencode: ${oBase} Go${oUnk > 0 ? ` +${oUnk}?` : ""}`,
-        title:
-          "OpenCode Go usage this month at opencode's list prices, counted against your Go limits; not billed per turn",
-        tone: oUnk > 0 ? "warn" : "",
-      });
     }
 
     for (const name of Object.keys(PLAN_MONTH_NOTES)) {

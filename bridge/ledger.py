@@ -470,15 +470,16 @@ class Ledger:
         since_ts: float,
         *,
         harness: str | None = None,
+        models: str | None = None,
         with_quota: bool = False,
     ) -> dict[str, Any]:
+        """Totals since then, of one harness or all, and of all models or those whose names begin with ``models``."""
+        where, params = "ts >= ?", [float(since_ts)]
         if harness is not None:
-            row = self._summary_query(
-                "ts >= ? AND harness = ?", (float(since_ts), str(harness)), with_quota
-            )
-        else:
-            row = self._summary_query("ts >= ?", (float(since_ts),), with_quota)
-        return self._totals_result(row, with_quota)
+            where, params = f"{where} AND harness = ?", [*params, str(harness)]
+        if models is not None:
+            where, params = f"{where} AND substr(model, 1, ?) = ?", [*params, len(models), models]
+        return self._totals_result(self._summary_query(where, tuple(params), with_quota), with_quota)
 
     def harness_session_ids(self, since_ts: float, harness: str) -> set[str]:
         query = """

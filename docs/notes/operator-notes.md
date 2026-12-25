@@ -70,7 +70,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-039](#on-039--any-model-can-call-any-other-as-a-helper-with-a-live-view-of-it) | 2026-12-23 | `open` | Any model can call any other as a helper, with a live view of it (2D, and a 3D bridge) |
 | [ON-040](#on-040--the-bridge-window-was-dead-after-remote-desktop) | 2026-12-23 | `done` | The Bridge window was dead after Remote Desktop |
 | [ON-041](#on-041--a-fresh-engine-for-the-window-when-remote-desktop-reconnects) | 2026-12-24 | `open` | A fresh engine for the window when Remote Desktop reconnects |
-| [ON-042](#on-042--opencode-in-the-statusline-shows-no-real-use) | 2026-12-24 | `open` | opencode in the statusline shows no real use |
+| [ON-042](#on-042--opencode-in-the-statusline-shows-no-real-use) | 2026-12-24 | `done` | opencode in the statusline shows no real use |
 
 ---
 
@@ -924,6 +924,30 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > that all sounds good to me, so you want to build it now in this session or would it be better to have you wrap up here and give me a prompt to feed to a fresh session? And do we have the visualization aspect ready for this as well to get our Deck showing all the agents that are working correctly?
 - **Operator (verbatim, 2026-12-24; on adding a review by GLM 5.3 to the plan as an option that stays off until it is turned on):**
   > yes you can add GLM review to the plan as an option. What is this overall plan? Are you prescribing the exact flow of how the offload from claude works or is this just generally related to how I can tell claude to say "use Deepseek for X" or "use GLM for Y"? Do we need to update the prompt that I'm going to paste to the next fresh session before we end this session here?
+- **Operator (verbatim, 2026-12-24, the prompt for building the second step, and for ON-042):**
+  > Build the next step of ON-039 in Bridge (C:\dev\bridge): helpers that do the work. I approved the plan on 2026-12-24, including the review by a second model as an option. Afterwards, look into ON-042: opencode shows no real use in the statusline.
+  >
+  > Take Vikunja Dev task 498 with the vikunja-tasks skill.
+  >
+  > Read AGENTS.md, then ON-039 and ON-042 in docs/notes/operator-notes.md, then the sections "Work: the smaller version (2026-12-24)" and "Measured (2026-12-24)" in docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md, then docs/superpowers/plans/2026-12-24-bridge-helpers-work.md in full.
+  >
+  > Build all ten tasks in order, in a worktree, tests first, with a local commit after each task. Go through without stopping, unless a live check contradicts the design or something in the plan can't work as written. In that case tell me before you build around it.
+  >
+  > The Deck has to show the worker, and the reviewer if there is one, correctly the whole time they are on a piece of work. Show me a screenshot of that at the end.
+  >
+  > When everything is built, have a fresh reviewer read the whole branch, as Task 10 says. Fix what it finds, each with a test that failed first.
+  >
+  > Then investigate ON-042. The statusline only says "opencode: $0.00 Go", while Claude, Codex and Vibe show how much of their plan is used. I want to see the same for opencode: real use and percentages. Check first whether opencode offers a live meter for the Go plan. If not, work it out from opencode's own history on this PC, which Bridge may only read, and keep it cheap on CPU and RAM. Show me what the line would say and what you recommend, and build it after my yes.
+  >
+  > Use opencode and Vibe freely, and about $1.50 of Claude for the small live checks in Task 10. Ask me before the $8 measurement in Task 10, before merging into main (my running Bridge serves its page from that folder), before pushing, and before closing the task.
+  >
+  > Leave out the Deck in 3D (task 497) and the window's engine restart (task 496).
+- **Operator (verbatim, 2026-12-25; answer to five questions: 1. may Bridge read the Go key from opencode's login file, and the opencode line be built on this branch; 2. may the measurement run, for about $8 of Claude at list price and a quarter of a 5-hour Codex window; 3. may the branch be merged into main on this PC; 4. may main be pushed to GitHub; 5. may Vikunja task 498 be closed once all of that is done):**
+  > 1. yes
+  > 2. yes
+  > 3. yes
+  > 4. yes
+  > 5. yes as long as that is truly everything done for that task
 - **Operator (verbatim, earlier text of the same request, 2026-12-06; the task's title, its description, then two comments):**
   > Look into getting github repo set up for specific logic to have claude code be main orchestrator for other services like Codex, OpenCode, Mistral, local ai through our llm tool, etc.
   >
@@ -983,9 +1007,13 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 ### ON-042 — opencode in the statusline shows no real use
 
 - **Captured:** 2026-12-24
-- **Status:** `open`
+- **Status:** `done`
 - **Operator (verbatim, 2026-12-24):**
   > Another thing I think we might need to add to the prompt for the next session is to investigate the display for opencode in the statusline of Bridge because it currently just shows 0 dollars and no usage % or anything. I can attach a screenshot for you to see and then when you are ready give me the full updated prompt.
+- **Operator (verbatim, 2026-12-24, from the prompt for the next session, in full in ON-039):**
+  > Then investigate ON-042. The statusline only says "opencode: $0.00 Go", while Claude, Codex and Vibe show how much of their plan is used. I want to see the same for opencode: real use and percentages. Check first whether opencode offers a live meter for the Go plan. If not, work it out from opencode's own history on this PC, which Bridge may only read, and keep it cheap on CPU and RAM. Show me what the line would say and what you recommend, and build it after my yes.
+- **Operator (verbatim, 2026-12-25; answer to "Let Bridge read the Go key from opencode's login file, and build the opencode line on this branch", told that Bridge would only read the key, send it only to opencode and never save or log it):**
+  > 1. yes
 - **Attachment:** `docs/notes/attachments/local-ON-042-opencode-in-the-statusline.png` (private: it shows the operator's use). The line reads "opencode: $0.00 Go", while Claude and Codex show "5h" and "7d" in percent and Vibe the month.
 - **Agent notes:**
   - 2026-12-24, looked at but not worked on: the number is right for what it counts, which is only opencode turns that ran in the operator's own Bridge this month (`ledger.range_totals(..., harness="opencode", with_quota=True)` in `server.py`), and there are none. All opencode use of that day ran in test copies with ledgers of their own.
@@ -997,3 +1025,6 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - How to read the history without leaving a trace (tried on a database of its own): while opencode is closed, with `mode=ro&immutable=1`, because a plain read-only connection creates `-shm` and `-wal` beside it and leaves them there. While opencode runs, those files exist, and only plain `mode=ro` sees the newest turns.
   - Bridge's own ledger is not enough for the dollars: it knows only turns inside this Bridge, and the first turn after a resume has no cost there (operator ruling of 2026-12-20), which is every new piece of a standing worker.
   - Proposed: percentages from the meter, dollars from the history, in the same form as the others: `opencode: 5h N% used · 7d N% used · month N% used · ~$N`. Not built; waits for the operator's yes.
+  - 2026-12-25, **built** after that yes (`bridge/opencode_limits.py`), and seen in the real window with the real meter. The line reads as proposed. Bridge asks the meter about every half hour, at once when a limit has begun anew, and only while a window is open: 0.3 s, one request. The key is read from the login file just before each request, sent only there, and never kept or logged; a redirect is not followed. The history is read when the page asks for its numbers and it can have changed: 0.02 to 0.1 s.
+  - What it says when something is missing: without the key or the meter only the dollars, or the last percentages with their time in the tooltip; with a history it cannot read a dash, never a zero. Requests that were interrupted are not in the dollars, because opencode writes down no use for them; the percentages have them.
+  - The first turn of an opencode chat after a resume still has no cost in Bridge's own ledger (ruling of 2026-12-20), so the Usage tab can show less than the statusline. Such a turn on a Go model no longer counts as unknown money in "today": it is plan use, as with Codex and Vibe.

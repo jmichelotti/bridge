@@ -123,10 +123,11 @@ def test_streaming_turn(app, run):
 
 
 def test_plan_limits_statusline_segments(app, run):
-    """ON-032, ON-034: the Claude and Codex limits show, and the statusline stays in its pane."""
+    """ON-032, ON-034, ON-042: the limits of Claude, OpenCode Go and Codex show, and the statusline stays in its pane."""
 
     async def scenario():
         codex, claude = "codex: 5h 11% used · 7d 15% used · ~$38.30", "claude: 5h 11% used · 7d 15% used · $205.37"
+        opencode = "opencode: 5h 11% used · 7d 15% used · month 4% used · ~$6.42"
         # The page fetches the real numbers a moment after a turn, so these are set again until they show.
         await app.wait_until(
             """(async () => {
@@ -142,7 +143,10 @@ def test_plan_limits_statusline_segments(app, run):
                     dollars: 205.37, unknown_turns: 0, turns: 128,
                     limits: { source: "live", as_of: 0, windows },
                   },
-                  opencode: { quota_dollars: 0.42, unknown_turns: 0, turns: 3 },
+                  opencode: {
+                    quota_dollars: 6.42, unknown_turns: 0, turns: 80,
+                    limits: { source: "live", as_of: 0, windows: [...windows, { label: "month", minutes: 43200, used_percent: 4, resets_at: 4102444800 }] },
+                  },
                   codex: {
                     quota_dollars: 38.3, unknown_turns: 0, turns: 26,
                     limits: { source: "live", as_of: 0, windows },
@@ -150,8 +154,8 @@ def test_plan_limits_statusline_segments(app, run):
                 },
               });
               const says = document.querySelector(STATUSLINE).innerText;
-              return says.includes(CODEX) && says.includes(CLAUDE);
-            })()""".replace("STATUSLINE", json.dumps(STATUSLINE)).replace("CODEX", json.dumps(codex)).replace("CLAUDE", json.dumps(claude))
+              return [CODEX, CLAUDE, OPENCODE].every((text) => says.includes(text));
+            })()""".replace("STATUSLINE", json.dumps(STATUSLINE)).replace("CODEX", json.dumps(codex)).replace("CLAUDE", json.dumps(claude)).replace("OPENCODE", json.dumps(opencode))
         )
         line, pane = await app.box(STATUSLINE), await app.box(".pane.focused")
         assert line["x"] >= pane["x"]

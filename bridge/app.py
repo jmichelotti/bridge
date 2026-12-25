@@ -38,6 +38,7 @@ from bridge.flash import find_window, flash_window, is_foreground, show_window
 from bridge.jobobject import assign_kill_on_close_job
 from bridge.ledger import Ledger
 from bridge.one_bridge import take_place
+from bridge.opencode_limits import OpencodeLimits
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings
 from bridge.server import DESK, MAILBOX, Hooks, build_app, make_manager, serve
@@ -496,6 +497,15 @@ def resolve_vibe_limits(
     return VibeLimits(resolve_vibe_argv(vibe_path), data_dir) if vibe_path else None
 
 
+def resolve_opencode_limits(
+    *,
+    fake: bool,
+    which: Callable[[str], str | None] = shutil.which,
+) -> OpencodeLimits | None:
+    """Show the use of the OpenCode Go plan only where opencode is installed."""
+    return OpencodeLimits() if not fake and which("opencode") else None
+
+
 class _JsApi:
     def __init__(self, data_dir: Path | None = None) -> None:
         self._window: webview.Window | None = None
@@ -737,6 +747,7 @@ def main(argv: list[str] | None = None) -> int:
                     codex=resolve_codex_tracker(ledger, fake=args.fake),
                     claude_limits=resolve_claude_limits(data_path, fake=args.fake),
                     vibe=vibe_limits,
+                    opencode=resolve_opencode_limits(fake=args.fake),
                 )
                 app[MAILBOX].load()
                 app[DESK].recover()

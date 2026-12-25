@@ -16,6 +16,7 @@ from bridge.app import (
     resolve_adapters,
     resolve_claude_limits,
     resolve_codex_tracker,
+    resolve_opencode_limits,
     resolve_vibe_limits,
     setup_stderr_log,
 )
@@ -530,6 +531,14 @@ def test_vibe_only_when_installed(tmp_path):
     assert resolve_vibe_limits(tmp_path, fake=False, which=without) is None
     assert list(resolve_adapters(fake=True, which=paths.get)[0]) == ["fake"]
     assert resolve_vibe_limits(tmp_path, fake=True, which=paths.get) is None
+
+
+def test_opencode_limits_only_where_it_is_installed(tmp_path):
+    found = {"opencode": r"C:\bin\opencode.exe"}.get
+    assert resolve_opencode_limits(fake=True, which=found) is None
+    assert resolve_opencode_limits(fake=False, which=lambda _name: None) is None
+    tracker = resolve_opencode_limits(fake=False, which=found)
+    assert tracker is not None and tracker.home == tmp_path / "_isolated_opencode"
 
 
 def test_claude_limits_only_with_claude_installed(tmp_path):

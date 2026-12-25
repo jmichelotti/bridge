@@ -7247,19 +7247,26 @@ if ("agy" in store.usageSummary.month_by_harness) throw new Error("store invente
 if (segs.some((s) => /agy/i.test(s.text + " " + s.title))) throw new Error("agy leaked into statusline");
 if (!segs.some((s) => s.kind === "month-claude")) throw new Error("claude segment lost");
 
-// With opencode: the Go segment.
-segs = statusline({{ ...base, month_by_harness: {{ ...base.month_by_harness, opencode: {{ quota_dollars: 0.42, unknown_turns: 1, turns: 3 }} }} }});
-const oc = segs.find((s) => s.kind === "month-opencode");
-if (!oc || oc.text !== "opencode: $0.42 Go +1?") throw new Error("Bad opencode seg: " + JSON.stringify(oc));
-if (oc.title !== "OpenCode Go usage this month at opencode's list prices, counted against your Go limits; not billed per turn") throw new Error("Bad title: " + oc.title);
-
-// Every opencode turn this month unknown: a dash, never a zero next to unknown turns.
-segs = statusline({{ ...base, month_by_harness: {{ ...base.month_by_harness, opencode: {{ quota_dollars: null, unknown_turns: 2, turns: 2 }} }} }});
-let ocText = segs.find((s) => s.kind === "month-opencode").text;
-if (ocText !== "opencode: — Go +2?") throw new Error("Bad all-unknown opencode seg: " + ocText);
-segs = statusline({{ ...base, month_by_harness: {{ ...base.month_by_harness, opencode: {{ quota_dollars: null, unknown_turns: 0, turns: 0 }} }} }});
-ocText = segs.find((s) => s.kind === "month-opencode").text;
-if (ocText !== "opencode: $0.00 Go") throw new Error("Bad no-turn opencode seg: " + ocText);
+// With opencode (ON-042): what is used of the Go plan, in the same form as Codex and Vibe.
+const resets = Math.floor(Date.now() / 1000) + 7200;
+const onGo = (percents, source = "live") => ({{ source, as_of: 1, windows: [["5h", 300], ["7d", 10080], ["month", 43200]].map(([label, minutes], i) => ({{ label, minutes, used_percent: percents[i], resets_at: i === 0 && percents[0] === 0 ? null : resets }})) }});
+const opencode = (month) => statusline({{ ...base, month_by_harness: {{ ...base.month_by_harness, opencode: month }} }}).find((s) => s.kind === "month-opencode");
+const wants = (seg, text, tone) => {{ if (seg?.text !== text || seg.tone !== tone) throw new Error("Bad opencode seg: " + JSON.stringify(seg) + ", want " + text + " / " + tone); }};
+let oc = opencode({{ quota_dollars: 6.42, unknown_turns: 0, turns: 80, limits: onGo([0, 9, 4]) }});
+wants(oc, "opencode: 5h 0% used · 7d 9% used · month 4% used · ~$6.42", "ok");
+if (!/7d resets /.test(oc.title) || /5h resets/.test(oc.title)) throw new Error("Bad resets: " + oc.title);
+if (!oc.title.includes("all OpenCode Go use on your account") || !oc.title.includes("on this PC this month at opencode's list prices; not billed per turn")) throw new Error("Bad title: " + oc.title);
+wants(opencode({{ quota_dollars: 6.42, unknown_turns: 0, turns: 80, limits: onGo([12, 71, 40]) }}), "opencode: 5h 12% used · 7d 71% used · month 40% used · ~$6.42", "warn");
+wants(opencode({{ quota_dollars: 6.42, unknown_turns: 0, turns: 80, limits: onGo([100, 71, 40]) }}), "opencode: 5h 100% used · 7d 71% used · month 40% used · ~$6.42", "crit");
+if (!/Last known limits, as of /.test(opencode({{ quota_dollars: 6.42, unknown_turns: 0, turns: 80, limits: onGo([0, 9, 4], "log") }}).title)) throw new Error("an old reading is not marked");
+const over = onGo([12, 9, 4]);
+over.windows[0].resets_at = resets - 9000;
+wants(opencode({{ quota_dollars: 6.42, unknown_turns: 0, turns: 80, limits: over }}), "opencode: 5h — · 7d 9% used · month 4% used · ~$6.42", "ok");
+// Without the key only the dollars; unknown is a dash, never a zero.
+wants(opencode({{ quota_dollars: 0.42, unknown_turns: 1, turns: 3, limits: null }}), "opencode: ~$0.42 +1?", "warn");
+wants(opencode({{ quota_dollars: null, unknown_turns: 2, turns: 2 }}), "opencode: — +2?", "warn");
+wants(opencode({{ quota_dollars: null, unknown_turns: 0, turns: 1, limits: onGo([0, 9, 4]) }}), "opencode: 5h 0% used · 7d 9% used · month 4% used · —", "ok");
+wants(opencode({{ quota_dollars: 0, unknown_turns: 0, turns: 0, limits: null }}), "opencode: ~$0.00", "");
 
 // Go-only day: no money, no unknown turns -> $0.00, not "0 unknown".
 setUsageSummary({{ ...base, today: {{ dollars: null, unknown_turns: 0, turns: 3 }} }});

@@ -19,6 +19,7 @@ from aiohttp import WSMsgType, web
 
 from bridge import looks
 from bridge.adapter import Adapter
+from bridge.adapters.opencode_map import GO_MODEL_PREFIX
 from bridge.backlog import BacklogError, BacklogStore
 from bridge.blueprints import (
     BlueprintError,
@@ -35,6 +36,7 @@ from bridge.helpers import HelperDesk
 from bridge.ledger import Ledger
 from bridge.mailbox import Mailbox
 from bridge.manager import Manager
+from bridge.opencode_limits import OpencodeLimits
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings, save_settings
 from bridge.session import Refused, Session
@@ -298,6 +300,7 @@ def build_app(
     codex: CodexTracker | None = None,
     claude_limits: ClaudeLimitsTracker | None = None,
     vibe: VibeLimits | None = None,
+    opencode: OpencodeLimits | None = None,
 ) -> web.Application:
     app = web.Application(client_max_size=64 * 1024 * 1024)
     gui_root = Path(gui_dir).resolve()
@@ -652,12 +655,24 @@ def build_app(
                 # Without agy on this machine, leave it out unless it has spend to show.
                 if "agy" in manager.adapters or agy_month["turns"]:
                     month_by_harness["agy"] = agy_month
+                today = ledger.range_totals(today_ts, with_quota=quota)
+                month = ledger.range_totals(month_ts, with_quota=quota)
                 if "opencode" in manager.adapters:
                     month_by_harness["opencode"] = ledger.range_totals(
                         month_ts, harness="opencode", with_quota=True
                     )
-                today = ledger.range_totals(today_ts, with_quota=quota)
-                month = ledger.range_totals(month_ts, with_quota=quota)
+                    if opencode is not None:
+                        used = await opencode.month(month_ts)
+                        month_by_harness["opencode"] = {
+                            "quota_dollars": used.dollars,
+                            "unknown_turns": used.unpriced,
+                            "turns": used.turns,
+                            "limits": opencode.limits(time.time()),
+                        }
+                    # Plan usage, as below. opencode runs models that are paid by the turn too.
+                    for total, since in ((today, today_ts), (month, month_ts)):
+                        on_go = ledger.range_totals(since, harness="opencode", models=GO_MODEL_PREFIX)
+                        total["unknown_turns"] -= on_go["unknown_turns"]
                 on_plan: dict[str, CodexTracker | VibeLimits | None] = {}
                 if codex is not None:
                     on_plan["codex"] = codex
@@ -1130,7 +1145,7 @@ def build_app(
             except Exception:
                 pass
 
-    async def _limits_loop(name: str, tracker: ClaudeLimitsTracker | CodexTracker | VibeLimits) -> None:
+    async def _limits_loop(name: str, tracker: ClaudeLimitsTracker | CodexTracker | VibeLimits | OpencodeLimits) -> None:
         while True:
             await window_connected.wait()
             if not hooks.sockets:
@@ -1146,6 +1161,13 @@ def build_app(
     async def _watch_claude_limits(_app: web.Application) -> AsyncIterator[None]:
         assert claude_limits is not None
         task = asyncio.create_task(_limits_loop("Claude", claude_limits))
+        yield
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    async def _watch_opencode_limits(_app: web.Application) -> AsyncIterator[None]:
+        assert opencode is not None
+        task = asyncio.create_task(_limits_loop("OpenCode Go", opencode))
         yield
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
@@ -1208,6 +1230,8 @@ def build_app(
         app.cleanup_ctx.append(_watch_codex)
     if vibe is not None:
         app.cleanup_ctx.append(_watch_vibe)
+    if opencode is not None:
+        app.cleanup_ctx.append(_watch_opencode_limits)
     app.on_shutdown.append(_close_desk)
     app.on_shutdown.append(_close_sockets)
     add_tool_routes(app, desk)
