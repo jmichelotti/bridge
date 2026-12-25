@@ -110,20 +110,41 @@ _WISHED = re.compile(
 
 # ---- work instead of a question: only what gives the model something to do counts ----
 
-_LOOKING = r"(?:re-?search|review|search|analysis|comparison|audit|investigation|check|critique|brainstorming|planning|opinion|summary|report|look|thinking|feedback)"
+_LOOKING = r"(?:re-?search|review|search|analysis|comparison|audit|investigation|check|critique|brainstorming|planning|design|opinion|summary|report|look|thinking|feedback|reading|digging)"
+_TOLD_TEXT = r"(?:list|overview|suggestions?|proposals?|recommendations?|comparison|summary|report|analysis|plan)"  # an answer, for which no file has to change
 _DOES = (
-    r"(?:implement|fix|build|code|refactor|change|add|create|finish|complete|port|migrate|convert|rename|update|make|remove|replace|extract|move|split|clean|optimi[sz]e|improve|correct|repair|develop|program|edit|apply|"
+    r"(?:implement|fix|build|code|refactor|change|add|finish|complete|port|migrate|convert|rename|update|remove|replace|extract|move|split|clean|optimi[sz]e|improve|correct|repair|develop|program|edit|apply|"
     r"adapt|extend|rewrite|redo|simplify|translate|wire|set up|carry out|take (?:care of|over|on)|work on|handle|tackle|"
-    rf"(?:do|write)(?! (?:(?!and\b)[a-z\-]+ ){{0,3}}?{_LOOKING}\b))\b"
+    rf"(?:make|create)(?! (?:[a-z\-]+ ){{0,3}}?{_TOLD_TEXT}(?: (?:of|for|on|about)\b|\W*$))|"
+    rf"(?:do|write)(?! (?:down|nothing|the same)\b)(?! (?:(?!and\b)[a-z\-]+ ){{0,3}}?(?:{_LOOKING}|{_TOLD_TEXT} (?:of|for|on|about))\b))\b"
 )
 _NOUN_OF_DOING = r"(?:cod(?:e|ing)|implementation|work|job|rest|bulk|fix(?:es)?|refactor(?:ing)?|migration|feature|tests?|tasks?|steps?|programming|changes?|cleanup|clean-up|port)"
-_USED_TO_DO = re.compile(rf"(?:for (?:this|it|that|them|everything|all of (?:it|this|that)|(?:the |my |this |that |all |a |our )?(?:(?!{_LOOKING}\b)[a-z\-]+ ){{0,3}}?{_NOUN_OF_DOING})\b|(?:(?:here|now|please) )?to {_DOES})")
+# What may follow "for this" and "for the coding". Another noun makes it something else: "for the code review", "for the job name".
+_SAID_ALL = (
+    r"(?=\W*$|\s*[.!?:;—–(),]|\s+-|\s+(?:in|of|on|and|but|or|from|through|via|with|at|by|to|as|until|unless|instead|please|now|here|there|too|also|only|today|again|first|so|since|because|while|then|that|which|where|"
+    r"when|whenever|if|you|we|i|it|left|needed|below|above|itself|low|medium|high|max)\b)"
+)
+_USED_TO_DO = re.compile(
+    rf"(?:for (?:(?:this|that) one|this|it|that|them|everything|all of (?:it|this|that)|(?:this|the) (?:chat|session|conversation)|"
+    rf"(?:the |my |this |that |all |a |our )?(?:(?!{_LOOKING}\b)[a-z\-]+ ){{0,3}}?{_NOUN_OF_DOING}(?: (?:parts?|side|bits?|phase|stuff|half|pieces?))?){_SAID_ALL}"
+    rf"|as (?:the|your|my|our|a) (?:[a-z]+ )?(?:worker|coder|implementer|programmer)\b|(?:(?:here|now|please) )?to {_DOES})"
+)
 _LET_DO = re.compile(rf"(?:please |also |now |just |quickly |then )?{_DOES}")
 _TOLD_TO_DO = re.compile(rf"to (?:please |also |quickly )?{_DOES}")
 _HANDED_OVER = re.compile(rf"(?:{_END}|,\s*(?:please|now|low|medium|high|max|but|because|since|so|then|you)\b|now\b|first\b|please\b|to {_DOES})")
 _GIVEN_TO_DO = re.compile(r"(?:this|it|that|these|them|everything|(?:this|that) one|(?:the |this |that |my |all |a )?(?:[a-z\-]+ ){0,3}?(?:cod(?:e|ing)|implementation|work|job|rest|fix(?:es)?|refactoring|migration|feature|tasks?|steps?|programming|cleanup))(?: over| off)? to")
 _WANTS_WORDS = re.compile(r"\b(?:and|then) (?:ask|see|summari[sz]e|tell me|bring|compare|report|show)\b")  # "hand it to GLM and ask what it thinks"
-_GIVEN_TASK = re.compile(rf"(?:the|this|that|a) (?:task|job) of (?!(?:[a-z\-]+ ){{0,3}}?{_LOOKING})")
+_GIVEN_TASK = re.compile(
+    rf"(?:the|this|that|a) (?:task|job) of (?!(?:[a-z\-]+ ){{0,3}}?(?:{_LOOKING}|finding|reviewing|checking|searching|looking|analy[sz]ing|comparing|researching|investigating|auditing|summari[sz]ing|explaining)\b)"
+)
+_ONLY_LOOKS = re.compile(
+    r"\bread[- ]only\b|\b(?:only|just)(?: to| should)? (?:look|read)\b|\bnothing but\b|\b(?:change|edit|touch|write|modify) nothing\b"
+    r"|\b(?:don't|do not|without) (?:chang|edit|touch|writ|modify)(?:e|ing)?(?: anything| any (?:files?|code)| files| code)\b(?! (?:in|outside|else|but|except|under|other|there)\b)"
+)
+# The words before "use DeepSeek for this" are spoken to Claude: "First:", but not "Title:", "TODO:" or "The docs say:".
+_ADDRESSING = _LEADS | _set("step task claude note important reminder hi hey hello one two three more thing second third")
+_WRITTEN = re.compile(r"\s*(?:#|\||(?:[-*+]\s*)?\[[ x]?\]|[\w.]+\s*=(?!=))")  # a heading, a table, a list of things to do, a program
+_YOURSELF = re.compile(r"\byou do (?:(?:it|this|that)(?: one)? )?yourself\b|\bdo (?:it|this|that)(?: one)? yourself\b")
 
 # ---- whole sentences ----
 
@@ -163,8 +184,11 @@ _ASK_ME = re.compile(
 )
 # In the same message as the request, after it. "No, wait." takes it back, "No new dependencies." belongs to it.
 _NAY = r"no(?=\W*$|\s*[^\w\s]|\s+(?:wait|don't|do|not|need|more|longer|thanks?|hold|stop|never|leave|cancel|forget|let|i|it|that|this|just|actually|sorry|way|chance|other|one|helpers?|models?)\b)"
+_CHANGED_MY_MIND = r"on second thoughts?|never ?mind|scratch that|nah|nope|better not|(?:i |i've |i have )?changed my mind"
+_AT_ONCE = re.compile(rf"(?:[,;—–]|\s-)\s*(?:(?:oh|hmm|but|well),? )*(?:no,? wait|actually,? no|{_CHANGED_MY_MIND})\b")  # in the same sentence
 _ON_SECOND_THOUGHT = re.compile(
-    rf"^(?:but |though |well,? |hmm,? |actually,? |oh,? |no,? )*(?:{_NAY}|not yet|not now|later\b|wait\b(?! for (?:its|the|his|their) (?:answer|report|reply|result|response|opinion))|hold on|hold off|never ?mind|forget it|scratch that|cancel|stop\b)"
+    rf"^(?:but |though |well,? |hmm,? |actually,? |oh,? |no,? |nah,? |sorry,? )*(?:{_NAY}|not yet|not now|later\b|wait\b(?! for (?:its|the|his|their) (?:answer|report|reply|result|response|opinion))|hold on|hold off|cancel|stop\b"
+    rf"|(?:{_CHANGED_MY_MIND})\b|forget (?:it|that|this)(?=\W*$|\s*[,;.])|you do (?:it|this|that)(?: one)?(?: yourself| instead)?\W*$)"
     r"|\bnot yet\b|\b(?:do|you do) (?:it|this|that|the rest) yourself\b|^(?:only|but only)\b.*\b(?:i|my|me)\b|\b(?:show|send|give|tell) me\b.*\bfirst\b"
     r"|\b(?:don't|do not) (?:ask|start|send|call|use|run|consult|bother) (?:it|them|him|that|this|anyone|anybody|yet|now)\b|\b(?:don't|do not)[.!]?$"
 )
@@ -235,7 +259,7 @@ def _own_text(message: str) -> str:
 
 
 # A sentence ends before a capital, since "e.g. the parser" is one. Some words that take something back begin one in lower case too.
-_ENDS = re.compile(r"(?<=[.!?])\s+(?=[^a-z]|(?:no|not|wait|stop|actually|never|don't|do not|hold|cancel|forget|scratch|later|but)\b)|\n+")
+_ENDS = re.compile(r"(?<=[.!?])\s+(?=[^a-z]|(?:no|not|wait|stop|actually|never|don't|do not|hold|cancel|forget|scratch|later|but|nah|nope|hmm|on second|better not|you do)\b)|\n+")
 
 
 def _sentences(text: str) -> list[str]:
@@ -344,6 +368,8 @@ def _after(low: str, end: int, known: set[str], own: tuple[str, ...]) -> str:
 
 def _gives_work(word: str, part: list[str], near: bool, after: str) -> bool:
     """The same as `_goes_on` for work: it has to be something to do, not something to say."""
+    if _ONLY_LOOKS.search(after) or _YOURSELF.search(after):
+        return False
     if word in ("give", "hand", "delegate"):
         if part[-1:] == ["to"]:
             return _GIVEN_TO_DO.fullmatch(" ".join(part)) is not None and _HANDED_OVER.match(after) is not None and _WANTS_WORDS.search(after) is None
@@ -416,7 +442,8 @@ def _judge_place(low: str, at: int, end: int, by_model: bool, wanted: Wanted, kn
         width = 2 if tuple(part[i : i + 2]) in _REFUSING_PAIRS else 1 if _refuses(word) else 0
         if width and all(w in _BETWEEN or _skipped(w) for w in part[i + width :]):
             return False
-    if edge >= 0 and tokens[edge] == ":" and sum(_word(t) for t in tokens[:edge]) > 3:
+    introduced = [t for t in tokens[:edge] if _word(t)] if edge >= 0 and tokens[edge] == ":" else []
+    if len(introduced) > 3 or wanted.work and not _ADDRESSING.issuperset(introduced):
         return None  # "the last message was: ask GLM"
 
     after = _after(low, end, known, _names_in(wanted.model_label) if by_model else ())
@@ -440,6 +467,8 @@ def _judge_place(low: str, at: int, end: int, by_model: bool, wanted: Wanted, kn
     found = [i for i in found if _asks(part, i)]
     if not found or _MODAL.search(low[cut:at]) and not _POLITE.match(low):
         return None
+    if _AT_ONCE.search(low, end):
+        return False
     if low.endswith("?") and not _POLITE.match(low):  # "Use GLM for this?" asks Claude, "Ask GLM: is this safe?" asks GLM
         return True if any(part[i] not in _UNSURE or "past" in part for i in found) else None
     return True
@@ -447,6 +476,8 @@ def _judge_place(low: str, at: int, end: int, by_model: bool, wanted: Wanted, kn
 
 def _judge(sentence: str, wanted: Wanted, known: set[str]) -> bool | None:
     low = sentence.lower()
+    if wanted.work and _WRITTEN.match(low):
+        return None
     places = _places(low, wanted, known)
     by_model = bool(places)
     if not by_model:
@@ -515,6 +546,8 @@ def asked_for(newest_first: Iterable[str], wanted: Wanted) -> tuple[bool | None,
                 later_on = later[:_LONGEST].lower()
                 if wanted.work:  # "Use DeepSeek for the tests. You do the rest yourself."
                     later_on = re.sub(r"\bdo the rest yourself\b", "", later_on)
+                    if _ONLY_LOOKS.search(later_on):
+                        return None, ""
                 if _ON_SECOND_THOUGHT.search(later_on):
                     return False, later
             for earlier in sentences[:n]:

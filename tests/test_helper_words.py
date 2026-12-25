@@ -481,6 +481,101 @@ def test_no_request_for_work(text):
     assert asked_for([text], DW)[0] is None
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        # what follows decides: somebody is to look, not to do
+        "Use DeepSeek V4.1 Flash for the code review.",
+        "use deepseek for code review",
+        "use deepseek for the code review and commit when it is happy",
+        "Use DeepSeek for code analysis.",
+        "Use DeepSeek for the test review.",
+        "Use DeepSeek for the implementation plan.",
+        "Use DeepSeek for coding questions.",
+        "Use DeepSeek for test ideas.",
+        "Use DeepSeek for the change summary.",
+        "Use DeepSeek for the migration analysis.",
+        "Use DeepSeek for this review.",
+        "Use DeepSeek for this one question.",
+        "Use DeepSeek for that check.",
+        "Use DeepSeek for it, read only.",
+        "Use DeepSeek for this but only to look.",
+        "Use DeepSeek for this. Don't change anything.",
+        "Hand this over to DeepSeek; it should only look.",
+        "Ask DeepSeek to change nothing and only read.",
+        "Have DeepSeek do nothing but read.",
+        "Give DeepSeek the job of finding bugs.",
+        "Have DeepSeek write down what it thinks about the parser.",
+        "Have DeepSeek make a list of bugs in store.js.",
+        "Ask DeepSeek to make suggestions for store.js.",
+        "Ask DeepSeek to create a list of open questions.",
+        "Let DeepSeek do the reading.",
+        "Have DeepSeek do some digging in the code.",
+        "Have DeepSeek do the same.",
+        # its name in something that is being written
+        "Use DeepSeek V4.1 Flash for the test fixture.",
+        "Use DeepSeek V4.1 Flash for the code example in the README.",
+        "Use DeepSeek V4.1 Flash for the feature flag default.",
+        "Use DeepSeek for the job name.",
+        "Use DeepSeek V4.1 Flash for the step title in the screenshot.",
+        "Add an option: use DeepSeek for the coding work.",
+        "The docs say: use DeepSeek for coding.",
+        "Title: Use DeepSeek for the coding work",
+        "Subject: have DeepSeek fix the tests",
+        "TODO: have DeepSeek write the tests",
+        "- [ ] have DeepSeek write the tests",
+        "## Use DeepSeek for the coding work",
+        "| use DeepSeek for this | True |",
+        "WORK = [(use deepseek for this, True)]",
+        "Extend the benchmark: have DeepSeek write the parser three times.",
+    ],
+)
+def test_a_review_or_a_text_is_no_work(text):
+    assert asked_for([text], DW)[0] is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Use DeepSeek for the rest of the plan.",
+        "use deepseek for the code in web/",
+        "Use DeepSeek for the coding part.",
+        "Use DeepSeek for the implementation work, high effort.",
+        "Use DeepSeek for the code changes in this chat.",
+        "use deepseek for this one",
+        "Use DeepSeek for this task: add a column to the table.",
+        "Use DeepSeek for all the coding from now on.",
+        "Use DeepSeek for it instead.",
+        "use deepseek for the tests we talked about",
+        "Use DeepSeek for the tests, and do the rest yourself.",
+        "Use DeepSeek for this and don't change the tests.",
+        "Use DeepSeek V4.1 Flash as the worker in this chat.",
+        "Use DeepSeek V4.1 Flash high through opencode as your worker.",
+        "1. Use DeepSeek for the tests\n2. Then commit them",
+        "- have DeepSeek fix the parser",
+        "First: have DeepSeek fix the parser.",
+        "Have DeepSeek write the release notes.",
+        "give deepseek the job of porting the parser",
+    ],
+)
+def test_more_requests_for_work(text):
+    assert asked_for([text], DW)[0] is True
+
+
+@pytest.mark.parametrize("after", ["On second thought, you do it.", "Hmm, better not.", "nah, you do it", "Forget that.", "I changed my mind.", "I've changed my mind, you do it.", "Nope.", "You do it.", "Actually, you do this one."])
+def test_taken_back_in_the_next_sentence(after):
+    for request, wanted in (("Use DeepSeek V4.1 Flash for this.", DW), ("Ask DeepSeek V4.1 Flash what it thinks of the parser.", D)):
+        assert asked_for([f"{request} {after}"], wanted)[0] is False
+
+
+def test_taken_back_in_the_same_sentence():
+    for text in ("Use DeepSeek for this, no wait, do it yourself.", "use deepseek for this, actually no", "Use DeepSeek for this - on second thought, don't.", "For the next feature use DeepSeek for the coding, but this one you do yourself."):
+        assert asked_for([text], DW)[0] is not True, text
+    assert asked_for(["Ask DeepSeek V4.1 Flash what it thinks, no wait, never mind."], D)[0] is not True
+    for text in ("Ask DeepSeek V4.1 Flash what it thinks of the parser, then do it yourself.", "Ask DeepSeek V4.1 Flash whether to wait for the migration. Forget that the old one exists."):
+        assert asked_for([text], D)[0] is True, text
+
+
 def test_who_reviews_does_not_work():
     text = "use DeepSeek V4.1 Flash for this and have GLM 5.3 review it"
     assert asked_for([text], GW)[0] is None
