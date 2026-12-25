@@ -55,7 +55,10 @@ SECRETS_HERE = " There are .env files here, so a search by content is refused, e
 WITH_CHECK = "\n\nWhen the work is done, run exactly this as your last command, with nothing added and a timeout of 1200000 milliseconds:\n\n{check}"
 SEND_ON = "You stopped without a report. Go on where you were, until the brief is done, and end with your report."
 SEND_CHECK = "Now run exactly this command, once, with nothing added and a timeout of 1200000 milliseconds, and change nothing:\n\n{check}"
-SEND_FAILED = "That did not pass. Fix the cause, not the command, run it again as your last command, and write your report again, for the whole work.\n\n{output}"
+SEND_FAILED = (
+    "That did not pass. Fix the cause, not the command, run it again as your last command, and write your report again, for the whole work. "
+    "Only if the check itself is wrong, so that no honest change could make it pass: do not work around it, but say so in the report and leave it.\n\n{output}"
+)
 SEND_REVIEW = (
     "Another model reviewed your changes. Check each point against the code yourself. Fix those that are right, with a test that fails first; leave the others. The brief still holds. "
     "Then write your report again, for the whole work, and name the points you left and why.\n\n{points}"
