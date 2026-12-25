@@ -468,7 +468,15 @@ run the tests and read the diff once.
 **The whole way, before it is built** (the same coding task twice, with stand-ins). Claude had the rules only from the tool's text. Bridge's part, that is the rule for commands, the report, the proving command and the report as a message, was done by a script, and GLM 5.3 reviewed the changes before Claude heard of
 them: Claude $0.78 and $0.85, 13 and 15 minutes, no card. One result passes all 161 tests, the other fails one. Claude read the diff, found faults and sent the work back once, both times.
 
-- **A review by GLM 5.3 first does not make Claude cheaper.** It took 3 to 4 minutes and 0.4% of GLM's own allowance for the month, and one of the two missed what Claude then found. Whether it makes the code better is being graded.
+- **A review by GLM 5.3 first does not make Claude cheaper, but it makes the code better.** It took 3 to 4 minutes and 0.3 to 0.5% of GLM's own allowance for the month, and one of the two missed what Claude then found. Astra graded DeepSeek's work before and after the review, blind and in one round, and the original tests ran on both:
+
+  | | grade, of 20 | failed, of the 161 original tests |
+  |---|---|---|
+  | DeepSeek's work as it was | 9 and 11 | 3 and 2 |
+  | after GLM's review and DeepSeek's corrections | 11 and 14 | 1 and 1 |
+  | the whole way: that review, then Claude's own check | 16 and 17 | 0 and 1 |
+
+  In the two earlier rounds, work that only Claude had checked got 12 to 15 and Claude's own 18. Another round is only roughly comparable, and it is two runs each. The review is not in the plan; whether to add it is for the operator to decide.
 - **Reports as messages work.** In a chat with a worker set by one sentence (Opus, `high`, $0.84 in all), a hand-over cost 5 cents and a report 3 to 4. Claude answered another question meanwhile, fixed a typo itself, and still handed over after `/compact`.
 - **What a worker starts can outlive it.** Interrupt and Stop end the command in front, not one in the background.
 - **opencode says how a command ended** (`metadata.exit`), also in `acp`. Bridge ignores it so far and shows every command as done.
