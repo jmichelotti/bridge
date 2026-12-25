@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import html
 import json
+import math
 import os
 import sys
 import threading
@@ -46,10 +47,11 @@ LOSSES_COUNT_FOR_S = 3600.0
 # The graphics have to be quiet for this long before the window gets a fresh engine, counted from the
 # connect too: what Windows does then costs the graphics once more, up to 3 s after it (2026-12-22 to 25).
 QUIET_BEFORE_FRESH_S = 5.0
-# How long the page may take to say whether a new page would lose something: a file or picture that is
-# attached and not sent, or an open dialog. Text in the message boxes is kept by Bridge (ON-040).
+# The page says what a new page would lose (gui/js/losable.js). It may take this long to answer, and
+# what is soon over by itself is waited for this long before the operator is asked.
 ASK_TIMEOUT_S = 3.0
-_WOULD_LOSE_JS = "document.querySelector('.composer-attachments:not([hidden]), .modal-backdrop:not([hidden])') !== null"
+SOON_OVER_S = 30.0
+_WOULD_LOSE_JS = "window.__bridge && window.__bridge.wouldLose ? window.__bridge.wouldLose() : null"
 
 _TRUTHY_ENV = frozenset({"1", "true", "yes", "on"})
 _FALSY_ENV = frozenset({"0", "false", "no", "off"})
@@ -312,8 +314,33 @@ def note_engine_is_back(data_dir: Path, tries: int) -> None:
     _note(data_dir, "EngineIsBack", f"webview engine is back (tries: {tries})", tries=tries)
 
 
-def screen_connected() -> bool:
-    """False while this Windows session has no screen, as after Remote Desktop disconnected."""
+class _WTSINFOW(ctypes.Structure):
+    _fields_ = [
+        ("State", ctypes.c_int),
+        ("SessionId", wintypes.DWORD),
+        ("Traffic", wintypes.DWORD * 6),
+        ("WinStationName", ctypes.c_wchar * 32),
+        ("Domain", ctypes.c_wchar * 17),
+        ("UserName", ctypes.c_wchar * 21),
+        ("ConnectTime", ctypes.c_longlong),
+        ("DisconnectTime", ctypes.c_longlong),
+        ("LastInputTime", ctypes.c_longlong),
+        ("LogonTime", ctypes.c_longlong),
+        ("CurrentTime", ctypes.c_longlong),
+    ]
+
+
+def _connected_for(info: _WTSINFOW) -> float | None:
+    if info.State == 4:  # WTSDisconnected
+        return None
+    if not info.WinStationName.upper().startswith("RDP") or not info.ConnectTime:
+        return math.inf
+    return max(0.0, (info.CurrentTime - info.ConnectTime) / 1e7)  # both in 100 ns
+
+
+def seconds_connected() -> float | None:
+    """How long somebody has been connected to this Windows session over Remote Desktop. None while the
+    session has no screen, because they disconnected; endless at the PC itself, and when it cannot be told."""
     try:
         wts = ctypes.WinDLL("wtsapi32")
         query = wts.WTSQuerySessionInformationW
@@ -328,15 +355,17 @@ def screen_connected() -> bool:
         wts.WTSFreeMemory.argtypes = (ctypes.c_void_p,)
         wts.WTSFreeMemory.restype = None
         buf, size = ctypes.c_void_p(), wintypes.DWORD()
-        this_session, connect_state, disconnected = 0xFFFFFFFF, 8, 4
-        if not query(None, this_session, connect_state, ctypes.byref(buf), ctypes.byref(size)):
-            return True
+        this_session, session_info = 0xFFFFFFFF, 24
+        if not query(None, this_session, session_info, ctypes.byref(buf), ctypes.byref(size)):
+            return math.inf
         try:
-            return ctypes.cast(buf, ctypes.POINTER(ctypes.c_int)).contents.value != disconnected
+            if size.value < ctypes.sizeof(_WTSINFOW):
+                return math.inf
+            return _connected_for(ctypes.cast(buf, ctypes.POINTER(_WTSINFOW)).contents)
         finally:
             wts.WTSFreeMemory(buf)
     except Exception:
-        return True
+        return math.inf
 
 
 def _should_show_accessibility_tip(record: CrashRecord) -> bool:
@@ -749,7 +778,7 @@ class WebViewGuard:
         *,
         quick_restarts: int = QUICK_RESTARTS,
         clock: Callable[[], float] = time.monotonic,
-        screen_connected: Callable[[], bool] = screen_connected,
+        seconds_connected: Callable[[], float | None] = seconds_connected,
     ) -> None:
         self._window = window
         self._app_url = app_url
@@ -757,7 +786,7 @@ class WebViewGuard:
         self._storage_dir = Path(storage_dir)
         self._quick_restarts = quick_restarts
         self._clock = clock
-        self._screen_connected = screen_connected
+        self._seconds_connected = seconds_connected
         self._crash_count = 0
         self._recovering = False
         self._wired_webview: Any = None
@@ -776,7 +805,8 @@ class WebViewGuard:
         self._last_record: CrashRecord | None = None
         self._lost_at: list[float] = []  # when the engine that runs now lost its graphics process
         self._watched_core: Any = None  # the engine whose graphics are being watched
-        self._fresh_at: float | None = None  # when a window last got a fresh engine because of that
+        self._fresh_at = -math.inf  # when the window last got a fresh engine because of that
+        self._bar: Any = None  # asks the operator before something would be lost
         self._closed = threading.Event()
 
     def attach(self) -> None:
@@ -859,6 +889,8 @@ class WebViewGuard:
         self._window.html = None
         self._page = None
         self._recovering = False
+        # The new engine does not get the keyboard: until a click, a digit meant for a message box could
+        # answer a card in the page that has just loaded.
         self._remove_fallback_panel(getattr(self._window, "native", None))
         starts, self._starts = self._starts, 0
         note_engine_is_back(self._data_dir, starts)
@@ -917,7 +949,7 @@ class WebViewGuard:
         until = self._clock() + delay
         without_screen = False
         while True:
-            screen = self._screen_connected()
+            screen = self._seconds_connected() is not None
             if screen and without_screen:
                 self._tries = 0  # somebody is back: at once, and with the short waits again
                 return True
@@ -961,36 +993,43 @@ class WebViewGuard:
 
         At some disconnects of Remote Desktop Windows' own window manager crashes, and again at the
         next connect. Each time the engine loses its graphics process, and what the window shows
-        after that can be broken until the engine is a new one. The chats notice nothing of it.
+        after that can be broken until Bridge is started again. The chats notice nothing of it.
         """
-        away, back_at = False, None
+        needed = False
+        waiting_since: float | None = None  # for the page to have nothing to lose
+        asked = ""
         while not self._pause(self._closed, 1.0):
             if self._wired_core is None or self._wired_core != core:
                 return  # replaced meanwhile, and the new one is watched for itself
-            now = self._clock()
-            if not self._screen_connected():
-                away, back_at = True, None
+            connected = self._seconds_connected()
+            if connected is None:
+                continue  # nobody sees the window
+            now, lost = self._clock(), lost_at[-1]
+            if min(connected, now - lost) < QUIET_BEFORE_FRESH_S:
                 continue
-            if away and back_at is None:
-                back_at = now
-            if now - max(lost_at[-1], back_at or 0.0) < QUIET_BEFORE_FRESH_S:
+            fresh = now - self._fresh_at
+            if not needed and (connected == math.inf or fresh < connected):
+                # Nobody came over Remote Desktop, or the window had a fresh engine for that already.
+                if sum(lost - at < LOSSES_COUNT_FOR_S for at in lost_at) < CHIP_GIVEN_UP_AFTER:
+                    break  # Chromium helps itself
+                if fresh < STEADY_AFTER_S:
+                    continue  # the last fresh engine did not help
+            needed = True  # and stays so, whatever is lost while the page is waited for
+            would_lose = self._would_lose()
+            if would_lose is None:
+                if self._renew(core, len(lost_at)):
+                    return
                 continue
-            if not away:
-                recent = sum(now - at < LOSSES_COUNT_FOR_S for at in lost_at)
-                just_had_one = self._fresh_at is not None and now - self._fresh_at < STEADY_AFTER_S
-                if recent < CHIP_GIVEN_UP_AFTER or just_had_one:
-                    break  # Chromium helps itself, or a fresh engine did not help
-            if self._would_lose_something():
-                continue
-            self._fresh_at = now
-            if self.restart_engine()["ok"]:
-                losses = len(lost_at)
-                _note(self._data_dir, "EngineReplaced", f"the window gets a fresh engine (graphics lost: {losses})", losses=losses)
-            return
+            what, passing = would_lose
+            waiting_since = now if waiting_since is None else waiting_since
+            if what != asked and not (passing and now - waiting_since <= SOON_OVER_S):
+                asked = what
+                self._ask_the_operator(core, len(lost_at), what)
         self._watched_core = None
 
-    def _would_lose_something(self) -> bool:
-        """Whether a new page would. One that does not answer is broken anyway."""
+    def _would_lose(self) -> tuple[str, bool] | None:
+        """What a new page would not have any more, and whether that is soon over by itself. A page
+        that does not answer is broken, and has nothing to lose."""
         answer: list[Any] = []
         answered = threading.Event()
 
@@ -1003,7 +1042,96 @@ class WebViewGuard:
 
         threading.Thread(target=_ask, name="bridge-webview-ask", daemon=True).start()
         answered.wait(ASK_TIMEOUT_S)
-        return answer == [True]
+        said = answer[0] if answer else None
+        if not isinstance(said, dict) or not said.get("what"):
+            return None
+        return str(said["what"]), bool(said.get("passing"))
+
+    def _on_window_thread(self, fn: Callable[[Any], bool]) -> bool:
+        """What `fn(form)` says there; False when the window's thread does not get to it in time."""
+        form = getattr(self._window, "native", None)
+        if form is None:
+            return False
+        said: list[bool] = []
+        done = threading.Event()
+
+        def _run() -> None:
+            try:
+                said.append(fn(form))
+            finally:
+                done.set()
+
+        self._begin_invoke(form, _run)
+        return done.wait(5.0) and said == [True]
+
+    def _renew(self, core: Any, losses: int) -> bool:
+        return self._on_window_thread(lambda form: self._renew_now(form, core, losses))
+
+    def _renew_now(self, form: Any, core: Any, losses: int) -> bool:
+        """On the window's thread. False if something else was faster, or while Windows shows a dialog."""
+        if self._dialog_is_open(form) or not self._replace_engine(form, core):
+            return False
+        self._fresh_at = self._clock()
+        _note(self._data_dir, "EngineReplaced", f"the window gets a fresh engine (graphics lost: {losses})", losses=losses)
+        return True
+
+    def _ask_the_operator(self, core: Any, losses: int, what: str) -> None:
+        def _show(form: Any) -> bool:
+            if self._wired_core is not None and self._wired_core == core:
+                self._show_bar(form, what, lambda: self._renew_now(form, core, losses))
+            return True
+
+        _note(self._data_dir, "RenewalWaits", f"the window would get a fresh engine, but that would lose {what}", would_lose=what)
+        self._on_window_thread(_show)
+
+    def _dialog_is_open(self, form: Any) -> bool:
+        """Whether Windows shows one for this window, such as the one to pick a file."""
+        try:
+            return not ctypes.windll.user32.IsWindowEnabled(wintypes.HWND(int(form.Handle.ToInt64())))
+        except Exception:
+            return False
+
+    def _show_bar(self, form: Any, what: str, renew: Callable[[], Any]) -> None:
+        """A bar of Windows' own above the page: the page may not be drawn any more."""
+        try:
+            import System.Windows.Forms as WinForms  # type: ignore[import-not-found]
+            from System.Drawing import Color, ContentAlignment, Font  # type: ignore[import-not-found]
+        except Exception:
+            return
+        self._hide_bar(form)
+        scale = float(getattr(form, "DeviceDpi", 96) or 96) / 96
+        bar = WinForms.Panel()
+        bar.Dock = WinForms.DockStyle.Top
+        bar.Height = int(44 * scale)
+        bar.BackColor = Color.FromArgb(38, 30, 18)
+        text = WinForms.Label()
+        text.Text = f"  Remote Desktop changed, and this window may not draw properly now. Renewing it would lose {what}."
+        text.ForeColor = Color.FromArgb(255, 190, 120)
+        text.Font = Font("Segoe UI", 10.0)
+        text.Dock = WinForms.DockStyle.Fill
+        text.TextAlign = ContentAlignment.MiddleLeft
+        button = WinForms.Button()
+        button.Text = "Renew the window"
+        button.Dock = WinForms.DockStyle.Right
+        button.Width = int(170 * scale)
+        button.FlatStyle = WinForms.FlatStyle.Flat
+        button.BackColor = Color.FromArgb(26, 30, 36)
+        button.ForeColor = Color.FromArgb(236, 239, 244)
+        button.Click += lambda _s, _e: renew()
+        bar.Controls.Add(text)
+        bar.Controls.Add(button)
+        form.Controls.Add(bar)
+        bar.SendToBack()  # docked first, so that the page takes what is left
+        self._bar = bar
+
+    def _hide_bar(self, form: Any) -> None:
+        bar, self._bar = self._bar, None
+        if bar is not None:
+            try:
+                form.Controls.Remove(bar)
+                bar.Dispose()
+            except Exception:
+                pass
 
     def _extract_record(
         self,
@@ -1153,6 +1281,7 @@ class WebViewGuard:
         """Take the engine's control out of the window; the number of its process, if known."""
         pid, self._engine_pid = self._engine_pid, None
         self._wired_webview = self._wired_core = None
+        self._hide_bar(form)
         old_wv = getattr(form, "webview", None)
         if old_wv is None:
             return pid
@@ -1187,21 +1316,24 @@ class WebViewGuard:
                 runtime_version=self._last_record.runtime_version if self._last_record else "",
             )
 
-        self._tries = self._quick = 0
-        self._recovering = True
-
-        def _teardown() -> None:
-            if getattr(form, "IsDisposed", False):
-                self._recovering = False
-                return
-            old_pid = self._dispose_current_webview(form)
-            self._when_gone(form, old_pid, lambda: self._recreate_webview_for_app(form))
-
-        self._begin_invoke(form, _teardown)
+        self._begin_invoke(form, lambda: self._replace_engine(form))
         return {
             "ok": True,
             "accessibility_disabled": is_renderer_accessibility_disabled(),
         }
+
+    def _replace_engine(self, form: Any, only: Any = None) -> bool:
+        """On the window's thread, like everything else that replaces an engine, so that only one does.
+        With `only`, no other engine than that one."""
+        if getattr(form, "IsDisposed", False) or self._recovering:
+            return False
+        if only is not None and (self._wired_core is None or self._wired_core != only):
+            return False
+        self._tries = self._quick = 0
+        self._recovering = True
+        old_pid = self._dispose_current_webview(form)
+        self._when_gone(form, old_pid, lambda: self._recreate_webview_for_app(form))
+        return True
 
     def _recreate_webview_for_app(self, form: Any) -> None:
         self._page = None

@@ -16,6 +16,7 @@ import {
   recordPromptHistory,
   showToast,
 } from "./store.js";
+import { whileSending } from "./losable.js";
 import { keepUnsent, newChatKey, takeLeftover, unsentIsKnown, unsentText, watchUnsent } from "./unsent.js";
 
 function isSafeImageMediaType(mt) {
@@ -918,11 +919,11 @@ export function mountComposer(composerEl, sessionId, ctx) {
     setSlashOpen(false);
 
     try {
-      await ctx.ws.call("send", {
+      await whileSending(() => ctx.ws.call("send", {
         session: sessionId,
         incarnation: getIncarnation(sessionId),
         blocks,
-      });
+      }));
       if (text) {
         recordPromptHistory(text, summary?.folder || "");
       }
@@ -1421,7 +1422,7 @@ export function mountDraftComposer(composerEl, getPaneIndex, ctx, opts = {}) {
     update();
 
     try {
-      await ctx.createAndSendFromDraft(paneIdx, draftSnapshot, text, savedAttachments);
+      await whileSending(() => ctx.createAndSendFromDraft(paneIdx, draftSnapshot, text, savedAttachments));
       if (text) {
         recordPromptHistory(text, folder);
       }

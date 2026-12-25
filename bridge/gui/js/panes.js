@@ -1399,5 +1399,6 @@ export function initPanes(ctx) {
     setComposerTextIn,
     scrollToOpenRequestIn,
     getFocusedPaneEl,
+    elements: () => mounted.map((ctrl) => ctrl.el), // also those that a zoomed pane has taken out of the page
   };
 }

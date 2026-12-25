@@ -15,7 +15,9 @@ from bridge.webview_guard import (
     DISABLE_RENDERER_ACCESSIBILITY_FLAG,
     CrashRecord,
     WebViewGuard,
+    _connected_for,
     _in_words,
+    _WTSINFOW,
     configure_webview_env,
     crash_log_path,
     crashpad_reports_dir,
@@ -25,7 +27,7 @@ from bridge.webview_guard import (
     persist_accessibility_fallback,
     record_crash,
     render_error_html,
-    screen_connected,
+    seconds_connected,
     strip_debugging_switches,
     webview_guard_state_path,
     webview_storage_dir,
@@ -424,8 +426,22 @@ class _Later:
     def __init__(self) -> None:
         self.now = 1000.0
         self.jobs: list[tuple[str, object]] = []
-        self.screen = True
+        self.connected_at: float | None = float("-inf")  # None: nobody is connected
         self.on_second = lambda now: None
+
+    @property
+    def screen(self) -> bool:
+        return self.connected_at is not None
+
+    @screen.setter
+    def screen(self, there: bool) -> None:
+        if not there:
+            self.connected_at = None
+        elif self.connected_at is None:
+            self.connected_at = self.now
+
+    def seconds_connected(self) -> float | None:
+        return None if self.connected_at is None else self.now - self.connected_at
 
     def background(self, fn, name: str) -> None:
         self.jobs.append((name, fn))
@@ -464,7 +480,7 @@ class _Rig:
             tmp_path,
             webview_storage_dir(tmp_path),
             clock=lambda: self.later.now,
-            screen_connected=lambda: self.later.screen,
+            seconds_connected=self.later.seconds_connected,
         )
         self.guard._in_background = self.later.background
         self.guard._pause = self.later.pause
@@ -477,8 +493,18 @@ class _Rig:
         self.panel: CrashRecord | None = None
         self.order: list[str] = []
         self.guard._wait_for_process_exit = lambda pid, *, timeout_ms=3000: self.order.append(f"gone {pid}")
-        self.would_lose = False
-        self.guard._would_lose_something = lambda: self.would_lose
+        self.would_lose: tuple[str, bool] | None = None
+        self.guard._would_lose = lambda: self.would_lose
+        self.dialog = False
+        self.guard._dialog_is_open = lambda _form: self.dialog
+        self.bar: tuple[str, object] | None = None  # what it says would be lost, and its button
+        self.bars: list[str] = []
+        self.guard._show_bar = self._show_bar
+        self.guard._hide_bar = lambda _form: setattr(self, "bar", None)
+
+    def _show_bar(self, _form, what: str, renew) -> None:
+        self.bar = (what, renew)
+        self.bars.append(what)
 
     def _create(self, form):
         self.order.append("new engine")
@@ -785,6 +811,12 @@ def test_the_log_tells_whether_the_window_came_back(tmp_path):
 
 
 GRAPHICS = "bridge-webview-graphics"
+PICTURE = ("an attached file or picture", False)
+TYPING = ("what you are typing", True)
+
+
+def _kinds(tmp_path) -> list[str]:
+    return [line["kind"] for line in _log(tmp_path)]
 
 
 def test_when_somebody_is_back_a_window_that_lost_its_graphics_gets_a_fresh_engine(tmp_path):
@@ -807,27 +839,30 @@ def test_when_somebody_is_back_a_window_that_lost_its_graphics_gets_a_fresh_engi
     assert rig.later.run(GRAPHICS) == 22 * 60 + 3 + 5  # not into the middle of it: five quiet seconds first
     assert rig.first.disposed and rig.pages == [None]  # Bridge itself, not a page about a crash
     core = rig.starts()
-    assert [line["kind"] for line in _log(tmp_path)] == ["GpuProcessExited"] * 6 + ["EngineReplaced", "EngineIsBack"]
-    assert [job for job in rig.later.jobs if job[0] == GRAPHICS] == []
+    assert _kinds(tmp_path) == ["GpuProcessExited"] * 6 + ["EngineReplaced", "EngineIsBack"]
+    assert rig.bars == []
 
-    rig.loses_graphics(1, core)  # what the old one lost does not count for the new one
+    rig.loses_graphics(1, core)  # one for one connect; what the old engine lost does not count for this one
     rig.later.run(GRAPHICS)
     assert len(rig.started) == 1
 
 
-def test_one_loss_is_enough_once_the_screen_was_away(tmp_path):
-    """A page that stands still notices only one."""
+@pytest.mark.parametrize("before", [3, 50, 4000])
+def test_one_loss_is_enough_after_a_connect(tmp_path, before):
+    """Also when another computer took over so fast that nobody saw the session without a screen, and when a
+    window that was minimised notices late."""
     rig = _Rig(tmp_path)
     rig.guard.attach()
-    rig.later.screen = False
+    rig.later.connected_at = rig.later.now - before
     rig.loses_graphics()
-    back_at = rig.later.now + 60
-    rig.later.on_second = lambda now: setattr(rig.later, "screen", now >= back_at)
-    assert rig.later.run(GRAPHICS) == 60 + 5
-    assert len(rig.started) == 1
+    assert rig.later.run(GRAPHICS) == 5
+    core = rig.starts()
+    rig.loses_graphics(2, core)
+    rig.later.run(GRAPHICS)
+    assert len(rig.started) == 1  # one for one connect
 
 
-def test_with_a_screen_all_along_only_the_third_loss_counts(tmp_path):
+def test_with_the_same_screen_all_along_only_the_third_loss_counts(tmp_path):
     """Chromium starts its graphics process again by itself, and gives up the chip after the third time."""
     rig = _Rig(tmp_path)
     rig.guard.attach()
@@ -849,30 +884,101 @@ def test_losses_of_long_ago_do_not_add_up(tmp_path):
     assert rig.started == []
 
 
-def test_a_fresh_engine_that_loses_its_graphics_too_is_left_alone_for_a_while(tmp_path):
+def test_a_fresh_engine_that_loses_its_graphics_too_gets_another_one_after_ten_minutes(tmp_path):
     rig = _Rig(tmp_path)
     rig.guard.attach()
     rig.loses_graphics(3)
     rig.later.run(GRAPHICS)
     core = rig.starts()
     rig.loses_graphics(3, core)
-    rig.later.run(GRAPHICS)
-    assert len(rig.started) == 1  # another one would not do better, and each loads the page anew
-    rig.later.now += 601
-    rig.loses_graphics(1, core)
-    rig.later.run(GRAPHICS)
+    assert rig.later.run(GRAPHICS) == 600  # each one loads the page anew, so not one after the other
     assert len(rig.started) == 2
 
 
-def test_what_a_new_page_would_lose_is_not_thrown_away(tmp_path):
+def test_what_a_new_page_would_lose_is_asked_about(tmp_path):
+    """The window may be too broken to see what is open in it, so the question is no part of the page."""
     rig = _Rig(tmp_path)
     rig.guard.attach()
-    rig.would_lose = True
+    rig.would_lose = PICTURE
     rig.loses_graphics(3)
-    sent_at = rig.later.now + 90
-    rig.later.on_second = lambda now: setattr(rig, "would_lose", now < sent_at)
-    assert rig.later.run(GRAPHICS) == 90
+    sent_at = rig.later.now + 7200
+
+    def second(now: float) -> None:
+        if now == sent_at - 1:
+            assert rig.bar is not None and rig.bar[0] == PICTURE[0] and rig.started == []
+        if now >= sent_at:
+            rig.would_lose = None
+
+    rig.later.on_second = second
+    assert rig.later.run(GRAPHICS) == 7200  # however long it takes
+    assert rig.bars == [PICTURE[0]] and rig.bar is None and len(rig.started) == 1
+    waits = [line for line in _log(tmp_path) if line["kind"] == "RenewalWaits"]
+    assert [line["would_lose"] for line in waits] == [PICTURE[0]]
+
+
+def test_the_button_renews_the_window_at_once(tmp_path):
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.would_lose = PICTURE
+    rig.loses_graphics(3)
+
+    def second(now: float) -> None:
+        if rig.bar is not None:
+            rig.bar[1]()
+
+    rig.later.on_second = second
+    assert rig.later.run(GRAPHICS) == 6
+    assert len(rig.started) == 1 and rig.bar is None
+    rig.starts()
+    assert _kinds(tmp_path)[-2:] == ["EngineReplaced", "EngineIsBack"]
+
+
+def test_what_is_soon_over_is_waited_for_without_a_question(tmp_path):
+    """Typing, or a message on its way. If it is not over after half a minute, the question comes."""
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.would_lose = TYPING
+    rig.loses_graphics(3)
+    began = rig.later.now
+    seen: list[float] = []
+
+    def second(now: float) -> None:
+        if rig.bar is not None and not seen:
+            seen.append(now - began)
+        if now >= began + 60:
+            rig.would_lose = None
+
+    rig.later.on_second = second
+    assert rig.later.run(GRAPHICS) == 60
+    assert seen == [5 + 31 + 1] and len(rig.started) == 1  # it came a second before it was seen here
+
+
+def test_an_open_dialog_of_windows_is_not_cut_off(tmp_path):
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.dialog = True
+    rig.loses_graphics(3)
+    closed_at = rig.later.now + 40
+    rig.later.on_second = lambda now: setattr(rig, "dialog", now < closed_at)
+    assert rig.later.run(GRAPHICS) == 40
     assert len(rig.started) == 1
+
+
+def test_an_engine_that_came_up_meanwhile_is_left_alone(tmp_path):
+    """The question to the page can take three seconds, and the old engine can die during them."""
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.loses_graphics(3)
+
+    def asked():
+        rig.crash()
+        rig.starts()
+        return None
+
+    rig.guard._would_lose = asked
+    rig.later.run(GRAPHICS)
+    assert len(rig.started) == 1 and not rig.started[0].disposed
+    assert "EngineReplaced" not in _kinds(tmp_path)
 
 
 def test_the_watch_over_the_graphics_ends_with_its_engine_and_with_the_window(tmp_path):
@@ -892,13 +998,40 @@ def test_the_watch_over_the_graphics_ends_with_its_engine_and_with_the_window(tm
     assert closing.started == []
 
 
-@pytest.mark.parametrize("answer, loses", [(True, True), (False, False), (None, False)])
-def test_the_page_is_asked_what_it_would_lose(tmp_path, answer, loses):
+def test_another_loss_while_the_page_is_waited_for_changes_nothing(tmp_path):
+    rig = _Rig(tmp_path)
+    rig.guard.attach()
+    rig.would_lose = PICTURE
+    rig.loses_graphics(3)
+    began = rig.later.now
+
+    def second(now: float) -> None:
+        if now == began + 7200:
+            rig.loses_graphics()
+        if now >= began + 7300:
+            rig.would_lose = None
+
+    rig.later.on_second = second
+    assert rig.later.run(GRAPHICS) == 7300
+    assert len(rig.started) == 1 and rig.bars == [PICTURE[0]] and rig.bar is None
+
+
+@pytest.mark.parametrize(
+    "answer, would_lose",
+    [
+        ({"what": "an attached file or picture", "passing": False}, PICTURE),
+        ({"what": "what you are typing", "passing": True}, TYPING),
+        (None, None),
+        ("a page of another version", None),
+        ({"what": ""}, None),
+    ],
+)
+def test_the_page_is_asked_what_it_would_lose(tmp_path, answer, would_lose):
     asked = []
     window = SimpleNamespace(evaluate_js=lambda js: asked.append(js) or answer)
     guard = WebViewGuard(window, "http://127.0.0.1:9999/", tmp_path, webview_storage_dir(tmp_path))
-    assert guard._would_lose_something() is loses
-    assert "composer-attachments" in asked[0] and "modal-backdrop" in asked[0]
+    assert guard._would_lose() == would_lose
+    assert "wouldLose" in asked[0]
 
 
 def test_a_page_that_does_not_answer_holds_nothing_up(tmp_path, monkeypatch):
@@ -907,7 +1040,7 @@ def test_a_page_that_does_not_answer_holds_nothing_up(tmp_path, monkeypatch):
     window = SimpleNamespace(evaluate_js=lambda js: never.wait(20))
     guard = WebViewGuard(window, "http://127.0.0.1:9999/", tmp_path, webview_storage_dir(tmp_path))
     try:
-        assert guard._would_lose_something() is False
+        assert guard._would_lose() is None
     finally:
         never.set()
 
@@ -929,11 +1062,20 @@ def test_the_panel_says_when_the_next_try_comes():
     assert [_in_words(s) for s in (2.0, 60.0, 300.0)] == ["2 seconds", "60 seconds", "5 minutes"]
 
 
-def test_screen_connected_answers_and_never_raises(monkeypatch):
-    assert screen_connected() in (True, False)
-    monkeypatch.setattr("bridge.webview_guard.ctypes.WinDLL", lambda *a, **k: (_ for _ in ()).throw(OSError("no")))
-    assert screen_connected() is True  # if Windows does not say, go on trying
+@pytest.mark.parametrize(
+    "state, station, connected, seconds",
+    [(0, "RDP-Tcp#117", 100, 20.0), (4, "", 100, None), (0, "Console", 100, float("inf")), (0, "RDP-Tcp#3", 0, float("inf"))],
+)
+def test_how_long_somebody_is_connected(state, station, connected, seconds):
+    info = _WTSINFOW(State=state, WinStationName=station, ConnectTime=connected * 10**7, CurrentTime=120 * 10**7)
+    assert _connected_for(info) == seconds
 
+
+def test_seconds_connected_answers_and_never_raises(monkeypatch):
+    seconds = seconds_connected()
+    assert seconds is None or seconds >= 0
+    monkeypatch.setattr("bridge.webview_guard.ctypes.WinDLL", lambda *a, **k: (_ for _ in ()).throw(OSError("no")))
+    assert seconds_connected() == float("inf")
 
 def test_js_api_open_crash_log_creates_logs_dir_and_opens(tmp_path, monkeypatch):
     api = _JsApi(tmp_path)

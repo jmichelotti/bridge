@@ -1151,3 +1151,34 @@ def test_work_text_is_text(app, run, repo):
         assert await app.eval("window.__hit === undefined")
 
     run(scenario())
+
+
+def test_a_new_page_would_lose_what_is_attached_even_out_of_sight(app, run):
+    """ON-045: the window asks this before it gets a fresh engine. A zoomed pane takes the others out of the page."""
+
+    async def scenario():
+        ask = "window.__bridge.wouldLose()"
+        await app.wait_until(f"{ask} === null", timeout=12.0)  # the test before this one may have typed
+        await app.eval(
+            """(() => {
+              const files = new DataTransfer();
+              files.items.add(new File([new Uint8Array([137, 80, 78, 71])], "a.png", { type: "image/png" }));
+              document.querySelector(".pane .composer-textarea").dispatchEvent(
+                new DragEvent("drop", { dataTransfer: files, bubbles: true, cancelable: true }));
+            })()"""
+        )
+        held = {"what": "an attached file or picture", "passing": False}
+        await app.wait_until(f"!!{ask}", timeout=5.0)
+        assert await app.eval(ask) == held
+        await app.click_text("+ Split")
+        await app.wait_until("document.querySelectorAll('#main-area .pane').length === 2", timeout=5.0)
+        await app.click('.pane[data-pane-index="1"] .pane-zoom-btn')
+        await app.wait_until("document.querySelectorAll('#main-area .pane').length === 1", timeout=5.0)
+        assert await app.eval("document.querySelector('.composer-attachments:not([hidden])')") is None
+        assert await app.eval(ask) == held
+        await app.click(".pane-zoom-btn")
+        await app.wait_until("document.querySelectorAll('#main-area .pane').length === 2", timeout=5.0)
+        await app.click(".composer-attachments:not([hidden]) button")
+        assert await app.eval(ask) is None
+
+    run(scenario())

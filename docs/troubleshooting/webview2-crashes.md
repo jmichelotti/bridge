@@ -118,18 +118,24 @@
 - **Windows' own window manager crashes.** Its application log has `dwm.exe` with `0xe0464645` ("Application Error" 1000) some seconds after a disconnect, and once more ("Dwminit", restart count 1) 1 to 2 s after the next connect. From 2026-12-19 to 25 that
   happened at 7 of 44 disconnects, all of them from the same computer; where the next connect came from made no difference.
 - **Bridge's window loses its graphics each time.** All 32 failures in `crashes.jsonl` from these days came 1 to 27 s after such a crash, and none without one: three to five `GpuProcessExited` (34) after a disconnect and one more after the connect.
-- **After the third in a row Chromium gives up the graphics chip** (`--use-gl=disabled`) for as long as the engine runs. The page is drawn the same way then, as pictures of it show. What exactly was broken on the screen was not recorded; a new engine cures it.
+- **After the third in a row Chromium gives up the graphics chip** (`--use-gl=disabled`) for as long as the engine runs. The page is drawn the same way then, as pictures of it show. What exactly was broken on the screen was not recorded. Starting Bridge again cured it.
 
 ### Reproduced
-- The losses: `Browser.crashGpuProcess` over the browser's debugging address, three times. The crash of `dwm.exe` itself cannot be brought about at will.
+- Only the losses: `Browser.crashGpuProcess` over the browser's debugging address, three times. The crash of `dwm.exe` cannot be brought about at will, so **that a fresh engine alone cures the window is not shown yet**. If it does not, the next step is to renew the whole window.
 
 ### Fix Implemented
-- **The window gets a fresh engine by itself (`WebViewGuard._watch_graphics`).** After a loss Bridge waits until somebody is connected and nothing more was lost for 5 s, counted from the connect too, because Windows' second crash comes up to 3 s after it. Then
-  it does what **Restart Display Engine** does: the page loads anew, the chats go on, and unsent text is still there. The chip is in use again.
-- If the screen was there all along, only the third loss within an hour counts, and only one fresh engine is given in ten minutes.
-- It waits while a file or picture is attached and not sent, or a dialog is open, because a new page would lose that.
-- `crashes.jsonl` says `EngineReplaced` with the number of losses, then `EngineIsBack`.
+- **The window gets a fresh engine by itself (`WebViewGuard._watch_graphics`).** After a loss Bridge waits until somebody is connected and nothing more was lost for 5 s, counted from the connect too, because Windows' second crash comes up to 3 s after it. Then it
+  does what **Restart Display Engine** does: the page loads anew and the chats go on. The chip is in use again (seen in the graphics process's own start and libraries).
+- **When.** After a connect over Remote Desktop one loss is enough, once for each connect. Windows itself says when that was, so another computer that takes over within a second counts too. At the PC itself, and for a second time after the same connect, only the third loss within an hour counts, and
+  then one fresh engine is given in ten minutes.
+- **Nothing is thrown away without a question.** The page says what it would lose (`gui/js/losable.js`): an attached file or picture, an open dialog, an answer or note typed into a card, a line typed in the backlog, also in a pane or view that is not shown at the moment. Then a bar of Windows' own above the page says so and has a
+  button, **Renew the window**; it is no part of the page, which may not be drawn any more. As soon as nothing would be lost, the window is renewed without the button. Typing and a message on its way are waited for up to 30 s before the bar comes. An open dialog of Windows, such as the one
+  to pick a file, is waited for. Texts in the message boxes are kept by Bridge anyway (ON-040); what was typed in the last half second may be missing.
+- After a renewal the keyboard belongs to nothing until a click. Otherwise a digit meant for a message box could answer a card in the page that has just loaded.
+- `crashes.jsonl` says `RenewalWaits` with what would be lost, `EngineReplaced` with the number of losses, and `EngineIsBack`.
+- A fresh reviewer read it twice and found nine things, among them that it waited without end behind an open dialog that nobody could see. All of them were changed, and all but the one on the keyboard have a test.
 
 ### Not covered
 - Why `dwm.exe` crashes. This kind began on 2026-12-19, after the PC had been running for eight weeks. Worth trying, in this order: restart the PC; a newer driver for the graphics chip; the Windows policy "Use WDDM graphics display driver for Remote Desktop
-  Connections" set to Disabled, which helped others with crashes after a disconnect but makes remote sessions less smooth. The policy needs an administrator.
+  Connections" set to Disabled, which helped others with trouble after a disconnect but makes remote sessions less smooth. The policy needs an administrator.
+- Lost at a renewal and not asked about: the place a chat was scrolled to, open menus, and a folder typed into a new chat's header.

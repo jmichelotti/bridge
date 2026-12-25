@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ctypes
 import json
 import os
+import subprocess
 import sys
 import time
+from ctypes import wintypes
 
 import aiohttp
 import pytest
@@ -16,7 +19,7 @@ from bridge.testkit import Sandbox
 from bridge.testkit import sandbox as sb
 from bridge.testkit.cdp import CdpConnection, CdpError
 from bridge.testkit.winjob import JobProcess
-from bridge.webview_guard import screen_connected
+from bridge.webview_guard import seconds_connected
 
 pytestmark = pytest.mark.e2e
 
@@ -98,22 +101,91 @@ def test_the_window_over_its_life(run):
     run(scenario())
 
 
+def _press_the_bar(app: Sandbox) -> str:
+    """Presses the button above the page, which is Windows' own, and gives what the bar says."""
+    user32 = ctypes.WinDLL("user32")
+    each = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumDesktopWindows.argtypes = (wintypes.HANDLE, each, wintypes.LPARAM)
+    user32.EnumChildWindows.argtypes = (wintypes.HWND, each, wintypes.LPARAM)
+    user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+    texts: dict[str, int] = {}
+
+    @each
+    def look(hwnd, _):
+        text = ctypes.create_unicode_buffer(400)
+        user32.GetWindowTextW(wintypes.HWND(hwnd), text, 400)
+        texts[text.value] = hwnd
+        return True
+
+    @each
+    def into(hwnd, _):
+        user32.EnumChildWindows(hwnd, look, 0)
+        return True
+
+    user32.EnumDesktopWindows(app._job._desktop, into, 0)
+    assert "Renew the window" in texts, texts
+    user32.PostMessageW(texts["Renew the window"], 0x00F5, 0, 0)  # BM_CLICK
+    return next(text for text in texts if "Renewing it would lose" in text)
+
+
+def _talks_to(app: Sandbox, port: int) -> bool:
+    """Whether a page of this window is connected to Bridge: after a fresh engine nothing else tells."""
+    command = f"(Get-NetTCPConnection -RemotePort {port} -State Established -ErrorAction SilentlyContinue).OwningProcess"
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", command], capture_output=True, text=True, timeout=30).stdout
+    return bool({int(pid) for pid in out.split()} & set(app.pids()))
+
+
+async def _lose_the_graphics(app: Sandbox) -> int:
+    """Three times in a row, as when Windows' own window manager crashes at a disconnect of Remote Desktop
+    (ON-041, ON-045). Gives Bridge's port."""
+    port = int(await app.eval("location.port"))
+    await _tell_the_engine(app, "Browser.crashGpuProcess", times=3)
+    return port
+
+
+_NOBODY = "nobody is connected to this session, and until then Bridge waits"
+_DROP_A_PICTURE = """
+(() => {
+  const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+  const files = new DataTransfer();
+  files.items.add(new File([png], "a.png", { type: "image/png" }));
+  document.querySelector(".pane .composer-textarea").dispatchEvent(new DragEvent("drop", { dataTransfer: files, bubbles: true, cancelable: true }));
+})()
+"""
+
+
 def test_a_window_that_lost_its_graphics_gets_a_fresh_engine(run):
-    """As when Windows' own window manager crashes at a disconnect of Remote Desktop (ON-041, ON-045)."""
-    if not screen_connected():
-        pytest.skip("nobody is connected to this session, and until then Bridge waits")
+    if seconds_connected() is None:
+        pytest.skip(_NOBODY)
 
     async def scenario():
         async with Sandbox.launch() as app:
             bridge = app._job.pid
-            dialog = "document.getElementById('settings-modal').hidden"
-            await app.eval(f"{dialog} = false")
-            await _tell_the_engine(app, "Browser.crashGpuProcess", times=3)
-            await asyncio.sleep(7)
-            assert _kinds(app) == ["GpuProcessExited"] * 3  # it would lose what is typed in an open dialog
-            await app.eval(f"{dialog} = true")
-            await _wait_for(app, "EngineIsBack", 15)
+            port = await _lose_the_graphics(app)
+            await _wait_for(app, "EngineIsBack", 20)
             assert _kinds(app) == ["GpuProcessExited"] * 3 + ["EngineReplaced", "EngineIsBack"]
-            assert bridge in app.pids()
+            await asyncio.sleep(2)
+            assert _talks_to(app, port) and bridge in app.pids()
+
+    run(scenario())
+
+
+def test_the_operator_is_asked_before_something_is_lost(run):
+    if seconds_connected() is None:
+        pytest.skip(_NOBODY)
+
+    async def scenario():
+        async with Sandbox.launch() as app:
+            await app.eval(_DROP_A_PICTURE)
+            await app.wait_until("!!document.querySelector('.composer-attachments:not([hidden])')", timeout=5)
+            port = await _lose_the_graphics(app)
+            await _wait_for(app, "RenewalWaits", 15)
+            await asyncio.sleep(3)
+            assert _kinds(app) == ["GpuProcessExited"] * 3 + ["RenewalWaits"]
+            assert "lose an attached file or picture" in _press_the_bar(app)
+            await _wait_for(app, "EngineIsBack", 15)
+            assert _kinds(app)[3:] == ["RenewalWaits", "EngineReplaced", "EngineIsBack"]
+            await asyncio.sleep(2)
+            assert _talks_to(app, port)
 
     run(scenario())

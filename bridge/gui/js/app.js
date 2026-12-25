@@ -41,6 +41,7 @@ import { initSessions } from "./sessions.js";
 import { initPanes, registerPaneSlots } from "./panes.js";
 import { mountChat } from "./chat.js";
 import { mountComposer, mountDraftComposer } from "./composer.js";
+import { watchTyping, wouldLose } from "./losable.js";
 import { leftovers, newChatKey, startUnsent, takeLeftover, unsentElsewhere, unsentText, windowId } from "./unsent.js";
 import { mountHeader, mountDraftHeader } from "./header.js";
 import { initUsage } from "./usage.js";
@@ -1106,7 +1107,8 @@ export async function boot() {
 
   // Expose minimal debug/extension hook for Tasks 12 & 13 and the test driver;
   // `boot` is added once the initial load settles.
-  window.__bridge = { actions, store, deckCtrl, panesCtrl, backlogCtrl, blueprintsCtrl, handoffCtrl, unsent: unsentText, setUsageController(c) { usageCtrl = c; } };
+  window.__bridge = { actions, store, deckCtrl, panesCtrl, backlogCtrl, blueprintsCtrl, handoffCtrl, unsent: unsentText, wouldLose: () => wouldLose([document, ...panesCtrl.elements()]), setUsageController(c) { usageCtrl = c; } };
+  watchTyping(window);
 
   // Texts for new chats whose box is gone, as after a new start of Bridge, which opens with one pane:
   // every one of them gets a box to be seen in, in the order they had.
