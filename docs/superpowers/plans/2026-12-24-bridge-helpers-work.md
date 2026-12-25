@@ -69,7 +69,7 @@ GIT_FOLDER = "the .git folder"
 OUTSIDE = "a path outside this folder"
 ```
 
-- [ ] **Step 1: Failing tests:** one parametrised over this table; with `secrets_near=True` `grep -rn KEY .`, `rg KEY` and `rg --hidden KEY` are `SECRETS`, while `rg -n -g '!*.env*' KEY`, `grep -rn --exclude='*.env*' KEY .`, `grep -rn --include='*.py' KEY .`, `grep KEY src/a.py` and `git grep KEY` may run (plain `rg` leaves out `.env`, but prints `prod.env`); `npx tsc --noEmit` may run where `node_modules/.bin/tsc` lies in the root; a link in the folder that leads out counts as outside; the fixture's `may` holds for each line; a command of 20,000 characters is
+- [x] **Step 1: Failing tests:** one parametrised over this table; with `secrets_near=True` `grep -rn KEY .`, `rg KEY` and `rg --hidden KEY` are `SECRETS`, while `rg -n -g '!*.env*' KEY`, `grep -rn --exclude='*.env*' KEY .`, `grep -rn --include='*.py' KEY .`, `grep KEY src/a.py` and `git grep KEY` may run (plain `rg` leaves out `.env`, but prints `prod.env`); `npx tsc --noEmit` may run where `node_modules/.bin/tsc` lies in the root; a link in the folder that leads out counts as outside; the fixture's `may` holds for each line; a command of 20,000 characters is
   judged within 0.2 s.
 
 ```python
@@ -94,11 +94,11 @@ TABLE = [
 ]
 ```
 
-- [ ] **Step 2:** `uv run pytest -q tests/test_worker_rules.py` fails: no module.
-- [ ] **Step 3: Implement.** Cut heredoc bodies out: one that goes to a program (`python -`, `node`, `sh`) is a *script*, as is the text after `python -c` or `node -e`; any other is text and is not judged, but for `$(` and backticks where the word after `<<` has no quotes. Split the rest into simple commands outside quotes at `&&`, `||`, `;`, `|`, `&`, `$(`, backticks and line ends; skip `NAME=value`, `env` where a program follows its options, `timeout N`, `nohup`, `time`, `xargs`,
+- [x] **Step 2:** `uv run pytest -q tests/test_worker_rules.py` fails: no module.
+- [x] **Step 3: Implement.** Cut heredoc bodies out: one that goes to a program (`python -`, `node`, `sh`) is a *script*, as is the text after `python -c` or `node -e`; any other is text and is not judged, but for `$(` and backticks where the word after `<<` has no quotes. Split the rest into simple commands outside quotes at `&&`, `||`, `;`, `|`, `&`, `$(`, backticks and line ends; skip `NAME=value`, `env` where a program follows its options, `timeout N`, `nohup`, `time`, `xargs`,
   `uv run` with its options; judge the program. git is judged by a list of the subcommands that only look; what is on neither list is `COMMITS`. `sh -c` and `bash -c` are judged by their text again. Arguments and scripts are searched for paths, resolved from `root` with `os.path.realpath`: too strict for a command that runs in a subfolder, never too loose. What cannot be split is
   refused with `OUTSIDE`. The order of the table is the order of the checks.
-- [ ] **Step 4:** the same command passes. **Step 5:** commit "Judge the commands of a worker (ON-039)".
+- [x] **Step 4:** the same command passes. **Step 5:** commit "Judge the commands of a worker (ON-039)".
 
 ### Task 2: What changed in the folder
 
