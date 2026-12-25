@@ -1,11 +1,20 @@
-"""Read-only local Claude Code transcript spend estimator (never modifies ~/.claude)."""
+"""Read-only local Claude Code transcript spend estimator (never modifies ~/.claude).
+
+A month of transcripts can be gigabytes. So what each file adds to the month is kept, here and in a file
+of Bridge's own, and only what was written since is read (ON-043).
+"""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
+import sqlite3
 import threading
 import time
+from collections.abc import Iterable
+from contextlib import closing
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -14,7 +23,6 @@ MAX_FIELD_TOKENS = 1_000_000_000
 
 # How Claude Code marks records written by a Bridge session (claude-agent-sdk).
 BRIDGE_ENTRYPOINT = "sdk-py"
-_BRIDGE_RECORD = f'"entrypoint":"{BRIDGE_ENTRYPOINT}"'
 
 # USD per 1,000,000 tokens. First substring match wins (matches Claude Code statusline rates).
 CLAUDE_PRICES: tuple[tuple[str, dict[str, Any]], ...] = (
@@ -165,6 +173,226 @@ def _parse_ts_month_utc(ts: Any) -> str | None:
         return None
 
 
+# One answer of Claude's, as far as it matters here: what tells it from others (None: nothing does), its
+# session, whether it was written outside Bridge, and what it adds: dollars, UNKNOWN, or None for nothing.
+_Answer = tuple[tuple[Any, Any] | None, str | None, bool, float | str | None]
+UNKNOWN = "unknown"
+# How much of what was read last is looked at again, to see whether a file was only added to.
+_MARK_BYTES = 256
+_STORE_VERSION = 1
+
+
+@dataclass
+class _Transcript:
+    size: int
+    mtime_ns: int
+    offset: int = 0  # up to here it was read, always to the end of a line
+    mark: bytes = b""  # the last bytes before that
+    answers: list[_Answer] = field(default_factory=list)
+    unfinished: list[_Answer] = field(default_factory=list)  # from a last line without an end, which is read again
+
+
+def _answer(raw: bytes, month: str) -> _Answer | None:
+    """What a line of a transcript adds to the month; None if it is not an answer of that month."""
+    # Nearly all of a transcript is what tools gave back; taking that apart takes most of the time.
+    if b'"assistant"' not in raw or b'"usage"' not in raw:
+        return None
+    try:
+        rec = json.loads(raw.decode("utf-8", errors="ignore"))
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(rec, dict) or rec.get("type") != "assistant":
+        return None
+    if _parse_ts_month_utc(rec.get("timestamp")) != month:
+        return None
+    msg = rec.get("message")
+    if not isinstance(msg, dict):
+        return None
+    usage = msg.get("usage")
+    if not isinstance(usage, dict) or not usage:
+        return None
+
+    ids = (msg.get("id"), rec.get("requestId"))
+    key = None if ids == (None, None) else ids
+    sid = rec.get("sessionId")
+    entrypoint = rec.get("entrypoint")
+    outside = isinstance(entrypoint, str) and entrypoint not in ("", BRIDGE_ENTRYPOINT)
+
+    model_id = msg.get("model")
+    total_tokens = _usage_total_tokens(usage)
+    adds: float | str | None
+    if total_tokens is None:
+        adds = UNKNOWN
+    elif total_tokens <= 0 and (not model_id or str(model_id).strip().lower() == "<synthetic>"):
+        adds = None
+    else:
+        adds = record_cost(usage, model_id if isinstance(model_id, str) else None)
+        if adds is None and total_tokens > 0:
+            adds = UNKNOWN
+    return key, sid if isinstance(sid, str) else None, outside, adds
+
+
+def _read_on(path: Path, stat: os.stat_result, month: str, known: _Transcript | None) -> _Transcript:
+    """The transcript as it is now, of which ``known`` has been read before."""
+    with path.open("rb") as fh:
+        if known is not None:
+            fh.seek(max(0, known.offset - _MARK_BYTES))
+            if fh.read(min(known.offset, _MARK_BYTES)) != known.mark:
+                known = None  # written anew
+                fh.seek(0)
+        now = _Transcript(stat.st_size, stat.st_mtime_ns)
+        if known is not None:
+            now.offset, now.mark, now.answers = known.offset, known.mark, list(known.answers)
+        # An answer stands there once for each of its parts. Only the first of them can ever count.
+        seen = {answer[:3] for answer in now.answers if answer[0] is not None}
+        for raw in fh:
+            answer = _answer(raw, month)
+            if answer is not None and answer[:3] in seen:
+                answer = None
+            if not raw.endswith(b"\n"):
+                now.unfinished = [answer] if answer is not None else []
+                break
+            now.offset += len(raw)
+            now.mark = (now.mark + raw[-_MARK_BYTES:])[-_MARK_BYTES:]
+            if answer is not None:
+                now.answers.append(answer)
+                if answer[0] is not None:
+                    seen.add(answer[:3])
+    return now
+
+
+def _add_up(
+    transcripts: Iterable[tuple[str, _Transcript]], excluded: set[str]
+) -> dict[str, Any]:
+    seen_keys: set[tuple[Any, Any]] = set()
+    dollars_sum = 0.0
+    known_turns = 0
+    unknown_turns = 0
+    for stem, transcript in transcripts:
+        in_ledger = stem in excluded
+        for key, sid, outside, adds in (*transcript.answers, *transcript.unfinished):
+            if not outside and (in_ledger or sid in excluded):
+                continue
+            if key is not None:
+                if key in seen_keys:
+                    continue
+                seen_keys.add(key)
+            if adds == UNKNOWN:
+                unknown_turns += 1
+            elif adds is not None:
+                dollars_sum += float(adds)
+                known_turns += 1
+    valid_dollars = (
+        dollars_sum if (known_turns > 0 and math.isfinite(dollars_sum) and dollars_sum >= 0.0) else None
+    )
+    return {
+        "dollars": valid_dollars,
+        "unknown_turns": unknown_turns,
+        "turns": known_turns + unknown_turns,
+    }
+
+
+class _Store:
+    """What was read, in a file of Bridge's own, for the next start. Without it everything is read again."""
+
+    def __init__(self, path: Path) -> None:
+        self._path = Path(path)
+
+    def _open(self) -> sqlite3.Connection:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(self._path)
+        db.execute("CREATE TABLE IF NOT EXISTS about (what TEXT NOT NULL)")
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS transcripts (path TEXT PRIMARY KEY, size INTEGER, mtime_ns INTEGER,"
+            " offset INTEGER, mark BLOB, answers TEXT, unfinished TEXT)"
+        )
+        return db
+
+    def load(self, about: str) -> dict[str, _Transcript]:
+        """What was kept about the same month, folder and prices."""
+        try:
+            with closing(self._open()) as db:
+                if db.execute("SELECT what FROM about").fetchall() != [(about,)]:
+                    return {}
+                return {
+                    path: _Transcript(size, mtime_ns, offset, mark, _from_json(answers), _from_json(unfinished))
+                    for path, size, mtime_ns, offset, mark, answers, unfinished in db.execute(
+                        "SELECT path, size, mtime_ns, offset, mark, answers, unfinished FROM transcripts"
+                    )
+                }
+        except (sqlite3.Error, OSError, ValueError, TypeError):
+            try:
+                self._path.unlink(missing_ok=True)  # `save` makes a new one
+            except OSError:
+                pass
+            return {}
+
+    def save(self, about: str, changed: dict[str, _Transcript], gone: Iterable[str]) -> None:
+        try:
+            with closing(self._open()) as db, db:
+                if db.execute("SELECT what FROM about").fetchall() != [(about,)]:
+                    db.execute("DELETE FROM about")
+                    db.execute("DELETE FROM transcripts")
+                    db.execute("INSERT INTO about VALUES (?)", (about,))
+                db.executemany("DELETE FROM transcripts WHERE path = ?", [(path,) for path in gone])
+                db.executemany(
+                    "INSERT OR REPLACE INTO transcripts VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        (path, t.size, t.mtime_ns, t.offset, t.mark, json.dumps(t.answers), json.dumps(t.unfinished))
+                        for path, t in changed.items()
+                    ],
+                )
+        except (sqlite3.Error, OSError):
+            pass
+
+
+def _from_json(text: str) -> list[_Answer]:
+    return [(None if key is None else tuple(key), sid, outside, adds) for key, sid, outside, adds in json.loads(text)]
+
+
+class _MonthSpend:
+    """The transcripts of one month, as far as they were read."""
+
+    def __init__(self, store: _Store | None = None) -> None:
+        self._store = store
+        self._about: str | None = None
+        self._files: dict[str, _Transcript] = {}
+
+    def spend(self, root: Path, now_utc: datetime, exclude_session_ids: Iterable[str]) -> dict[str, Any]:
+        projects_dir = root / "projects"
+        if not projects_dir.is_dir():
+            return {"dollars": None, "unknown_turns": 0, "turns": 0}
+        month = f"{now_utc.year:04d}-{now_utc.month:02d}"
+        month_start_ts = datetime(now_utc.year, now_utc.month, 1, tzinfo=timezone.utc).timestamp()
+        prices = repr((CLAUDE_PRICES, CACHE_WRITE_5M_MULT, CACHE_WRITE_1H_MULT, FAST_MODE_MULT, MAX_FIELD_TOKENS))
+        about = json.dumps([_STORE_VERSION, month, str(root), hashlib.sha256(prices.encode()).hexdigest()])
+        if about != self._about:
+            self._about = about
+            self._files = self._store.load(about) if self._store is not None else {}
+
+        files: dict[str, _Transcript] = {}
+        changed: dict[str, _Transcript] = {}
+        stems: list[tuple[str, _Transcript]] = []
+        for path in projects_dir.rglob("*.jsonl"):
+            name = str(path)
+            known = self._files.get(name)
+            try:
+                stat = path.stat()
+                if stat.st_mtime < month_start_ts:
+                    continue
+                if known is None or (known.size, known.mtime_ns) != (stat.st_size, stat.st_mtime_ns):
+                    known = changed[name] = _read_on(path, stat, month, known)
+            except OSError:
+                continue
+            files[name] = known
+            stems.append((path.stem, known))
+        gone = self._files.keys() - files.keys()
+        self._files = files
+        if self._store is not None and (changed or gone):
+            self._store.save(about, changed, gone)
+        return _add_up(stems, {str(s) for s in exclude_session_ids if s})
+
+
 def compute_claude_month_spend(
     claude_dir: Path | None = None,
     *,
@@ -179,108 +407,19 @@ def compute_claude_month_spend(
     of folding them into ``$0.00``.
     """
     root = Path(claude_dir) if claude_dir is not None else claude_config_dir()
-    projects_dir = root / "projects"
-    if not projects_dir.is_dir():
-        return {"dollars": None, "unknown_turns": 0, "turns": 0}
-
-    now_utc = (
-        now.astimezone(timezone.utc)
-        if now is not None
-        else datetime.now(timezone.utc)
-    )
-    month_str = f"{now_utc.year:04d}-{now_utc.month:02d}"
-    month_start_ts = datetime(
-        now_utc.year, now_utc.month, 1, tzinfo=timezone.utc
-    ).timestamp()
-
-    excluded = {str(s) for s in exclude_session_ids if s}
-    seen_keys: set[tuple[Any, Any]] = set()
-    dollars_sum = 0.0
-    known_turns = 0
-    unknown_turns = 0
-
-    for path in projects_dir.rglob("*.jsonl"):
-        in_ledger = path.stem in excluded
-        try:
-            if path.stat().st_mtime < month_start_ts:
-                continue
-        except OSError:
-            continue
-
-        try:
-            with path.open("r", encoding="utf-8", errors="ignore") as fh:
-                for line in fh:
-                    stripped = line.strip()
-                    if not stripped:
-                        continue
-                    # These files can be tens of MB, nearly all of it Bridge's own records.
-                    if in_ledger and _BRIDGE_RECORD in stripped:
-                        continue
-                    try:
-                        rec = json.loads(stripped)
-                    except Exception:
-                        continue
-                    if not isinstance(rec, dict) or rec.get("type") != "assistant":
-                        continue
-                    sid = rec.get("sessionId")
-                    if in_ledger or (isinstance(sid, str) and sid in excluded):
-                        entrypoint = rec.get("entrypoint")
-                        if (
-                            not isinstance(entrypoint, str)
-                            or not entrypoint
-                            or entrypoint == BRIDGE_ENTRYPOINT
-                        ):
-                            continue
-                    if _parse_ts_month_utc(rec.get("timestamp")) != month_str:
-                        continue
-                    msg = rec.get("message")
-                    if not isinstance(msg, dict):
-                        continue
-                    usage = msg.get("usage")
-                    if not isinstance(usage, dict) or not usage:
-                        continue
-
-                    key = (msg.get("id"), rec.get("requestId"))
-                    if key != (None, None):
-                        if key in seen_keys:
-                            continue
-                        seen_keys.add(key)
-
-                    model_id = msg.get("model")
-                    total_tokens = _usage_total_tokens(usage)
-                    if total_tokens is None:
-                        unknown_turns += 1
-                        continue
-                    if total_tokens <= 0 and (
-                        not model_id or str(model_id).strip().lower() == "<synthetic>"
-                    ):
-                        continue
-
-                    cost = record_cost(usage, model_id if isinstance(model_id, str) else None)
-                    if cost is None or not math.isfinite(cost) or cost < 0.0:
-                        if total_tokens > 0:
-                            unknown_turns += 1
-                    else:
-                        dollars_sum += cost
-                        known_turns += 1
-        except OSError:
-            continue
-
-    valid_dollars = (
-        dollars_sum if (known_turns > 0 and math.isfinite(dollars_sum) and dollars_sum >= 0.0) else None
-    )
-    return {
-        "dollars": valid_dollars,
-        "unknown_turns": unknown_turns,
-        "turns": known_turns + unknown_turns,
-    }
+    now_utc = now.astimezone(timezone.utc) if now is not None else datetime.now(timezone.utc)
+    return _MonthSpend().spend(root, now_utc, exclude_session_ids)
 
 
 class ClaudeSpendCache:
-    """Thread-safe in-memory TTL cache for local Claude Code transcript scans (strictly read-only)."""
+    """Thread-safe TTL cache for local Claude Code transcript scans (strictly read-only there).
 
-    def __init__(self, ttl_seconds: float = 60.0) -> None:
+    ``store``: a file of Bridge's own that keeps what was read for the next start.
+    """
+
+    def __init__(self, ttl_seconds: float = 60.0, store: Path | None = None) -> None:
         self._ttl = float(ttl_seconds)
+        self._month = _MonthSpend(_Store(store) if store is not None else None)
         self._lock = threading.Lock()
         self._cache_key: tuple[str, str, frozenset[str]] | None = None
         self._cached_at: float = 0.0
@@ -312,11 +451,7 @@ class ClaudeSpendCache:
             ):
                 return dict(self._cached_val)
 
-            value = compute_claude_month_spend(
-                root,
-                now=now_utc,
-                exclude_session_ids=exclude_session_ids,
-            )
+            value = self._month.spend(root, now_utc, exclude_session_ids)
             self._cache_key = key
             self._cached_at = time.monotonic()
             self._cached_val = dict(value)

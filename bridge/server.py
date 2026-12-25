@@ -308,7 +308,7 @@ def build_app(
     app = web.Application(client_max_size=64 * 1024 * 1024)
     gui_root = Path(gui_dir).resolve()
     data_root = Path(data_dir).resolve()
-    claude_spend_cache = ClaudeSpendCache(ttl_seconds=60.0)
+    claude_spend_cache = ClaudeSpendCache(ttl_seconds=60.0, store=data_root / "claude_spend.sqlite")
     # Chats asking other models (ON-039). `serve` tells it the server's address; until then no chat gets its tools.
     mailbox = app[MAILBOX] = Mailbox(manager, data_root)
     desk = app[DESK] = HelperDesk(manager, ledger, data_root, mailbox)

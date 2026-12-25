@@ -397,3 +397,140 @@ def test_terminal_part_in_subagent_file_counts(tmp_path: Path) -> None:
     result = _spend(tmp_path)
     assert result["dollars"] == pytest.approx(4.0)
     assert result["turns"] == 1
+
+
+MONTH = datetime(2026, 12, 20, tzinfo=timezone.utc)
+
+
+def _line(n: int, *, sid: str = "s1", entrypoint: str | None = "cli", ts: str = "2026-12-19T10:00:00Z", **extra) -> str:
+    """One answer of Sonnet 5.6 with a million tokens out: ten dollars."""
+    message = {"id": f"m{n}", "model": "claude-sonnet-5-6", "usage": {"input_tokens": 0, "output_tokens": 1_000_000}, **extra}
+    record = {"type": "assistant", "sessionId": sid, "requestId": f"r{n}", "timestamp": ts, "message": message}
+    return json.dumps(record | ({"entrypoint": entrypoint} if entrypoint else {})) + "\n"
+
+
+def _write(tmp_path: Path, name: str, text: str, mode: str = "w") -> Path:
+    path = tmp_path / "claude" / "projects" / "p" / f"{name}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open(mode, encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    stamp = path.stat().st_mtime_ns
+    os.utime(path, ns=(max(stamp, _write.last + 1_000_000), max(stamp, _write.last + 1_000_000)))
+    _write.last = path.stat().st_mtime_ns
+    return path
+
+
+_write.last = int(datetime(2026, 12, 19, tzinfo=timezone.utc).timestamp() * 1e9)
+
+
+@pytest.fixture
+def parsed(monkeypatch):
+    """The lines that were taken apart since."""
+    lines: list[str] = []
+    loads = json.loads
+
+    def counting(raw, *args, **kwargs):
+        if '"type"' in raw:  # and not what Bridge has kept
+            lines.append(raw)
+        return loads(raw, *args, **kwargs)
+
+    monkeypatch.setattr("bridge.claude_spend.json.loads", counting)
+    return lines
+
+
+def _spent(cache: ClaudeSpendCache, tmp_path: Path, exclude: frozenset[str] = frozenset(), now: datetime = MONTH):
+    res = cache.get(tmp_path / "claude", now=now, exclude_session_ids=exclude, force=True)
+    return res["dollars"], res["turns"], res["unknown_turns"]
+
+
+def test_only_what_was_added_is_read_again(tmp_path: Path, parsed) -> None:
+    """A month of transcripts is gigabytes; reading them all took eleven seconds each time (ON-043)."""
+    tool = json.dumps({"type": "user", "toolUseResult": "x" * 1000}) + "\n"
+    _write(tmp_path, "a", _line(1) + tool + _line(2, sid="s2"))
+    _write(tmp_path, "b", _line(3))
+    cache = ClaudeSpendCache()
+    assert _spent(cache, tmp_path) == (30.0, 3, 0)
+    assert len(parsed) == 3  # a tool's output is not even taken apart
+    parsed.clear()
+    assert _spent(cache, tmp_path) == (30.0, 3, 0)
+    assert _spent(cache, tmp_path, frozenset({"b"})) == (30.0, 3, 0)  # "b" goes on in a terminal
+    assert parsed == []
+    _write(tmp_path, "a", tool + _line(4), "a")
+    assert _spent(cache, tmp_path) == (40.0, 4, 0)
+    assert len(parsed) == 1
+
+
+def test_a_line_that_is_still_being_written_counts_once(tmp_path: Path) -> None:
+    whole = _line(2)
+    _write(tmp_path, "a", _line(1) + whole[:50])
+    cache = ClaudeSpendCache()
+    assert _spent(cache, tmp_path) == (10.0, 1, 0)
+    _write(tmp_path, "a", whole[50:-1], "a")  # whole now, but for the line's end
+    assert _spent(cache, tmp_path) == (20.0, 2, 0)
+    _write(tmp_path, "a", "\n" + _line(3), "a")
+    assert _spent(cache, tmp_path) == (30.0, 3, 0)
+
+
+def test_a_transcript_written_anew_is_read_anew(tmp_path: Path) -> None:
+    path = _write(tmp_path, "a", _line(1) + _line(2))
+    cache = ClaudeSpendCache()
+    assert _spent(cache, tmp_path) == (20.0, 2, 0)
+    _write(tmp_path, "a", _line(7))  # shorter
+    assert _spent(cache, tmp_path) == (10.0, 1, 0)
+    _write(tmp_path, "a", _line(8) + _line(9) + _line(10))  # longer, with another beginning
+    assert _spent(cache, tmp_path) == (30.0, 3, 0)
+    path.unlink()
+    assert _spent(cache, tmp_path) == (None, 0, 0)
+
+
+def test_who_is_left_out_is_decided_each_time(tmp_path: Path) -> None:
+    """The same answer stands in two transcripts when a chat was forked; it counts once, wherever it still counts."""
+    _write(tmp_path, "a", _line(1, sid="a", entrypoint="sdk-py") + _line(2, sid="a"))
+    _write(tmp_path, "b", _line(1, sid="b", entrypoint="cli"))
+    cache = ClaudeSpendCache()
+    assert _spent(cache, tmp_path) == (20.0, 2, 0)
+    assert _spent(cache, tmp_path, frozenset({"a"})) == (20.0, 2, 0)  # the first now counts in "b"
+    assert _spent(cache, tmp_path, frozenset({"a", "b"})) == (20.0, 2, 0)
+    _write(tmp_path, "b", _line(1, sid="b", entrypoint=None))
+    assert _spent(cache, tmp_path, frozenset({"a", "b"})) == (10.0, 1, 0)
+
+
+def test_a_new_month_begins_at_zero(tmp_path: Path) -> None:
+    _write(tmp_path, "a", _line(1) + _line(2, ts="2027-01-01T00:00:01Z"))
+    os.utime(tmp_path / "claude/projects/p/a.jsonl", (datetime(2027, 1, 2, tzinfo=timezone.utc).timestamp(),) * 2)
+    cache = ClaudeSpendCache()
+    assert _spent(cache, tmp_path) == (10.0, 1, 0)
+    assert _spent(cache, tmp_path, now=datetime(2027, 1, 2, tzinfo=timezone.utc)) == (10.0, 1, 0)
+    assert _spent(cache, tmp_path) == (10.0, 1, 0)
+
+
+def test_what_was_read_is_kept_for_the_next_start(tmp_path: Path, parsed, monkeypatch) -> None:
+    store = tmp_path / "data" / "claude_spend.sqlite"
+    _write(tmp_path, "a", _line(1) + _line(2, model="claude-unheard-of") + _line(3)[:40])
+    _write(tmp_path, "b", _line(4, sid="b", entrypoint="sdk-py"))
+    assert _spent(ClaudeSpendCache(store=store), tmp_path) == (20.0, 3, 1)
+    parsed.clear()
+    assert _spent(ClaudeSpendCache(store=store), tmp_path) == (20.0, 3, 1)
+    assert _spent(ClaudeSpendCache(store=store), tmp_path, frozenset({"b"})) == (10.0, 2, 1)
+    assert parsed == []
+    _write(tmp_path, "a", _line(3)[40:], "a")
+    (tmp_path / "claude/projects/p/b.jsonl").unlink()
+    assert _spent(ClaudeSpendCache(store=store), tmp_path) == (20.0, 3, 1)
+    assert len(parsed) == 1
+
+    # Another price list, or another folder: nothing that was kept is good any more.
+    monkeypatch.setattr("bridge.claude_spend.CLAUDE_PRICES", (("sonnet", {"in": 1.0, "out": 1.0, "read": 1.0}),))
+    assert _spent(ClaudeSpendCache(store=store), tmp_path) == (2.0, 3, 1)
+    assert ClaudeSpendCache(store=store).get(tmp_path / "elsewhere", now=MONTH)["turns"] == 0
+
+
+@pytest.mark.parametrize("harm", [b"", b"no database at all" * 100])
+def test_a_store_that_cannot_be_read_costs_only_time(tmp_path: Path, harm: bytes) -> None:
+    store = tmp_path / "claude_spend.sqlite"
+    store.write_bytes(harm)
+    _write(tmp_path, "a", _line(1))
+    assert _spent(ClaudeSpendCache(store=store), tmp_path) == (10.0, 1, 0)
+    assert _spent(ClaudeSpendCache(store=store), tmp_path) == (10.0, 1, 0)
+    in_the_way = tmp_path / "folder.sqlite"
+    in_the_way.mkdir()
+    assert _spent(ClaudeSpendCache(store=in_the_way), tmp_path) == (10.0, 1, 0)
