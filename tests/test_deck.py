@@ -106,6 +106,14 @@ def test_a_chat_from_its_first_message_to_its_end(w):
     }
 
 
+@pytest.mark.parametrize(("origin", "says"), [("operator", "Reading your message"), ("blueprint", "Reading your message"), ("lead", "Reading the brief"), ("report", "Reading the report")])
+def test_whose_message_a_chat_reads(w, origin, says):
+    a = w.chat()
+    a.rec("user_message", blocks=[{"type": "text", "text": "go"}], origin=origin)
+    a.state = "working"
+    assert w.one() == ("working", says)
+
+
 def test_needs_you_and_the_answer(w):
     a = w.chat().turn()
     a.state = "waiting"

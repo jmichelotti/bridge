@@ -172,7 +172,7 @@ class _Chat:
         kind, data = record["kind"], record["data"]
         if kind == "user_message":
             self.sent, self.at_work, self.trouble, self.seq = True, True, "", record["seq"]
-            self.doing = "Reading the brief" if data.get("origin") == "lead" else "Reading your message"
+            self.doing = {"lead": "Reading the brief", "report": "Reading the report"}.get(str(data.get("origin")), "Reading your message")
         elif kind == "turn_done":
             self.sent, self.at_work, self.ended = True, False, str(data.get("ended") or "normal")
         elif kind == "error":

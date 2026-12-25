@@ -1,8 +1,9 @@
 """Work handed over for real, in a sandboxed Bridge with its window, with the Deck open all the time (ON-039).
 
     uv run python docs/spikes/helpers/work_window_live.py chat OUT       Claude Opus 5.6 leads, DeepSeek V4.1 Flash works, GLM 5.3 reviews one piece (about $1.10 of Claude)
-    uv run python docs/spikes/helpers/work_window_live.py setting OUT    the setting for new chats, one simple request and one delicate one (about $0.40)
-    uv run python docs/spikes/helpers/work_window_live.py ends OUT       interrupt, stop, a check that cannot pass, Bridge closed in the middle; Haiku leads (about $0.10)
+    uv run python docs/spikes/helpers/work_window_live.py setting OUT [sonnet]    the setting for new chats, one simple request and one delicate one (about $0.50, less with sonnet)
+    uv run python docs/spikes/helpers/work_window_live.py ends OUT       interrupt, stop, a check that cannot pass, Bridge closed in the middle; Haiku leads (about $0.02)
+    uv run python docs/spikes/helpers/work_window_live.py review OUT     one piece with a review by GLM 5.3; Haiku leads (about $0.02)
 
 Each also costs a cent or two of opencode's Go plan. OUT gets pictures of the Deck, the logs of all chats and what the Deck said over time.
 """
@@ -120,7 +121,7 @@ class Run:
             elif r["kind"] == "helper_review":
                 print(f"   review by {d['model_label']}: {d['state']} {d['reason'] or ''} {' '.join(d['text'].split())[:900]}")
             elif r["kind"] == "helper_report":
-                print("   report", json.dumps({k: d[k] for k in ("outcome", "reason", "check", "files", "seen", "review", "seconds", "meanwhile", "not_recorded")}))
+                print("   report", json.dumps({k: d.get(k) for k in ("outcome", "reason", "check", "files", "seen", "review", "seconds", "meanwhile", "not_recorded")}))
                 print(f"         {' '.join(d['text'].split())[:700]}")
             elif r["kind"] == "error":
                 print("   ERROR", d.get("message"))
@@ -162,9 +163,18 @@ class Run:
         print(f"   !! the Deck never said {words!r}")
 
     def check_the_deck(self) -> None:
-        """From a hand-over to its report the helper has to be at work, or waiting for its reviewer, and an idle chat has to wait for it."""
+        """From a hand-over to its report the helper has to be at work, or waiting for its reviewer, and an idle chat has to wait for it. A reviewer has to be at work until its points are there."""
         wrong = 0
         log = self.log()
+        for begun in (r for r in log if r["kind"] == "helper_review" and r["data"]["state"] == "reading"):
+            over = next((r for r in log if r["kind"] == "helper_review" and r["seq"] > begun["seq"]), None)
+            for at, agents in self.moments:
+                if over is None or not begun["ts"] + 1.5 < at < over["ts"] - 0.3:
+                    continue
+                reviewer, helper = agents.get(f"s:{begun['data']['reviewer_id']}"), agents.get(f"s:{begun['data']['helper_id']}")
+                if reviewer is None or reviewer[1] != "working" or helper is None or helper[1] != "waiting":
+                    wrong += 1
+                    print(f"   !! the Deck during the review: reviewer {reviewer}, helper {helper}")
         for call in (r for r in log if r["kind"] == "helper_call"):
             report = next((r for r in log if r["kind"] == "helper_report" and r["data"]["question"] == call["data"]["question"]), None)
             if report is None:
@@ -217,7 +227,7 @@ async def chat(run: Run, repo: Path) -> None:
 async def setting(run: Run, repo: Path) -> None:
     await run.ws("probe", harness="opencode")
     await run.ws("save_settings", patch={"new_chat_worker": {"harness": "opencode", "model": DEEPSEEK, "effort": "high", "reviewer": None}})
-    await run.open(repo, model="opus", effort="high", mode="auto")
+    await run.open(repo, model=(sys.argv[3:] or ["opus"])[0], effort="high", mode="auto")
     await run.turn("Add a function spread(values) to stats.py: the largest value minus the smallest. With tests, and the same behaviour for an empty list as mean.")
     await run.reports()
     await run.turn("Now something several threads will use: a class RunningMean in stats.py, with add(value) and mean(). Many threads call both at the same time, and mean() must never be wrong or count half an add. With a test.")
@@ -264,6 +274,20 @@ async def ends(run: Run, repo: Path) -> None:
     print("   it was told:", [t[:220] for t in [r for r in run.log() if r["kind"] == "user_message"][-1]["data"].get("preface", [])])
 
 
+async def review(run: Run, repo: Path) -> None:
+    await run.open(repo, model="haiku", effort="low", mode="auto")
+    working = asyncio.create_task(run.when("Editing", "deck_working", 240))
+    await run.turn(
+        "Use DeepSeek V4.1 Flash through opencode for this and have GLM 5.3 review it. End your turn once it is at work. A module csvstats.py with a command line: `python csvstats.py FILE COLUMN` prints the mean of that column with "
+        f"mean() from stats.py. Skip empty cells. When the file or the column is not there, or a cell is no number, say what is wrong and use exit code 2. With tests in test_csvstats.py. The check is `{CHECK}`."
+    )
+    await working
+    await run.until(lambda: any(r["kind"] == "helper_review" for r in run.log()), 900)
+    await run.when("GLM-5.3 (helper) working Reading", "deck_reviewing", 300)
+    await run.reports()
+    await run.picture("deck_reviewed")
+
+
 async def main() -> None:
     what, out = sys.argv[1], Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
@@ -274,7 +298,7 @@ async def main() -> None:
         await app.click("#btn-nav-deck")
         watching = asyncio.create_task(run.watch())
         try:
-            await {"chat": chat, "setting": setting, "ends": ends}[what](run, repo)
+            await {"chat": chat, "setting": setting, "ends": ends, "review": review}[what](run, repo)
             await asyncio.sleep(5)
             print("\nprograms at the end, with the chat still open:", run.programs())
             run.check_the_deck()
