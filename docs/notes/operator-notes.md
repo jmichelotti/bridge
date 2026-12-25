@@ -71,7 +71,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-040](#on-040--the-bridge-window-was-dead-after-remote-desktop) | 2026-12-23 | `done` | The Bridge window was dead after Remote Desktop |
 | [ON-041](#on-041--a-fresh-engine-for-the-window-when-remote-desktop-reconnects) | 2026-12-24 | `open` | A fresh engine for the window when Remote Desktop reconnects |
 | [ON-042](#on-042--opencode-in-the-statusline-shows-no-real-use) | 2026-12-24 | `done` | opencode in the statusline shows no real use |
-| [ON-043](#on-043--bridge-takes-more-than-5-seconds-to-start) | 2026-12-25 | `in-progress` | Bridge takes more than 5 seconds to start |
+| [ON-043](#on-043--bridge-takes-more-than-5-seconds-to-start) | 2026-12-25 | `done` | Bridge takes more than 5 seconds to start |
 
 ---
 
@@ -1039,14 +1039,16 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 ### ON-043 — Bridge takes more than 5 seconds to start
 
 - **Captured:** 2026-12-25
-- **Status:** `in-progress`
+- **Status:** `done`
 - **Operator (verbatim):**
   > # Investigate Bridge's 5+ second startup time
   >
   > Also possibly tie into Vikunja task 501 to make Bridge as optimized as possible
+- **Operator (verbatim, 2026-12-25; answer to "Want me to merge `2026-12-25-bridge-startup` into `main` and push it to GitHub?"):**
+  > yes merge and push and then are we good to end this session here and I restart Bridge? Do you have a recommendation for what to do with the task? Should we leave it open for other projects I might have to potentially be optimized or did you already get all of the info out of it and save it to memory or something?
 - **Agent notes:**
   - Vikunja Dev task 501 ("Can we run this on Bridge?") is a link to a reel. Its method: profile first, make a ranked list of the bottlenecks from the profile, and measure every change before and after.
-  - Built on the local branch `2026-12-25-bridge-startup`; not merged. Measured with a copy of the operator's data (37 chats, 80 MB), the fake adapter and a hidden desktop, main and branch in turn, median of three:
+  - Merged into main on the operator's yes, 2026-12-25. Measured with a copy of the operator's data (37 chats, 80 MB), the fake adapter and a hidden desktop, main and branch in turn, median of three:
     from the launch to a page that can be used 4.19 s before and 1.89 s after; closing 11.5 s and 1.5 s. A real start adds about 0.3 s for `uvw run`. The operator's own start with the real harnesses was not measured after the change.
   - Where the time went, and what was done:
     1. 1.4 s: every line of every chat was taken apart, twice, for four facts that stand at its ends. Opening a log now looks at its end; all of it is looked at, and mended as before, when it is first read or written.
