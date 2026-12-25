@@ -540,7 +540,8 @@ export function initSessions(actions) {
     name.textContent = helperName(summary);
     const state = document.createElement("span");
     state.className = "helper-row-state";
-    state.textContent = summary.helper.open ? "Working" : summary.state === "failed" ? "Failed" : "Done";
+    const reviewed = openHelpersOf(summary.helper.lead).some((s) => s.helper.reviews === summary.session_id); // a second model reads its changes
+    state.textContent = summary.helper.open ? (reviewed ? "Waiting" : "Working") : summary.state === "failed" ? "Failed" : "Done";
     row.append(dot, name, state);
     return row;
   }

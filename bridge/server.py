@@ -689,8 +689,8 @@ def build_app(
                 return {"title": new_title}, None
 
             if op == "stop":
-                sess = manager.get(str(msg["session"]))
-                await sess.stop()
+                if not desk.stop(str(msg["session"])):  # a helper that is on its way has no chat yet
+                    await manager.get(str(msg["session"])).stop()
                 return {}, None
 
             if op == "delete_session":

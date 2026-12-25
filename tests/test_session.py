@@ -1364,6 +1364,7 @@ def test_a_workers_commands(tmp_path):
             assert await request(command("git push")) == (refused, "denied", worker_rules.REMOTE)
             assert (await request(command("grep -rn KEY .")))[1:] == ("denied", worker_rules.SECRETS)
             assert (await request(command("cat ../x")))[1:] == ("denied", worker_rules.OUTSIDE)
+            assert (await request({**command("echo x > post-commit"), "workdir": ".git/hooks"}))[1:] == ("denied", worker_rules.GIT_FOLDER)
             for tool, kind in (({"name": "bash", "shape": "command", "raw": {}}, "permission"), ({"name": "edit", "shape": "other", "path": "a.py", "raw": {"filepath": "a.py"}}, "permission"), ({}, "question"), ({}, "plan")):
                 given, outcome, _rule = await request(tool, kind)
                 assert not given.get("allow") and not given.get("approve") and outcome != "allowed", (tool, kind)
@@ -1425,17 +1426,22 @@ def test_preface(tmp_path):
             fake.release.set()
             await _wait_for(lambda: len(sent) == 1 and session.state == "idle")
             assert asked == [(session, "operator")]
-            assert sent[0] == [*_tb("one"), *_tb("two"), *_tb("queued")]
+            end = '\n[Bridge] End of report "ab12cd34". From here on the operator writes:\n'  # a number that no helper is told
+            assert sent[0] == [*_tb("one"), *_tb("two"), *_tb(end), *_tb("queued")]
             assert _of(session, "user_message")[-1]["data"] == {"blocks": _tb("queued"), "origin": "operator", "preface": ["one", "two"], "reports": ["ab12cd34"]}
 
             await session.send(session.incarnation, _tb("/clear"))
             await _wait_for(lambda: len(sent) == 2 and session.state == "idle")
-            assert sent[1] == _tb("/clear") and len(asked) == 1
+            assert sent[1] == _tb("/clear") and asked[1:] == [(session, "command")]
             assert _of(session, "user_message")[-1]["data"] == {"blocks": _tb("/clear"), "origin": "operator"}
 
             await session.send(session.incarnation, _tb("starter"), origin="blueprint")
             await _wait_for(lambda: len(sent) == 3 and session.state == "idle")
             assert asked[-1] == (session, "blueprint") and undone == []
+            mgr.preface = lambda _chat, _origin: Preface(("one", "two"), ("n1", "n2"), lambda: undone.append(1))
+            await session.send(session.incarnation, _tb("both"))
+            await _wait_for(lambda: len(sent) == 4 and session.state == "idle")
+            assert sent[3][2:3] == _tb('\n[Bridge] End of reports "n1" and "n2". From here on the operator writes:\n')
 
             async def broken(_blocks, _turn_id):
                 raise AdapterError("no")
@@ -1456,6 +1462,38 @@ def test_preface(tmp_path):
 
 async def _keep(sent, blocks):
     sent.append(blocks)
+
+
+@pytest.mark.parametrize("then", ["stopped", "resumed"])
+def test_stop_while_the_harness_takes_a_message(tmp_path, then):
+    """The harness refuses the message when it is already gone. The chat must not count as idle then: nothing runs behind it."""
+
+    async def run():
+        async def body(mgr, session, fake):
+            fake.release.set()
+            await _wait_for(lambda: session.state == "idle")
+            undone, going = [], asyncio.Event()
+            mgr.preface = lambda _chat, _origin: Preface(("a report",), ("n1",), lambda: undone.append(1))
+
+            async def slow(_blocks, _turn_id):
+                await going.wait()
+                raise AdapterError("the harness has ended")
+
+            fake.send = slow
+            sending = asyncio.create_task(session.send(session.incarnation, _tb("hello")))
+            await _wait_for(lambda: session.state == "working")
+            await session.stop()
+            if then == "resumed":
+                await mgr.resume(session.session_id)
+            states = len(_of(session, "state"))
+            going.set()
+            await sending
+            assert session.state == ("stopped" if then == "stopped" else "idle") and len(_of(session, "state")) == states
+            assert _of(session, "error") == [] and undone == [1]
+
+        await _with_turn(tmp_path, body)
+
+    asyncio.run(run())
 
 
 def test_a_preface_that_breaks_costs_no_message(tmp_path):

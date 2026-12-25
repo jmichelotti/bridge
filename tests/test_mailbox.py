@@ -21,6 +21,9 @@ from bridge.session import Preface, Session
 HELD = "Bridge holds this report: the chat has worked through 50 in a row without a message from you. Write one to go on."
 
 
+END = '\n[Bridge] End of report "{}". From here on the operator writes:\n'
+
+
 def _tb(text: str) -> list[dict[str, Any]]:
     return [{"type": "text", "text": text}]
 
@@ -56,9 +59,14 @@ class Post:
         self.manager.on_session_idle = self.box.on_idle
         self.manager.on_session_ended = self.box.on_ended
         self.manager.on_record = self.box.on_record
-        self.manager.preface = lambda session, origin: self.box.take(session) if origin == "operator" else Preface()
+        self.manager.preface = self.preface
         self.chat: Session = None  # type: ignore[assignment]
         self.sent: list[list[str]] = []
+
+    def preface(self, session: Session, origin: str) -> Preface:  # as `HelperDesk.preface` does it
+        if origin == "command":
+            self.box.release(session)
+        return self.box.take(session) if origin == "operator" else Preface()
 
     async def open(self) -> None:
         self.chat = await self.manager.create(self.repo, "fake", {})
@@ -143,13 +151,13 @@ def test_the_operator_comes_first(tmp_path: Path) -> None:
         post.box.put(number, "n1", "The report")
         post.fake.release.set()
         await post.idle(2)
-        assert post.sent[-1] == ["The report", "mine"]
+        assert post.sent[-1] == ["The report", END.format("n1"), "mine"]
         assert post.messages()[-1] == {"blocks": _tb("mine"), "origin": "operator", "preface": ["The report"], "reports": ["n1"]}
 
         post.box.put(number, "n2", "Another")  # and theirs in the same moment
         await post.write("me too")
         await post.idle()
-        assert sorted(text for texts in post.sent[2:] for text in texts) == ["Another", "me too"]
+        assert sorted(text for texts in post.sent[2:] for text in texts if text != END.format("n2")) == ["Another", "me too"]
         assert not post.file().exists()
 
     _run(tmp_path, body)
@@ -185,7 +193,7 @@ def test_held(tmp_path: Path, how: str) -> None:
 
         await post.write("go on")
         await post.idle(turns + 1)
-        assert post.sent[-1] == ["The report", "go on"] and post.chat.held_reports == []
+        assert post.sent[-1] == ["The report", END.format("n1"), "go on"] and post.chat.held_reports == []
         post.box.put(number, "n2", "The next")  # and now they go out by themselves again
         await post.idle(turns + 2)
         assert post.sent[-1] == ["The next"]
@@ -207,12 +215,33 @@ def test_what_waits_is_held_when_the_turn_is_interrupted(tmp_path: Path) -> None
     _run(tmp_path, body)
 
 
-def test_a_slash_command_leaves_them_held(tmp_path: Path) -> None:
+@pytest.mark.parametrize("command", ["/compact", "/commit-commands:commit the parser"])
+def test_after_a_command_they_go_out_by_themselves(tmp_path: Path, command: str) -> None:
+    """A harness knows a command only at the start of a message, so nothing can go with it."""
+
     async def body(post: Post) -> None:
         post.box.put(post.chat.session_id, "n1", "The report", held=True)
-        await post.write("/compact")
+        await post.write(command)
+        assert post.chat.held_reports == []
+        await post.idle(2)
+        assert post.sent == [[command], ["The report"]] and post.messages()[-1]["origin"] == "report"
+
+    _run(tmp_path, body)
+
+
+def test_a_command_that_ends_badly_or_begins_anew_leaves_them_held(tmp_path: Path) -> None:
+    async def body(post: Post) -> None:
+        post.box.put(post.chat.session_id, "n1", "The report", held=True)
+        await post.write("/clear")
         await post.idle(1)
-        assert post.sent == [["/compact"]] and post.chat.held_reports == ["n1"]
+        assert post.sent == [["/clear"]] and post.chat.held_reports == ["n1"]
+        post.fake._script["/review"] = [_hold]
+        await post.write("/review")
+        await _wait_for(lambda: hasattr(post.fake, "release"))
+        await post.chat.interrupt(post.chat.incarnation)
+        await _wait_for(lambda: post.chat.state == "idle")
+        await post.nothing_more()
+        assert len(post.sent) == 2 and post.chat.held_reports == ["n1"]
 
     _run(tmp_path, body)
 
@@ -257,7 +286,7 @@ def test_the_harness_does_not_take_it(tmp_path: Path, whose: str) -> None:
         post.fake.send = send
         await post.write("again")
         await post.idle(1)
-        assert post.sent == [["The report", "again"]]
+        assert post.sent == [["The report", END.format("n1"), "again"]]
 
     _run(tmp_path, body)
 
@@ -277,7 +306,7 @@ def test_chain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         assert [r["data"]["message"] for r in post.chat.log.read() if r["kind"] == "error"] == [HELD]
         await post.write("go on")
         await post.idle(51)
-        assert post.sent[-1] == ["Report 50", "Report 51", "go on"]
+        assert post.sent[-1] == ["Report 50", "Report 51", '\n[Bridge] End of reports "n50" and "n51". From here on the operator writes:\n', "go on"]
         post.box.put(number, "n52", "Report 52")
         await post.idle(52)
 
@@ -309,7 +338,7 @@ def test_survives_a_restart(tmp_path: Path) -> None:
         assert post.sent == []
         await post.write("hello again")
         await post.idle(1)
-        assert post.sent == [["The report", "hello again"]]
+        assert post.sent == [["The report", END.format("n1"), "hello again"]]
 
         post.box.put(number, "n3", "x", held=True)
         await post.manager.delete_session(number)  # its reports go with it

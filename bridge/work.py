@@ -243,6 +243,14 @@ def _one_line(text: str, limit: int) -> str:
     return text if len(text) <= limit else f"{text[: limit - 1].rstrip()}…"
 
 
+_LIKE_OURS = re.compile(r"(?mi)^([\s>*#`_~-]*)\[\s*bridge\s*\]")
+
+
+def _theirs(text: str) -> str:
+    """What the helper or a program wrote. No line of it may look like one of Bridge's: the operator's message may follow, set apart by such a line."""
+    return _LIKE_OURS.sub(r"\1(Bridge)", text)
+
+
 def report_message(call: dict[str, Any], report: dict[str, Any], changes: Changes | str) -> str:
     """The message with which the chat hears of a piece of work, from the two records in its log. ``changes`` is a text when nothing was recorded, and says why."""
     who = f"{call['model_label']}{f', {call["effort"]}' if call.get('effort') else ''}"
@@ -275,7 +283,7 @@ def report_message(call: dict[str, Any], report: dict[str, Any], changes: Change
     if isinstance(changes, str):
         lines.append(f"Bridge could not record what changed: {with_full_stop(changes)}")
     elif changes.left_out:
-        lines.append(f"Changed too, but not recorded, because they are over 5 MB or could not be read: {', '.join(changes.left_out)}")
+        lines.append(f"Not recorded, because over 5 MB, not readable, a repository of its own, or ignored by git before: {', '.join(changes.left_out)}")
     review = report.get("review")
     if review and review["state"] != "done":
         lines.append(f"{review['model_label']} did not review the changes: {with_full_stop(str(review.get('reason') or 'It ended without saying why.'))}")
@@ -293,8 +301,8 @@ def report_message(call: dict[str, Any], report: dict[str, Any], changes: Change
 
     parts = ["\n".join(lines)]
     if report.get("check") == "failed" and report.get("check_output"):
-        parts.append(f"The end of its output:\n\n{report['check_output']}")
-    parts.append(report.get("text") or "The helper wrote no report.")
+        parts.append(f"The end of its output:\n\n{_theirs(report['check_output'])}")
+    parts.append(_theirs(report.get("text") or "") or "The helper wrote no report.")
     if report.get("cut") and report["outcome"] == "done":
         parts.append(f"(Bridge cut the report here, at {REPORT_CHARS:,} characters.)")
     if not isinstance(changes, str) and changes.code:

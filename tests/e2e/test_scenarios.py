@@ -961,14 +961,14 @@ def test_work(app, run, repo):
 
         await _says(app, card, "Done: Write 3 lines", "1 file changed (+3 -0)", "check passed", "1 command", "$0.0005")
         assert await app.eval(f"document.querySelector({json.dumps(card)}).dataset.state") == "done"
-        await app.click_text("Files", within=card)
-        await _says(app, card, "worked.txt", "+3")
         report = f"{_pane(sid)} .msg-report"
         await _says(app, report, "Report from fake-1")
+        await _says(app, _badge(sid), "Done")  # its turn is over, and nothing moves under the mouse any more
+        await app.click_text("Files", within=card)
+        await _says(app, card, "worked.txt", "+3")
         assert "Changes to the code" not in await app.text(report)
         await app.click(f"{report} summary")
         await _says(app, report, "Changes to the code:", "+1: Write 3 lines")
-        await _says(app, _badge(sid), "Done")
         await app.click(f"{_pane(sid)} .composer-textarea")
         await app.press("ArrowUp")
         await app.wait_until(f"document.querySelector({json.dumps(_pane(sid) + ' .composer-textarea')}).value === 'hi'")
@@ -1004,7 +1004,9 @@ def test_work_review(app, run, repo):
         await _says(app, card, "fake-2 reviews the changes")
         await _open_folder(app, sid)
         rows = f"#session-list .helper-rows[data-lead={json.dumps(sid)}]"
-        await _says(app, rows, "fake-1", "fake-2", timeout=1.5)
+        log = {r["kind"]: r["data"] for r in await app.records(sid)}
+        for helper, name, doing in ((log["helper_call"]["helper_id"], "fake-1", "Waiting"), (log["helper_review"]["reviewer_id"], "fake-2", "Working")):  # as on the deck
+            await _says(app, f"{rows} .helper-row[data-session={json.dumps(helper)}]", name, doing, timeout=1.5)
         await _says(app, _badge(sid), "Waiting for fake-1", timeout=1.5)
         await _says(app, card, "check passed \u00b7 reviewed by fake-2", "Done: Another model reviewed your changes.")
         await app.click_text("What fake-2 found", within=card)
@@ -1039,6 +1041,7 @@ def test_worker_of_a_chat(app, run):
         await _choose(app, f"{_pane(sid)} select[data-opt-name=mode]", "Default")
         await _says(app, line, "once this chat is in Auto")
         await _choose(app, f"{_pane(sid)} select[data-opt-name=mode]", "Auto")
+        await app.wait_until(f"!document.querySelector({json.dumps(line)}).innerText.includes('once')")  # the line is built anew
         await app.click_text("End", within=line)
         await _unseen(app, line)
         _, tid = await app.send("hello")
@@ -1097,7 +1100,7 @@ def test_work_stop(app, run, repo):
         box = json.dumps(f"{_pane(helper)} .composer-textarea")
         await app.wait_until(f"(() => {{ const t = document.querySelector({box}); return !!t && t.disabled && t.placeholder.includes('working for another chat'); }})()")
         await app.click_text("Stop", within=card)
-        await _says(app, card, "You stopped it", "1 file changed (+3 -0)", "gets this with your next message.")
+        await _says(app, card, "You stopped it", "1 file changed (+3 -0)", "gets this with your next message, or after it when that is a command.")
         await _unseen(app, f"{card} .helper-stop")
         await app.click(f"{_pane(sid)} .composer-textarea")
         _, tid = await app.send("Go on")

@@ -1231,7 +1231,8 @@ def test_give_work(tmp_path):
         beside = w.data / "sessions" / helper.session_id
         assert "+Add median, slowly." in (beside / f"{number}.code.patch").read_text(encoding="utf-8") and not (beside / f"{number}.tests.patch").exists()
 
-        assert w.lead.work_out is False and _shots(w) == []
+        assert w.lead.work_out is False
+        await w.until(lambda: not _shots(w))
         await w.until(lambda: w.of("user_message")[-1]["origin"] == "report")
         said = w.of("user_message")[-1]
         assert said["reports"] == [number]
@@ -1595,8 +1596,20 @@ def test_preface(tmp_path):
         reminder, report = w.of("user_message")[-1]["preface"]
         assert reminder == by_words and report.startswith("[Bridge] Report from ")
 
-        await w.give("Three", model=None, harness=None)
+        await w.give("A command follows", model=None, harness=None)
         await w.report(3)
+        await w.lead.interrupt(w.lead.incarnation)
+        await w.until(lambda: w.lead.held_reports)
+        del w.lead._adapter_session.release  # of the turn that was interrupted
+        await w.turn("/commit-commands:commit the parser")
+        assert "preface" not in w.of("user_message")[-1] and w.lead.held_reports == []
+        await w.end_turn()
+        await w.until(lambda: w.of("user_message")[-1]["origin"] == "report")
+        await w.end_turn()
+        await w.turn("And now the next.")
+
+        await w.give("Three", model=None, harness=None)
+        await w.report(4)
         await w.lead.interrupt(w.lead.incarnation)
         await w.until(lambda: w.lead.held_reports)
         w.lead.options["mode"] = "default"
@@ -1877,6 +1890,157 @@ def test_leaving_auto_ends_the_work(tmp_path):
     run(tmp_path, body)
 
 
+@pytest.mark.parametrize("how", ["ask", "give", "use"])
+def test_a_call_of_a_turn_that_is_over_begins_nothing(tmp_path, monkeypatch, how):
+    """A list of models can take a minute to load. The operator may have stopped the chat meanwhile, and written again."""
+
+    async def body(w: World) -> None:
+        await w.open(f"{USE} And ask GLM 5.3 what it thinks.")
+        loaded = asyncio.Event()
+
+        async def load(_self: HelperDesk, _harness: str) -> None:
+            await loaded.wait()
+
+        monkeypatch.setattr(HelperDesk, "_load_models", load)
+        call = getattr(w, how)()
+        await asyncio.sleep(0.02)
+        await w.lead.interrupt(w.lead.incarnation)
+        await w.until(lambda: w.lead.state == "idle")
+        await w.turn("Wait. First tell me what the parser does.")
+        loaded.set()
+        assert (await call)[0] == helpers._LEAD_ENDED
+        await asyncio.sleep(0.05)
+        assert w.of("helper_call") == [] and w.helpers() == [] and w.lead.worker is None and w.of("request_opened") == []
+
+    run(tmp_path, body)
+
+
+@pytest.mark.parametrize("how", ["give", "use"])
+def test_a_chat_that_left_auto_while_models_were_loaded(tmp_path, monkeypatch, how):
+    async def body(w: World) -> None:
+        await w.open(USE)
+        loaded = asyncio.Event()
+
+        async def load(_self: HelperDesk, _harness: str) -> None:
+            await loaded.wait()
+
+        monkeypatch.setattr(HelperDesk, "_load_models", load)
+        call = getattr(w, how)()
+        await asyncio.sleep(0.02)
+        w.lead.options["mode"] = "default"
+        loaded.set()
+        assert (await call)[0] == helpers.NEEDS_AUTO
+        assert w.of("helper_call") == [] and w.lead.worker is None
+
+    run(tmp_path, body)
+
+
+def _slow_look(monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
+    """The first look at the folder takes until this is set."""
+    go, take = asyncio.Event(), helpers.FolderShots.take
+
+    async def slow(self: Any) -> str:
+        await go.wait()
+        return await take(self)
+
+    monkeypatch.setattr(helpers.FolderShots, "take", slow)
+    return go
+
+
+def test_stopped_while_bridge_looks_at_the_folder(tmp_path, monkeypatch):
+    """Before the helper has a chat of its own, which takes up to half a second in a large repository."""
+
+    async def body(w: World) -> None:
+        w.repository()
+        await w.open(USE)
+        go = _slow_look(monkeypatch)
+        await w.give("Do it.")
+        [call] = w.of("helper_call")
+        assert w.helpers() == [] and w.desk.stop(call["helper_id"]) is True
+        await w.until(lambda: w.of("helper_report"))
+        [report] = w.of("helper_report")
+        assert (report["outcome"], report["reason"], report["files"], report["not_recorded"], report["seen"]) == ("stopped", helpers.STOPPED, None, None, None)
+        assert f"could not begin with the work: {helpers.STOPPED}" in (await w.ask(tool="helper_result", helper=call["question"]))[0]
+        assert w.lead.work_out is False
+        go.set()
+        await w.until(lambda: not w.desk._runners)
+        await asyncio.sleep(0.05)
+        assert w.helpers() == [] and _shots(w) == []
+        assert w.desk.stop(call["helper_id"]) is False and w.desk.stop("nobody") is False
+
+    run(tmp_path, body)
+
+
+def test_a_helper_that_goes_on_is_stopped_before_it_is_back(tmp_path, monkeypatch):
+    async def body(w: World) -> None:
+        w.repository()
+        await w.open(USE)
+        await w.give("One")
+        await w.report()
+        [helper] = w.helpers()
+        go = _slow_look(monkeypatch)
+        await w.give("Two", helper=w.of("helper_call")[0]["question"], model=None, harness=None)
+        assert helper.state == "stopped" and w.desk.stop(helper.session_id) is True
+        go.set()
+        report = await w.report(2)
+        assert (report["outcome"], report["reason"]) == ("stopped", helpers.STOPPED)
+        assert len(w.of("user_message", helper)) == 1 and helper.helper["open"] is False
+
+    run(tmp_path, body)
+
+
+@pytest.mark.parametrize("how_long", ["a moment", "all the time"])
+def test_a_helper_goes_on_while_its_file_is_locked(tmp_path, monkeypatch, how_long):
+    """A backup or a virus scanner may hold `session.json`."""
+
+    async def body(w: World) -> None:
+        await w.open(USE)
+        await w.give("One")
+        await w.report()
+        [helper] = w.helpers()
+        save, tries = Session._save_meta, []
+
+        def locked(self: Session) -> None:
+            if self is helper and (not tries or how_long == "all the time"):
+                tries.append(1)
+                raise PermissionError(13, "The process cannot access the file")
+            save(self)
+
+        monkeypatch.setattr(Session, "_save_meta", locked)
+        assert "is at work" in (await w.give("Two", helper=w.of("helper_call")[0]["question"], model=None, harness=None))[0]
+        report = await w.report(2)
+        assert report["outcome"] == ("done" if how_long == "a moment" else "failed") and tries
+        assert w.lead.work_out is False and helper.helper["open"] is False  # else the chat says "Waiting for ..." for good
+
+    run(tmp_path, body)
+
+
+def test_changes_with_windows_line_ends(tmp_path):
+    """`helper_result` gives them word for word: not a line more."""
+
+    async def body(w: World) -> None:
+        w.repository()
+        _git(w.folder, "config", "core.autocrlf", "false")
+        (w.folder / "worked.txt").write_bytes(b"one\r\ntwo\r\n")
+        _git(w.folder, "add", "-A")
+        _git(w.folder, "commit", "-qm", "two")
+        await w.open(USE)
+        await w.give("Do it, slowly")
+        fake = await w.working(w.opencode)
+        (w.folder / "worked.txt").write_bytes(b"one\r\nTWO\r\nthree\r\n")
+        fake.release.set()
+        await w.report()
+        number = w.of("helper_call")[0]["question"]
+        again = (await w.ask(tool="helper_result", helper=number))[0]
+        code = (await w.ask(tool="helper_result", helper=number, changes="code"))[0]
+        assert "-two\r\n+TWO\r\n+three" in code and code.strip() in again
+        await w.end_turn()
+        await w.until(lambda: w.of("user_message")[-1]["origin"] == "report")
+        assert w.of("user_message")[-1]["blocks"][0]["text"] == again
+
+    run(tmp_path, body)
+
+
 def test_one_at_a_time(tmp_path):
     async def body(w: World) -> None:
         w.repository()
@@ -1927,6 +2091,25 @@ def test_who_else_was_at_work_here(tmp_path):
         fake.release.set()
         await w.until(lambda: len(w.of("helper_report")) == 3)
         assert w.of("helper_report")[-1]["meanwhile"] == [former.title]
+
+    run(tmp_path, body)
+
+
+def test_a_chat_in_one_long_turn_was_at_work_too(tmp_path):
+    """It wrote nothing into its log since the work began: it is in the middle of a command."""
+
+    async def body(w: World) -> None:
+        w.repository()
+        other = await w.manager.create(w.folder, "claude", {}, title="The parser")
+        await other.send(other.incarnation, [{"type": "text", "text": "Run the whole suite."}])
+        await w.until(lambda: other.state == "working")
+        idle = await w.manager.create(w.folder, "claude", {}, title="Nothing to do")
+        assert idle.state == "idle"
+        await w.open(USE)
+        await asyncio.sleep(0.05)
+        other.last_active_at = time.time() - 60
+        await w.give("One")
+        assert (await w.report())["meanwhile"] == ["The parser"]
 
     run(tmp_path, body)
 
@@ -2010,7 +2193,8 @@ def test_how_work_ends(tmp_path, monkeypatch, how, outcome, reason, held):
         assert (report["outcome"], report["reason"], report["check"]) == (outcome, reason, None)
         assert report["files"] == [["worked.txt", 1, 0]]  # what it had done until then
         assert len(w.of("helper_report")) == 1 and helper.state in ("stopped", "failed") and helper.helper["open"] is False
-        assert fake._closed and w.lead.work_out is False and _shots(w) == [] and _rows(w)[0]["outcome"] == outcome
+        assert fake._closed and w.lead.work_out is False and _rows(w)[0]["outcome"] == outcome
+        await w.until(lambda: not _shots(w))
         number = w.of("helper_call")[0]["question"]
         if held:
             await asyncio.sleep(0.05)
@@ -2056,7 +2240,8 @@ def test_the_lead_is_deleted(tmp_path):
         await w.manager.delete_session(number)
         await w.until(lambda: all(q.ended.is_set() for q in w.desk._questions))
         await w.all_stopped()
-        assert not (w.data / "sessions" / number).exists() and _shots(w) == []
+        assert not (w.data / "sessions" / number).exists()
+        await w.until(lambda: not _shots(w))
 
     run(tmp_path, body)
 

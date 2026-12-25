@@ -150,7 +150,7 @@ function workDetails(report) {
   const review = report.review;
   if (review && review.state !== "done") parts.push(make("div", "helper-note", `${review.model_label} did not review the changes: ${review.reason || "it ended without saying why."}`));
   if (report.not_recorded) parts.push(make("div", "helper-note", `Bridge could not record what changed: ${report.not_recorded}`));
-  if (report.left_out?.length) parts.push(make("div", "helper-note", `Changed too, but not recorded: ${report.left_out.join(", ")}`));
+  if (report.left_out?.length) parts.push(make("div", "helper-note", `Not recorded: ${report.left_out.join(", ")}`));
   if (report.meanwhile?.length) parts.push(make("div", "helper-note", `Also at work here meanwhile: ${quoted(report.meanwhile)}`));
   if (report.seen?.refused?.length) {
     const line = make("div", "helper-note", "Refused: ");
@@ -214,7 +214,7 @@ export function buildHelperCard(rec, sessionId, ctx, index = 0) {
   const detailsEl = make("div", "helper-details");
   detailsEl.hidden = true;
   el.appendChild(detailsEl);
-  const heldEl = make("div", "helper-note helper-held", `${LEAD_NAMES[store.sessions.get(sessionId)?.harness] || "This chat"} gets this with your next message.`);
+  const heldEl = make("div", "helper-note helper-held", `${LEAD_NAMES[store.sessions.get(sessionId)?.harness] || "This chat"} gets this with your next message, or after it when that is a command.`);
   heldEl.hidden = true;
   el.appendChild(heldEl);
 

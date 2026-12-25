@@ -42,6 +42,12 @@ _HELPER_RECORDS = ("helper_call", "helper_report", "helper_review", "helper_rule
 _NO_COMMAND = "Bridge could not see what it would run"
 
 
+def _end_of(reports: tuple[str, ...]) -> list[str]:
+    """The line between reports and the message of the operator they go along with. No helper is told its number, so none can write this line."""
+    numbers = " and ".join(f'"{number}"' for number in reports)
+    return [f"\n[Bridge] End of report{'s' if len(reports) > 1 else ''} {numbers}. From here on the operator writes:\n"] if reports else []
+
+
 @dataclass(frozen=True)
 class Preface:
     """What Bridge puts in front of a message (ON-039). The log keeps it apart from what the operator wrote."""
@@ -528,7 +534,7 @@ class Session:
             answer, outcome = _HELPER_ANSWERS.get(kind, _HELPER_ANSWERS["permission"])
             rule = None
             if self.helper.get("kind") == "work" and kind == "permission":
-                rule = self._why_not((completed.get("tool") or {}).get("command"))
+                rule = self._why_not(completed.get("tool") or {})
                 answer, outcome = ({"allow": False, "note": f"Refused: {rule}."}, "denied") if rule else ({"allow": True, "note": None}, "allowed")
             self._lose(req_id, event.turn_id, outcome, rule)
             if answer_by == "request" and self._adapter_session is not None:
@@ -575,13 +581,14 @@ class Session:
         if answer_by == "request":
             self._set_state("waiting")
 
-    def _why_not(self, command: Any) -> str | None:
+    def _why_not(self, tool: dict[str, Any]) -> str | None:
         """Why this helper, which works, may not run a command. None when it may."""
+        command = tool.get("command")
         if not isinstance(command, str):
             return _NO_COMMAND
         assert self.helper is not None
         try:
-            return may_run(command, repository(self.folder), secrets_near=bool(self.helper.get("secrets_near")))
+            return may_run(command, repository(self.folder), secrets_near=bool(self.helper.get("secrets_near")), workdir=tool.get("workdir"))
         except Exception:  # without an answer the helper would wait until its time is over
             logger.exception("Judging a helper's command failed")
             return _NO_COMMAND
@@ -718,12 +725,14 @@ class Session:
         await self._dispatch_send(blocks, self._queued_origin)
 
     def _in_front_of(self, blocks: list[dict[str, Any]], origin: str) -> Preface:
-        """What Bridge says before this message. Nothing before a slash command, which a harness knows only at the start."""
+        """What Bridge says before this message. Nothing before a slash command, which a harness knows only at the start; the origin is "command" then."""
         first = next((str(b.get("text") or "") for b in blocks if b.get("type") == "text"), "")
-        if self._preface is None or first.lstrip().startswith("/"):
+        command = first.lstrip().startswith("/")
+        if self._preface is None:
             return Preface()
         try:
-            return self._preface(self, origin)
+            front = self._preface(self, "command" if command else origin)
+            return Preface() if command else front
         except Exception:
             logger.exception("Bridge could not add its words to a message")
             return Preface()
@@ -749,12 +758,14 @@ class Session:
         self._append(Event("user_message", data, turn_id=turn_id))
         self._set_state("working")
         try:
-            await adapter_session.send([*({"type": "text", "text": text} for text in front.texts), *blocks], turn_id)
+            await adapter_session.send([*({"type": "text", "text": text} for text in (*front.texts, *_end_of(front.reports))), *blocks], turn_id)
         except Exception as exc:
-            self._current_turn_id = None
-            self._append(Event("error", {"message": str(exc)}, turn_id=turn_id))
             if front.undo is not None:
                 front.undo()
+            if self._adapter_session is not adapter_session:
+                return False  # it was stopped meanwhile, which has ended the turn
+            self._current_turn_id = None
+            self._append(Event("error", {"message": str(exc)}, turn_id=turn_id))
             self._ended(turn_id, "failed")
             self._set_state(prev_state if prev_state != "working" else "idle")
             return False

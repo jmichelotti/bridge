@@ -8,6 +8,7 @@ import aiohttp
 import pytest
 from aiohttp import test_utils
 
+from bridge import helpers
 from bridge.adapters.fake import FakeAdapter
 from bridge.events import Event
 from bridge.ledger import Ledger
@@ -1908,6 +1909,57 @@ def test_work_goes_out_and_comes_back_over_http(tmp_path):
                 await until(lambda: len(of("helper_report")) == 2)
                 assert of("helper_report")[1]["reason"] == "The chat that asked is no longer in Auto."
         finally:
+            await app[DESK].close()
+            await manager.stop_all()
+            await runner.cleanup()
+
+    asyncio.run(run())
+
+
+def test_stop_on_the_card_before_the_helper_is_up(tmp_path, monkeypatch):
+    """The card is there at once, the helper's chat only after Bridge has looked at the folder."""
+
+    async def run():
+        repo = tmp_path / "repo"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        data = tmp_path / "app"
+        hooks, ledger = Hooks(), Ledger(data / "ledger.sqlite", PRICES)
+        manager = make_manager(data, {"fake": FakeAdapter(helper_kinds=frozenset({"folder", "work"}), asks_helpers=True)}, ledger, hooks)
+        app = build_app(manager, ledger, hooks, "secret-token", tmp_path, data)
+        runner, port = await serve(app, hooks)
+        go, take = asyncio.Event(), helpers.FolderShots.take
+
+        async def slow(self):
+            await go.wait()
+            return await take(self)
+
+        monkeypatch.setattr(helpers.FolderShots, "take", slow)
+
+        def of(kind):
+            return [r["data"] for r in lead.log.read() if r["kind"] == kind]
+
+        async def until(test):
+            end = time.monotonic() + 10
+            while not test():
+                assert time.monotonic() < end, [(r["kind"], r["data"]) for r in lead.log.read()][-6:]
+                await asyncio.sleep(0.01)
+
+        try:
+            async with aiohttp.ClientSession() as http, http.ws_connect(f"http://127.0.0.1:{port}/ws?token=secret-token") as ws:
+                lead = await manager.create(repo, "fake", {})
+                await lead.send(lead.incarnation, [{"type": "text", "text": "Use fake-1 for this."}])
+                await until(lambda: of("turn_done"))
+                await lead.send(lead.incarnation, [{"type": "text", "text": "work fake-1: Add a line."}])
+                await until(lambda: of("helper_call"))
+                reply, _ = await _ws_call(ws, "stop", "1", session=of("helper_call")[0]["helper_id"])
+                assert reply["ok"], reply
+                await until(lambda: of("helper_report"))
+                assert of("helper_report")[0]["reason"] == helpers.STOPPED
+                go.set()
+                await asyncio.sleep(0.1)
+                assert [s for s in manager.summaries() if s["helper"]] == []
+        finally:
+            go.set()
             await app[DESK].close()
             await manager.stop_all()
             await runner.cleanup()

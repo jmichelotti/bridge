@@ -1,8 +1,8 @@
 """Reports that wait for a chat, and when they go out (ON-039).
 
 A report starts a turn of its own as soon as the chat has nothing else to do. A message of the operator's always goes first and
-takes along what waits. After Interrupt, Stop, a failed turn or `/clear`, reports are held until the operator writes: the chat
-should not start by itself then.
+takes along what waits; behind a command such as `/commit`, with which nothing can go, it follows by itself. After Interrupt,
+Stop, a failed turn or `/clear`, reports are held until the operator writes: the chat should not start by itself then.
 
 What waits lies in `reports.json` beside the chat's log. A report is taken out of it before it is sent, so a crash in between
 loses a message and never sends one twice. `helper_result` still has it.
@@ -86,6 +86,12 @@ class Mailbox:
             self._hold(session)
 
         return Preface(tuple(text for _number, text in waiting), tuple(number for number, _text in waiting), _undo)
+
+    def release(self, session: Session) -> None:
+        """The operator wrote a command. What waits goes out once its turn is over."""
+        box = self._box(session)
+        box.held, box.chain = False, 0
+        self._show(session)
 
     # ---- one chat ----
 
