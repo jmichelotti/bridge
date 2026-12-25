@@ -948,6 +948,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > 3. yes
   > 4. yes
   > 5. yes as long as that is truly everything done for that task
+- **Operator (verbatim, 2026-12-25; answer to "Do you want me to file 'Chats other than Claude's can ask for help' as its own task in Vikunja Dev and then close task 498?"):**
+  > yes, file the new task if we still need that to be built, then you close 498 and we are good to end this session here and I restart Bridge?
 - **Operator (verbatim, earlier text of the same request, 2026-12-06; the task's title, its description, then two comments):**
   > Look into getting github repo set up for specific logic to have claude code be main orchestrator for other services like Codex, OpenCode, Mistral, local ai through our llm tool, etc.
   >
@@ -979,7 +981,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - 2026-12-24: **the second step is built**: a Claude chat in Auto hands coding work to a model on opencode, by your words, on a card, or by a setting for new chats; a second model can review the work first; the Deck shows chat, worker and reviewer. Tried with the real harnesses, read by a fresh reviewer, and everything it found is fixed but for one small thing; results, and the calls made while building, are in the design ("Built, and tried live (2026-12-24)" and "Calls made while building").
   - 2026-12-25: **measured again, as built,** on another change from Bridge's history, twice each way. The saving holds but is smaller (half of Claude's usage; on the larger first task it was two thirds), and the quality holds only in part: all original tests pass, but Claude's own code was graded 17 of 20 against 13. Hand over large pieces with a clear plan. Details in the design under "Measured again, as built (2026-12-25)".
   - 2026-12-25: merged into main on the operator's yes, together with ON-042.
-  - Still open here: chats other than Claude's asking for help, which the operator moved to later on 2026-12-24, and the deck in 3D (task 497).
+  - 2026-12-25: Vikunja task 498 is closed on the operator's word.
+  - Still open here: chats other than Claude's asking for help (task 502), which the operator moved to later on 2026-12-24, and the deck in 3D (task 497).
 
 ### ON-040 — The Bridge window was dead after Remote Desktop
 - **Captured:** 2026-12-23
