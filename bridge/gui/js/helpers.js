@@ -1,5 +1,5 @@
-// Helpers: another model that answers a question from a chat (ON-039). The hand-over is a card in the chat that asked;
-// Bridge's own words and the helper's are never in the same element.
+// Helpers: another model that answers a question from a chat, or does a piece of its work (ON-039). The hand-over is a card
+// in the chat that asked; Bridge's own words and the helper's are never in the same element.
 
 import { store, formatElapsed, formatModelLabel, showToast } from "./store.js";
 import { renderMarkdown } from "./markdown.js";
@@ -30,9 +30,9 @@ export function helpersOf(sessionId) {
     .sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
 }
 
-/** Those that have not answered yet. */
+/** Those that have not reported yet. One that works may be idle between two rounds, or stopped while Bridge looks at what it changed. */
 export function openHelpersOf(sessionId) {
-  return helpersOf(sessionId).filter((s) => s.helper.open && s.state !== "stopped" && s.state !== "failed");
+  return helpersOf(sessionId).filter((s) => s.helper.open);
 }
 
 /** A helper's name: the operator's own name for the model, or else the one Bridge gave it when it was asked, without remarks like "(Mistral Hosted)". */
@@ -43,44 +43,82 @@ export function helperName(summary) {
   return label.replace(/(\S)\s*\([^)]*\)\s*$/, "$1");
 }
 
-/** "Waiting for GLM 5.3", for a chat that waits for its helpers; "" for any other. */
+/** "Waiting for GLM 5.3": in the middle of a turn a chat waits for its questions, and with nothing to do for the work it has handed over. "" when it waits for nobody. */
 export function waitingLabel(summary) {
-  if (!summary || summary.state !== "working") return "";
-  const open = openHelpersOf(summary.session_id);
-  if (open.length === 0) return "";
+  const idle = summary?.state === "idle";
+  if (!idle && summary?.state !== "working") return "";
+  const open = openHelpersOf(summary.session_id).filter((s) => !s.helper.reviews && (s.helper.kind === "work") === idle);
   if (open.length > 1) return `Waiting for ${open.length} helpers`;
-  return `Waiting for ${helperName(open[0])}`;
+  if (open.length === 1) return `Waiting for ${helperName(open[0])}`;
+  return idle && summary.work_out ? "Waiting for its helper" : "";
 }
 
-function briefEl(task) {
-  const details = make("details", "helper-brief");
-  details.appendChild(make("summary", "", "Brief"));
-  details.appendChild(make("div", "helper-brief-text", String(task || "")));
+/** Something folded, with its text as it is. */
+function foldedText(className, title, text) {
+  const details = make("details", className);
+  details.appendChild(make("summary", "", title));
+  details.appendChild(make("div", "helper-brief-text", String(text || "")));
   return details;
 }
 
-/** What Bridge's own card asks: may this model be asked this? */
+/** "Done when this passes: pytest -q", or nothing. */
+function checkEl(check) {
+  if (!check) return null;
+  const line = make("div", "helper-check", "Done when this passes: ");
+  line.appendChild(make("code", "", String(check)));
+  return line;
+}
+
+const MAY = {
+  web: "It can search the web. It sees only this brief.",
+  folder: "It can read the files in this folder. What it reads goes to that service.",
+  work: "It can edit files and run commands in this folder, but not commit, push, install packages or use the web. What it reads goes to that service.",
+};
+
+/** What Bridge's own card asks: may this model be asked this, or do this? */
 export function buildHandOver(raw, leadHarness) {
   const wrap = make("div", "handover");
-  const line = make("div", "handover-line", `${LEAD_NAMES[leadHarness] || "This chat"} wants to ask `);
+  const wants = raw.for_chat ? "wants" : raw.look_in === "work" ? "wants to give work to" : "wants to ask";
+  const line = make("div", "handover-line", `${LEAD_NAMES[leadHarness] || "This chat"} ${wants} `);
   line.appendChild(make("strong", "", String(raw.model_label || raw.model || "a model")));
   const effort = raw.effort ? ` (${raw.effort})` : "";
-  line.appendChild(document.createTextNode(`${effort} through ${raw.harness_label || raw.harness}`));
+  const what = raw.for_chat ? " to do the coding work in this chat" : "";
+  line.appendChild(document.createTextNode(`${effort} through ${raw.harness_label || raw.harness}${what}`));
   wrap.appendChild(line);
-  wrap.appendChild(briefEl(raw.task));
+  if (!raw.for_chat) wrap.appendChild(foldedText("helper-brief", "Brief", raw.task));
 
-  let may =
-    raw.look_in === "web"
-      ? "It can search the web. It sees only this brief."
-      : "It can read the files in this folder. What it reads goes to that service.";
+  let may = MAY[raw.look_in] || MAY.folder;
   if (raw.diff) may += ` It also gets your changes (git diff ${raw.diff.range}, ${kilo(raw.diff.chars)}).`;
   wrap.appendChild(make("div", "handover-may", may));
+  const check = checkEl(raw.check);
+  if (check) wrap.appendChild(check);
+  if (raw.reviewer) {
+    const second = make("div", "handover-may");
+    second.appendChild(make("strong", "", String(raw.reviewer.model_label || raw.reviewer.model)));
+    const how = raw.reviewer.effort ? ` (${raw.reviewer.effort})` : "";
+    second.appendChild(document.createTextNode(`${how} reads the changes first and sends its points back.`));
+    wrap.appendChild(second);
+  }
   return wrap;
 }
 
-function seenText(report) {
+/** "6 files changed (+210 -8)", and whether the command that proves the work passed. */
+function workParts(call, report) {
+  const parts = [];
+  if (Array.isArray(report.files)) {
+    const sum = (at) => report.files.reduce((n, file) => n + (Number(file[at]) || 0), 0);
+    parts.push(report.files.length ? `${count(report.files.length, "file", "files")} changed (+${sum(1)} -${sum(2)})` : "no file changed");
+  }
+  const check = !call.check ? "no check" : { passed: "check passed", failed: "check failed" }[report.check] || "check not reached";
+  parts.push(check);
+  if (report.review?.state === "done") parts.push(`reviewed by ${report.review.model_label}`);
+  parts.push(count(report.seen?.commands || 0, "command", "commands"));
+  return parts;
+}
+
+function seenText(call, report) {
   const seen = report.seen || {};
-  const parts = [count(seen.files || 0, "file read", "files read"), count(seen.searches || 0, "search", "searches")];
+  const parts = call.kind === "work" ? workParts(call, report) : [count(seen.files || 0, "file read", "files read"), count(seen.searches || 0, "search", "searches")];
   if (typeof report.seconds === "number") parts.push(formatElapsed(report.seconds));
   if (typeof seen.dollars === "number") {
     const cost = `$${seen.dollars.toFixed(seen.dollars < 0.01 ? 4 : 2)}`;
@@ -91,7 +129,43 @@ function seenText(report) {
   return parts.join(" · ");
 }
 
-function outcomeText(report) {
+/** The files a helper changed, folded, and what else there is to know about its work. */
+function workDetails(report) {
+  const parts = [];
+  const quoted = (names) => names.map((name) => `“${name}”`).join(", ");
+  if (report.files?.length) {
+    const details = make("details", "helper-files");
+    details.appendChild(make("summary", "", "Files"));
+    const list = make("div", "helper-brief-text");
+    for (const [path, added, removed] of report.files) {
+      const row = make("div", "helper-file");
+      row.appendChild(make("span", "helper-file-name", String(path)));
+      row.appendChild(make("span", "helper-file-added", `+${added}`));
+      row.appendChild(make("span", "helper-file-removed", `-${removed}`));
+      list.appendChild(row);
+    }
+    details.appendChild(list);
+    parts.push(details);
+  }
+  const review = report.review;
+  if (review && review.state !== "done") parts.push(make("div", "helper-note", `${review.model_label} did not review the changes: ${review.reason || "it ended without saying why."}`));
+  if (report.not_recorded) parts.push(make("div", "helper-note", `Bridge could not record what changed: ${report.not_recorded}`));
+  if (report.left_out?.length) parts.push(make("div", "helper-note", `Changed too, but not recorded: ${report.left_out.join(", ")}`));
+  if (report.meanwhile?.length) parts.push(make("div", "helper-note", `Also at work here meanwhile: ${quoted(report.meanwhile)}`));
+  if (report.seen?.refused?.length) {
+    const line = make("div", "helper-note", "Refused: ");
+    report.seen.refused.forEach(([command, why], n) => {
+      if (n > 0) line.appendChild(document.createTextNode(", "));
+      line.appendChild(make("code", "", String(command)));
+      line.appendChild(document.createTextNode(` (${why})`));
+    });
+    parts.push(line);
+  }
+  return parts;
+}
+
+function outcomeText(call, report) {
+  if (report.outcome === "done" && call.kind === "work") return report.check === "failed" ? "Check failed" : "Done";
   if (report.outcome === "done") return "Answered";
   if (report.outcome === "failed") return "Failed";
   if (report.reason === STOPPED_BY_OPERATOR) return "You stopped it";
@@ -110,16 +184,24 @@ export function buildHelperCard(rec, sessionId, ctx, index = 0) {
   mark.setAttribute("aria-hidden", "true");
   head.appendChild(mark);
   head.appendChild(make("span", "helper-name", String(call.model_label || call.model || "Helper")));
-  const meta = [call.effort, `through ${call.harness_label || call.harness}`, call.look_in === "web" ? "searches the web" : "reads this folder"];
+  const isWork = call.kind === "work";
+  const where = isWork ? "works in this folder" : call.look_in === "web" ? "searches the web" : "reads this folder";
+  const meta = [call.effort, `through ${call.harness_label || call.harness}`, where];
   if (call.diff) meta.push(`gets git diff ${call.diff.range}`);
   head.appendChild(make("span", "helper-meta", meta.filter(Boolean).join(" · ")));
   const stateEl = make("span", "helper-state");
   head.appendChild(stateEl);
   el.appendChild(head);
 
-  const why = call.allowed_by === "words" ? `Allowed because you wrote: “${call.sentence || ""}”` : "You allowed it";
-  el.appendChild(make("div", "helper-allowed", why));
-  el.appendChild(briefEl(call.task));
+  const why = {
+    words: `Allowed because you wrote: “${call.sentence || ""}”`,
+    setting: "Allowed by your setting for new chats",
+  }[call.allowed_by];
+  el.appendChild(make("div", "helper-allowed", why || "You allowed it"));
+  const brief = foldedText("helper-brief", "Brief", call.task);
+  const check = checkEl(call.check);
+  if (check) brief.appendChild(check);
+  el.appendChild(brief);
 
   const nowEl = make("div", "helper-now");
   el.appendChild(nowEl);
@@ -129,6 +211,12 @@ export function buildHelperCard(rec, sessionId, ctx, index = 0) {
   const seenEl = make("div", "helper-seen");
   seenEl.hidden = true;
   el.appendChild(seenEl);
+  const detailsEl = make("div", "helper-details");
+  detailsEl.hidden = true;
+  el.appendChild(detailsEl);
+  const heldEl = make("div", "helper-note helper-held", `${LEAD_NAMES[store.sessions.get(sessionId)?.harness] || "This chat"} gets this with your next message.`);
+  heldEl.hidden = true;
+  el.appendChild(heldEl);
 
   const actions = make("div", "helper-actions");
   function button(label, className, title, onClick) {
@@ -154,12 +242,14 @@ export function buildHelperCard(rec, sessionId, ctx, index = 0) {
     else ctx.openSessionInNewPane(call.helper_id);
   });
   const stopBtn = button("Stop", "helper-stop", "Stop this helper", () => ctx.ws.call("stop", { session: call.helper_id }));
-  const askBtn = button("Ask me first", "helper-ask-first", "Take the permission back: Bridge asks you before this model is asked again", () =>
+  const again = isWork ? "this model gets work again" : "this model is asked again";
+  const askBtn = button("Ask me first", "helper-ask-first", `Take the permission back: Bridge asks you before ${again}`, () =>
     ctx.ws.call("helper_ask_first", { session: sessionId, harness: call.harness, model: call.model })
   );
   el.appendChild(actions);
 
   let drawn = null; // the report that is on the card
+  let reviewing = null; // the second model that reads the changes just now
   let timer = null;
 
   function drawClock() {
@@ -168,7 +258,8 @@ export function buildHelperCard(rec, sessionId, ctx, index = 0) {
     const since = Date.now() - rec.ts * 1000;
     stateEl.textContent = `Working ${formatElapsed(since / 1000)}`;
     const quiet = Date.now() - Math.max(activity?.receivedAt || 0, rec.ts * 1000);
-    if (quiet > QUIET_MS) nowEl.textContent = `quiet for ${Math.floor(quiet / 60000)} min`;
+    if (reviewing) nowEl.textContent = `${reviewing} reviews the changes`;
+    else if (quiet > QUIET_MS) nowEl.textContent = `quiet for ${Math.floor(quiet / 60000)} min`;
     else if (!helper || helper.state === "starting") nowEl.textContent = "starting";
     else nowEl.textContent = String(activity?.description || "working");
   }
@@ -184,8 +275,11 @@ export function buildHelperCard(rec, sessionId, ctx, index = 0) {
     openBtn.hidden = !helper;
     stopBtn.hidden = Boolean(report);
     const log = store.logs.get(sessionId);
-    askBtn.hidden = Boolean(log?.askFirst?.has(`${call.harness}:${call.model}`));
-    el.dataset.state = report ? report.outcome : "working";
+    const model = `${call.harness}:${call.model}`;
+    askBtn.hidden = Boolean(log?.askFirst?.has(model) || (isWork && log?.askFirst?.has(`${model}:work`)));
+    el.dataset.state = !report ? "working" : isWork && report.check === "failed" ? "failed" : report.outcome;
+    heldEl.hidden = !report || !store.sessions.get(sessionId)?.held_reports?.includes(call.question);
+    reviewing = next._review?.state === "reading" ? next._review.model_label : null;
     if (!report) {
       drawClock();
       if (timer === null) {
@@ -198,7 +292,7 @@ export function buildHelperCard(rec, sessionId, ctx, index = 0) {
     if (drawn === report) return;
     drawn = report;
     nowEl.hidden = true;
-    stateEl.textContent = outcomeText(report);
+    stateEl.textContent = outcomeText(call, report);
     reportEl.textContent = "";
     if (report.text) {
       reportEl.appendChild(renderMarkdown(String(report.text), {}));
@@ -212,19 +306,59 @@ export function buildHelperCard(rec, sessionId, ctx, index = 0) {
       reportEl.appendChild(make("div", "helper-note", String(report.reason)));
     }
     reportEl.hidden = !reportEl.firstChild;
-    seenEl.textContent = report.seen ? seenText(report) : "";
+    seenEl.textContent = report.seen ? seenText(call, report) : "";
     seenEl.hidden = !report.seen;
+    detailsEl.textContent = "";
+    if (!isWork) return;
+    for (const part of workDetails(report)) detailsEl.appendChild(part);
+    if (next._review?.text) {
+      const points = make("details", "helper-files");
+      points.appendChild(make("summary", "", `What ${next._review.model_label} found`));
+      const text = make("div", "helper-report");
+      text.appendChild(renderMarkdown(String(next._review.text), {}));
+      points.appendChild(text);
+      detailsEl.appendChild(points);
+    }
+    detailsEl.hidden = !detailsEl.firstChild;
   }
 
   update(rec);
   return { el, update, dispose };
 }
 
-/** What a chat's helpers are doing, as one string: the chat redraws their cards when it changes. */
+/** What a chat's helpers are doing and which reports wait, as one string: the chat redraws their cards when it changes. */
 export function helperSignature(sessionId) {
-  return openHelpersOf(sessionId)
-    .map((s) => `${s.session_id}:${s.state}:${store.activities.get(s.session_id)?.description || ""}`)
-    .join("|");
+  const open = openHelpersOf(sessionId).map((s) => `${s.session_id}:${s.state}:${store.activities.get(s.session_id)?.description || ""}`);
+  return [...open, ...(store.sessions.get(sessionId)?.held_reports || [])].join("|");
+}
+
+/** One line for each report that came with a message, "Report from GLM 5.3 · 9 min", which unfolds to what the chat was told. */
+export function reportLines(data, log) {
+  const numbers = Array.isArray(data?.reports) ? data.reports : [];
+  if (numbers.length === 0) return [];
+  const texts = data.origin === "report" ? (data.blocks || []).map((b) => b.text) : (data.preface || []).slice(-numbers.length);
+  return numbers.map((number, n) => {
+    const entry = log?.helpersById?.get(String(number));
+    const seconds = entry?._report?.seconds;
+    const took = typeof seconds === "number" ? ` · ${formatElapsed(seconds)}` : "";
+    const details = make("details", "msg-more msg-report");
+    details.appendChild(make("summary", "", `Report from ${entry?.data?.model_label || "a helper"}${took}`));
+    details.appendChild(make("pre", "msg-more-text", String(texts[n] || "")));
+    return details;
+  });
+}
+
+/** Who does a chat's coding work, for its header: "Coding work goes to DeepSeek V4.1 Flash, high, reviewed by GLM-5.3". */
+export function workerLine(worker, inAuto) {
+  const line = make("span", "pane-worker-text", "Coding work goes to ");
+  line.appendChild(make("strong", "", String(worker.model_label || worker.model)));
+  if (worker.effort) line.appendChild(document.createTextNode(`, ${worker.effort}`));
+  if (worker.reviewer) {
+    line.appendChild(document.createTextNode(", reviewed by "));
+    line.appendChild(make("strong", "", String(worker.reviewer.model_label || worker.reviewer.model)));
+  }
+  if (!inAuto) line.appendChild(document.createTextNode(" once this chat is in Auto"));
+  return line;
 }
 
 /** The head of a message another chat wrote, and what comes after its first block, folded. */

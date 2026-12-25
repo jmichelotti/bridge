@@ -944,11 +944,13 @@ class HelperDesk:
         if allowed is None:
             return "denied", None
         q.lead.work_out = True
+        if piece.goes_on is not None:
+            piece.goes_on.begin_helping(q.id)  # from here on nobody else writes there
         self._note_call(q, *allowed, diff=None, check=piece.check, goes_on=piece.goes_on is not None)
         piece.shots = FolderShots(q.lead.folder, self._shots / q.id)
         try:
             piece.before = await self._until(q, piece.shots.take(), self._left(q))
-        except NotRecorded as exc:
+        except (NotRecorded, OSError) as exc:
             piece.not_recorded = str(exc)
         helper = await self._until(q, self._open(q), self._left(q))
         q.state, q.doing, q.last_sign, piece.began = "working", "reading the brief", _clock(), True
@@ -1153,7 +1155,6 @@ class HelperDesk:
             piece.total = next((r["data"].get("cost_total") for r in reversed(helper.log.read()) if r["kind"] == "usage"), 0.0)
             helper.helper["secrets_near"] = piece.secrets_near
             helper.options |= options  # the operator may have tried another model in its chat
-            helper.begin_helping(q.id)
             return await self._manager.resume(helper.session_id)
         work_dir = None
         if q.look_in == "web":
@@ -1256,8 +1257,11 @@ class HelperDesk:
         changes: Changes | str
         try:
             changes = await self._changes(piece)
-        except NotRecorded as exc:
+        except Exception as exc:
             changes = str(exc)
+        others: list[str] = []
+        with _anyway("see who else was at work"):
+            others = self._others_at_work(q)
         done = piece.done
         text, too_long = (done.report, False) if done is not None else read_report(records) if cut else ("", False)
         report = {
@@ -1272,7 +1276,7 @@ class HelperDesk:
             "files": None if isinstance(changes, str) else [list(f) for f in changes.files],
             "not_recorded": changes if isinstance(changes, str) else None,
             "left_out": [] if isinstance(changes, str) else list(changes.left_out),
-            "meanwhile": self._others_at_work(q),
+            "meanwhile": others,
             "review": piece.review,
             "seen": work.seen_at_work(records, piece.total) if piece.began else None,
         }

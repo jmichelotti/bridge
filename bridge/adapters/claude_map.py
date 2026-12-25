@@ -322,7 +322,12 @@ def _own_tool_step(name: str, tool_input: dict[str, Any]) -> tuple[str, str] | N
         return None
     if name.endswith("__helper_result"):
         return "Helper", "Wait for the answer"
-    return "Helper", f"Ask {tool_input.get('model') or 'a model'}"
+    model = tool_input.get("model")
+    if name.endswith("__give_work"):
+        return "Helper", f"Give work to {model or 'a helper'}"
+    if name.endswith("__use_for_this_chat"):
+        return "Helper", "End the arrangement" if tool_input.get("off") else f"Let {model or 'a model'} do the coding work"
+    return "Helper", f"Ask {model or 'a model'}"
 
 
 def _format_tool_output(content: Any) -> str:

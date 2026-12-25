@@ -2185,6 +2185,46 @@ def test_recover_work_after_a_kill(tmp_path):
     run(tmp_path, body)
 
 
+@pytest.mark.parametrize("what", ["the helper's file", "the helper's log", "the helper's program", "the ledger", "the lead's log", "the other chats", "the record of the folder", "the patch"])
+def test_work_ends_whatever_fails_at_its_end(tmp_path, monkeypatch, what):
+    """A virus scanner holds a file for a moment just then: the chat still hears of the work, and is not kept waiting for ever."""
+
+    async def body(w: World) -> None:
+        w.repository()
+        await w.open(USE)
+        await w.give("Do it slowly")
+        fake = await w.working(w.opencode)
+        [helper] = w.helpers()
+        [piece] = [q.piece for q in w.desk._questions]
+
+        def broken(*_args: Any, **_kw: Any) -> Any:
+            raise PermissionError(13, "in use")
+
+        place, name = {
+            "the helper's file": (helper, "_save_meta"), "the helper's program": (helper, "stop"), "the ledger": (w.ledger, "helper_updated"), "the lead's log": (w.lead, "note"),
+            "the other chats": (w.manager, "sessions"), "the record of the folder": (piece.shots, "take"), "the patch": (w.desk, "_patch"), "the helper's log": (helper.log, "read"),
+        }[what]  # fmt: skip
+        if what == "the helper's log":  # it is read before, too, to see how the turn went
+            real, gone = helper.log.read, broken
+
+            def broken(*args: Any) -> Any:
+                return gone() if helper.state == "stopped" else real(*args)
+
+        setattr(place, name, broken)
+        try:
+            await w.end_turn()
+            fake.release.set()
+            await w.until(lambda: w.of("user_message")[-1]["origin"] == "report")
+            assert "Done: Do it slowly" in w.of("user_message")[-1]["blocks"][0]["text"]
+            await w.until(lambda: all(q.ended.is_set() for q in w.desk._questions))
+            assert w.lead.work_out is False and helper.helper["open"] is False
+            assert [r["outcome"] for r in w.of("helper_report")] == ([] if what == "the lead's log" else ["done"])
+        finally:
+            delattr(place, name)
+
+    run(tmp_path, body)
+
+
 def test_a_reports_words_give_nobody_work(tmp_path):
     async def body(w: World) -> None:
         await w.open(USE)

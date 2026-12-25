@@ -60,7 +60,9 @@ def say_step(step: dict[str, Any]) -> str:
     given = step.get("input") if isinstance(step.get("input"), dict) else {}
     name, title, shape = str(step.get("name") or ""), str(step.get("title") or ""), step.get("shape")
     if name == "Helper":
-        return one_line(f"Waiting for {title[4:]}" if title.startswith("Ask ") else "Waiting for its helper", MAX_DOING)
+        verb, _, rest = title.partition(" ")
+        said = {"Ask": f"Waiting for {rest}", "Give": "Handing over work", "Wait": "Waiting for its helper"}.get(verb, title or "Waiting for its helper")
+        return one_line(said, MAX_DOING)
     if name in _SUBAGENT_TOOLS:
         what = given.get("description") or given.get("subagent_type") or (title if title != name else "")
         return one_line(f"Waiting for a subagent: {what}" if what else "Waiting for a subagent", MAX_DOING)
@@ -123,12 +125,21 @@ def _wants(data: dict[str, Any]) -> str:
     if kind == "plan":
         return "Has a plan for you to approve"
     if tool.get("shape") == "helper":
-        return one_line(f"Wants to ask {(tool.get('raw') or {}).get('model_label') or 'another model'}", MAX_DOING)
+        raw = tool.get("raw") or {}
+        model = raw.get("model_label") or "another model"
+        if raw.get("for_chat"):
+            return one_line(f"Wants {model} to do the coding work", MAX_DOING)
+        return one_line(f"Wants to {'give work to' if raw.get('look_in') == 'work' else 'ask'} {model}", MAX_DOING)
     if tool.get("command"):
         return one_line(f"Wants to run: {tool['command']}", MAX_DOING)
     if tool.get("path"):
         return one_line(f"Wants to {'read' if tool.get('shape') == 'read' else 'edit'}: {_file(tool)}", MAX_DOING)
     return one_line(f"Wants to use {tool.get('name') or 'a tool'}", MAX_DOING)
+
+
+def _on_its_piece(session: Any) -> bool:
+    """A helper that has not reported yet. Its session may be idle between two rounds, or stopped while Bridge looks at what it changed."""
+    return bool(session.helper and session.helper.get("open"))
 
 
 @dataclass
@@ -440,6 +451,13 @@ class DeckFeed:
 
     def _state(self, chat: _Chat, helpers: list[str]) -> tuple[str, str]:
         session = chat.session
+        if _on_its_piece(session):
+            if helpers:
+                return "waiting", one_line(f"Waiting for {helpers[0]}", MAX_DOING)
+            doing = {"starting": "Starting", "working": chat.doing, "waiting": chat.doing}.get(session.state, "Between two steps")
+            return "working", doing
+        if session.work_out and not helpers:  # Bridge looks at the folder before the helper starts
+            helpers = [short_label(str(call["model_label"] or "")) or "its helper" for call in self._asked.values() if call["lead"] == session.session_id][-1:]
         outcome = self._outcomes.get(session.session_id)
         if outcome is not None and (session.state in ("stopped", "failed") or (session.state == "idle" and self._clock() <= outcome[2])):
             return outcome[0], outcome[1]
@@ -466,6 +484,8 @@ class DeckFeed:
 
     def _shown(self, chat: _Chat, now: float) -> bool:
         state = chat.session.state
+        if _on_its_piece(chat.session):
+            return True
         if state == "failed":
             chat.failed_at = chat.failed_at or now
         else:
@@ -479,12 +499,12 @@ class DeckFeed:
         now = self._clock()
         open_helpers: dict[str, list[str]] = {}  # by who waits for them
         for s in sessions:
-            if s.helper and s.helper.get("open") and s.state not in ("stopped", "failed"):
+            if _on_its_piece(s):
                 open_helpers.setdefault(str(s.helper.get("reviews") or s.helper.get("lead")), []).append(short_label(str(s.helper.get("label") or "")) or "its helper")
 
         agents: dict[str, dict[str, Any]] = {}
         for session in sorted(sessions, key=lambda s: (s.created_at or 0.0, s.session_id)):
-            if session.state == "stopped" and session.session_id not in self._chats:
+            if session.state == "stopped" and session.session_id not in self._chats and not _on_its_piece(session):
                 continue  # its log is not read for nothing
             chat = self._chat(session)
             if not self._shown(chat, now):

@@ -177,6 +177,26 @@
           </div>
         </section>
 
+        <section class="settings-section" id="set-work" hidden>
+          <div class="settings-section-title">Coding work in new Claude chats</div>
+          <div class="form-cols">
+            <div class="form-row">
+              <label for="set-work-model">Who does it</label>
+              <select id="set-work-model"></select>
+            </div>
+            <div class="form-row" id="set-work-effort-row" hidden>
+              <label for="set-work-effort">Effort</label>
+              <select id="set-work-effort"></select>
+            </div>
+          </div>
+          <span class="settings-help">Claude hands over what does not need it, and checks what comes back.</span>
+          <div class="form-row" id="set-work-reviewer-row" hidden>
+            <label for="set-work-reviewer">Reviewed first by</label>
+            <select id="set-work-reviewer"></select>
+            <span class="settings-help">It finds mistakes before Claude looks, and takes a few minutes more for each piece.</span>
+          </div>
+        </section>
+
         <section class="settings-section">
           <div class="settings-section-title">File Link Openers (file://)</div>
           <div class="form-row">

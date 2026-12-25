@@ -11,7 +11,7 @@ import {
 import { renderMarkdown } from "./markdown.js";
 import { renderDiff, diffStats } from "./diff.js";
 import { renderRequestCard } from "./cards.js";
-import { buildHelperCard, helperSignature, leadMessageParts, waitingLabel } from "./helpers.js";
+import { buildHelperCard, helperSignature, leadMessageParts, reportLines, waitingLabel } from "./helpers.js";
 import {
   renderAvatar,
   isActiveAgentState,
@@ -319,10 +319,15 @@ function isSafeImageMediaType(mt) {
   return typeof mt === "string" && /^image\/[a-z0-9.+-]+$/i.test(mt);
 }
 
-function buildUserMessageEl(record, summary) {
+function buildUserMessageEl(record, summary, log) {
   let blocks = Array.isArray(record.data?.blocks) ? record.data.blocks : [];
   const wrap = document.createElement("div");
   wrap.className = "msg-user";
+  for (const line of reportLines(record.data, log)) wrap.appendChild(line);
+  if (record.data?.origin === "report") {
+    wrap.classList.add("from-report");
+    return wrap;
+  }
 
   let folded = [];
   if (record.data?.origin === "lead") {
@@ -1399,7 +1404,7 @@ export function mountChat(chatEl, sessionId, ctx) {
       let extra = {};
 
       if (rec.kind === "user_message") {
-        el = buildUserMessageEl(rec, summary);
+        el = buildUserMessageEl(rec, summary, log);
       } else if (rec.kind === "helper_call") {
         const index = Array.from(log.helpersById.values()).indexOf(rec);
         const card = buildHelperCard(rec, sessionId, ctx, index);

@@ -1034,7 +1034,7 @@ SUMMARY_KEYS_TODAY = {
     "session_id", "folder", "harness", "title", "state", "incarnation", "needs_you",
     "unseen_done", "model", "effort", "git_branch", "session_dollars",
     "session_unknown_turns", "parent_session_id", "blueprint", "approval", "app_rules",
-    "deny_note", "created_at", "last_active_at", "relation", "helper", "background", "worker", "held_reports",
+    "deny_note", "created_at", "last_active_at", "relation", "helper", "background", "worker", "held_reports", "work_out",
 }
 USAGE_ROW_KEYS_TODAY = {
     "key", "input", "output", "cache_read", "cache_write", "thinking",
@@ -1153,6 +1153,7 @@ def test_replies_identical_without_opencode(tmp_path):
                             "background": "",
                             "worker": None,
                             "held_reports": [],
+                            "work_out": False,
                         }
                     ]
                 }
@@ -1936,6 +1937,10 @@ def test_the_worker_of_a_chat_in_the_window(tmp_path):
                 [summary] = (await _ws_call(ws, "list", "5"))[0]["result"]["sessions"]
                 reviewer = {"model": "fake-2", "model_label": "fake-2", "effort": None}
                 assert summary["worker"] == {**wanted, "harness_label": "opencode", "model_label": "fake-1", "by": "setting", "reviewer": reviewer}
+                assert summary["work_out"] is False
+                chat.work_out = True
+                assert manager.summaries()[0]["work_out"] is True
+                chat.work_out = False
                 await _ws_call(ws, "send", "6", session=chat.session_id, incarnation=chat.incarnation, blocks=[{"type": "text", "text": "hello"}])
                 said = next(r["data"] for r in chat.log.read() if r["kind"] == "user_message")
                 assert said["preface"][0].startswith("[Bridge] The operator has set fake-1 (high, through opencode)")

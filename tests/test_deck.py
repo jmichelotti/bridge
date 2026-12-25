@@ -21,7 +21,7 @@ class Chat(SimpleNamespace):
     def __init__(self, sid: str, world: World, **given: Any) -> None:
         self._records: list[dict[str, Any]] = list(given.pop("old", []))
         self.world = world
-        base = {"session_id": sid, "folder": Path("C:/dev/harbor"), "harness": "claude", "title": f"Chat {sid}", "state": "idle", "options": {"model": "opus"}, "helper": None, "unseen_done": False, "background": {}, "created_at": 1.0}
+        base = {"session_id": sid, "folder": Path("C:/dev/harbor"), "harness": "claude", "title": f"Chat {sid}", "state": "idle", "options": {"model": "opus"}, "helper": None, "work_out": False, "unseen_done": False, "background": {}, "created_at": 1.0}
         super().__init__(**{**base, **given})
         self.log = SimpleNamespace(read=lambda: list(self._records))
 
@@ -122,6 +122,8 @@ def test_needs_you_and_the_answer(w):
     [
         ({"kind": "permission", "tool": {"name": "Write", "shape": "edit", "path": "C:\\x\\a.py"}}, "Wants to edit: a.py"),
         ({"kind": "permission", "tool": {"name": "Helper", "shape": "helper", "raw": {"model_label": "GLM 5.3"}}}, "Wants to ask GLM 5.3"),
+        ({"kind": "permission", "tool": {"name": "Helper", "shape": "helper", "raw": {"model_label": "GLM 5.3", "look_in": "work"}}}, "Wants to give work to GLM 5.3"),
+        ({"kind": "permission", "tool": {"name": "Helper", "shape": "helper", "raw": {"model_label": "GLM 5.3", "look_in": "work", "for_chat": True}}}, "Wants GLM 5.3 to do the coding work"),
         ({"kind": "permission", "tool": {"name": "WebFetch", "shape": "other"}}, "Wants to use WebFetch"),
         ({"kind": "question", "questions": [{"question": "Which one?"}, {"question": "And why?"}]}, "Asks: Which one?"),
         ({"kind": "plan", "plan": "# Do it"}, "Has a plan for you to approve"),
@@ -288,6 +290,31 @@ def test_a_helper_from_hand_over_to_report(w):
     assert "s:h" in w.agents() and w.feed.next_due() == pytest.approx(w.now + 1)
     w.now += 2
     assert "s:h" not in w.agents() and w.feed.next_due() is None
+
+
+def test_a_helper_on_its_piece_is_at_work_whatever_its_session_does(w):
+    """Before its first message, between two rounds, and while Bridge puts it away and looks at what it changed."""
+    a = w.chat().turn()
+    a.done()
+    assert w.one() == ("done", "Done. Waiting for your next message")
+    a.work_out = True  # allowed, and Bridge looks at the folder first: there is no helper yet
+    a.rec("helper_call", question="q", helper_id="h", harness="vibe", model_label="Mistral/GLM 5.3", task="Do it.", kind="work")
+    assert w.one() == ("waiting", "Waiting for GLM 5.3") and w.agents()["s:a"]["fresh"] is False
+    h = w.chat("h", harness="vibe", options={"model": "glm-5-3"}, state="starting", helper={"question": "q", "lead": "a", "open": True, "kind": "work", "label": "GLM 5.3"})
+    assert w.one("s:h") == ("working", "Starting")
+    for state in ("idle", "stopped", "failed"):
+        h.goes(state)
+        assert (w.one("s:h"), w.one()) == (("working", "Between two steps"), ("waiting", "Waiting for GLM 5.3")), state
+    h.helper = {**h.helper, "open": False}
+    a.work_out = False
+    a.rec("helper_report", question="q", outcome="done", text="Done.", reason=None)
+    assert w.one("s:h") == ("done", "Report sent") and w.one()[0] == "done"
+
+    a.work_out = True  # the same helper gets the next piece, and its last report is a thing of the past
+    a.rec("helper_call", question="r", helper_id="h", harness="vibe", model_label="GLM 5.3", task="More.", kind="work")
+    h.helper = {**h.helper, "open": True, "question": "r"}
+    w.feed.on_change()
+    assert w.one("s:h") == ("working", "Between two steps") and w.one() == ("waiting", "Waiting for GLM 5.3")
 
 
 def test_a_helper_that_failed_or_was_stopped(w):
@@ -512,6 +539,9 @@ def test_turn_result(text, result):
         ({"name": "WebSearch", "shape": "other", "input": {"query": "aiohttp"}}, "Searching for aiohttp"),
         ({"name": "Helper", "shape": "other", "title": "Ask GLM 5.3", "input": {}}, "Waiting for GLM 5.3"),
         ({"name": "Helper", "shape": "other", "title": "Wait for the answer", "input": {}}, "Waiting for its helper"),
+        ({"name": "Helper", "shape": "other", "title": "Give work to GLM 5.3", "input": {}}, "Handing over work"),
+        ({"name": "Helper", "shape": "other", "title": "Let GLM 5.3 do the coding work", "input": {}}, "Let GLM 5.3 do the coding work"),
+        ({"name": "Helper", "shape": "other", "title": "End the arrangement", "input": {}}, "End the arrangement"),
         ({"name": "ToolSearch", "shape": "other", "title": "ToolSearch", "input": {"query": "select:x"}}, "Searching for select:x"),
         ({"name": "X", "shape": "other", "title": "Look <b>here</b>", "input": None}, "Look <b>here</b>"),
         ({}, "Working"),

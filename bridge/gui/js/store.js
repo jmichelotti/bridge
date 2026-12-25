@@ -508,6 +508,7 @@ export function getSessionPromptHistory(sessionId) {
   const sessionTexts = [];
   for (const rec of records) {
     if (!rec || rec.kind !== "user_message") continue;
+    if (rec.data?.origin === "report" || rec.data?.origin === "lead") continue; // Bridge or another chat wrote it
     const blocks = Array.isArray(rec.data?.blocks) ? rec.data.blocks : [];
     const txt = blocks
       .filter((b) => b && b.type === "text" && b.text)
@@ -589,7 +590,7 @@ export function createEmptyLog() {
     toolsById: new Map(),
     requestsById: new Map(),
     helpersById: new Map(),
-    askFirst: new Set(), // "harness:model" the operator took the permission back for
+    askFirst: new Set(), // "harness:model" the operator took the permission back for, with ":work" behind it for work alone
     queued: null,
     options: [],
     commands: [],
@@ -773,19 +774,25 @@ export function applyRecord(session, record) {
       entry._updatedSeq = record.seq ?? (entry._updatedSeq || 0) + 1;
     }
   } else if (kind === "helper_call") {
-    const entry = { ...record, data: { ...data }, _report: null, _updatedSeq: record.seq ?? 0 };
+    const entry = { ...record, data: { ...data }, _report: null, _review: null, _updatedSeq: record.seq ?? 0 };
     log.helpersById.set(String(data.question || ""), entry);
     log.askFirst.delete(`${data.harness}:${data.model}`);
+    if (data.kind === "work") log.askFirst.delete(`${data.harness}:${data.model}:work`);
     log.records.push(entry);
-  } else if (kind === "helper_report") {
+  } else if (kind === "helper_report" || kind === "helper_review") {
     const entry = log.helpersById.get(String(data.question || ""));
     if (entry) {
-      entry._report = data;
+      entry[kind === "helper_report" ? "_report" : "_review"] = data;
       entry._updatedSeq = record.seq ?? entry._updatedSeq + 1;
     }
   } else if (kind === "helper_rule") {
-    if (data.by === "ask_first") log.askFirst.add(`${data.harness}:${data.model}`);
-    else log.askFirst.delete(`${data.harness}:${data.model}`);
+    const model = `${data.harness}:${data.model}`;
+    if (data.by === "ask_first") {
+      log.askFirst.add(data.look_in === "work" ? `${model}:work` : model);
+    } else {
+      log.askFirst.delete(model);
+      log.askFirst.delete(`${model}:work`);
+    }
   } else if (kind === "queued") {
     log.queued = { blocks: Array.isArray(data.blocks) ? data.blocks : [], seq: record.seq ?? 0 };
   } else if (kind === "unqueued") {

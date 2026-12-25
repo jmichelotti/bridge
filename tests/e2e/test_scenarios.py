@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import subprocess
 import time
+import uuid
+from pathlib import Path
 
 import aiohttp
 import pytest
@@ -919,5 +922,224 @@ def test_helper_chat_is_not_for_writing_while_it_answers(app, run):
             timeout=1.5,
         )
         assert await app.wait_turn_done(tid) == "normal"
+
+    run(scenario())
+
+
+# ---- work that is handed over (ON-039): helpers.js (its card, the report's line), header.js (who does the coding work), settings.js ----
+
+
+@pytest.fixture
+def repo(app) -> Path:
+    """A repository of its own, because only then what a helper changed is recorded."""
+    folder = app.paths.root / f"repo-{uuid.uuid4().hex[:6]}"
+    subprocess.run(["git", "init", "-q", str(folder)], check=True)
+    return folder
+
+
+async def _choose(app, selector: str, label: str) -> None:
+    """Choose in a list by the text of the entry, once it is there."""
+    entry = f"Array.from(document.querySelector({json.dumps(selector)})?.options || []).find((o) => o.textContent === {json.dumps(label)})"
+    await app.wait_until(f"!!{entry}")
+    await app.eval(f"(() => {{ const e = document.querySelector({json.dumps(selector)}); e.value = {entry}.value; e.dispatchEvent(new Event('change', {{ bubbles: true }})); }})()")
+
+
+def test_work(app, run, repo):
+    async def scenario():
+        sid, tid = await app.send("Use fake-1 for this.", folder=repo)
+        await app.wait_turn_done(tid)
+        _, tid = await app.send("work fake-1: Write 3 lines, slowly for 3 s\npytest -q")
+        card = _helper_card(sid)
+        await _says(app, card, "fake-1", "works in this folder", "Allowed because you wrote: \u201cUse fake-1 for this.\u201d", "Working")
+        assert await app.wait_turn_done(tid) == "normal"  # the chat does not wait in its turn
+        await _open_folder(app, sid)
+        await _says(app, _badge(sid), "Waiting for fake-1", timeout=1.5)
+        _, talk = await app.send("hi")
+        assert await app.wait_turn_done(talk) == "normal"
+        await _says(app, _badge(sid), "Waiting for fake-1", timeout=1.5)
+        await _unseen(app, f"{_pane(sid)} .tool-item-wrap")  # the card says everything the step would
+
+        await _says(app, card, "Done: Write 3 lines", "1 file changed (+3 -0)", "check passed", "1 command", "$0.0005")
+        assert await app.eval(f"document.querySelector({json.dumps(card)}).dataset.state") == "done"
+        await app.click_text("Files", within=card)
+        await _says(app, card, "worked.txt", "+3")
+        report = f"{_pane(sid)} .msg-report"
+        await _says(app, report, "Report from fake-1")
+        assert "Changes to the code" not in await app.text(report)
+        await app.click(f"{report} summary")
+        await _says(app, report, "Changes to the code:", "+1: Write 3 lines")
+        await _says(app, _badge(sid), "Done")
+        await app.click(f"{_pane(sid)} .composer-textarea")
+        await app.press("ArrowUp")
+        await app.wait_until(f"document.querySelector({json.dumps(_pane(sid) + ' .composer-textarea')}).value === 'hi'")
+
+    run(scenario())
+
+
+def test_work_card(app, run, repo):
+    async def scenario():
+        sid, tid = await app.send("work fake-1: Write 2 lines\npytest -q", folder=repo)
+        request = await app.wait_request(tid)
+        card = _card(sid, request)
+        may = "It can edit files and run commands in this folder, but not commit, push, install packages or use the web. What it reads goes to that service."
+        await _says(app, card, "Give work to another model?", "wants to give work to fake-1", may, "Done when this passes: pytest -q")
+        await app.eval("location.reload()")
+        await app.wait_until(f"!!(window.__bridge && document.querySelector({json.dumps(card)}))")
+        await app.click_text("Brief", within=card)
+        await _says(app, card, "Write 2 lines")
+        await app.click_text("Allow", within=card)
+        assert await app.wait_turn_done(tid) == "normal"
+        await _says(app, _helper_card(sid), "You allowed it", "1 file changed (+2 -0)", "check passed")
+
+    run(scenario())
+
+
+def test_work_review(app, run, repo):
+    async def scenario():
+        sid, tid = await app.send("Use fake-1 for this and have fake-2 review it.", folder=repo)
+        await app.wait_turn_done(tid)
+        _, tid = await app.send("work fake-1 + fake-2: Write 30 lines. The review waits for 2 s.\npytest -q")
+        await app.wait_turn_done(tid)
+        card = _helper_card(sid)
+        await _says(app, card, "fake-2 reviews the changes")
+        await _open_folder(app, sid)
+        rows = f"#session-list .helper-rows[data-lead={json.dumps(sid)}]"
+        await _says(app, rows, "fake-1", "fake-2", timeout=1.5)
+        await _says(app, _badge(sid), "Waiting for fake-1", timeout=1.5)
+        await _says(app, card, "check passed \u00b7 reviewed by fake-2", "Done: Another model reviewed your changes.")
+        await app.click_text("What fake-2 found", within=card)
+        await _says(app, card, "worked.txt, line 1: it does not say when.")
+        points = await app.box(f"{card} .helper-details .helper-report")
+        assert (await app.box(f"{card} .helper-details .helper-report li"))["x"] >= points["x"] + 18  # room for its number
+
+        _, tid = await app.send("use fake-1 + fake-2 here")
+        await app.wait_turn_done(tid)
+        await _says(app, f"{_pane(sid)} .pane-worker", "Coding work goes to fake-1, reviewed by fake-2")
+
+    run(scenario())
+
+
+def test_worker_of_a_chat(app, run):
+    async def scenario():
+        sid, tid = await app.send("use fake-1 here", folder=app.paths.work)
+        request = await app.wait_request(tid)
+        card, line = _card(sid, request), f"{_pane(sid)} .pane-worker"
+        await _says(app, card, "wants fake-1 through fake to do the coding work in this chat")
+        await _unseen(app, line)
+        await app.click_text("Allow", within=card)
+        assert await app.wait_turn_done(tid) == "normal"
+        await _says(app, line, "Coding work goes to fake-1")
+        await app.eval("location.reload()")
+        await app.wait_until(f"!!(window.__bridge && document.querySelector({json.dumps(line)}))")
+        await _says(app, line, "Coding work goes to fake-1")
+        _, tid = await app.send("work fake-1: Write 2 lines")  # with Bridge's reminder in front
+        await app.wait_turn_done(tid)
+        await _says(app, _helper_card(sid), "Done: Write 2 lines", "no check", "Bridge could not record what changed: this folder is no git repository")
+        await _says(app, _pane(sid), "Report from fake-1")
+        await _choose(app, f"{_pane(sid)} select[data-opt-name=mode]", "Default")
+        await _says(app, line, "once this chat is in Auto")
+        await _choose(app, f"{_pane(sid)} select[data-opt-name=mode]", "Auto")
+        await app.click_text("End", within=line)
+        await _unseen(app, line)
+        _, tid = await app.send("hello")
+        await app.wait_turn_done(tid)
+        said = [r["data"] for r in await app.records(sid) if r["kind"] == "user_message"]
+        assert "preface" not in said[-1]
+
+    run(scenario())
+
+
+def test_worker_setting(app, run):
+    async def scenario():
+        old, tid = await app.send("hi", folder=app.paths.work)
+        await app.wait_turn_done(tid)
+        try:
+            await app.click("#btn-open-settings")
+            await app.wait_until("!document.querySelector('#settings-modal').hidden")
+            await _says(app, "#settings-modal", "Coding work in new Claude chats", "Claude hands over what does not need it, and checks what comes back.")
+            await _unseen(app, "#set-work-reviewer")
+            await _choose(app, "#set-work-model", "fake-1")
+            await _choose(app, "#set-work-effort", "High")
+            await _says(app, "#settings-modal", "Reviewed first by", "It finds mistakes before Claude looks, and takes a few minutes more for each piece.")
+            assert await app.eval("Array.from(document.querySelector('#set-work-reviewer').options).map((o) => o.textContent).join()") == "Nobody,fake-2"
+            await _choose(app, "#set-work-reviewer", "fake-2")
+            await app.click("#btn-settings-save")
+            await app.wait_until("document.querySelector('#settings-modal').hidden")
+
+            new, tid = await app.send("hello", folder=app.paths.work)
+            await app.wait_turn_done(tid)
+            await _says(app, f"{_pane(new)} .pane-worker", "Coding work goes to fake-1, high, reviewed by fake-2")
+            assert await app.eval(f"window.__bridge.store.sessions.get({json.dumps(old)}).worker") is None
+
+            await app.click("#btn-open-settings")  # what was saved is what the dialog shows
+            await app.wait_until("!document.querySelector('#settings-modal').hidden")
+            await app.wait_until("document.querySelector('#set-work-model')?.selectedOptions[0]?.textContent === 'fake-1' && document.querySelector('#set-work-reviewer').selectedOptions[0].textContent === 'fake-2'")
+            await _choose(app, "#set-work-model", "Claude does it")
+            await _unseen(app, "#set-work-effort, #set-work-reviewer")
+            await app.click("#btn-settings-save")
+            await app.wait_until("document.querySelector('#settings-modal').hidden")
+            assert await app.eval("window.__bridge.store.settings.new_chat_worker") is None
+        finally:
+            await app.eval("window.__bridge.actions.saveSettings({ new_chat_worker: null })")
+
+    run(scenario())
+
+
+def test_work_stop(app, run, repo):
+    async def scenario():
+        sid, tid = await app.send("Use fake-1 for this.", folder=repo)
+        await app.wait_turn_done(tid)
+        _, tid = await app.send("work fake-1: Write 3 lines, slowly for 60 s")
+        await app.wait_turn_done(tid)
+        card = _helper_card(sid)
+        helper = await _helper_of(app, sid)
+        await app.click_text("Open", within=card)
+        box = json.dumps(f"{_pane(helper)} .composer-textarea")
+        await app.wait_until(f"(() => {{ const t = document.querySelector({box}); return !!t && t.disabled && t.placeholder.includes('working for another chat'); }})()")
+        await app.click_text("Stop", within=card)
+        await _says(app, card, "You stopped it", "1 file changed (+3 -0)", "gets this with your next message.")
+        await _unseen(app, f"{card} .helper-stop")
+        await app.click(f"{_pane(sid)} .composer-textarea")
+        _, tid = await app.send("Go on")
+        await app.wait_turn_done(tid)
+        message = f"{_pane(sid)} .msg-user:has(.msg-report)"
+        await _says(app, message, "Report from fake-1", "Go on")
+        await app.wait_until(f"!document.querySelector({json.dumps(card)}).innerText.includes('your next message')")
+
+    run(scenario())
+
+
+def test_work_text_is_text(app, run, repo):
+    async def scenario():
+        hostile = '<img src=x onerror="window.__hit = 1"> <b>bold</b>'
+        sid, tid = await app.send("Use fake-1 for this.", folder=repo)
+        await app.wait_turn_done(tid)
+        _, tid = await app.send(f"work fake-1: Do it {hostile} and `npm install {hostile}`")
+        await app.wait_turn_done(tid)
+        card, report = _helper_card(sid), f"{_pane(sid)} .msg-report"
+        await _says(app, card, "Done: Do it <img src=x", "npm install <img src=x")
+        await _says(app, report, "Report from fake-1")
+        # Names that Windows would not take for a file, and what else comes from outside.
+        data = {
+            "question": (await app.records(sid))[-1]["data"].get("question", "") or "none", "outcome": "done", "text": hostile, "cut": False, "reason": None, "seconds": 61, "check": "failed", "check_output": hostile,
+            "files": [[f"{hostile}.txt", 1, 2]], "not_recorded": None, "left_out": [hostile], "meanwhile": [hostile], "review": {"model_label": hostile, "state": "failed", "reason": hostile},
+            "seen": {"commands": 1, "commands_failed": 1, "refused": [[hostile, hostile]], "dollars": None, "dollars_source": None},
+        }
+        await app.eval(
+            "(async () => { const { applyRecord, store } = await import('./js/store.js'); const log = store.logs.get(" + json.dumps(sid) + ");"
+            " const data = " + json.dumps(data) + "; data.question = 'hostile';"
+            " const call = { ...log.helpersById.values().next().value.data, question: 'hostile', tool_id: null, model_label: data.text, harness_label: data.text, sentence: data.text, check: data.text };"
+            " const at = (n) => ({ seq: log.lastSeq + n, ts: Date.now() / 1000, turn_id: null, parent_id: null });"
+            " const review = { question: 'hostile', reviewer_id: 'x', model_label: data.text, state: 'done', text: data.text };"
+            " applyRecord(" + json.dumps(sid) + ", { ...at(1), kind: 'helper_call', data: call });"
+            " applyRecord(" + json.dumps(sid) + ", { ...at(1), kind: 'helper_review', data: review });"
+            " applyRecord(" + json.dumps(sid) + ", { ...at(1), kind: 'helper_report', data }); })()"
+        )
+        second = _helper_card(sid, 1)
+        await _says(app, second, "check failed", "cost unknown")
+        await app.eval(f"document.querySelectorAll({json.dumps(_pane(sid) + ' details')}).forEach((d) => {{ d.open = true; }})")
+        for place in (card, second, report):
+            assert await app.eval(f"document.querySelector({json.dumps(place)}).querySelectorAll('img, b').length") == 0
+        assert await app.eval("window.__hit === undefined")
 
     run(scenario())

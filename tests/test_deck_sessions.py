@@ -52,6 +52,12 @@ async def _refused(_fake: Any, _turn_id: str) -> list[Event]:
     return [Event("error", {"message": "Your plan is used up."}), Event("turn_done", {"ended": "interrupted"})]
 
 
+async def _until_told(fake: Any, _turn_id: str) -> list[Event]:
+    fake.over = asyncio.Event()
+    await fake.over.wait()
+    return [Event("turn_done", {"ended": "normal"})]
+
+
 class World:
     def __init__(self, tmp_path: Path) -> None:
         app, self.manager, _ledger, hooks, _data = _setup(tmp_path)
@@ -59,7 +65,7 @@ class World:
         self.feed = hooks.deck.feed
         self.folder = tmp_path / "work"
         self.folder.mkdir()
-        self.manager.adapters["fake"]._script = {"two": [_two_cards], "status": [_allowed_by_the_rules], "workers": [_workers], "refused": [_refused]}
+        self.manager.adapters["fake"]._script = {"two": [_two_cards], "status": [_allowed_by_the_rules], "workers": [_workers], "refused": [_refused], "hold": [_until_told]}
 
     async def chat(self, **given: Any) -> Session:
         return await self.manager.create(self.folder, "fake", {}, **given)
@@ -167,6 +173,67 @@ def _setup_again(tmp_path: Path) -> tuple[Any, Manager, Any, Any, Path]:
     (tmp_path / "gui" / "index.html").unlink()
     (tmp_path / "gui").rmdir()
     return _setup(tmp_path)
+
+
+def test_a_worker_on_the_deck(tmp_path):
+    """Two pieces of work for the same helper. Looked at after every record and every change of a state."""
+
+    async def body(w: World) -> None:
+        subprocess.run(["git", "init", "-q", str(w.folder)], check=True)
+        fake = w.manager.adapters["fake"]
+        fake._caps = replace(fake._caps, helper_kinds=frozenset({"folder", "work"}), asks_helpers=True)
+        lead = await w.chat()
+        me = f"s:{lead.session_id}"
+        moments: list[tuple[Any, ...]] = []
+
+        def look() -> None:
+            agents = w.agents()
+            if me not in agents:
+                return  # Bridge is closing
+            helper = next((a for a in agents.values() if a["kind"] == "helper"), None)
+            moments.append((lead.state, lead.work_out, *(agents[me][k] for k in ("state", "doing", "fresh")), helper and (helper["state"], helper["doing"])))
+
+        for name in ("on_record", "on_change"):
+
+            def also(*args: Any, told: Any = getattr(w.feed, name)) -> None:
+                told(*args)
+                look()
+
+            setattr(w.feed, name, also)
+
+        async def give(**more: Any) -> None:
+            await w.say(lead, "hold", until="working")
+            text, is_error = await w.desk.call(lead.session_id, "give_work", {"task": "Do it slowly.", "check": "pytest -q", **more}, {}, lambda _line: None)
+            assert not is_error, text
+            lead._adapter_session.over.set()
+
+        async def finished(n: int) -> None:
+            async with asyncio.timeout(10):
+                while len([r for r in lead.log.read() if r["kind"] == "user_message" and r["data"]["origin"] == "report"]) < n or lead.state != "idle":
+                    if hasattr(fake.opened[-1], "release"):
+                        fake.opened[-1].release.set()
+                    await asyncio.sleep(0.01)
+
+        await w.say(lead, "Use fake-1 for this.")
+        await give(model="fake-1")
+        await finished(1)
+        assert w.one(lead)[0] == "done" and w.agents()[me]["fresh"] is True
+        await give(helper=[r for r in lead.log.read() if r["kind"] == "helper_call"][0]["data"]["question"])
+        await finished(2)
+
+        out = [m for m in moments if m[0] == "idle" and m[1]]  # the chat has nothing to do, and work is out
+        assert out and {m[2:5] for m in out} == {("waiting", "Waiting for fake-1", False)}
+        while_out = [m[5] for m in moments if m[1] and m[5] is not None]
+        assert {state for state, _doing in while_out} == {"working"}, while_out
+        doing = {d for _s, d in while_out}
+        assert {"Starting", "Between two steps", "Editing worked.txt", "Running: pytest -q", "Writing"} <= doing and not any("Done" in d or "Nothing" in d for d in doing)
+        [helper] = [a for a in w.agents().values() if a["kind"] == "helper"]
+        assert (helper["state"], helper["doing"]) == ("done", "Report sent") and w.one(lead) == ("done", "Done. Waiting for your next message") and w.agents()[me]["fresh"]
+        w.feed.take_changes()
+        kinds = [(m["kind"], m["from"], m["to"]) for m in w.feed.snapshot()["messages"]]
+        assert kinds == [("handover", me, helper["id"]), ("report", helper["id"], me)] * 2
+
+    run(tmp_path, body)
 
 
 def test_a_review_on_the_deck(tmp_path):

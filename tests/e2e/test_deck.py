@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.test_scenarios import _pane, _says, _unseen
+from tests.e2e.test_scenarios import _helper_of, _pane, _says, _unseen, repo  # noqa: F401 (a fixture)
 
 pytestmark = pytest.mark.e2e
 
@@ -64,6 +64,32 @@ def test_deck_shows_a_working_chat_and_its_helper(app, run):
         await _says(app, _seat(helper), "Report sent")
         await _says(app, f"{DECK} .deck-messages .deck-msg:first-child", "Report", "chunk 1 chunk 2", "fake-1", "work")
         await _says(app, f"{DECK} .deck-counts", "2 done", "0 working")
+
+    run(scenario())
+
+
+def test_deck_shows_who_works_and_who_reviews(app, run, repo):
+    """The whole time: the helper at work, the second model that reads its changes, and the chat that waits."""
+
+    async def scenario():
+        sid, tid = await app.send("Use fake-1 for this and have fake-2 review it.", folder=repo)
+        await app.wait_turn_done(tid)
+        _, tid = await app.send("work fake-1 + fake-2: Write 30 lines, slowly for 2 s. The review waits for 2 s.\npytest -q")
+        await app.wait_turn_done(tid)
+        await _open_deck(app)
+        await _says(app, _seat(sid), "Waiting for fake-1", timeout=1.5)
+        worker = await _helper_of(app, sid)  # one of an earlier test may still have a seat
+        await _says(app, _seat(worker), "fake-1", "Working", "Editing worked.txt")
+        find = f"Array.from(window.__bridge.store.sessions.values()).find((s) => s.helper?.reviews === {json.dumps(worker)})?.session_id"
+        reviewer = await app.wait_until(find)
+        await _says(app, _seat(reviewer), "fake-2", "Working", "Reading worked.txt")
+        await _says(app, _seat(worker), "Waiting for fake-2")
+        await _says(app, _seat(sid), "Waiting for fake-1")
+        await _says(app, f"{DECK} .deck-messages", "Review these changes")
+        await _says(app, _seat(worker), "Report sent")
+        await _says(app, _seat(reviewer), "Report sent")
+        await _state_is(app, sid, "done")
+        await _says(app, f"{DECK} .deck-messages", "it does not say when", "Done: Another model reviewed your changes.")
 
     run(scenario())
 

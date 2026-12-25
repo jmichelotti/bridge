@@ -53,11 +53,14 @@ _OPTION_SPECS: list[tuple[str, str, str, list[tuple[str, str]], bool]] = [
 ]
 
 
+# "work fake-1: <task>", its second line the check, or "use fake-1 here" for the whole chat. "+ fake-2" after the name has that one review it.
+_HANDS_OVER = re.compile(r"(work|use) (fake-\d)(?: \+ (fake-\d))?(?: here|: (.*))\Z", re.S)
+
+
 def _first_text(blocks: list[dict[str, Any]]) -> str:
-    for block in blocks:
-        if block.get("type") == "text":
-            return str(block.get("text", ""))
-    return ""
+    """What it was told, without what Bridge put in front."""
+    texts = [str(block.get("text", "")) for block in blocks if block.get("type") == "text"]
+    return next((text for text in texts if not text.startswith("[Bridge]")), texts[0] if texts else "")
 
 
 class FakeAdapterSession:
@@ -218,7 +221,7 @@ class FakeAdapterSession:
             await self._run_work(text, turn_id)
         elif self.opened_options.get("helper") == "folder" and text.startswith("Review a piece of work"):
             await self._run_review(text, turn_id)
-        elif self._tool_server is not None and text.startswith(("ask fake", "helper ", "work ")):
+        elif self._tool_server is not None and (text.startswith(("ask fake", "helper ")) or _HANDS_OVER.match(text)):
             await self._run_ask(self._tool_server, text, turn_id)
         elif text == "perm":
             await self._run_perm(turn_id, outside_sandbox=False, command="git push origin main", tool_name="Bash")
@@ -255,15 +258,15 @@ class FakeAdapterSession:
             await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
 
     async def _run_ask(self, server: ToolServer, text: str, turn_id: str) -> None:
-        """Ask another fake chat, as Claude would (ON-039): "ask fake-1: <task>", or "helper <task>", which needs a card.
-
-        "work fake-1: <task>" hands work over. Its second line is the check.
-        """
+        """Ask another fake chat, as Claude would (ON-039): "ask fake-1: <task>", or "helper <task>", which needs a card. Or hand work over: `_HANDS_OVER`."""
         words = text.split(None, 1 if text.startswith("helper") else 2)
         name, title, args = "ask_helper", "Ask fake-1", {"task": words[-1], "look_in": "web" if "research" in text else "folder", "model": "fake-1"}
-        if text.startswith("work"):
-            task, _, check = words[-1].partition("\n")
-            name, title, args = "give_work", "Give work to fake-1", {"task": task, "check": check, "model": "fake-1"}
+        over = _HANDS_OVER.match(text)
+        if over:
+            verb, model, reviewer, rest = over.groups(default="")
+            task, _, check = rest.partition("\n")
+            args = {"model": model, "reviewer": reviewer} | ({"task": task, "check": check} if verb == "work" else {})
+            name, title = ("give_work", f"Give work to {model}") if verb == "work" else ("use_for_this_chat", f"Let {model} do the coding work")
         tool_id = f"tool-{uuid.uuid4().hex[:8]}"
         await self._emit(Event("tool_started", {"tool_id": tool_id, "name": "Helper", "title": title, "shape": "other", "input": args}, turn_id=turn_id))
         call = asyncio.create_task(self._call_tool(server, name, args, tool_id))
@@ -284,8 +287,8 @@ class FakeAdapterSession:
     async def _run_work(self, text: str, turn_id: str) -> None:
         """A helper at work (ON-039): it adds a line to `worked.txt`, runs what stands in backticks in its brief, and then the check it is told to run.
 
-        How each check ends is taken from the script's "exits", or it passes. "slowly" in the brief: it waits until `release` is set, or somebody stops it.
-        "30 lines" makes it write so many, and "only tests" puts them into a test.
+        How each check ends is taken from the script's "exits", or it passes. "slowly" in the brief: it waits until `release` is set, or somebody stops it,
+        or as long as "for 3 s" says. "30 lines" makes it write so many, and "only tests" puts them into a test.
         """
         told = re.search(r"1200000 milliseconds[^\n]*:\n\n(.+)\Z", text, re.S)
         self._check = told[1] if told else self._check
@@ -301,7 +304,7 @@ class FakeAdapterSession:
                 file.write(written)
             await self._emit(Event("tool_updated", {"tool_id": tool_id, "status": "done", "diff": {"path": str(path), "old_text": "", "new_text": written}}, turn_id=turn_id))
         if "slowly" in brief:
-            await self._wait_for_release()
+            await self._wait_for_release(brief)
         exits = (self._script or {}).get("exits") or []
         for command in [*re.findall(r"`([^`]+)`", brief), *([self._check] if self._check else [])]:
             if self._interrupted.is_set():
@@ -314,19 +317,20 @@ class FakeAdapterSession:
         await self._emit(self._usage_event(turn_id))
         await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
 
-    async def _wait_for_release(self) -> None:
+    async def _wait_for_release(self, brief: str) -> None:
         self.release = asyncio.Event()
         waits = [asyncio.create_task(e.wait()) for e in (self.release, self._interrupted)]
-        await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+        seconds = re.search(r"for (\d+) s\b", brief)
+        await asyncio.wait(waits, timeout=int(seconds[1]) if seconds else None, return_when=asyncio.FIRST_COMPLETED)
         for wait in waits:
             wait.cancel()
 
     async def _run_review(self, text: str, turn_id: str) -> None:
-        """A helper that reads what another one changed (ON-039). In the brief: "The review waits.", "The review fails." or "The review is empty."."""
+        """A helper that reads what another one changed (ON-039). In the brief: "The review waits", also "for 2 s", "The review fails." or "The review is empty."."""
         step = {"tool_id": f"tool-{uuid.uuid4().hex[:8]}", "name": "read", "title": "read", "shape": "read", "input": {"filePath": str(self.folder / "worked.txt")}}
         await self._emit(Event("tool_started", step, turn_id=turn_id))
-        if "The review waits." in text:
-            await self._wait_for_release()
+        if "The review waits" in text:
+            await self._wait_for_release(text)
         await self._emit(Event("tool_updated", {"tool_id": step["tool_id"], "status": "done"}, turn_id=turn_id))
         ended = "interrupted" if self._interrupted.is_set() else "failed" if "The review fails." in text else "normal"
         if ended == "failed":

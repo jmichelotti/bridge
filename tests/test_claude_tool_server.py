@@ -179,6 +179,10 @@ def test_closing_ends_the_check(tmp_path):
         ("ask_helper", {"model": "GLM 5.3", "task": "x"}, "Ask GLM 5.3"),
         ("ask_helper", {"task": "x"}, "Ask a model"),
         ("helper_result", {}, "Wait for the answer"),
+        ("give_work", {"model": "DeepSeek V4.1 Flash", "task": "x"}, "Give work to DeepSeek V4.1 Flash"),
+        ("give_work", {"task": "x", "helper": "ab12"}, "Give work to a helper"),
+        ("use_for_this_chat", {"model": "DeepSeek V4.1 Flash"}, "Let DeepSeek V4.1 Flash do the coding work"),
+        ("use_for_this_chat", {"off": True}, "End the arrangement"),
     ],
 )
 def test_tool_step_title(tool, given, title):

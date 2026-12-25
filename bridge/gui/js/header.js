@@ -17,6 +17,7 @@ import {
   showToast,
 } from "./store.js";
 import { renderAvatar, isActiveAgentState, setAvatarActive } from "./avatar.js";
+import { workerLine } from "./helpers.js";
 
 const HARNESS_LABELS = {
   claude: "Claude Code",
@@ -29,7 +30,7 @@ const HARNESS_LABELS = {
 
 const draftProbingHarnesses = new Set();
 
-function needsDraftProbe(harness) {
+export function needsDraftProbe(harness) {
   const info = store.harnesses[harness];
   if (!info) return false;
   if (info.options == null) return true;
@@ -101,9 +102,15 @@ export function mountHeader(headerEl, sessionId, getPaneIndex, ctx) {
   controls.appendChild(approvalWrap);
   controls.appendChild(meter);
 
+  const workerWrap = document.createElement("div");
+  workerWrap.className = "pane-worker";
+  workerWrap.hidden = true;
+
   headerEl.appendChild(top);
   headerEl.appendChild(controls);
+  headerEl.appendChild(workerWrap);
 
+  let lastWorkerSig = "";
   let lastIdentitySig = "";
   let lastStatePillSig = "";
   let lastWinBtnsSig = "";
@@ -411,8 +418,37 @@ export function mountHeader(headerEl, sessionId, getPaneIndex, ctx) {
       }
     }
 
-    // 4. Mid-session option selects (rebuilt ONLY when options/disabled/paneIdx/harness change)
+    // Who does the coding work in this chat (ON-039)
     const opts = Array.isArray(log?.options) ? log.options : [];
+    const worker = summary?.worker || null;
+    const inAuto = (opts.find((o) => o.name === "mode")?.value || "auto") === "auto";
+    const workerSig = worker ? JSON.stringify([worker, inAuto]) : "";
+    if (workerSig !== lastWorkerSig) {
+      lastWorkerSig = workerSig;
+      workerWrap.textContent = "";
+      workerWrap.hidden = !worker;
+      if (worker) {
+        workerWrap.appendChild(workerLine(worker, inAuto));
+        const endBtn = document.createElement("button");
+        endBtn.type = "button";
+        endBtn.className = "btn btn-small pane-worker-end";
+        endBtn.textContent = "End";
+        endBtn.title = "This chat does its coding work itself again. Bridge asks you before that model gets work here.";
+        endBtn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          endBtn.disabled = true;
+          try {
+            await ctx.ws.call("end_worker", { session: sessionId });
+          } catch (err) {
+            endBtn.disabled = false;
+            showToast(err?.message || "That did not work", "error");
+          }
+        });
+        workerWrap.appendChild(endBtn);
+      }
+    }
+
+    // 4. Mid-session option selects (rebuilt ONLY when options/disabled/paneIdx/harness change)
     const optionsSig = JSON.stringify([
       opts,
       isDisabled,

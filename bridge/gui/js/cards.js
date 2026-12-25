@@ -152,7 +152,7 @@ export function renderRequestCard(entry, sessionId, ctx, options = {}) {
 
   const title = document.createElement("span");
   const isHandOver = kind === "permission" && data.tool?.shape === "helper";
-  if (isHandOver) title.textContent = "Ask another model?";
+  if (isHandOver) title.textContent = data.tool.raw?.look_in === "work" ? "Give work to another model?" : "Ask another model?";
   else if (kind === "permission") title.textContent = "Permission needed";
   else if (kind === "question") title.textContent = "Question";
   else if (kind === "plan") title.textContent = "Plan approval";

@@ -511,6 +511,7 @@ class Manager:
                 "background": waits_for(s.background.values(), time.time()),
                 "worker": copy.deepcopy(s.worker),
                 "held_reports": list(s.held_reports),
+                "work_out": s.work_out,
                 "blueprint": copy.deepcopy(s.blueprint) if isinstance(s.blueprint, dict) else None,
                 "approval": s.approval,
                 "app_rules": caps.app_rules if caps is not None else False,

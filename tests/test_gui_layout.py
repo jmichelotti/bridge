@@ -7791,6 +7791,21 @@ store.sessions.set("b", helper("b", "opencode-go/glm-5.3", "GLM-5.3"));
 same(waitingLabel(lead), "Waiting for 2 helpers");
 store.sessions.set("b", helper("b", "opencode-go/glm-5.3", "GLM-5.3", false));
 same(waitingLabel(lead), "Waiting for DeepSeek V4.1 Flash");
+// Work that is handed over: a chat waits for it when it has nothing else to do, and not in the middle of a turn. A reviewer is the helper's affair.
+const at = (kind, state, more = {}) => ({ ...helper("a", "opencode-go/deepseek-v4.1-flash", "DeepSeek V4.1 Flash"), state, helper: { lead: "L", open: true, label: "DeepSeek V4.1 Flash", kind, ...more } });
+for (const state of ["working", "idle", "stopped"]) {
+  store.sessions.set("a", at("work", state));
+  same(waitingLabel(lead), "");
+  same(waitingLabel({ ...lead, state: "idle", work_out: true }), "Waiting for DeepSeek V4.1 Flash");
+}
+store.sessions.set("r", { ...at("folder", "working", { reviews: "a", label: "GLM-5.3" }), session_id: "r" });
+same(waitingLabel(lead), "");
+same(waitingLabel({ ...lead, state: "idle", work_out: true }), "Waiting for DeepSeek V4.1 Flash");
+store.sessions.delete("r");
+store.sessions.delete("a");
+same(waitingLabel({ ...lead, state: "idle", work_out: true }), "Waiting for its helper"); // before its session is there
+same(waitingLabel({ ...lead, state: "idle" }), "");
+store.sessions.set("a", helper("a", "opencode-go/deepseek-v4.1-flash", "DeepSeek V4.1 Flash"));
 store.settings = { ...store.settings, model_aliases: { "opencode:opencode-go/deepseek-v4.1-flash": "Flash" } };
 same(helperName(store.sessions.get("a")), "Flash"); // the operator's own name for a model wins
 same(helperName({ harness: "vibe", model: "glm-5-3", title: "x", helper: { lead: "L" } }), "glm-5-3"); // from before the label
@@ -7808,3 +7823,26 @@ def test_only_codex_sends_a_reason_with_a_permission_request():
     adapters = Path(GUI_DIR).parent / "adapters"
     for name in ("claude.py", "claude_map.py", "agy.py", "agy_map.py", "opencode.py", "opencode_map.py"):
         assert '"reason"' not in (adapters / name).read_text(encoding="utf-8"), name
+
+
+def test_on039_reports_are_not_what_the_operator_wrote():
+    """Arrow up in the composer brings back their own messages only."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    script = """
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+globalThis.document = { documentElement: { dataset: {} } };
+const { store, applyRecord, getSessionPromptHistory } = await import(STORE);
+store.sessions.set("L", { session_id: "L", state: "idle" });
+const said = (seq, text, origin) => applyRecord("L", { seq, ts: 1, kind: "user_message", data: { blocks: [{ type: "text", text }], ...(origin ? { origin } : {}) } });
+said(1, "from before", undefined);
+said(2, "mine", "operator");
+said(3, "[Bridge] Report from GLM", "report");
+said(4, "a brief", "lead");
+const got = JSON.stringify(getSessionPromptHistory("L"));
+if (got !== JSON.stringify(["from before", "mine"])) throw new Error(got);
+"""
+    script = script.replace("import(STORE)", f"import({json.dumps((GUI_DIR / 'js' / 'store.js').as_uri())})")
+    proc = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=15)
+    assert proc.returncode == 0, f"node history check failed:\n{proc.stdout}\n{proc.stderr}"

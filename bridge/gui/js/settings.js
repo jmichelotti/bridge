@@ -1,6 +1,7 @@
-// Settings modal: per-extension file:// openers, bottom statusline toggle, monthly spend cap.
+// Settings modal: per-extension file:// openers, bottom statusline toggle, monthly spend cap, who does the coding work in new chats.
 
-import { store, showToast } from "./store.js";
+import { store, formatModelLabel, setHarnessOptions, showToast } from "./store.js";
+import { needsDraftProbe } from "./header.js";
 
 const OPENER_PRESETS = [
   { value: "vscode", label: "VS Code (code -g)" },
@@ -65,11 +66,17 @@ export function initSettings(actions) {
   const btnAddExt = document.getElementById("btn-settings-add-ext");
   const errorEl = document.getElementById("set-error");
 
+  const work = Object.fromEntries(
+    ["", "-model", "-effort", "-effort-row", "-reviewer", "-reviewer-row"].map((part) => [part, document.getElementById(`set-work${part}`)])
+  );
+
   if (!modal) {
     return { open() {}, close() {}, isOpen: () => false };
   }
 
   let extRows = [];
+  let worker = null; // who does the coding work in new chats, as it will be saved: { harness, model, effort, reviewer }
+  let workLoaded = false; // the models are there, so what the lists show may be saved
 
   function setError(msg) {
     if (!msg) {
@@ -190,6 +197,82 @@ export function initSettings(actions) {
     renderExtRows();
   }
 
+  // ---- who does the coding work in new Claude chats (ON-039) ----
+
+  function choicesOf(harness, name) {
+    const options = store.harnesses[harness]?.options;
+    return (Array.isArray(options) ? options : []).find((o) => o.name === name) || {};
+  }
+
+  function fill(select, entries, chosen) {
+    select.textContent = "";
+    const all = entries.some(([value]) => value === chosen) ? entries : [...entries, [chosen, `${chosen.split("|").pop()} (not there now)`]];
+    for (const [value, label] of all) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      select.appendChild(option);
+    }
+    select.value = chosen;
+  }
+
+  function renderWork() {
+    const harnesses = Object.keys(store.harnesses || {}).filter((name) => store.harnesses[name].works);
+    work[""].hidden = harnesses.length === 0;
+    if (harnesses.length === 0) return;
+    work["-model"].disabled = !workLoaded;
+    if (!workLoaded) {
+      fill(work["-model"], [["", "Loading models…"]], "");
+    } else {
+      const models = harnesses.flatMap((name) =>
+        (choicesOf(name, "model").choices || []).filter((c) => c.value).map((c) => [`${name}|${c.value}`, formatModelLabel(name, c.value) || c.label])
+      );
+      fill(work["-model"], [["", "Claude does it"], ...models], worker ? `${worker.harness}|${worker.model}` : "");
+    }
+    const efforts = worker && workLoaded ? choicesOf(worker.harness, "effort") : {};
+    const given = (efforts.choices_by_model?.[worker?.model] || efforts.choices || []).filter((c) => c.value);
+    work["-effort-row"].hidden = given.length === 0;
+    if (given.length > 0) fill(work["-effort"], [["", "Default"], ...given.map((c) => [String(c.value), c.label || c.value])], worker.effort || "");
+    work["-reviewer-row"].hidden = !worker || !workLoaded;
+    if (worker && workLoaded) {
+      const others = (choicesOf(worker.harness, "model").choices || []).filter((c) => c.value && c.value !== worker.model);
+      fill(work["-reviewer"], [["", "Nobody"], ...others.map((c) => [String(c.value), formatModelLabel(worker.harness, c.value) || c.label])], worker.reviewer?.model || "");
+    }
+  }
+
+  async function loadWork() {
+    const saved = store.settings.new_chat_worker;
+    worker = saved ? { ...saved } : null;
+    const missing = Object.keys(store.harnesses || {}).filter((name) => store.harnesses[name].works && needsDraftProbe(name));
+    workLoaded = missing.length === 0;
+    renderWork();
+    if (workLoaded) return;
+    try {
+      for (const name of missing) {
+        const res = await actions.probeHarness(name);
+        setHarnessOptions(name, res.options || []);
+      }
+      workLoaded = true;
+    } catch (err) {
+      setError(`Could not load the models for coding work: ${err?.message || "unknown error"}`);
+    }
+    renderWork();
+  }
+
+  work["-model"]?.addEventListener("change", () => {
+    const [harness, ...rest] = work["-model"].value.split("|");
+    const model = rest.join("|");
+    worker = model ? { harness, model, effort: null, reviewer: worker?.reviewer?.model === model ? null : worker?.reviewer || null } : null;
+    renderWork();
+  });
+  work["-effort"]?.addEventListener("change", () => {
+    worker = { ...worker, effort: work["-effort"].value || null };
+  });
+  work["-reviewer"]?.addEventListener("change", () => {
+    const model = work["-reviewer"].value;
+    worker = { ...worker, reviewer: model ? { model, effort: null } : null };
+  });
+
   async function open() {
     if (actions && actions.loadSettings) {
       try {
@@ -198,6 +281,7 @@ export function initSettings(actions) {
     }
     populateFromSettings(store.settings);
     modal.hidden = false;
+    if (work[""]) await loadWork();
   }
 
   function close() {
@@ -261,6 +345,7 @@ export function initSettings(actions) {
           default: defaultOpener,
           by_extension: byExtension,
         },
+        ...(workLoaded ? { new_chat_worker: worker } : {}),
       });
       close();
       showToast("Settings saved");

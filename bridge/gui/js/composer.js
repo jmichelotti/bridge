@@ -1159,8 +1159,9 @@ export function mountComposer(composerEl, sessionId, ctx) {
     btnStatusToggle.classList.toggle("active", showStatusline);
 
     const label = summary ? (summary.title || folderName(summary.folder)) : "session";
+    const busyFor = summary?.helper?.kind === "work" ? "working for" : "answering";
     textarea.placeholder = answering
-      ? "This chat is answering another chat. You can write here when it is done."
+      ? `This chat is ${busyFor} another chat. You can write here when it is done.`
       : disabled
       ? "Session stopped — resume to message…"
       : `Message ${label}…`;

@@ -2736,6 +2736,8 @@ details.thinking-block summary:hover {
 
 .msg-assistant ul,
 .msg-assistant ol,
+.helper-report ul,
+.helper-report ol,
 .plan-preview ul,
 .plan-preview ol {
   padding-left: 20px;
@@ -7362,6 +7364,64 @@ details.thinking-block summary:hover {
   font-size: 12.5px;
   color: var(--text-soft);
 }
+
+.helper-check {
+  font-size: 12px;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+.helper-brief > .helper-check { margin-top: 5px; }
+
+.helper-details {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.helper-files > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-soft);
+  width: fit-content;
+}
+
+.helper-files > .helper-report { margin-top: 5px; }
+
+.helper-file {
+  display: flex;
+  gap: 8px;
+  font-family: var(--mono);
+}
+
+.helper-file-name { min-width: 0; overflow-wrap: anywhere; }
+.helper-file-added { margin-left: auto; color: var(--ok); }
+.helper-file-removed { color: var(--warn); }
+
+.helper-held { color: var(--text); }
+
+/* A report that came in: Bridge wrote this message, not the operator. */
+.msg-user.from-report {
+  background: transparent;
+  border-style: dashed;
+}
+
+.msg-report > summary { font-weight: 600; }
+
+/* Who does the coding work in this chat */
+.pane-worker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+.pane-worker[hidden] { display: none; }
+
+.pane-worker-text { min-width: 0; overflow-wrap: anywhere; }
+.pane-worker strong { color: var(--text); }
+.pane-worker-end { flex-shrink: 0; }
 
 .msg-from {
   font-size: 11.5px;

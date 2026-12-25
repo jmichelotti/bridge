@@ -145,6 +145,7 @@ function stateBadgeText(summary) {
     case "starting":
       return "Starting";
     case "idle":
+      if (waitingLabel(summary)) return waitingLabel(summary);
       if (summary.background) return `Waiting for ${summary.background}`;
       return summary.unseen_done ? "Done · New" : "Done";
     case "failed":
@@ -539,7 +540,7 @@ export function initSessions(actions) {
     name.textContent = helperName(summary);
     const state = document.createElement("span");
     state.className = "helper-row-state";
-    state.textContent = summary.helper.open && summary.state !== "stopped" ? "Working" : summary.state === "failed" ? "Failed" : "Done";
+    state.textContent = summary.helper.open ? "Working" : summary.state === "failed" ? "Failed" : "Done";
     row.append(dot, name, state);
     return row;
   }
@@ -1137,6 +1138,7 @@ export function initSessions(actions) {
         s.created_at ?? null,
         s.helper ? [s.helper.lead, s.helper.open] : null,
         s.background || "",
+        s.work_out,
         s.blueprint
           ? [
               s.blueprint.id,
