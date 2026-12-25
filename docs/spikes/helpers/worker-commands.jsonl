@@ -1,0 +1,338 @@
+{"command": "ls -la && git status && git log --oneline -5"}
+{"command": "grep -n \"ON-039\" docs/notes/operator-notes.md | head -20 && ls tests/fixtures/claude/ && ls docs/spikes/deck/ && ls bridge/adapters/ && ls bridge/gui/js/"}
+{"command": "grep -rn \"summary\\|summaries\\|background\" bridge/server.py | head -60 && grep -rn \"summary\\[\" bridge tests | head -50"}
+{"command": "sed -n '837,960p' docs/notes/operator-notes.md"}
+{"command": "grep -n \"background\\|waits_for\\|task_started\\|task_ended\\|deck\" docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md"}
+{"command": "sed -n '1,180p' tests/test_claude_map.py && grep -n \"task_\\|inflight\\|background\\|defer\" tests/test_claude_map.py"}
+{"command": "sed -n '340,400p' docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md && sed -n '80,110p' docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md"}
+{"command": "sed -n '1,160p' tests/test_session.py && grep -n \"turn_done\\|idle\\|stop\\|FakeAdapter\\|background\\|summary\" tests/test_session.py | head -80"}
+{"command": "sed -n '220,340p' bridge/server.py && sed -n '90,130p' bridge/server.py"}
+{"command": "sed -n '1140,1470p' tests/test_claude_map.py"}
+{"command": "grep -rn \"inflight_tasks\\|DEFERRING_TASK\\|TERMINAL_TASK\\|task_notification\\|background_tasks_changed\\|task_updated\\|task_started\" bridge tests | grep -v fixtures"}
+{"command": "sed -n '1,220p' bridge/adapters/claude.py"}
+{"command": "grep -rn \"rt-codex\\|waits_for\\|reviewer\" bridge docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md tests | head -60"}
+{"command": "grep -rn \"kinds\\|task_started\\|helper_call\\|unknown\" bridge/gui/js/store.js bridge/gui/js/chat.js | head -50 && ls docs/superpowers/plans/"}
+{"command": "sed -n '180,290p' bridge/adapters/claude.py && sed -n '540,660p' bridge/adapters/claude.py && sed -n '700,790p' bridge/adapters/claude.py"}
+{"command": "grep -n \"summaries\\|on_change\\|_push\\|changed\\|pushed\" tests/test_session.py tests/test_server.py | head -80"}
+{"command": "sed -n '620,790p' bridge/gui/js/store.js"}
+{"command": "grep -rn \"background\" bridge tests docs/superpowers/plans/2026-12-23-bridge-helpers-ask.md | head -40"}
+{"command": "sed -n '790,900p' bridge/gui/js/store.js && grep -n \"KNOWN\\|UNKNOWN\\|event.kind\\|record.kind\\|kind ===\" bridge/gui/js/store.js | head -60"}
+{"command": "grep -rn \"KINDS\\|kind\" tests/test_events.py | head -80 && sed -n '1,120p' tests/test_events.py"}
+{"command": "sed -n '1290,1370p' tests/test_server.py && sed -n '1700,1775p' tests/test_server.py && sed -n '1180,1245p' tests/test_session.py"}
+{"command": "grep -rn \"record.kind\\|kind ===\\|applyRecord\\|handleRecord\\|event.record\" bridge/gui/js/chat.js | head -40 && grep -rn \"kind\" bridge/gui/js/sessions.js | head -30"}
+{"command": "grep -rn \"rt-codex\" . --exclude-dir=.git --exclude-dir=.venv | head -50"}
+{"command": "find round-table -maxdepth 3 -type f | head -50 && ls docs/spikes/deck"}
+{"command": "grep -rn \"reviewer_of\\|round-table\\|rt-codex\" docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md docs/superpowers/plans/2026-12-23-bridge-deck.md | head -40"}
+{"command": "grep -rn \"rt-codex.py\\|--thread\\|--stage\" docs tests round-table --exclude-dir=.venv | head -50"}
+{"command": "grep -n \"rt-codex\\|rt_codex\\|round-table\\|thread\" README.md | head -40"}
+{"command": "grep -n \"_dead\\|turn_done.*failed\\|process\" bridge/adapters/claude.py | head -60 && sed -n '460,540p' bridge/adapters/claude.py && sed -n '790,860p' bridge/adapters/claude.py"}
+{"command": "sed -n '1,120p' bridge/manager.py | head -5; grep -n \"def summaries\\|def _handle_turn_done\\|def start\\|def stop\" bridge/manager.py bridge/session.py"}
+{"command": "grep -rn \"task_started\\|task_ended\\|helper_call\" bridge/gui/js/sessions.js bridge/gui/js/store.js bridge/gui/js/app.js | head -30 && grep -rn \"event\\.\" bridge/gui/js/ws.js | head -30"}
+{"command": "sed -n '650,700p' bridge/adapters/claude.py && sed -n '620,670p' bridge/gui/js/store.js"}
+{"command": "sed -n '1340,1460p' bridge/gui/js/chat.js && sed -n '1,80p' bridge/gui/js/ws.js"}
+{"command": "cat pyproject.toml && ls tests | head -50"}
+{"command": "sed -n '1460,1520p' tests/test_claude_map.py && tail -20 tests/test_claude_map.py && tail -20 tests/test_session.py"}
+{"command": "uv run pytest -q tests/test_claude_map.py -k \"background_tasks_from_a_recorded_turn or a_task_that_vanishes or a_task_updated_only or killed_counts\" tests/test_background.py tests/test_session.py -k \"background_tasks_from_a_recorded_turn or a_task_that_vanishes or a_task_updated_only or killed_counts or waits_for or background_work_shows\""}
+{"command": "uv run pytest -q tests/test_claude_map.py -k \"background_tasks_from_a_recorded_turn or a_task_that_vanishes or a_task_updated_only or killed_counts\""}
+{"command": "uv run pytest -q tests/test_session.py -k \"background_work_shows\""}
+{"command": "grep -rn \"set(item\\|set(summary\\|== {.*session_id\\|background\" tests/test_manager.py tests/test_server.py tests/test_session_stage2.py | head -50"}
+{"command": "grep -rn \"session_id.*folder.*harness\\|unseen_done\" tests | head -40"}
+{"command": "uv run pytest -q tests/test_background.py"}
+{"command": "uv run pytest -q tests/test_events.py"}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_fake_adapter.py tests/test_manager.py"}
+{"command": "uv run pytest -q tests/test_server.py tests/test_session_stage2.py"}
+{"command": "grep -n \"SUMMARY_KEYS_TODAY\" tests/test_server.py && sed -n '1040,1090p' tests/test_server.py"}
+{"command": "grep -n '\"relation\": None,\\|\"needs_you\": False,' tests/*.py | head -30"}
+{"command": "sed -n '1025,1045p' tests/test_server.py"}
+{"command": "git status --short && git diff --stat"}
+{"command": "git diff --check"}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py"}
+{"command": "sed -n '1124,1154p' tests/test_server.py && git diff -- tests/test_server.py | sed -n '1,120p'"}
+{"command": "python - <<'PY'\nfrom pathlib import Path\nfor label, data in [(\"work\", Path(\"tests/test_server.py\").read_bytes())]:\n    print(label, \"CRLF\", data.count(b\"\\r\\n\"), \"LF\", data.count(b\"\\n\"), \"bareLF\", data.count(b\"\\n\") - data.count(b\"\\r\\n\"))\nPY"}
+{"command": "git show HEAD:tests/test_server.py | python -c \"import sys; d=sys.stdin.buffer.read(); print('head CRLF', d.count(b'\\r\\n'), 'LF', d.count(b'\\n'), 'bareLF', d.count(b'\\n')-d.count(b'\\r\\n'))\""}
+{"command": "git config --get core.autocrlf || true; git config --get core.eol || true; ls -a | grep gitattributes || true; python - <<'PY'\nfrom pathlib import Path\ndata = Path(\"tests/test_server.py\").read_bytes()\nlines = data.splitlines(keepends=True)\nfor i, line in enumerate(lines, 1):\n    if line.endswith(b\"\\n\") and not line.endswith(b\"\\r\\n\"):\n        print(\"bare LF line\", i, repr(line[:80]))\nPY"}
+{"command": "grep -n \"conversation_reset\\|ConversationReset\" tests/test_claude_map.py | head -30 && sed -n '1,80p' tests/fixtures/claude/slash_clear.json"}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py -k \"reviewer or conversation_reset or malformed or background_tasks_from_a_recorded_turn\""}
+{"command": "python -c \"from pathlib import Path; d=Path('tests/test_server.py').read_bytes(); print('CRLF', d.count(b'\\r\\n'), 'LF', d.count(b'\\n'), 'bareLF', d.count(b'\\n')-d.count(b'\\r\\n'))\""}
+{"command": "git diff --numstat -- tests/test_server.py && git diff -- tests/test_server.py | sed -n '1,80p'"}
+{"command": "git config --get core.autocrlf; git config --get core.eol; git check-attr text eol -- tests/test_server.py"}
+{"command": "python -c \"from pathlib import Path\nfor f in ['tests/test_claude_map.py','tests/test_session.py','tests/test_background.py','tests/test_server.py']:\n d=Path(f).read_bytes(); print(f, 'CRLF', d.count(b'\\r\\n'), 'LF', d.count(b'\\n'), 'bareLF', d.count(b'\\n')-d.count(b'\\r\\n'))\""}
+{"command": "python -c \"from pathlib import Path; p=Path('tests/test_server.py'); d=p.read_bytes().replace(b'\\r\\n', b'\\n').replace(b'\\n', b'\\r\\n'); p.write_bytes(d); print('CRLF', d.count(b'\\r\\n'), 'LF', d.count(b'\\n'), 'bareLF', d.count(b'\\n')-d.count(b'\\r\\n'))\""}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py -k \"reviewer or conversation_reset or malformed or background_tasks_from_a_recorded_turn or killed_counts or a_task_that_vanishes or a_task_updated_only\""}
+{"command": "git diff -- tests/test_server.py"}
+{"command": "ls -R bridge tests docs/spikes | head -100 && cat CLAUDE.md pyproject.toml"}
+{"command": "ls tests tests/fixtures/claude docs/spikes/deck 2>/dev/null; cat tests/fixtures/claude/background_tasks.jsonl; echo ---; cat docs/spikes/deck/claude_background.py"}
+{"command": "grep -rn \"helper_rule\\|task_started\\|summary\\[.background.\\]\\|\\\"background\\\"\\|KINDS\\|event kinds\\|event kind\" --include=\"*.py\" --include=\"*.md\" --include=\"*.js\" --include=\"*.json\" . --exclude-dir=.venv --exclude-dir=.git | head -100"}
+{"command": "cat tests/fixtures/claude/meta.json; echo ---; sed -n '1,180p' tests/test_claude_map.py; echo ---; sed -n '1,200p' tests/test_session.py"}
+{"command": "sed -n '1,120p' tests/test_events.py; echo ---; sed -n '1080,1480p' tests/test_claude_map.py"}
+{"command": "sed -n '730,850p' bridge/gui/js/store.js; echo ---STORE-KINDS; grep -n \"kind ===\\|case \\\"\\|default:\" bridge/gui/js/store.js | head -80; echo ---CHAT; grep -n \"kind ===\" bridge/gui/js/chat.js | head -60"}
+{"command": "grep -n \"inflight\\|background\\|task_\\|session_state\" bridge/adapters/claude.py bridge/session.py tests/test_session.py tests/test_session_stage2.py tests/test_claude_map.py"}
+{"command": "grep -n \"background\\|task_started\\|task_ended\\|waits_for\\|report\\|summary\" docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md | head -100"}
+{"command": "sed -n '1,160p' tests/test_session_stage2.py; echo ---; grep -n \"summary\\|background\\|summaries\" tests/test_session.py tests/test_server.py bridge/server.py | head -80"}
+{"command": "sed -n '150,280p' bridge/adapters/claude.py; sed -n '570,680p' bridge/adapters/claude.py; sed -n '730,770p' bridge/adapters/claude.py"}
+{"command": "sed -n '360,405p' docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md; echo ---; sed -n '1,120p' docs/notes/operator-notes.md | tail -30"}
+{"command": "grep -rn \"background\\|summary\" bridge/server.py | head -60; sed -n '100,180p' bridge/server.py; grep -rn \"\\\"type\\\": \\\"sessions\\\"\\|type === \\\"sessions\\\"\\|summary\\b\" bridge/gui/js/sessions.js bridge/gui/js/store.js bridge/gui/js/app.js | head -80"}
+{"command": "grep -rn \"rt-codex\" . --exclude-dir=.venv --exclude-dir=.git | head -60; ls round-table tools"}
+{"command": "grep -rn \"waits_for\\|background.py\\|_is_reviewer\\|reviewer\" docs/superpowers/plans/2026-12-23-bridge-deck.md docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md | head -50; sed -n '1,120p' bridge/gui/js/store.js"}
+{"command": "grep -rn \"summaries()\\|summary\\[\" tests/test_manager.py tests/test_session_stage2.py tests/test_session.py tests/test_server.py | head -120"}
+{"command": "grep -rn \"set(summary)\\|== {\" tests/test_manager.py tests/test_session.py tests/test_session_stage2.py | head -60; grep -rn \"session.json\\|meta\\[\" tests/test_session.py | head -30"}
+{"command": "sed -n '120,170p' bridge/gui/js/sessions.js; sed -n '1,120p' tests/test_fake_adapter.py"}
+{"command": "sed -n '1,140p' bridge/eventlog.py"}
+{"command": "tail -80 tests/test_session.py; echo ---; tail -40 tests/test_claude_map.py; echo ---; tail -60 tests/test_fake_adapter.py"}
+{"command": "grep -n \"def _with_turn\\|def _of\" tests/test_session.py; sed -n '760,900p' tests/test_session.py"}
+{"command": "sed -n '970,1035p' tests/test_session.py"}
+{"command": ".venv/Scripts/python.exe -m pytest -q tests/test_background.py tests/test_claude_map.py -k \"background or task_that_vanishes or task_updated_only\" tests/test_session.py -k \"background\" 2>&1 | tail -50"}
+{"command": "grep -n \"tasks.clear\\|_task_status\\|background_tasks_changed\" bridge/adapters/claude_map.py"}
+{"command": "python - <<'PY'\nfrom pathlib import Path\np=Path('bridge/session.py')\ns=p.read_text(encoding='utf-8')\n\ns=s.replace('''        self.work_dir: Path | None = Path(work_dir) if work_dir else None  # where it runs, when that is not `folder`\n        self.started_by_tool_id = started_by_tool_id''','''        self.work_dir: Path | None = Path(work_dir) if work_dir else None  # where it runs, when that is not `folder`\n        # Task id -> its start event's data plus when it started; what still runs in the background.\n        self.background: dict[str, dict[str, Any]] = {}\n        self.started_by_tool_id = started_by_tool_id''')\n\ns=s.replace('''        self.state = new_state\n        self._append(\n            Event(\"state\", {\"state\": new_state, \"incarnation\": self.incarnation})\n        )''','''        self.state = new_state\n        if new_state in {\"stopped\", \"failed\"}:\n            self.background.clear()\n        self._append(\n            Event(\"state\", {\"state\": new_state, \"incarnation\": self.incarnation})\n        )''')\n\ns=s.replace('''        self._requests = RequestBook()\n        self._current_turn_id = None\n        self._send_queued_after_interrupt_turn_id = None\n        self.options.update(options)''','''        self._requests = RequestBook()\n        self._current_turn_id = None\n        self._send_queued_after_interrupt_turn_id = None\n        self.background.clear()\n        self.options.update(options)''')\n\ns=s.replace('''        if event.kind == \"turn_done\":\n            await self._handle_turn_done(event)\n            return\n''','''        if event.kind == \"turn_done\":\n            await self._handle_turn_done(event)\n            return\n\n        if event.kind == \"task_started\":\n            data = event.data if isinstance(event.data, dict) else {}\n            task_id = str(data.get(\"task_id\") or \"\")\n            if task_id and data.get(\"background\", True):\n                entry = dict(data)\n                entry[\"ts\"] = record[\"ts\"]\n                self.background[task_id] = entry\n                self._on_change()\n            return\n\n        if event.kind == \"task_ended\":\n            data = event.data if isinstance(event.data, dict) else {}\n            task_id = str(data.get(\"task_id\") or \"\")\n            if self.background.pop(task_id, None) is not None:\n                self._on_change()\n            return\n''')\n\np.write_text(s,encoding='utf-8')\nprint('session done')\nPY"}
+{"command": "python - <<'PY'\nfrom pathlib import Path\np=Path('bridge/manager.py')\ns=p.read_text(encoding='utf-8')\ns=s.replace('''import shutil\nimport uuid''','''import shutil\nimport time\nimport uuid''')\ns=s.replace('''from bridge import rules as rules_mod\nfrom bridge.adapter import Adapter, ToolServer''','''from bridge import background as background_mod\nfrom bridge import rules as rules_mod\nfrom bridge.adapter import Adapter, ToolServer''')\ns=s.replace('''                \"helper\": copy.deepcopy(s.helper),\n                \"blueprint\": copy.deepcopy(s.blueprint) if isinstance(s.blueprint, dict) else None,''','''                \"helper\": copy.deepcopy(s.helper),\n                \"background\": background_mod.waits_for(s.background.values(), time.time()),\n                \"blueprint\": copy.deepcopy(s.blueprint) if isinstance(s.blueprint, dict) else None,''')\np.write_text(s,encoding='utf-8')\nprint('manager done')\nPY"}
+{"command": "python - <<'PY'\nfrom pathlib import Path\np=Path('bridge/adapters/fake.py')\ns=p.read_text(encoding='utf-8')\ns=s.replace('''        self._current_interrupt: asyncio.Event | None = None\n        self._interrupted = asyncio.Event()''','''        self._current_interrupt: asyncio.Event | None = None\n        self._interrupted = asyncio.Event()\n        self._bg_task_id = \"task-bg-1\"''')\ns=s.replace('''        elif text == \"withdraw\":\n            await self._run_withdraw(turn_id)''','''        elif text == \"withdraw\":\n            await self._run_withdraw(turn_id)\n        elif text == \"background\":\n            await self._run_background(turn_id)\n        elif text == \"background done\":\n            await self._run_background_done(turn_id)''')\nmarker='''    async def _run_withdraw(self, turn_id: str) -> None:'''\nmethods='''    async def _run_background(self, turn_id: str) -> None:\n        await self._emit(\n            Event(\n                \"task_started\",\n                {\n                    \"task_id\": self._bg_task_id,\n                    \"tool_id\": \"tool-bg-1\",\n                    \"what\": \"command\",\n                    \"description\": \"Run pytest -q\",\n                    \"background\": True,\n                    \"command\": \"pytest -q\",\n                },\n                turn_id=turn_id,\n            )\n        )\n        await self._emit(\n            Event(\"text\", {\"text\": \"Started `pytest -q` in the background.\", \"message_id\": f\"m-{uuid.uuid4().hex[:8]}\"}, turn_id=turn_id)\n        )\n        await self._emit(self._usage_event(turn_id))\n        await self._emit(Event(\"turn_done\", {\"ended\": \"normal\"}, turn_id=turn_id))\n\n    async def _run_background_done(self, turn_id: str) -> None:\n        await self._emit(\n            Event(\n                \"task_ended\",\n                {\n                    \"task_id\": self._bg_task_id,\n                    \"tool_id\": \"tool-bg-1\",\n                    \"what\": \"command\",\n                    \"status\": \"completed\",\n                    \"summary\": 'Background command \"pytest -q\" completed (exit code 0)',\n                    \"report\": \"\",\n                    \"output_file\": \"\",\n                },\n                turn_id=turn_id,\n            )\n        )\n        await self._emit(\n            Event(\"text\", {\"text\": \"Background work ended.\", \"message_id\": f\"m-{uuid.uuid4().hex[:8]}\"}, turn_id=turn_id)\n        )\n        await self._emit(self._usage_event(turn_id))\n        await self._emit(Event(\"turn_done\", {\"ended\": \"normal\"}, turn_id=turn_id))\n\n'''\nassert marker in s\ns=s.replace(marker, methods+marker,1)\np.write_text(s,encoding='utf-8')\nprint('fake done')\nPY"}
+{"command": ".venv/Scripts/python.exe -m pytest -q tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py 2>&1 | tail -80"}
+{"command": "grep -n \"SUMMARY_KEYS\" tests/test_server.py; sed -n '1040,1090p' tests/test_server.py"}
+{"command": "python - <<'PY'\nfrom pathlib import Path\np=Path('tests/test_background.py')\ns=p.read_text(encoding='utf-8').replace('from bridge.adapter import Capabilities\\n','')\np.write_text(s,encoding='utf-8')\nPY\n.venv/Scripts/python.exe -m pytest -q tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py tests/test_fake_adapter.py tests/test_manager.py 2>&1 | tail -40"}
+{"command": "grep -rn '\"helper\": None' tests | head -20"}
+{"command": ".venv/Scripts/python.exe -m pytest -q tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py tests/test_fake_adapter.py tests/test_manager.py 2>&1 | tail -25"}
+{"command": "python - <<'PY'\nfrom pathlib import Path\np=Path('docs/superpowers/plans/2026-12-23-bridge-deck.md')\ns=p.read_text(encoding='utf-8')\nfor step in ('1','2','3','4'):\n    old=f'- [ ] **Step {step}:**'\n    new=f'- [x] **Step {step}:**'\n    if old in s:\n        s=s.replace(old,new,1)\np.write_text(s,encoding='utf-8')\nPY\n.venv/Scripts/python.exe -m pytest -q 2>&1 | tail -30"}
+{"command": "sed -n '60,68p' docs/superpowers/plans/2026-12-23-bridge-deck.md; sed -n '110,116p' docs/superpowers/plans/2026-12-23-bridge-deck.md; git diff -- docs/superpowers/plans/2026-12-23-bridge-deck.md"}
+{"command": "grep -n \"pytest -k server\\|_task\\|params\\|def test_waits_for\" -n tests/test_background.py | head -30; sed -n '1,80p' bridge/background.py"}
+{"command": "python - <<'PY'\nfrom pathlib import Path\np=Path('tests/test_background.py')\ns=p.read_text(encoding='utf-8')\nold='''        ([_task(\"command\", command=\"tail -f log.txt\")], \"\"),\n        ([_task(\"command\", command=\"python -m http.server 8000\"), _task(\"command\", command=\"pytest -q\")], \"a command\"),'''\nnew='''        ([_task(\"command\", command=\"tail -f log.txt\")], \"\"),\n        ([_task(\"command\", command=\"node server.js\")], \"\"),\n        ([_task(\"command\", command=\"python server.py\")], \"\"),\n        ([_task(\"command\", command=\"ruff check bridge/server.py\")], \"a command\"),\n        ([_task(\"command\", command=\"git log --oneline -- bridge/server.py\")], \"a command\"),\n        ([_task(\"command\", command=\"pytest -k server\")], \"a command\"),\n        ([_task(\"command\", command=\"pytest -k watch\")], \"a command\"),\n        ([_task(\"command\", command=\"grep uvicorn app.log\")], \"a command\"),\n        ([_task(\"command\", command=\"python -m http.server 8000\"), _task(\"command\", command=\"pytest -q\")], \"a command\"),'''\nassert old in s\ns=s.replace(old,new,1)\np.write_text(s,encoding='utf-8')\np=Path('docs/superpowers/plans/2026-12-23-bridge-deck.md')\ns=p.read_text(encoding='utf-8')\ns=s.replace('- [x] **Step 3:** they fail. **Step 4:** implement without any canvas drawing.', '- [ ] **Step 3:** they fail. **Step 4:** implement without any canvas drawing.',1)\np.write_text(s,encoding='utf-8')\nPY\n.venv/Scripts/python.exe -m pytest -q tests/test_background.py 2>&1 | tail -30"}
+{"command": "sed -n '1,45p' bridge/background.py; sed -n '45,115p' bridge/background.py"}
+{"command": ".venv/Scripts/python.exe -m pytest -q tests/test_background.py 2>&1 | tail -25"}
+{"command": "python - <<'PY'\nfrom pathlib import Path\np=Path('tests/test_background.py')\ns=p.read_text(encoding='utf-8')\nold='''        ([_task(\"command\", command=\"uvicorn app:app --reload\")], \"\"),'''\nnew='''        ([_task(\"command\", command=\"uvicorn app:app --reload\")], \"\"),\n        ([_task(\"command\", command=\"python manage.py runserver\")], \"\"),'''\nassert old in s\ns=s.replace(old,new,1)\np.write_text(s,encoding='utf-8')\nPY\n.venv/Scripts/python.exe -m pytest -q tests/test_background.py 2>&1 | tail -15"}
+{"command": ".venv/Scripts/python.exe -m pytest -q tests/test_background.py 2>&1 | tail -10 && git diff -- docs/superpowers/plans/2026-12-23-bridge-deck.md"}
+{"command": ".venv/Scripts/python.exe - <<'PY'\nimport inspect\nfrom claude_agent_sdk import ConversationResetMessage\nprint(inspect.signature(ConversationResetMessage))\nPY"}
+{"command": "grep -n \"uv run uvicorn\\|foreground_task\\|conversation_reset\\|command_text\" tests/test_background.py tests/test_claude_map.py"}
+{"command": "tail -25 tests/test_claude_map.py"}
+{"command": ".venv/Scripts/python.exe -m pytest -q tests/test_background.py tests/test_claude_map.py -k \"waits_for or foreground_task or conversation_reset or command_text\" 2>&1 | tail -80"}
+{"command": ".venv/Scripts/python.exe -m pytest -q tests/test_background.py tests/test_claude_map.py -k \"waits_for or foreground_task or conversation_reset or command_text or background_tasks or task_that_vanishes or task_updated_only\" 2>&1 | tail -60"}
+{"command": "git status --short && git log --oneline -5"}
+{"command": "python -c \"\nimport shlex\ntests = [r'python C:\\Users\\me\\rt-codex.py --thread x', r'\\\"C:\\Program Files\\Python\\python.exe\\\" C:\\Users\\me\\rt-codex.py', r'py -3.14 \\\"C:/x/rt-codex.py\\\"', r'echo \\\"python rt-codex.py\\\"', r'cd web && npm run dev']\nfor t in tests:\n    print('IN', t)\n    for posix in (True, False):\n        try:\n            print(' ', posix, shlex.split(t, posix=posix))\n        except ValueError as e:\n            print(' ', posix, 'VALERR', e)\n\""}
+{"command": "python -c \"\nimport shlex\nfor t in [r\\\"echo 'a b'\\\", r'echo \\\"abc', r\\\"python -c 'x=1'\\\", r'timeout 600 python ~/.claude/skills/round-table/rt-codex.py --thread x --stage 02']:\n    for posix in (False,):\n        try:\n            print(repr(t), '->', shlex.split(t, posix=posix))\n        except ValueError as e:\n            print(repr(t), 'VALERR', e)\n\""}
+{"command": "wc -l \"C:/scratch/bridge/tests/test_claude_map.py\""}
+{"command": "rg -n '\"helper\": None|\"helper\":' tests | head -40"}
+{"command": "uv run pytest -q tests/test_background.py 2>&1 | tail -25"}
+{"command": "uv run pytest -q tests/test_claude_map.py -k \"background or task or foreground\" 2>&1 | tail -30"}
+{"command": "uv run pytest -q tests/test_session.py -k \"background\" 2>&1 | tail -30"}
+{"command": "uv run pytest -q tests/test_fake_adapter.py -k \"background\" 2>&1 | tail -25"}
+{"command": "uv run pytest -q tests/test_events.py 2>&1 | tail -15"}
+{"command": "uv run pytest -q tests/test_background.py 2>&1 | tail -30"}
+{"command": "uv run pytest -q tests/test_claude_map.py 2>&1 | tail -35"}
+{"command": "uv run pytest -q tests/test_session.py 2>&1 | tail -35"}
+{"command": "uv run pytest -q tests/test_fake_adapter.py tests/test_events.py 2>&1 | tail -30"}
+{"command": "uv run pytest -q tests/test_server.py 2>&1 | tail -40"}
+{"command": "uv run pytest -q tests/test_manager.py 2>&1 | tail -25"}
+{"command": "uv run pytest -q tests/test_session_stage2.py 2>&1 | tail -15"}
+{"command": "uv run pytest -q tests/test_background.py 2>&1 | tail -60"}
+{"command": "uv run pytest -q tests/test_background.py 2>&1 | tail -80"}
+{"command": "uv run pytest -q tests/test_session.py 2>&1 | tail -20"}
+{"command": "uv run pytest -q tests/test_manager.py 2>&1 | tail -20"}
+{"command": "git status --short"}
+{"command": "uv run pytest -q tests/test_background.py 2>&1 | tail -50"}
+{"command": "tail -15 bridge/background.py"}
+{"command": "uv run pytest -q tests/test_background.py 2>&1 | tail -20"}
+{"command": "ls"}
+{"command": "wc -l tests/test_claude_map.py tests/test_session.py tests/test_fake_adapter.py tests/test_server.py"}
+{"command": "rg -n \"task_started|task_notification|task_updated|background_tasks|inflight_tasks|conversation_reset\" tests/ bridge/"}
+{"command": "rg -n \"def test_|^import|^from|fixture|MapState\" tests/test_claude_map.py | head -100"}
+{"command": "rg -n \"def test_|^import|^from|def _make|def make|fixture\" tests/test_session.py | head -120"}
+{"command": "rg -n \"summaries\\(|def test_on_ended|def test_helper_survives_restart|fails\" tests/test_session.py | head -60"}
+{"command": "rg -n \"_state\\s*=|MapState\\(|\\.clear\\(\\)|inflight_tasks\" bridge/adapters/claude.py"}
+{"command": "rg -n \"Session\\(\" tests/ bridge/ | head -40"}
+{"command": "rg -n \"summaries\\(\\)\" tests/test_server.py tests/test_session.py tests/test_manager.py | head -40"}
+{"command": "ls tests/ && rg -n \"background\" tests/test_server.py tests/test_manager.py | head -30"}
+{"command": "sed -n '170,245p' bridge/adapters/claude.py; echo ----; sed -n '580,780p' bridge/adapters/claude.py; echo ----; sed -n '870,930p' bridge/adapters/claude.py"}
+{"command": "sed -n '1100,1255p' tests/test_session.py"}
+{"command": "cat pyproject.toml | sed -n '1,120p'"}
+{"command": "sed -n '850,1035p' tests/test_session.py"}
+{"command": "sed -n '1,120p' bridge/adapters/claude.py"}
+{"command": "tail -30 tests/test_claude_map.py; echo =====; tail -25 tests/test_session.py"}
+{"command": "sed -n '1,120p' tests/conftest.py"}
+{"command": "rg -n \"^def test_\" tests/test_claude_map.py | tail -25"}
+{"command": "sed -n '1832,1890p' tests/test_claude_map.py"}
+{"command": "uv run pytest -q tests/test_events.py::test_kinds_contains_all_spec_kinds tests/test_claude_map.py::test_background_tasks_from_a_recorded_turn tests/test_background.py tests/test_session.py::test_background_work_shows_in_the_summary tests/test_session.py::test_fake_background_messages_start_and_end_a_task"}
+{"command": "uv run pytest -q tests/test_events.py::test_kinds_contains_all_spec_kinds tests/test_claude_map.py::test_background_tasks_from_a_recorded_turn tests/test_session.py::test_background_work_shows_in_the_summary tests/test_session.py::test_fake_background_messages_start_and_end_a_task"}
+{"command": "sed -n '715,755p' bridge/adapters/claude_map.py"}
+{"command": "python - <<'PY'\nfrom pathlib import Path\np = Path(r\"C:/scratch/bridge\\bridge\\manager.py\")\ntext = p.read_text(encoding=\"utf-8\")\nold = '''import logging\nimport shutil\nimport uuid'''\nnew = '''import logging\nimport shutil\nimport time\nimport uuid'''\nassert old in text\ntext = text.replace(old, new, 1)\nold = '''from bridge import rules as rules_mod\nfrom bridge.adapter import Adapter, ToolServer'''\nnew = '''from bridge import rules as rules_mod\nfrom bridge.adapter import Adapter, ToolServer\nfrom bridge.background import waits_for'''\nassert old in text\ntext = text.replace(old, new, 1)\nold = '''                \"helper\": copy.deepcopy(s.helper),\n                \"blueprint\": copy.deepcopy(s.blueprint) if isinstance(s.blueprint, dict) else None,'''\nnew = '''                \"helper\": copy.deepcopy(s.helper),\n                \"background\": waits_for(s.background.values(), time.time()),\n                \"blueprint\": copy.deepcopy(s.blueprint) if isinstance(s.blueprint, dict) else None,'''\nassert old in text\ntext = text.replace(old, new, 1)\np.write_text(text, encoding=\"utf-8\")\nPY"}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_fake_adapter.py"}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py tests/test_fake_adapter.py"}
+{"command": "rg -n \"SUMMARY_KEYS|helper.*blueprint|\\\"approval\\\"|\\\"relation\\\"\" tests/test_server.py tests/test_manager.py tests/test_session.py tests/test_codex_adapter.py tests/test_vibe_adapter.py"}
+{"command": "sed -n '1,120p' tests/test_server.py"}
+{"command": "sed -n '1020,1160p' tests/test_server.py"}
+{"command": "python - <<'PY'\nfrom pathlib import Path\np = Path(r\"C:/scratch/bridge\\tests\\test_server.py\")\ntext = p.read_text(encoding=\"utf-8\")\nold = '''    \"deny_note\", \"created_at\", \"last_active_at\", \"relation\", \"helper\",\n}'''\nnew = '''    \"deny_note\", \"created_at\", \"last_active_at\", \"relation\", \"helper\", \"background\",\n}'''\nassert old in text\ntext = text.replace(old, new, 1)\nold = '''                            \"relation\": None,\n                            \"helper\": None,\n                        }'''\nnew = '''                            \"relation\": None,\n                            \"helper\": None,\n                            \"background\": \"\",\n                        }'''\nassert old in text\ntext = text.replace(old, new, 1)\np.write_text(text, encoding=\"utf-8\")\nPY"}
+{"command": "python - <<'PY'\nfrom pathlib import Path\np = Path(r\"C:/scratch/bridge\\bridge\\session.py\")\ntext = p.read_text(encoding=\"utf-8\")\nold = '''        if event.kind == \"task_started\":\n            data = record.get(\"data\")\n            if isinstance(data, dict):\n                task_id = data.get(\"task_id\")\n                if isinstance(task_id, str) and task_id:\n                    entry = dict(data)\n                    entry[\"ts\"] = record.get(\"ts\")\n                    self.background[task_id] = entry\n            self._on_change()\n            return'''\nnew = '''        if event.kind == \"task_started\":\n            data = record.get(\"data\")\n            if isinstance(data, dict) and self.state not in {\"stopped\", \"failed\"}:\n                task_id = data.get(\"task_id\")\n                if isinstance(task_id, str) and task_id:\n                    entry = dict(data)\n                    entry[\"ts\"] = record.get(\"ts\")\n                    self.background[task_id] = entry\n            self._on_change()\n            return'''\nassert old in text\ntext = text.replace(old, new, 1)\np.write_text(text, encoding=\"utf-8\")\nPY\nuv run pytest -q tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py tests/test_fake_adapter.py"}
+{"command": "uv run pytest -q tests/test_manager.py"}
+{"command": "sed -n '125,280p' tests/test_background.py"}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py"}
+{"command": "sed -n '1,120p' bridge/background.py"}
+{"command": "ls -la && git status --short && git log --oneline -5"}
+{"command": "cat tests/fixtures/claude/background_tasks.jsonl; echo ---; ls docs/spikes/deck/ 2>/dev/null; echo ---; cat docs/spikes/deck/claude_background.py 2>/dev/null"}
+{"command": "ls bridge/adapters bridge/gui/js tests; echo ---; cat bridge/gui/js/store.js"}
+{"command": "tail -n 200 tests/test_claude_map.py; echo ===FAKE===; cat bridge/adapters/fake.py"}
+{"command": "grep -n \"Part B\\|live picture\\|background\\|reviewer\\|waits_for\\|Rules that would change\\|rt-codex\" docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md | head -80"}
+{"command": "ls tests/fixtures/claude; echo ---; grep -rn \"background\\|task_started\\|task_ended\" bridge tests --include=*.py --include=*.js | head -60"}
+{"command": "sed -n '70,130p' docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md; echo ======; sed -n '350,420p' docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md; echo ======; sed -n '460,500p' docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md"}
+{"command": "sed -n '180,250p' bridge/adapters/claude.py; echo ====; sed -n '560,660p' bridge/adapters/claude.py"}
+{"command": "grep -n \"ON-039\" docs/notes/operator-notes.md; sed -n \"$(grep -n 'ON-039' docs/notes/operator-notes.md | head -1 | cut -d: -f1),+60p\" docs/notes/operator-notes.md"}
+{"command": "grep -rn \"summaries()\\|background\" bridge/server.py tests/test_server.py tests/test_events.py tests/test_manager.py | head -60; echo ====; cat tests/test_events.py"}
+{"command": "grep -rn \"summary\\|summaries\" bridge/server.py | head -50; echo ====; grep -rn \"waiting\\|sidebar-badge\\|badge\\|needs_you\" bridge/gui/js/sessions.js | head -40"}
+{"command": "grep -rn \"def _map_system\\|task_updated\\|task_notification\\|background_tasks_changed\\|DEFERRING_TASK_TYPES\\|TERMINAL_TASK_STATUSES\" bridge/adapters/claude_map.py bridge/adapters/claude.py; echo ====; grep -rn \"def summaries\\|def summary\" bridge/*.py"}
+{"command": "sed -n '660,780p' bridge/adapters/claude.py; echo ====; grep -rn \"state.*failed\\|_set_state(\\\"failed\\\")\\|stopped\" bridge/session.py | head -40"}
+{"command": "grep -rn \"background\\|task_started\\|task_ended\\|summary\\[\" bridge tests --include=*.py | grep -v test_claude_map | grep -v \"background_tasks.jsonl\" | head -40; echo ====; sed -n '90,130p' bridge/server.py; sed -n '220,340p' bridge/server.py"}
+{"command": "grep -rn \"set(.*summary\\|keys()\\|== {\" tests/test_server.py tests/test_manager.py tests/test_session_stage2.py tests/test_blueprint_delivery.py | grep -i \"session\\|summary\\|item\" | head -40; echo ====; sed -n '1290,1360p' tests/test_server.py"}
+{"command": "sed -n '1,120p' bridge/gui/js/sessions.js; sed -n '540,640p' bridge/gui/js/sessions.js"}
+{"command": "cat pyproject.toml; echo ====; cat tests/conftest.py"}
+{"command": "tail -n 25 tests/test_claude_map.py; echo ====; tail -n 20 tests/test_session.py; echo ====; git status --short"}
+{"command": "wc -l tests/test_claude_map.py tests/test_session.py; tail -n 8 tests/test_claude_map.py | cat -A | tail -20"}
+{"command": "git checkout -- tests/test_claude_map.py && git status --short"}
+{"command": "python -c \"from pathlib import Path; a=Path(r'C:\\Users\\user\\AppData\\Local\\Temp\\opencode\\claude_map_tests.txt').read_text(encoding='utf-8'); p=Path('tests/test_claude_map.py'); p.write_text(p.read_text(encoding='utf-8')+a, encoding='utf-8'); b=Path(r'C:\\Users\\user\\AppData\\Local\\Temp\\opencode\\session_tests.txt').read_text(encoding='utf-8'); q=Path('tests/test_session.py'); q.write_text(q.read_text(encoding='utf-8')+b, encoding='utf-8')\" && python -m py_compile tests/test_claude_map.py tests/test_session.py tests/test_background.py && wc -l tests/test_claude_map.py tests/test_session.py tests/test_background.py"}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py::test_background_tasks_from_a_recorded_turn tests/test_claude_map.py::test_a_task_that_vanishes_ends_as_unknown tests/test_claude_map.py::test_a_task_updated_only_ends_with_its_status tests/test_claude_map.py::test_killed_status_counts_as_stopped tests/test_claude_map.py::test_a_task_end_is_told_only_once tests/test_claude_map.py::test_command_task_started_carries_the_command_from_its_step tests/test_claude_map.py::test_foreground_agent_task_started_has_no_command_key tests/test_session.py::test_background_work_shows_in_the_summary tests/test_session.py::test_background_work_clears_when_the_harness_ends 2>&1 | tail -n 40"}
+{"command": "uv run pytest -q tests/test_claude_map.py::test_background_tasks_from_a_recorded_turn tests/test_claude_map.py::test_a_task_that_vanishes_ends_as_unknown tests/test_claude_map.py::test_a_task_updated_only_ends_with_its_status tests/test_claude_map.py::test_killed_status_counts_as_stopped tests/test_claude_map.py::test_a_task_end_is_told_only_once tests/test_claude_map.py::test_command_task_started_carries_the_command_from_its_step tests/test_claude_map.py::test_foreground_agent_task_started_has_no_command_key tests/test_session.py::test_background_work_shows_in_the_summary tests/test_session.py::test_background_work_clears_when_the_harness_ends 2>&1 | tail -n 50"}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py 2>&1 | tail -n 60"}
+{"command": "grep -n \"SUMMARY_KEYS\" tests/test_server.py"}
+{"command": "sed -n '1020,1075p' tests/test_server.py"}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py 2>&1 | tail -n 20"}
+{"command": "sed -n '1060,1135p' tests/test_server.py"}
+{"command": "sed -n '1135,1175p' tests/test_server.py"}
+{"command": "uv run pytest -q 2>&1 | tail -n 30"}
+{"command": "env | grep -i OPENCODE | head; echo ====; env -u OPENCODE_CLIENT -u OPENCODE_PID uv run pytest -q tests/test_opencode_adapter.py::test_a_helper_is_held_to_its_list 2>&1 | tail -n 12"}
+{"command": "git status --short; git diff --stat"}
+{"command": "env -u OPENCODE_CLIENT -u OPENCODE_PID uv run pytest -q 2>&1 | tail -n 8"}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py::test_a_foreground_task_is_not_ended_by_a_background_list tests/test_claude_map.py::test_a_task_seen_in_a_background_list_ends_once_when_it_vanishes 2>&1 | tail -n 40"}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py 2>&1 | tail -n 12"}
+{"command": "git diff --cached --stat; git status --porcelain=v1 | cat"}
+{"command": "ls -la && git status --short | head -50"}
+{"command": "ls bridge bridge/adapters tests tests/fixtures/claude docs/spikes/deck 2>/dev/null; wc -l bridge/events.py bridge/adapters/claude_map.py bridge/session.py bridge/manager.py tests/test_claude_map.py tests/test_session.py tests/test_events.py"}
+{"command": "grep -n -i -E \"background|task_started|task_ended|waits_for|Part B|Rules that would change\" docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md | head -80"}
+{"command": "sed -n '85,120p;350,400p;460,480p' docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md"}
+{"command": "grep -n \"summary\\|unseen_done\\|background\" bridge/manager.py bridge/session.py bridge/server.py | head -80"}
+{"command": "sed -n '1,200p' bridge/adapters/fake.py"}
+{"command": "sed -n '200,520p' bridge/adapters/fake.py"}
+{"command": "grep -n \"task_started\\|task_notification\\|task_updated\\|background_tasks_changed\\|inflight_tasks\\|DEFERRING\\|TERMINAL_TASK\" tests/test_claude_map.py | head -60; grep -n \"background_tasks.jsonl\\|fixtures/claude\" tests/test_claude_map.py | head -20"}
+{"command": "grep -n \"def test_\\|class Test\\|fixture\" tests/test_session.py | head -80"}
+{"command": "ls bridge/gui/js; grep -n \"background\\|unknown\\|kind\" bridge/gui/js/store.js bridge/gui/js/sessions.js | head -80"}
+{"command": "sed -n '1140,1340p' tests/test_claude_map.py"}
+{"command": "sed -n '1,140p' tests/test_session.py; sed -n '900,1010p' tests/test_session.py"}
+{"command": "sed -n '1,140p' tests/test_events.py; grep -rn \"summaries()\\|\\[\\\"summary\\\"\\]\\|'summary'\\|summary =\" bridge tests | head -40"}
+{"command": "sed -n '620,860p' bridge/gui/js/store.js"}
+{"command": "sed -n '1090,1200p' tests/test_server.py; sed -n '300,330p' tests/test_manager.py; sed -n '60,95p' tests/test_manager.py"}
+{"command": "grep -rn \"background\" bridge/adapters/claude.py bridge/server.py tests/test_claude_map.py tests/test_session.py tests/test_events.py | head -60; grep -n \"inflight_tasks\\|task_\" bridge/adapters/claude.py"}
+{"command": "sed -n '1,120p' bridge/adapters/claude.py; sed -n '960,1120p' bridge/adapters/claude.py"}
+{"command": "sed -n '160,260p' bridge/adapters/claude.py; sed -n '560,660p' bridge/adapters/claude.py"}
+{"command": "grep -rn \"SUMMARY_KEYS\\|needs_you.*unseen_done\\|set(item) ==\\|set(summary)\" tests | head -30; sed -n '1,80p' tests/test_server.py"}
+{"command": "sed -n '1,120p' tests/test_claude_map.py"}
+{"command": "grep -rn \"background_tasks_changed\\|task_started\\|task_notification\\|task_updated\" tests bridge | grep -v \"\\.pyc\""}
+{"command": "sed -n '1020,1060p' tests/test_server.py; sed -n '1,100p' bridge/gui/js/sessions.js; grep -n \"unseen_done\\|needs_you\\|s.state\" bridge/gui/js/sessions.js | head -60"}
+{"command": "grep -rn \"KINDS\\|helper_call\" bridge/adapters/*.py bridge/gui/js/*.js | head -50"}
+{"command": "cat tests/fixtures/claude/slash_clear.json; grep -n \"slash_clear\" -A30 tests/test_claude_map.py"}
+{"command": "grep -rn \"background\\|task_\" bridge/gui/js/chat.js | head; grep -rn \"background\" docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md | head -30"}
+{"command": "grep -rn \"_on_adapter_event\\|on_change.*append\\|changes\" tests/test_session.py tests/test_manager.py | head -40"}
+{"command": "grep -rn \"fake.*background\\|FakeAdapter\" tests/test_fake_adapter.py | head -30; sed -n '1,80p' tests/test_fake_adapter.py"}
+{"command": "cat pyproject.toml"}
+{"command": "tail -80 tests/test_claude_map.py"}
+{"command": "tail -20 tests/test_claude_map.py; wc -l tests/test_claude_map.py"}
+{"command": "sed -n '1835,1885p' tests/test_claude_map.py"}
+{"command": "python -c \"p='tests/test_claude_map.py'; s=open(p,encoding='utf-8').read(); i=s.index('\\n\\ndef test_a_task_end_is_told_once_whatever_is_said_after():'); open(p,'w',encoding='utf-8').write(s[:i]+'\\n')\" && tail -5 tests/test_claude_map.py"}
+{"command": "tail -40 tests/test_session.py"}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py -k \"background or task_started or task_end or task_updated or task_vanishes or task_end\" 2>&1 | tail -40"}
+{"command": "uv run pytest -q tests/test_claude_map.py -k \"background or task_started or task_end or task_vanishes or task_updated\" 2>&1 | tail -80"}
+{"command": "sed -n '255,285p' bridge/adapters/fake.py"}
+{"command": "sed -n '240,258p' bridge/adapters/fake.py"}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py tests/test_session.py 2>&1 | tail -60"}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py 2>&1 | tail -50"}
+{"command": "grep -l -i -E \"webview|playwright|edge|chrom|browser|aiohttp.*ClientSession\" tests/test_*.py"}
+{"command": "head -30 tests/test_testkit_cdp.py; head -20 tests/test_testkit_sandbox.py; ls tests/e2e"}
+{"command": "uv run pytest -q tests/test_*.py 2>&1 | tail -60"}
+{"command": "env -u OPENCODE_CLIENT -u OPENCODE_PID uv run pytest -q tests/test_opencode_adapter.py -k \"helper_is_held\" 2>&1 | tail -15"}
+{"command": "grep -n \"bg_listed\" bridge/adapters/claude_map.py"}
+{"command": "python -c \"p='bridge/adapters/claude_map.py'; s=open(p,encoding='utf-8').read(); s=s.replace('    bg_listed: set[str] = field(default_factory=set)\\n','').replace('            state.bg_listed.discard(task_id)\\n','').replace('        state.bg_listed = current\\n','').replace('            state.bg_listed.clear()\\n','').replace('        state.bg_listed.clear()\\n',''); open(p,'w',encoding='utf-8').write(s)\" && grep -n \"bg_listed\" bridge/adapters/claude_map.py; uv run pytest -q tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py 2>&1 | tail -5"}
+{"command": "grep -n \"ConversationResetMessage\\|conversation_reset\" tests/test_claude_map.py bridge/adapters/claude_map.py; sed -n '1,140p' tests/test_background.py"}
+{"command": "uv run python -c \"import inspect, claude_agent_sdk as s; print(inspect.signature(s.ConversationResetMessage)); print(getattr(s.ConversationResetMessage,'__annotations__',None))\""}
+{"command": "grep -n \"from claude_agent_sdk\" tests/test_claude_map.py | head; sed -n '1,14p' tests/test_claude_map.py"}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py -k \"reset or waits_for\" 2>&1 | tail -80"}
+{"command": "grep -n \"bg_tasks.clear\\|bg_statuses.clear\\|bg_ended.clear\\|inflight_tasks.clear\" bridge/adapters/claude_map.py"}
+{"command": "sed -n '1312,1325p;1394,1407p' bridge/adapters/claude_map.py"}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py 2>&1 | tail -20"}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py 2>&1 | tail -10"}
+{"command": "ls docs/spikes/deck/ 2>/dev/null; ls tests/ tests/fixtures/claude/ 2>/dev/null | head -60"}
+{"command": "grep -n \"background\\|summary\\[\" bridge/manager.py | head -40; wc -l bridge/manager.py bridge/session.py tests/test_session.py tests/test_events.py"}
+{"command": "grep -rn \"summary\" bridge/server.py | head -20; grep -rn \"def summary\\|\\\"summary\\\"\" bridge/*.py | head -20"}
+{"command": "grep -n \"kind\" bridge/gui/js/store.js | head -40; grep -n \"unknown\\|default\" bridge/gui/js/store.js | head"}
+{"command": "grep -rn \"summaries()\\|set(.*keys())\\|helper_survives\\|\\\"unseen_done\\\"\" tests/test_server.py tests/test_manager.py tests/test_backlog.py | head -30"}
+{"command": "grep -rn \"record\\[.kind.\\]\\|rec\\[.kind.\\]\\|kind ==\" bridge/*.py | grep -v \"session.py\\|manager.py\\|events.py\" | head -30"}
+{"command": "grep -n \"SUMMARY_KEYS_TODAY\" tests/test_server.py"}
+{"command": "grep -rn '\"relation\": None' tests/ | head; grep -rn '\"unseen_done\": ' tests/test_server.py tests/test_app.py 2>/dev/null | head"}
+{"command": "grep -n \"map_message\\|emit\" bridge/adapters/claude.py | head -20; grep -rn '\"background' tests/ bridge/gui/js/*.js | grep -v \"background_tasks\\|background-color\\|backgroundColor\" | head -20"}
+{"command": "grep -n \"_reader\\|for event in\\|events = map_message\\|extend\" bridge/adapters/claude.py | head -20"}
+{"command": "cd \"/c/scratch/bridge\" && uv run pytest tests/test_background.py tests/test_claude_map.py -k \"background or vanished or updated_only or killed or reported_twice or commands_text\" -q 2>&1 | tail -20"}
+{"command": "cd \"/c/scratch/bridge\" && uv run pytest tests/test_claude_map.py -k \"background or vanish or updated_only or killed or reported_twice or commands_text\" -q 2>&1 | tail -25"}
+{"command": "cd \"/c/scratch/bridge\" && uv run pytest tests/test_claude_map.py tests/test_background.py -q 2>&1 | tail -15"}
+{"command": "cd \"/c/scratch/bridge\" && uv run pytest tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py -q 2>&1 | tail -15"}
+{"command": "cd \"/c/scratch/bridge\" && uv run pytest tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py -q 2>&1 | grep -E \"FAILED|assert set\" | head"}
+{"command": "cd \"/c/scratch/bridge\" && uv run pytest tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py -q 2>&1 | tail -5"}
+{"command": "cd \"/c/scratch/bridge\" && uv run pytest -q 2>&1 | tail -8"}
+{"command": "cd \"/c/scratch/bridge\" && uv run pytest -q 2>&1 | grep -E \"^FAILED\" | head"}
+{"command": "cd \"/c/scratch/bridge\" && ls -la ../data/vibe/agents 2>&1 | head -3; git status --porcelain | head; git stash list | head -3; grep -n \"agents\" tests/test_vibe_adapter.py | head -5"}
+{"command": "cd \"/c/scratch/bridge\" && git stash -u && uv run pytest tests/test_vibe_adapter.py::test_open_new -q 2>&1 | tail -3 && git stash pop"}
+{"command": "cd \"/c/scratch/bridge\" && uv run pytest tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py -q 2>&1 | tail -3"}
+{"command": "cd \"/c/scratch/bridge\" && grep -n \"\" bridge/adapters/fake.py | sed -n '436,490p'"}
+{"command": "cd \"/c/scratch/bridge\" && grep -n \"\" bridge/adapters/fake.py | sed -n '528,586p'"}
+{"command": "cd \"/c/scratch/bridge\" && grep -n \"\" bridge/adapters/fake.py | sed -n '586,606p'"}
+{"command": "cd \"/c/scratch/bridge\" && git diff bridge/adapters/fake.py | head -60"}
+{"command": "cd \"/c/scratch/bridge\" && git show HEAD:bridge/adapters/fake.py | grep -n \"\" | sed -n '545,555p'"}
+{"command": "cd \"/c/scratch/bridge\" && uv run python -c \"from claude_agent_sdk import ConversationResetMessage; print(ConversationResetMessage())\" 2>&1 | tail -2"}
+{"command": "cd \"/c/scratch/bridge\" && uv run pytest tests/test_background.py -q 2>&1 | tail -8"}
+{"command": "cd \"/c/scratch/bridge\" && uv run pytest tests/test_background.py -q 2>&1 | grep FAILED; uv run pytest tests/test_claude_map.py -k \"started_twice or after_its_end or reset_keeps\" -q 2>&1 | tail -6"}
+{"command": "cd \"/c/scratch/bridge\" && uv run pytest tests/test_claude_map.py -k \"started_twice or after_its_end or reset_keeps\" -q 2>&1 | grep -E \"FAILED|passed|failed\""}
+{"command": "cd \"/c/scratch/bridge\" && grep -n \"conversation_reset\" -A 8 bridge/adapters/claude_map.py"}
+{"command": "cd \"/c/scratch/bridge\" && grep -n \"ConversationResetMessage\" -A 8 bridge/adapters/claude_map.py | tail -12"}
+{"command": "cd \"/c/scratch/bridge\" && uv run pytest tests/test_session.py -k \"background\" -q 2>&1 | tail -3"}
+{"command": "cd \"/c/scratch/bridge\" && grep -n \"\" bridge/adapters/fake.py | sed -n '548,560p;588,596p'"}
+{"command": "cd \"/c/scratch/bridge\" && uv run pytest tests/test_background.py -q 2>&1 | tail -4"}
+{"command": "cd \"/c/scratch/bridge\" && uv run pytest tests/test_claude_map.py tests/test_events.py -q 2>&1 | tail -4"}
+{"command": "cd \"/c/scratch/bridge\" && uv run pytest tests/test_server.py -q > /tmp/r_server.txt 2>&1 & uv run pytest tests/test_session.py -q > /tmp/r_session.txt 2>&1 & uv run pytest tests/test_background.py tests/test_claude_map.py tests/test_events.py -q > /tmp/r_rest.txt 2>&1 & wait; echo \"== test_server.py ==\"; tail -2 /tmp/r_server.txt; echo \"== test_session.py ==\"; tail -2 /tmp/r_session.txt; echo \"== background+claude_map+events ==\"; tail -2 /tmp/r_rest.txt"}
+{"command": "cd \"/c/scratch/bridge\" && git status --porcelain && git diff --stat"}
+{"command": "ls bridge bridge/adapters bridge/gui/js tests tests/fixtures/claude docs/superpowers/specs docs/spikes/deck 2>&1"}
+{"command": "rg -n \"background|summary|summaries|task_started|task_ended|waits_for\" tests bridge --glob '!*.jsonl' --glob '!*.pyc' | head -200"}
+{"command": "tail -n 150 tests/test_claude_map.py; echo ----; cat tests/conftest.py; echo ----; cat pyproject.toml"}
+{"command": "sed -n '220,280p' bridge/server.py; echo ---; rg -n \"on_change|summaries\\(\" bridge/server.py | head -30"}
+{"command": "rg -n \"def on_record|on_turn|summaries\\(\\)\" bridge/manager.py bridge/server.py | head -40; echo ---; rg -n \"background\" bridge/gui/js/sessions.js bridge/gui/js/store.js | head -40"}
+{"command": "rg -n \"http\\.server|npm run dev|runserver|uvicorn|nodemon|tail -f|server\" bridge --glob '*.py' | head -80"}
+{"command": "rg -n \"rt-codex|waits_for|reviewer_of|background\" round-table docs mockups bridge tests --glob '!*.jsonl' --glob '!*.json' | head -100"}
+{"command": "sed -n '70,180p' bridge/server.py; sed -n '1,140p' tests/test_fake_adapter.py"}
+{"command": "rg -n '\"task_started\"|is_backgrounded|background_tasks_changed|task_notification|task_updated' tests/fixtures docs bridge --glob '!background_tasks.jsonl' | head -60"}
+{"command": "wc -l tests/test_claude_map.py tests/test_session.py tests/test_events.py; tail -n 25 tests/test_claude_map.py"}
+{"command": "tail -n 30 tests/test_claude_map.py; grep -n \"def test_background_tasks_from_a_recorded_turn\" tests/test_claude_map.py"}
+{"command": "wc -l tests/test_claude_map.py; sed -n '1800,1900p' tests/test_claude_map.py"}
+{"command": "sed -n '1890,1920p' tests/test_claude_map.py"}
+{"command": "sed -n '1610,1810p' tests/test_claude_map.py"}
+{"command": ".venv/Scripts/python -m pytest tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py -q"}
+{"command": "rg -n \"_background_task|background done|task_started\" bridge/adapters/fake.py bridge/session.py bridge/manager.py bridge/events.py | head -40"}
+{"command": ".venv/Scripts/python -m pytest tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py tests/test_server.py -q"}
+{"command": "rg -n \"SUMMARY_KEYS|\\\"helper\\\": None|\\\"relation\\\": None|background\" tests/test_server.py tests/test_session_stage2.py tests/test_manager.py tests/test_blueprints.py tests/test_blueprint_delivery.py tests/test_claude_titles.py"}
+{"command": "rg -n \"set\\(item\\) ==|set\\(summary\\)|== \\{\\s*$\" tests/test_server.py | head -40"}
+{"command": "rg -n '\"helper\":' tests | head -30"}
+{"command": ".venv/Scripts/python -m pytest -q"}
+{"command": "env | grep -i '^OPENCODE' || true; sed -n '1310,1365p' tests/test_opencode_adapter.py"}
+{"command": "env -u OPENCODE_CLIENT -u OPENCODE_PID .venv/Scripts/python -m pytest tests/test_opencode_adapter.py -q -k test_a_helper_is_held_to_its_list"}
+{"command": ".venv/Scripts/python -m pytest tests/test_background.py -q"}
+{"command": "env -u OPENCODE_CLIENT -u OPENCODE_PID .venv/Scripts/python -m pytest -q"}
+{"command": "git status && git log --oneline -5 && ls"}
+{"command": "ls tests tests/adapters tests/fixtures/claude docs/spikes/deck bridge bridge/adapters 2>/dev/null"}
+{"command": "rg -n \"summaries\\(\\)|summary\\[|set\\(.*keys|background\" tests bridge/gui/js tests/e2e 2>/dev/null | head -120"}
+{"command": "sed -n '1,160p' pyproject.toml && sed -n '1,120p' tests/test_manager.py"}
+{"command": "sed -n '1,40p' tests/fixtures/claude/slash_clear.json && rg -n \"task_started|task_notification|task_updated|background_tasks\" tests/fixtures/claude/*.json tests/e2e bridge/gui/js | head -60"}
+{"command": "sed -n '260,620p' bridge/adapters/claude.py"}
+{"command": "sed -n '620,800p' bridge/adapters/claude.py && rg -n \"test_kinds|KINDS|helper_call|task_started|task_ended\" tests bridge | head -80"}
+{"command": "sed -n '600,800p' bridge/gui/js/store.js && sed -n '1,120p' bridge/gui/js/sessions.js | head -20 && rg -n \"background\" bridge/gui/js/sessions.js bridge/gui/js/store.js"}
+{"command": "sed -n '1290,1360p' tests/test_server.py && sed -n '1710,1775p' tests/test_server.py && sed -n '140,170p' tests/test_session_stage2.py"}
+{"command": "tail -80 tests/test_claude_map.py && tail -25 tests/test_session.py"}
+{"command": "uv run pytest -q tests/test_background.py tests/test_claude_map.py tests/test_session.py tests/test_events.py"}
+{"command": "rg -n \"SUMMARY_KEYS\" tests bridge"}
+{"command": "sed -n '1025,1065p' tests/test_server.py && sed -n '1135,1175p' tests/test_server.py"}
+{"command": "rg -n \"edge|chrome|subprocess|http|socket|client|TestClient|pytest.skip|mark\" tests/test_testkit_*.py | head -80"}
+{"command": "sed -n '100,180p' tests/test_testkit_cli.py && sed -n '200,240p' tests/test_testkit_sandbox.py"}
+{"command": "uv run pytest -q"}
+{"command": "env -u OPENCODE_CLIENT -u OPENCODE_PID uv run pytest -q \"tests/test_opencode_adapter.py::test_a_helper_is_held_to_its_list\""}
+{"command": "git diff --stat && git status --short"}
+{"command": "uv run pytest -q tests/test_background.py -k \"merely_mention or reviewer_with_server\" tests/test_session.py -k \"merely_mention or reviewer_with_server or failed_send_clears\""}
+{"command": "uv run pytest -q tests/test_background.py tests/test_session.py"}
+{"command": "env -u OPENCODE_CLIENT -u OPENCODE_PID uv run pytest -q"}

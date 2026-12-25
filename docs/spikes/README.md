@@ -23,6 +23,12 @@ For `docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md` (
 - `helpers/claude_wait.py`: how long Claude Code waits for an answer from Bridge's tool server, and what it does on Interrupt. Seven short turns with Haiku, about $0.05 at list price.
 - `helpers/limits_live.py`: the limits of a helper against the real Vibe and opencode, from `bridge`'s own launch parameters. Run it again after an update of either; it uses a few cents of their plans.
 
+For the same design, "Work: the smaller version (2026-12-24)":
+
+- `helpers/worker_rights.py`: what Claude Code, Codex, opencode and Vibe let a model do without a card, seen by what happened on disk. A few cents with the cheap models it names.
+- `helpers/worker_rule.py`: a prototype of the rule for a worker's commands, and its verdict on `helpers/worker-commands.jsonl`: 338 commands that DeepSeek V4.1 Flash and GLM 5.3 ran in nine pieces of work on this repository, up to 3,000 characters each, with neutral paths. Costs nothing.
+- `helpers/worker_chat.py`: a Claude chat with a standing worker whose reports come as messages, with a stand-in for the thing. About $0.90 of Claude at list price.
+
 ## The Deck (2026-12-23)
 
 For the same design, "The deck, as built".

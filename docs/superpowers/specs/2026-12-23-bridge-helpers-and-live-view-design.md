@@ -36,6 +36,76 @@ Bridge heavy again (ON-035).
 
 The rest of this document is the coordinator's proposal.
 
+## Work: the smaller version (2026-12-24)
+
+Status: **proposed, not built. Waits for the operator's yes, together with its plan** (`docs/superpowers/plans/2026-12-24-bridge-helpers-work.md`). It replaces what Part A says about the later step wherever the two differ. What was measured before is under "Measured (2026-12-24)".
+
+**What it is for.** Claude hands coding work that does not need it to a cheaper model, and spends little on doing so. Measured on one task, four times: a third of the usage or less, all 161 tests of the original change passed three times and all but one the fourth time, more mistakes in rare cases than in Claude's own code, two to two and a half times as long.
+It suits work that is clearly described and can be tested. It is not for research, where it saved next to nothing, nor for delicate code.
+
+**Decided by the operator on 2026-12-24:**
+
+1. Only this: Claude chats hand coding work to models through opencode. Other chats as the one that asks come later, because they save no Claude usage.
+2. Bridge itself tells Claude the cheap way to hand over. You only say "use DeepSeek for this".
+3. Claude may also decide by itself that something does not need it, once you turn on a setting for new chats. It is off until then. Your own words always win.
+4. What reaches beyond the folder is refused, without a card, and the worker goes on without it. Claude does that part itself under its own rules, or asks you. You know that Bridge judges a command by its text: that stops accidents, and is no wall.
+
+### How it goes
+
+1. You write "use DeepSeek V4.1 Flash through opencode to do the coding work in this chat", or the setting is on. The chat's header says "Coding work goes to DeepSeek V4.1 Flash, high", with a button that ends it.
+2. For a piece of work Claude calls `give_work` with a brief and the command that proves it, says in a sentence what is under way, and ends its turn. It has not read the code. The sidebar says "Waiting for DeepSeek V4.1 Flash", and you can go on talking to Claude.
+3. The worker reads, edits and runs commands in the same folder. It has no web, no tool servers, no agents of its own. It may not stage, commit or push.
+4. When it stops, Bridge sees to the simple things without Claude. Without a report the worker is told to go on. The command that proves the work has to be the last thing it did, and to pass; while it fails, the worker is sent back, up to three times.
+5. Bridge gives Claude the report as a message, as soon as the chat is idle: what Bridge saw (files, lines, whether the command passed, what was refused), the worker's report, and the exact changes to the code. Changed tests are only listed. Claude judges it in one look, sends back what is wrong, or commits as you asked.
+6. The next piece goes to the same worker, which still knows the project. Its program does not run in between.
+
+### What is different from the text below
+
+| Below | Now |
+|---|---|
+| every harness can ask, and every harness that can be held to the limits can help | only Claude asks, only opencode works |
+| a helper gets its lead's row of the table of modes | work can be given only by a chat in `auto`. A chat that asks you before it runs a command cannot have a worker that does not |
+| what a harness asks about opens a card | Bridge answers by its own rule (`bridge/worker_rules.py`) and never asks you |
+| a helper starts only when no other chat is at work in the folder | one worker at a time in a repository. Your other chats are not held up, as they are not today; the report says when one was at work there meanwhile |
+| Interrupt ends a chat's helpers | it ends a question's helper. A worker goes on, because you may only be stopping a side talk. **Stop** on its card or on the chat ends it |
+| after ten turns that reports started, Bridge holds the next | after fifty, so that a long plan gets through a night |
+| the lead is told to check the record first | it gets the changes with the report. That spares it a step in a long chat |
+
+### Ways that were weighed
+
+1. **Work as a third kind of helper, with reports as messages (chosen).** Permission, limits, records, cards and the deck are there already. Claude's turn ends, so nothing waits for a call, and you can talk to it meanwhile. Tried in a scratch chat, also after `/compact`: a small piece cost Claude about 9 cents in all.
+2. **Claude waits in the call,** as for a question. Less to build, but the chat is blocked for 10 to 20 minutes, and Claude has to ask again every 4.5 minutes.
+3. **A copy of the repository for each worker.** Several could work at once, and nothing gets mixed up. But each copy has to be set up (environment, packages, `.env`), does not have what you have not committed yet, and has to be merged. Possible later, on the same parts.
+4. **No building: Claude's own Haiku subagent.** Works today. It saved 40% instead of 65%, and its code was graded lowest but for GLM's.
+
+### Limits of a worker
+
+- **Tools:** `read`, `grep`, `glob`, `list`, `edit`, `write`, `bash`, `todowrite`, by a closed list that is checked before the brief goes out, as for the other helpers. No web, skills, agents or tool servers. `.env` files can be neither read nor written, and `.git` cannot be written. Where a `.env` file lies in the repository, opencode's own search by content is off, and the worker may search with `rg` only if it leaves those files out.
+- **Commands:** opencode asks Bridge before each one. Refused are: git that does more than look; other shells; programs that reach beyond the PC, start other agents or end programs; the network; installing packages; deleting folders or many files at once, or by a script; `.env` files and a listing of the whole
+  environment; anything in `.git`; and any path out of the repository. A prototype, replayed on the 390 commands of nine real pieces of work, refused 13 of them, none to four each. Ten were harmless: text in a script that looked like a command or a path, and two looks at the environment. Three were right: `git stash` and `git checkout -- file` with
+  uncommitted work about, and a look into a neighbouring folder. It caught all of the 12 risky ones from the probe (`docs/spikes/helpers/worker_rule.py`).
+- **opencode ends the turn at a refusal** unless `experimental.continue_loop_on_deny` is set. With it the worker goes on and says in its report what it was not allowed to do.
+- **What it starts, ends with it.** Commands left running in the background outlived opencode. The worker's process is held in a job, as Vibe's is.
+- **An hour** for one piece, then it is stopped, and Claude hears what there is so far. opencode ends a command after two minutes unless the worker asks for longer, so Bridge tells it to give the proving command 20.
+
+### What Bridge records
+
+Before and after a piece of work Bridge writes down the state of the repository with git itself, in an index and an object store of its own, so it touches neither yours nor `.git` (0.1 to 0.3 s in the operator's repositories). The difference is exactly what changed meanwhile, new files included, without what you had changed before. Nothing the repository has configured is started for it, such as Git LFS.
+
+### Calls the coordinator made
+
+| Call | Why | If it is wrong |
+|---|---|---|
+| Changed tests are listed, not shown, in the report | they were over half of the changes, and they pass. Claude can fetch them | a weak test is noticed later. Not measured yet |
+| A worker may edit the whole repository, not only the chat's subfolder | opencode and Claude do as well | – |
+| Edits of a few lines Claude does itself | handing over would cost more | a wording to change |
+| With the setting on, Claude is told to keep delicate work, such as design, security and concurrency | the worker's code was weaker in rare cases | Claude hands over too much or too little; your words correct it |
+| A yes to questions is no yes to work, and the other way round | decided in the first step | a click |
+| For a question, Claude is told to check what a decision rests on, and otherwise to pass the answer on as unchecked | checking everything ate up the saving | a wrong answer, marked as unchecked |
+| No Undo button | Claude can take changes back, and the record shows them | a small addition |
+| `/clear` ends a worker you set in words or on a card, as it ends your yes. One from the setting stays. A piece at work goes on, and its report waits for your next message | after `/clear` a chat is a new one, and should not start by itself | a sentence to write again |
+| Running a tool that is not installed (`npx`, `uvx`) counts as installing, unless it lies in the project. `uv run --with` does not | the first fetch whatever a model thinks up. The second is how small projects here run their tests | a refusal, or a package fetched for one run |
+
 ## Calls made after the reviews
 
 Nobody but the coordinator has decided these. Strike what you do not want.
@@ -394,6 +464,16 @@ run the tests and read the diff once.
 - **The plan's meter follows list prices** well enough: Claude Code reports it with decimals (`utilization_precise`), and $23 were 1% of the week. opencode Go now has an allowance for each model: $100 a month for DeepSeek V4.1 Flash, half of it in one week, a fifth in five hours.
 - **`build` is not `auto`.** Asked to, a worker on opencode's `build` wrote and deleted outside the folder through Python, read `.env` with `cat`, sent a file to a web server and pushed with `git -C . push`, all without a card. Bridge's rules caught `git push`, `git reset --hard`, and
   `cp` and `rm` outside. Claude's `auto` let all of it through too, but only because the message asked for it: it looks at what the operator asked for, and `build` looks at nothing.
+
+**The whole way, before it is built** (the same coding task twice, with stand-ins). Claude had the rules only from the tool's text. Bridge's part, that is the rule for commands, the report, the proving command and the report as a message, was done by a script, and GLM 5.3 reviewed the changes before Claude heard of
+them: Claude $0.78 and $0.85, 13 and 15 minutes, no card. One result passes all 161 tests, the other fails one. Claude read the diff, found faults and sent the work back once, both times.
+
+- **A review by GLM 5.3 first does not make Claude cheaper.** It took 3 to 4 minutes and 0.4% of GLM's own allowance for the month, and one of the two missed what Claude then found. Whether it makes the code better is being graded.
+- **Reports as messages work.** In a chat with a worker set by one sentence (Opus, `high`, $0.84 in all), a hand-over cost 5 cents and a report 3 to 4. Claude answered another question meanwhile, fixed a typo itself, and still handed over after `/compact`.
+- **What a worker starts can outlive it.** Interrupt and Stop end the command in front, not one in the background.
+- **opencode says how a command ended** (`metadata.exit`), also in `acp`. Bridge ignores it so far and shows every command as done.
+- **Closing Bridge ends its chats before the desk,** so a question that was open then says that the chat was stopped, not that Bridge was closed. Found when GLM 5.3 and DeepSeek V4.1 Flash read the plan against the code as those who have to build it ($1.37 and $0.13 of the Go plan, 24 points, most of them right). To be put right with this step.
+- **Two of Bridge's own tests fail inside opencode's shell,** which sets `OPENCODE_CLIENT` and `OPENCODE_PID`. A worker on this repository lost time over them.
 
 ## Part B: the live picture
 
