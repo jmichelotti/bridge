@@ -12,6 +12,8 @@ import pytest
 
 from bridge.adapter import AdapterError, Capabilities
 from bridge.adapters import opencode as opencode_mod
+from bridge.adapters.acp import AcpClient
+from bridge.adapters.held import HeldClient
 from bridge.adapters.opencode import OpencodeAdapter
 from bridge.adapters.opencode_config import ASK_PATTERNS, HELPER_ENV, HELPER_RULES, ConfigError, build_launch_config
 from bridge.events import Event
@@ -287,7 +289,7 @@ def _turn_done(turn_id: str) -> Any:
 def test_capabilities_and_list_sessions(tmp_path: Path) -> None:
     adapter = OpencodeAdapter(["opencode", "acp"], config_reader=_reader)
     assert adapter.name == "opencode"
-    assert adapter.capabilities() == Capabilities(images=True, deny_note=False, app_rules=False, helper_kinds=frozenset({"folder", "web"}))
+    assert adapter.capabilities() == Capabilities(images=True, deny_note=False, app_rules=False, helper_kinds=frozenset({"folder", "web", "work"}))
     assert asyncio.run(adapter.list_sessions(tmp_path)) == []
 
 
@@ -1320,26 +1322,35 @@ def _open_helper(tmp_path: Path, log: Path, kind: str, *, agent: Any = None, see
             seen.append(("agent", dict(env)))
         if isinstance(agent, Exception):
             raise agent
-        tools = {name: name == "websearch" for name in _AGENT_TOOLS} if kind == "web" else _AGENT_TOOLS
+        on = {"web": {"websearch"}, "work": {"bash", "edit", "read", "glob", "grep"}}.get(kind)
+        tools = {name: name in on for name in _AGENT_TOOLS} if on else _AGENT_TOOLS
         return {"tools": tools} if agent is None else agent
 
     adapter = OpencodeAdapter(_oc_stub(log, _MODE_STUB), data_dir=tmp_path / "data", config_reader=config, agent_reader=agents)
     return adapter.open(tmp_path, {"helper": kind, **options}, None, _Recorder().emit)
 
 
-@pytest.mark.parametrize("kind", ["folder", "web"])
+def _mode_and_client(kind: str) -> tuple[str, type]:
+    return ("build", HeldClient) if kind == "work" else ("plan", AcpClient)
+
+
+@pytest.mark.parametrize("kind", ["folder", "web", "work"])
 def test_a_helper_is_held_to_its_list(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
     async def nothing_there(_folder: Path) -> bool:
         return False
 
     monkeypatch.setattr(opencode_mod, "env_in_reach", nothing_there)
+    for name in ("OPENCODE_CLIENT", "OPENCODE_PID"):  # opencode sets them for every command it runs, and this test may be one
+        monkeypatch.delenv(name, raising=False)
+    mode, client = _mode_and_client(kind)
     log = tmp_path / "log.jsonl"
     seen: list[Any] = []
 
     async def run() -> None:
-        sess = await _open_helper(tmp_path, log, kind, seen=seen, mode="build", model=GO_MODEL, append_system_prompt="Report.")
+        sess = await _open_helper(tmp_path, log, kind, seen=seen, mode="plan" if mode == "build" else "build", model=GO_MODEL, append_system_prompt="Report.")
         try:
-            assert [c["value"] for c in _mode_calls(log)] == ["plan"]
+            assert [c["value"] for c in _mode_calls(log)] == [mode]
+            assert type(sess._client) is client
         finally:
             await sess.close()
 
@@ -1347,6 +1358,7 @@ def test_a_helper_is_held_to_its_list(tmp_path: Path, monkeypatch: pytest.Monkey
     content = _stub_env(log)
     assert content is not None
     assert content["permission"] == HELPER_RULES[kind]
+    assert ("experimental" in content) is (kind == "work")
     assert content["mcp"] == {"searx": {"enabled": False}}
     assert Path(content["instructions"][0]).read_text(encoding="utf-8") == "Report."
     assert [what for what, _env in seen] == ["config", "agent"]
@@ -1356,12 +1368,13 @@ def test_a_helper_is_held_to_its_list(tmp_path: Path, monkeypatch: pytest.Monkey
     assert _log(log)[0]["helper_env"] == HELPER_ENV
 
 
-def test_a_folder_helper_has_no_search_where_an_env_file_is_in_reach(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("kind", ["folder", "work"])
+def test_a_helper_has_no_search_where_an_env_file_is_in_reach(tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str) -> None:
     log = tmp_path / "log.jsonl"
     (tmp_path / ".env").write_text("KEY=1", encoding="utf-8")
 
     async def run() -> None:
-        await (await _open_helper(tmp_path, log, "folder")).close()
+        await (await _open_helper(tmp_path, log, kind)).close()
 
     asyncio.run(run())
     content = _stub_env(log)
@@ -1407,4 +1420,21 @@ def test_a_plugin_in_the_folder_keeps_a_helper_from_starting(tmp_path: Path) -> 
 
 
 def test_helper_kinds(tmp_path: Path) -> None:
-    assert OpencodeAdapter(["x"]).capabilities().helper_kinds == {"folder", "web"}
+    assert OpencodeAdapter(["x"]).capabilities().helper_kinds == {"folder", "web", "work"}
+
+
+@pytest.mark.parametrize(("kind", "mode"), [("folder", "plan"), ("work", "build")])
+def test_the_agent_that_is_checked_is_the_one_that_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, mode: str) -> None:
+    asked: list[list[str]] = []
+
+    async def read(argv: list[str], _folder: Path, _env: Any = None, _timeout: float = 0, *, what: str = "config") -> dict[str, Any]:
+        asked.append(argv[1:])
+        return json.loads(json.dumps(RESOLVED)) if what == "config" else {"tools": {"read": True}}
+
+    monkeypatch.setattr(opencode_mod, "read_resolved_config", read)
+
+    async def run() -> None:
+        await (await OpencodeAdapter(_oc_stub(tmp_path / "log.jsonl", _MODE_STUB)).open(tmp_path, {"helper": kind}, None, _Recorder().emit)).close()
+
+    asyncio.run(run())
+    assert asked == [["debug", "config"], ["debug", "agent", mode]]

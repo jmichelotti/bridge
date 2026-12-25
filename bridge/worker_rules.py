@@ -429,6 +429,7 @@ _NAMES_FILE = _set("-f --file --exclude-from")
 _NOT_FILES = _set("--exclude --exclude-dir --ignore --ignore-dir --include --glob --iglob")  # the word after it is a pattern, whatever the program
 _TEXT_ONLY = _set("echo printf : true false alias")
 _NAMES_ONLY = _set("ls test [ [[ stat find")  # they show that a file is there, not what is in it
+_ONLY_NAMES = _set("-l -L -c -q --files-with-matches --files-without-match --count --count-matches --quiet --silent --files")  # searches that print no line
 _READERS = _GREP | _set("rg ag ack cat head tail less more sed awk gawk mawk sort uniq cut strings xxd od hexdump base64 diff cmp nl tac paste comm join fold fmt rev bat jq")
 _FIND_PATTERNS = _set("-name -iname -path -ipath -wholename -iwholename -regex -iregex -lname -ilname")
 _FIND_STARTS = _set("-exec -execdir -ok -okdir")
@@ -916,20 +917,27 @@ class _Judge:
         given = {o for o, _value in options}
         if name in _PATTERN_FIRST and not given & (_GIVES_PATTERN | _NAMES_FILE | {"--files"}):
             rest = rest[1:]
+        if name in _PATTERN_FIRST and given & _ONLY_NAMES and name not in ("sed", "jq") and not name.endswith("awk"):
+            return False
         if any(_SOME.search(a) and _fits_a_secret(a) for a in rest):  # `grep KEY *`
             return True
         values = [value.lower() for o, value in options if o in ("-g", "--glob", "--iglob", "--include")]
         only = [v for v in values if not v.startswith("!")]
         without = [v[1:] for v in values if v.startswith("!")] + [value for o, value in options if o in ("--exclude", "--ignore")]
-        if only and not any(_fits_a_secret(p) for p in only) or _leaves_secrets_out(without) or name == "rg" and given & {"-t", "--type", "--files"}:
+        if only and not any(_fits_a_secret(p) for p in only) or _leaves_secrets_out(without) or name == "rg" and given & {"-t", "--type"}:
             return False
         if name in _GREP:
             return bool(given & {"-r", "-R", "--recursive", "--dereference-recursive"} or ("-d", "recurse") in options or ("--directories", "recurse") in options)
         if name in ("rg", "ag", "ack"):
             if not rest and c.before is not None:
                 return False  # it searches what it is given
-            return not rest or any(not re.search(r"\w\.\w+$", a) or not self._leads_out(a) and os.path.isdir(os.path.join(self._root, a)) for a in rest)
+            return not rest or not all(self._is_file(a) for a in rest)
         return False
+
+    def _is_file(self, name: str) -> bool:
+        """Whether this names a file, or would name one: it may not be there yet."""
+        path = os.path.join(self._root, name)
+        return not self._leads_out(name) and (os.path.isfile(path) or not os.path.isdir(path) and re.search(r"\w\.\w+$", name) is not None)
 
     @staticmethod
     def _gives_no_secret(before: _Command | None) -> bool:
@@ -940,7 +948,9 @@ class _Judge:
             wanted = [(words[n + 1], words[n - 1] in ("!", "-not")) for n, a in enumerate(words[:-1]) if a in ("-name", "-iname")]
             only = [p for p, but in wanted if not but]
             return bool(only) and not any(_fits_a_secret(p) for p in only) or _leaves_secrets_out(p for p, but in wanted if but)
-        return name in ("git", "rg", "echo", "printf") or name in _GREP  # judged by themselves
+        if name == "rg" or name in _GREP:  # it may name one: `rg -l KEY | xargs cat`
+            return not set(words) & _ONLY_NAMES or _leaves_secrets_out(w.lstrip("!") for w in words)
+        return name in ("git", "echo", "printf")  # judged by themselves
 
     # ---- paths ----
 

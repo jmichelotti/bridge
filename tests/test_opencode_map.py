@@ -340,3 +340,22 @@ def test_cost_resume_tracker_starts_without_baseline() -> None:
     u = _turn(t, observed=0.30)
     assert (u["dollars"], u["dollars_source"], u["cost_total"]) == (None, "unknown", 0.30)
     assert _turn(t, observed=0.31)["dollars"] == 0.31 - 0.30
+
+
+# ---- how a command ended (ON-039) ----
+
+
+def _ended(status: str, raw_output: Any) -> dict[str, Any]:
+    state = OpencodeMapState(started={"t1"})
+    [event] = map_update({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": status, "rawOutput": raw_output}, state, turn_id="turn-1", replayed=False)
+    return event.data
+
+
+def test_exit():
+    assert _ended("completed", {"output": "x", "metadata": {"exit": 3}}) == {"tool_id": "t1", "status": "done", "output": "x", "exit": 3}
+    assert _ended("completed", {"output": "x", "metadata": {"exit": 0}})["exit"] == 0
+    # It ran out of time, as opencode 1.19.5 says it.
+    assert "exit" not in _ended("failed", {"error": "Unknown: ChildProcess.kill (…)", "metadata": {"output": ""}})
+    assert "exit" not in _ended("in_progress", {"output": "x", "metadata": {"exit": 0}})
+    for odd in ({"metadata": {"exit": True}}, {"metadata": {"exit": None}}, {"metadata": {"exit": "0"}}, {"metadata": "x"}, "text", None):
+        assert "exit" not in _ended("completed", odd)

@@ -197,7 +197,17 @@ def _update_event(
         data["output"] = output
     if diff is not None:
         data["diff"] = diff
+    exit_code = _exit_code(update.get("rawOutput")) if raw_status in _TERMINAL else None
+    if exit_code is not None:
+        data["exit"] = exit_code
     return Event("tool_updated", data, turn_id=turn_id, replayed=replayed)
+
+
+def _exit_code(raw_output: Any) -> int | None:
+    """How a command ended. opencode calls each one "completed" that came to its end, whatever its exit code."""
+    metadata = raw_output.get("metadata") if isinstance(raw_output, dict) else None
+    code = metadata.get("exit") if isinstance(metadata, dict) else None
+    return code if isinstance(code, int) and not isinstance(code, bool) else None
 
 
 def _handle_tool_call(

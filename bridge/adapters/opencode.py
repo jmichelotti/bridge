@@ -17,6 +17,7 @@ from typing import Any
 from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo
 from bridge.adapters.acp import AcpClient, AcpError
 from bridge.adapters.agy_map import blocks_to_acp_prompt
+from bridge.adapters.held import HeldClient
 from bridge.adapters.opencode_config import (
     HELPER_ENV,
     HELPER_RULES,
@@ -27,6 +28,7 @@ from bridge.adapters.opencode_config import (
     debug_config_argv,
     env_in_reach,
     helper_agent_problem,
+    helper_mode,
     helper_plugins,
     mode_refusal,
     read_resolved_config,
@@ -441,10 +443,10 @@ class OpencodeAdapter:
             return await self._config_reader(folder, env)
         return await read_resolved_config(debug_config_argv(self._argv[0]), folder, env)
 
-    async def _read_agent(self, folder: Path, env: Mapping[str, str]) -> dict[str, Any]:
+    async def _read_agent(self, folder: Path, env: Mapping[str, str], mode: str) -> dict[str, Any]:
         if self._agent_reader is not None:
             return await self._agent_reader(folder, env)
-        return await read_resolved_config(debug_agent_argv(self._argv[0]), folder, env, what="agent")
+        return await read_resolved_config(debug_agent_argv(self._argv[0], mode), folder, env, what="agent")
 
     async def _launch_env(
         self, folder: Path, options: dict[str, str]
@@ -459,7 +461,7 @@ class OpencodeAdapter:
                 raise AdapterError(f"opencode would run plugins in a helper too, so Bridge did not start one: {', '.join(map(str, plugins))}")
             env |= HELPER_ENV
         try:
-            no_search = asyncio.create_task(env_in_reach(folder)) if helper == "folder" else None  # beside opencode's own start
+            no_search = asyncio.create_task(env_in_reach(folder)) if helper in ("folder", "work") else None  # beside opencode's own start
             resolved = await self._read_config(folder, dict(env))
             instructions_path: Path | None = None
             append_prompt = options.get("append_system_prompt")
@@ -493,7 +495,7 @@ class OpencodeAdapter:
                     opencode_permission_set=permission_set,
                 )
             env["OPENCODE_CONFIG_CONTENT"] = json.dumps(launch.content, separators=(",", ":"))
-            problem = helper_agent_problem(await self._read_agent(folder, dict(env)), helper) if helper else None
+            problem = helper_agent_problem(await self._read_agent(folder, dict(env), helper_mode(helper)), helper) if helper else None
         except ConfigError as exc:
             raise AdapterError(str(exc)) from exc
         if problem:
@@ -533,9 +535,9 @@ class OpencodeAdapter:
             if session_holder:
                 await session_holder[0]._on_malformed(line)
 
-        client = AcpClient(
-            self._argv, folder, _dispatch_notify, _dispatch_request, _dispatch_malformed, env=env
-        )
+        # A command that a worker leaves running in the background would outlive opencode.
+        kind = HeldClient if options.get("helper") == "work" else AcpClient
+        client = kind(self._argv, folder, _dispatch_notify, _dispatch_request, _dispatch_malformed, env=env)
         session = OpencodeAdapterSession(
             client=client,
             emit=emit,

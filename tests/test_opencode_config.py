@@ -18,8 +18,10 @@ from bridge.adapters.opencode_config import (
     ask_overlay,
     build_helper_config,
     build_launch_config,
+    debug_agent_argv,
     env_in_reach,
     helper_agent_problem,
+    helper_mode,
     helper_plugins,
     map_blueprint_tools,
     mode_refusal,
@@ -380,6 +382,7 @@ def test_write_instructions_file_rewrites_damaged_file(tmp_path):
 _OFF = dict.fromkeys(("invalid", "question", "bash", "edit", "write", "task", "webfetch", "todowrite", "skill"), False)
 FOLDER_AGENT = {"name": "plan", "mode": "primary", "tools": {**_OFF, "read": True, "glob": True, "grep": True, "websearch": False}}
 WEB_AGENT = {"name": "plan", "mode": "primary", "tools": {**_OFF, "read": False, "glob": False, "grep": False, "websearch": True}}
+WORK_AGENT = {"name": "build", "mode": "primary", "tools": {**_OFF, **dict.fromkeys(("bash", "edit", "write", "todowrite", "read", "glob", "grep"), True), "websearch": False}}
 
 
 def _helper(kind="folder", res=None, **kw):
@@ -401,6 +404,38 @@ def test_helper_config_is_a_closed_list():
     assert {k: launch.content[k] for k in ("lsp", "formatter", "snapshot", "share")} == {"lsp": False, "formatter": False, "snapshot": False, "share": "disabled"}
     assert (launch.open_mode, launch.restricted, launch.notes) == ("plan", True, [])
     assert _helper("web").content["permission"] == {"*": "deny", "websearch": "allow"}
+
+
+def test_reading_helpers_are_launched_as_before():
+    """Byte for byte: what a `folder` or `web` helper gets was tried with the real opencode."""
+    after = '"mcp":{"searx":{"enabled":false}},"lsp":false,"formatter":false,"snapshot":false,"share":"disabled"}'
+    read = '"read":{"*":"allow","*.env":"deny","*.env.*":"deny","*.env.example":"allow"}'
+    assert json.dumps(_helper().content, separators=(",", ":")) == f'{{"permission":{{"*":"deny",{read},"grep":"allow","glob":"allow","list":"allow"}},{after}'
+    assert json.dumps(_helper("web").content, separators=(",", ":")) == f'{{"permission":{{"*":"deny","websearch":"allow"}},{after}'
+
+
+def test_work_rules():
+    launch = _helper("work", instructions_path=Path("C:/data/i.md"))
+    no_env = {"*.env": "deny", "*.env.*": "deny", "*.env.example": "allow"}
+    assert launch.content["permission"] == {
+        "*": "deny",
+        "read": {"*": "allow", **no_env},
+        "edit": {"*": "allow", **no_env, ".git/*": "deny", "*/.git/*": "deny"},
+        "glob": "allow", "grep": "allow", "list": "allow", "todowrite": "allow",
+        "bash": {"*": "ask"},
+        "external_directory": "deny",
+    }
+    assert list(launch.content["permission"])[0] == "*" and list(launch.content["permission"]["edit"])[0] == "*"  # the last rule that fits wins
+    assert launch.content["experimental"] == {"continue_loop_on_deny": True}
+    rest = {k: v for k, v in launch.content.items() if k not in ("permission", "experimental")}
+    assert rest == {k: v for k, v in _helper(instructions_path=Path("C:/data/i.md")).content.items() if k != "permission"}
+    assert (launch.open_mode, launch.restricted, launch.notes) == ("build", True, [])
+    assert "grep" not in _helper("work", search=False).content["permission"]
+
+
+def test_helper_mode():
+    assert [helper_mode(kind) for kind in ("folder", "web", "work")] == ["plan", "plan", "build"]
+    assert debug_agent_argv("x.exe", "build") == ["x.exe", "debug", "agent", "build"]
 
 
 def test_helper_config_without_search_by_content():
@@ -427,6 +462,25 @@ def test_helper_config_refusals(kw, word):
         _helper(**kw)
 
 
+@pytest.mark.parametrize(
+    ("kw", "word"),
+    [
+        ({"res": resolved(plugin=["x"])}, "plugins"),
+        ({"opencode_permission_set": True}, "OPENCODE_PERMISSION"),
+        ({"inherited": "{}"}, "OPENCODE_CONFIG_CONTENT"),
+        ({"res": resolved(agent={"build": {"permission": {"bash": "allow"}}})}, "build"),
+        ({"res": resolved(agent={"plan": {}})}, "build"),
+    ],
+)
+def test_work_config_refusals(kw, word):
+    with pytest.raises(ConfigError, match=word):
+        _helper("work", **kw)
+
+
+def test_rules_of_the_plan_agent_do_not_matter_for_work():
+    _helper("work", res=resolved(agent={"build": {}, "plan": {"permission": {"bash": "allow"}}}))
+
+
 def test_helper_agent_problem():
     assert helper_agent_problem(FOLDER_AGENT, "folder") is None
     assert helper_agent_problem(WEB_AGENT, "web") is None
@@ -435,6 +489,13 @@ def test_helper_agent_problem():
         assert name in helper_agent_problem({**FOLDER_AGENT, "tools": {**FOLDER_AGENT["tools"], name: on}}, "folder")
     for agent in ({}, {"tools": None}, {"tools": {}}, {"tools": ["read"]}):
         assert helper_agent_problem(agent, "folder")
+
+
+def test_agent_problem_for_work():
+    assert helper_agent_problem(WORK_AGENT, "work") is None
+    assert "bash" in helper_agent_problem(WORK_AGENT, "folder")
+    for name in ("task", "webfetch", "websearch", "skill", "question", "newtool"):
+        assert name in helper_agent_problem({**WORK_AGENT, "tools": {**WORK_AGENT["tools"], name: True}}, "work")
 
 
 def test_helper_plugins(tmp_path):

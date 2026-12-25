@@ -65,19 +65,33 @@ DEBUG_CONFIG_TIMEOUT: float = 15.0
 # ---- helpers (ON-039): what a session gets that answers another chat ----
 
 # Everything is off but this. The last rule that fits wins, so "*" comes first.
+_NO_ENV = {"*.env": "deny", "*.env.*": "deny", "*.env.example": "allow"}
 HELPER_RULES: dict[str, dict[str, Any]] = {
     "folder": {
         "*": "deny",
-        "read": {"*": "allow", "*.env": "deny", "*.env.*": "deny", "*.env.example": "allow"},
+        "read": {"*": "allow", **_NO_ENV},
         "grep": "allow",
         "glob": "allow",
         "list": "allow",
     },
     "web": {"*": "deny", "websearch": "allow"},
+    # opencode asks before each command, and Bridge answers by `bridge/worker_rules.py`. `edit` covers the tool `write` too (1.19.5).
+    "work": {
+        "*": "deny",
+        "read": {"*": "allow", **_NO_ENV},
+        "edit": {"*": "allow", **_NO_ENV, ".git/*": "deny", "*/.git/*": "deny"},
+        "glob": "allow",
+        "grep": "allow",
+        "list": "allow",
+        "todowrite": "allow",
+        "bash": {"*": "ask"},
+        "external_directory": "deny",
+    },
 }
 HELPER_ON: dict[str, frozenset[str]] = {
     "folder": frozenset({"read", "grep", "glob", "list"}),
     "web": frozenset({"websearch"}),
+    "work": frozenset({"read", "grep", "glob", "list", "edit", "write", "bash", "todowrite"}),
 }
 # Nothing the folder brings along is loaded, and no CLAUDE.md or outside skill comes in. opencode needs them for its `debug`
 # commands too: without them it installs a folder's plugins before it answers. They do not keep plugins out of a
@@ -88,7 +102,6 @@ HELPER_ENV: dict[str, str] = {
     "OPENCODE_DISABLE_CLAUDE_CODE": "1",
     "OPENCODE_DISABLE_EXTERNAL_SKILLS": "1",
 }
-HELPER_MODE = "plan"
 _LOOK_SECONDS = 4.0  # about 100,000 names on a cold disk
 
 
@@ -126,8 +139,13 @@ def debug_config_argv(exe: str) -> list[str]:
     return [exe, "debug", "config"]
 
 
-def debug_agent_argv(exe: str) -> list[str]:
-    return [exe, "debug", "agent", HELPER_MODE]
+def helper_mode(kind: str) -> str:
+    """The agent a helper of this kind runs as. `plan` could not edit."""
+    return "build" if kind == "work" else "plan"
+
+
+def debug_agent_argv(exe: str, mode: str) -> list[str]:
+    return [exe, "debug", "agent", mode]
 
 
 async def read_resolved_config(
@@ -334,7 +352,8 @@ def build_helper_config(
         raise ConfigError(f"{cannot}OPENCODE_CONFIG_CONTENT is set in Bridge's environment")
     if resolved.get("plugin"):
         raise ConfigError(f"{cannot}opencode plugins are configured")
-    reason = mode_refusal(resolved, HELPER_MODE)
+    mode = helper_mode(kind)
+    reason = mode_refusal(resolved, mode)
     if reason:
         raise ConfigError(f"{cannot}{reason}")
 
@@ -344,15 +363,17 @@ def build_helper_config(
     content: dict[str, Any] = {
         "permission": rules,
         "mcp": {name: {"enabled": False} for name in resolved.get("mcp") or {}},
-        # A helper only reads: no language servers or formatters run, and no copies of the folder are kept.
+        # No language servers or formatters run, and no copies of the folder are kept.
         "lsp": False,
         "formatter": False,
         "snapshot": False,
         "share": "disabled",
     }
+    if kind == "work":
+        content["experimental"] = {"continue_loop_on_deny": True}  # else opencode ends the turn at the first refusal
     if instructions_path is not None:
         content["instructions"] = [str(instructions_path)]
-    return LaunchConfig(content=content, notes=notes, restricted=True, open_mode=HELPER_MODE)
+    return LaunchConfig(content=content, notes=notes, restricted=True, open_mode=mode)
 
 
 def helper_agent_problem(agent: dict[str, Any], kind: str) -> str | None:

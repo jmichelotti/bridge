@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo
-from bridge.adapters.acp import AcpClient, AcpError
+from bridge.adapters.acp import AcpError
+from bridge.adapters.held import HeldClient
 from bridge.adapters.vibe_map import (
     VibeMapState,
     callback_event,
@@ -59,7 +60,6 @@ from bridge.adapters.vibe_options import (
     write_mode_files,
 )
 from bridge.events import Event
-from bridge.procjob import CREATE_SUSPENDED, ProcessJob
 
 logger = logging.getLogger(__name__)
 
@@ -96,29 +96,11 @@ class _Unconfirmed(AdapterError):
 # ---- the process ----
 
 
-class VibeClient(AcpClient):
-    """``AcpClient`` whose process, and everything it ever starts, is held in a job."""
-
-    extra_creationflags = CREATE_SUSPENDED
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self._job: ProcessJob | None = None
-        self._root = 0
-
-    def on_spawned(self, proc: asyncio.subprocess.Process) -> None:
-        job = ProcessJob()
-        try:
-            job.adopt(proc.pid)
-        except BaseException:
-            job.close()
-            raise
-        self._job, self._root = job, proc.pid
-
+class VibeClient(HeldClient):
     def strays(self, since: float | None = None, until: float | None = None) -> set[int]:
         """Processes that a command started and that outlived it."""
         try:
-            return self._job.strays(self._root, since, until) if self._job is not None else set()
+            return self._job.strays(self._proc.pid, since, until) if self._job is not None and self._proc is not None else set()
         except OSError as exc:
             logger.warning("Could not list Vibe's processes: %s", exc)
             return set()
@@ -126,10 +108,6 @@ class VibeClient(AcpClient):
     def end(self, pids: set[int]) -> None:
         if self._job is not None:
             self._job.end(pids)
-
-    def end_all(self) -> None:
-        if self._job is not None:
-            self._job.close()
 
     async def close(self) -> None:
         proc = self._proc

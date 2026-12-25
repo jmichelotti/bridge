@@ -313,6 +313,12 @@ def test_harmless(command: str) -> None:
         ("grep -rn --include='*.py' KEY .", None),
         ("grep KEY src/a.py", None),
         ("grep KEY src/*.py", None),
+        ("rg KEY README Makefile a.py", None),
+        ("rg -l --hidden KEY", None),  # names of files only
+        ("rg KEY --count-matches", None),
+        ("grep -rlin KEY .", None),
+        ("grep -rq KEY .", None),
+        ("rg -l KEY | xargs cat", SECRETS),
         ("git grep KEY", None),
         ("git ls-files | xargs grep KEY", None),
         ("find . -name '*.py' -exec grep KEY {} +", None),
@@ -321,6 +327,8 @@ def test_harmless(command: str) -> None:
 )
 def test_a_search_where_a_secret_lies(command: str, why: str | None, tmp_path: Path) -> None:
     (tmp_path / "web.app").mkdir()
+    for name in ("README", "Makefile"):
+        (tmp_path / name).touch()
     assert may_run(command, tmp_path, secrets_near=True) == why
 
 

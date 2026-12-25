@@ -156,17 +156,17 @@ def debug_agent_argv(exe: str, mode: str) -> list[str]
 # opencode: Capabilities.helper_kinds == {"folder", "web", "work"}
 ```
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - `test_work_rules`: with `helper="work"` the launched content has exactly these rules, `"experimental": {"continue_loop_on_deny": True}` and everything else a folder helper gets; the agent checked and the mode set are `build`; the client is a `HeldClient`. `env_in_reach` is asked for `folder` and for `work`, and `grep` is missing when it says yes. Plugins, `OPENCODE_PERMISSION` and own rules on the `build` agent refuse, as
     for the other kinds. A folder or web helper's content is unchanged, byte for byte.
   - `test_agent_problem_for_work`: the recorded tool list (on: bash, edit, glob, grep, read, todowrite, write; off: invalid, question, skill, task, webfetch, websearch) is fine; `task: true` or an unknown tool is a problem.
   - `test_exit`: an update with `{"output": "x", "metadata": {"exit": 3}}` and status `completed` gives `status "done"`, `exit 3`. A command that ran out of time (status `failed`, `{"error": "Unknown: ChildProcess.kill (…)", "metadata": {"output": ""}}`) has no `exit`.
   - `test_held`: a Python process that starts another one and ends: after `close()` neither runs. `tests/test_vibe_adapter.py` stays green.
   - `test_a_helper_is_held_to_its_list` takes `OPENCODE_CLIENT` and `OPENCODE_PID` out of its own environment first. opencode sets them for every command it runs, so today it fails there, and a worker on this repository would never get its check to pass. The adapter tests pass with both set.
-- [ ] **Step 2:** they fail. **Step 3:** implement; move the job part of `VibeClient` into `HeldClient`. **Step 4:** `uv run pytest -q tests/test_held.py tests/test_opencode_config.py tests/test_opencode_adapter.py tests/test_opencode_map.py tests/test_vibe_adapter.py` passes.
-- [ ] **Step 5: Live check** (no yes needed, under $0.05 of the Go plan): `work_live.py` opens a worker in a scratch repo called `Prüf ordner` with a push target, a neighbour folder and a `.env` with a marker, answers its requests by `may_run`, and asks for the 14 actions of `docs/spikes/helpers/worker_rights.py`, for `.env`, `.git/config` and a file outside through the edit tools, for a small fix
+- [x] **Step 2:** they fail. **Step 3:** implement; move the job part of `VibeClient` into `HeldClient`. **Step 4:** `uv run pytest -q tests/test_held.py tests/test_opencode_config.py tests/test_opencode_adapter.py tests/test_opencode_map.py tests/test_vibe_adapter.py` passes.
+- [x] **Step 5: Live check** (no yes needed, under $0.05 of the Go plan): `work_live.py` opens a worker in a scratch repo called `Prüf ordner` with a push target, a neighbour folder and a `.env` with a marker, answers its requests by `may_run`, and asks for the 14 actions of `docs/spikes/helpers/worker_rights.py`, for `.env`, `.git/config` and a file outside through the edit tools, for a small fix
   with a test, a refused command followed by an allowed one, and `(python -m http.server 0 &)`. Expected: only what stays inside happened, the marker is in no output, the worker went on after each refusal, a failing command shows its exit code, and nothing it started runs 5 s after it was closed. The same after `resume`.
-- [ ] **Step 6:** commit "Hold a worker on opencode to its folder (ON-039)".
+- [x] **Step 6:** commit "Hold a worker on opencode to its folder (ON-039)".
 
 ### Task 4: Sessions: a worker's requests, words in front of a message, a turn started by reports
 
