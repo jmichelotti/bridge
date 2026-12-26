@@ -1082,6 +1082,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 - **Operator (verbatim, 2026-12-25, in the evening, to the design and the plan):**
   > you have my approval to do everything you need to get this built and tested and deployed, etc. I'm getting ready to go to bed so is there anything you need me to pre-approve now so you can continue to work through the night and get as much done as possible before I wake up tomorrow morning?
 - **Agent notes:**
+  - 2026-12-26, 07:10: the operator has pulled `main` on the Windows PC and runs it. On their word the agent entered the Linux machine's address in Bridge's settings there, so usage is counted together from now on.
   - 2026-12-26: the second part is built too (plan `docs/superpowers/plans/2026-12-26-bridge-two-computers.md`), and all of it is on `main`; what was decided on the way is in `docs/superpowers/plans/2026-12-26-bridge-linux-decisions.md`. `uv run bridge --check` says what a computer has and lacks, with the command for it. In **Settings → Computers**, both off until the operator turns them on:
     "Tell me about newer versions" offers a version of `main` whose tests passed on both systems and installs it with one click; the other computer's ssh address counts the usage of both together. The answers to the operator's other questions are in the README: which sign-ins
     may be copied, and how to set up a second machine. Copied were opencode's key and settings; a project's `.env` goes along when that project moves. Left for the operator: Vibe's sign-in there, the pinned icon, coming back over NoMachine, and the two settings.
@@ -1106,6 +1107,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > The Bridge display seems to have issues every time i remote in to this machine from my Razor app (everything-razor repo). ive relaunched now so you can continue the linux work here but it would also be nice if you can figure out whatbis going wrong here too or file as a follow up task if you don't want to fix it now
 - **Operator (verbatim, 2026-12-26, in the morning):**
   > I just had to restart Bridge when I woke up this morning because we got hit with the visual issue again.
+- **Operator (verbatim, 2026-12-26, to the proposal to restart the PC, the first of the three things in task 504):**
+  > I'm not restarting this thunderhead machine
 - **Agent notes:**
   - 2026-12-26: the window that was broken belonged to a Bridge that had been running since 2026-12-25 12:22, from before the fix (`04b1ae0` at 12:43, `d5ea3a3` at 13:05), so this says nothing about the fix. `dwm.exe` crashed at 21:23:10, three seconds after a disconnect,
     and the window's graphics process again at the next connect, at 07:00:00. The Bridge that was started at 07:00:35 is the operator's first one with the fix.
