@@ -1,11 +1,13 @@
 # bridge
 
-A Windows desktop app that hosts Claude Code and Antigravity (`agy`) sessions behind one
-interface. This file is the project's standing instructions for any coding agent (Claude Code
+A desktop app for Windows and Linux that hosts Claude Code, Codex, opencode, Mistral Vibe and Antigravity (`agy`)
+sessions behind one interface. This file is the project's standing instructions for any coding agent (Claude Code
 reads it through `CLAUDE.md`; agy and others read it directly).
 
 ## Where things are
 
+- Linux (ON-044): design `docs/superpowers/specs/2026-12-25-bridge-linux-design.md`, plan of the first part
+  `docs/superpowers/plans/2026-12-25-bridge-linux.md`.
 - Approved Stage 1 design: `docs/superpowers/specs/2026-12-11-bridge-design.md`. Read it in full
   before any work. It records what was tested against the real harnesses, with versions.
 - Completed Stage 1 plan: `docs/superpowers/plans/2026-12-11-bridge-first-version.md`
@@ -60,11 +62,17 @@ reads it through `CLAUDE.md`; agy and others read it directly).
 
 ## Rules that always apply
 
-- Windows 11 only. Python >=3.12,<3.14, managed with uv. Package `bridge`, console script
-  `bridge`.
-- Runtime dependencies are exactly `aiohttp`, `pywebview>=5.3`, `claude-agent-sdk>=0.2.193`.
-  Adding one needs the operator's yes.
-- App data lives under `%LOCALAPPDATA%\Bridge`. Tests use a temp folder and never touch it (and
+- Windows 10 and 11, and Linux with systemd and X11 (tried on Linux Mint 22.3). Python >=3.12,<3.14, managed
+  with uv. Package `bridge`, console script `bridge`.
+- What differs between the systems lives in `bridge/system_windows.py` and `bridge/system_linux.py`, behind
+  `bridge/system.py`. A change is done when the tests pass on both: `uv run pytest -q` here, and on Linux with
+  `uv run python tools/linux_tests.py -q` from a Windows PC with Docker. A new harness, or a new use of one, is
+  tried live on both systems, and its acceptance table has a column for each.
+- On Linux every harness process runs in a systemd scope bound to Bridge's own (`bridge/scopes.py`), so that it
+  ends with its chat and with Bridge. There is no way around that: without a scope no harness starts.
+- Runtime dependencies are exactly `aiohttp`, `pywebview>=5.3`, `claude-agent-sdk>=0.2.193`, and on Linux
+  also `PySide6` and `QtPy`, through pywebview's `pyside6` extra. Adding one needs the operator's yes.
+- App data lives under `%LOCALAPPDATA%\Bridge`, on Linux under `~/.local/share/bridge`. Tests use a temp folder and never touch it (and
   `tests/conftest.py` isolates `BRIDGE_CLAUDE_CONFIG_DIR` so unit tests never scan `~/.claude`).
 - Never use `--dangerously-skip-permissions`, `toolPermission: always-proceed`, Claude's
   `bypassPermissions`, or Claude's `allowed_tools` (use `tools` for blueprint tool restriction).

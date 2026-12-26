@@ -1,11 +1,12 @@
 [project]
 name = "bridge"
 version = "0.1.0"
-description = "One Windows desktop app for Claude Code and Antigravity (agy) agent sessions"
+description = "One desktop app, on Windows and Linux, for the sessions of several coding agents"
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "aiohttp",
     "pywebview>=5.3",
+    "pywebview[pyside6]>=5.3; sys_platform == 'linux'",
     "claude-agent-sdk>=0.2.193",
 ]
 
@@ -28,5 +29,7 @@ packages = ["bridge"]
 markers = [
     "e2e: real-window scenarios (fake adapter)",
     "e2e_acceptance: real-window lifecycle and desktop checks",
+    "scope: needs systemd scopes on Linux (a user session)",
+    "window: needs PySide6 (Linux)",
 ]
 addopts = "-m 'not e2e and not e2e_acceptance'"

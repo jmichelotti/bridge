@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** waits for the operator's approval, together with the design.
+**Status:** approved by the operator on 2026-12-25, together with the design, with one yes for all gates (ON-044).
 
 **Goal:** Bridge starts from the Mint menu in a window of its own and runs Claude Code, Codex, opencode and Mistral Vibe there, with helpers and workers, as safely as on Windows, while nothing changes on Windows.
 

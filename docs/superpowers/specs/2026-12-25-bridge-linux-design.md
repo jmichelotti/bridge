@@ -1,6 +1,6 @@
 # Bridge on Linux (ON-044)
 
-Date: 2026-12-25. Status: **approach and outline approved** by the operator in chat on that day (see ON-044); this text and its plan (`docs/superpowers/plans/2026-12-25-bridge-linux.md`) wait for their yes. Nothing is built yet.
+Date: 2026-12-25. Status: **approach and outline approved** by the operator in chat on that day (see ON-044); this text and its plan (`docs/superpowers/plans/2026-12-25-bridge-linux.md`) in the evening. Being built on the branch `linux`.
 
 This is the first of two phases: Bridge on the Linux machine, by itself. The second is the window on one machine with chats that run on the other. It gets a design of its own; section 12 says what it needs from this one.
 Private details of the two machines are in the gitignored `docs/notes/attachments/local-ON-044-findings.md`.
