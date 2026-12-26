@@ -1104,7 +1104,11 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 - **Status:** `open`
 - **Operator (verbatim):**
   > The Bridge display seems to have issues every time i remote in to this machine from my Razor app (everything-razor repo). ive relaunched now so you can continue the linux work here but it would also be nice if you can figure out whatbis going wrong here too or file as a follow up task if you don't want to fix it now
+- **Operator (verbatim, 2026-12-26, in the morning):**
+  > I just had to restart Bridge when I woke up this morning because we got hit with the visual issue again.
 - **Agent notes:**
+  - 2026-12-26: the window that was broken belonged to a Bridge that had been running since 2026-12-25 12:22, from before the fix (`04b1ae0` at 12:43, `d5ea3a3` at 13:05), so this says nothing about the fix. `dwm.exe` crashed at 21:23:10, three seconds after a disconnect,
+    and the window's graphics process again at the next connect, at 07:00:00. The Bridge that was started at 07:00:35 is the operator's first one with the fix.
   - Cause, from Windows' own logs: its window manager (`dwm.exe`) crashes with `0xe0464645` at some Remote Desktop disconnects, and once more at the next connect. All 32 recorded failures of Bridge's window since 2026-12-21 came within 27 seconds after such a crash, none without one.
     The phone is not the cause: all 7 crashes since 2026-12-19 came when the operator's main PC disconnected (29 times), none when the phone (10) or the work laptop (5) did. The phone is only where it is seen.
   - Fixed in Bridge on 2026-12-25 (ON-041): some seconds after somebody connects, a window that lost its graphics gets a fresh engine by itself. The page loads anew, the chats go on, unsent text is kept. If a new page would lose something, such as an attached picture, a bar above the page says so and has a button.
