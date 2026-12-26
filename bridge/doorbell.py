@@ -28,7 +28,9 @@ def address(data_dir: Path) -> Path:
 
 
 class Doorbell:
-    def __init__(self, data_dir: Path, on_ring: Callable[[], None]) -> None:
+    """``on_ring`` brings the window to the front, and says whether it came."""
+
+    def __init__(self, data_dir: Path, on_ring: Callable[[], bool]) -> None:
         self._data_dir, self._on_ring = Path(data_dir), on_ring
         self._socket: socket.socket | None = None
         self._address: Path | None = None
@@ -59,13 +61,14 @@ class Doorbell:
                 return  # the door is closed
             with visitor:
                 try:
-                    self._on_ring()
-                except Exception:
-                    logger.exception("The window did not come forward")
-                try:
-                    visitor.sendall(_COMING)
+                    if self._on_ring():
+                        visitor.sendall(_COMING)
+                    else:
+                        logger.warning("Bridge was started again, and the window did not come forward: it hangs")
                 except OSError:
                     pass  # it did not wait
+                except Exception:
+                    logger.exception("The window did not come forward")
 
     def close(self) -> None:
         door, self._socket = self._socket, None

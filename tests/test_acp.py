@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
+import signal
 import sys
 import textwrap
 from pathlib import Path
@@ -558,6 +560,39 @@ def test_acp_client_ends_what_keeps_its_pipes_open(tmp_path: Path) -> None:
         assert not alive(int(note.read_text()))
 
     asyncio.run(run())
+
+
+def test_the_end_of_a_harness_is_noticed_while_something_holds_its_stderr(tmp_path: Path) -> None:
+    """A server that one of its commands left running may have it too. The chat must not go on "working" for ever."""
+    leftover = "import time; time.sleep(60)"
+    stub = f"import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', {leftover!r}], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL); print('{{}}', flush=True); open({str(tmp_path / 'pid')!r}, 'w').write(str(p.pid)); sys.stdin.readline(); sys.exit(3)"
+    ended: list[int | None] = []
+
+    async def run() -> None:
+        client = AcpClient(_stub_argv(stub), tmp_path, _noop_notify, _noop_request, _noop_malformed)
+        noticed = asyncio.Event()
+
+        async def on_exit(code: int | None) -> None:
+            ended.append(code)
+            noticed.set()
+
+        client.on_exit = on_exit
+        await client.start()
+        try:
+            async with asyncio.timeout(10):
+                while not (tmp_path / "pid").exists():
+                    await asyncio.sleep(0.02)
+                await client.notify("go", {})
+                await noticed.wait()
+        finally:
+            await client.close()
+
+    try:
+        asyncio.run(run())
+        assert ended == [3]
+    finally:
+        with contextlib.suppress(OSError):
+            os.kill(int((tmp_path / "pid").read_text()), signal.SIGTERM)
 
 
 def test_acp_client_says_why_its_process_ended_at_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _not_suspended: None) -> None:

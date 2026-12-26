@@ -14,6 +14,7 @@ from bridge.held_start import start_held
 logger = logging.getLogger(__name__)
 
 STREAM_LIMIT = 64 * 1024 * 1024  # 64 MiB per JSON-RPC line
+_LEFT_BEHIND_S = 2.0  # that a process may take to go once it says nothing more, before Bridge looks whether something else holds its pipes
 
 
 class AcpError(Exception):
@@ -168,11 +169,19 @@ class AcpClient:
             raise
         finally:
             if not self._closing:
-                try:
-                    returncode = await proc.wait()
-                except Exception:
-                    returncode = proc.returncode
-                await self._queue.put(("eof", returncode))
+                await self._queue.put(("eof", await self._exit_code(proc)))
+
+    async def _exit_code(self, proc: asyncio.subprocess.Process) -> int | None:
+        """How the process has ended, once it has. `wait` alone also waits for whatever else has its pipes: a server
+        that one of its commands left running."""
+        try:
+            return await asyncio.wait_for(proc.wait(), timeout=_LEFT_BEHIND_S)
+        except asyncio.TimeoutError:
+            pass
+        while proc.returncode is None:
+            await asyncio.sleep(0.1)
+        self.end_all()
+        return proc.returncode
 
     async def _consumer_loop(self) -> None:
         try:

@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import webbrowser
 from collections.abc import Callable
 from pathlib import Path
@@ -91,7 +92,7 @@ async def kill_tree(pid: int) -> None:
 # All of it runs outside Bridge's scope: an editor or a browser stays when Bridge closes.
 
 _PROGRAMS = frozenset({".desktop", ".sh", ".run", ".appimage", ".jar"})
-_IN_THE_EDITOR = 'exec gtk-launch "$(xdg-mime query default text/plain)" "$1"'
+_IN_THE_EDITOR = 'gtk-launch "$(xdg-mime query default text/plain)" "$1" || exec xdg-open "$1"'
 _IN_ITS_FOLDER = (
     "busctl --user call org.freedesktop.FileManager1 /org/freedesktop/FileManager1 org.freedesktop.FileManager1"
     ' ShowItems ass 1 "$1" "" || exec xdg-open "$2"'
@@ -150,7 +151,9 @@ class _Browser(webbrowser.BaseBrowser):
     """What pywebview opens when a page asks for a new window goes the same way."""
 
     def open(self, url: str, new: int = 0, autoraise: bool = True) -> bool:
-        return urlsplit(url).scheme in ("http", "https") and open_url(url)
+        if urlsplit(url).scheme not in ("http", "https"):
+            return True  # and nothing is opened. "No" would have Python ask the next browser it knows
+        return open_url(url)
 
 
 def _links_go_outside() -> None:
@@ -175,6 +178,7 @@ def show_window(title: str, pid: int, data_dir: Path) -> bool:
 
 
 _window: Any = None
+_COMES_WITHIN_S = 1.5  # less than a second start waits for an answer
 
 
 def needs_you(title: str) -> None:
@@ -211,8 +215,22 @@ def watch_window(window: Any, url: str, data_dir: Path, storage_dir: Path, offsc
     """Between making the window and showing it: wires what has to happen to it."""
     global _window
     _window = window
-    guard = qt_window.PageGuard(window, url, data_dir)
-    bell = doorbell.Doorbell(data_dir, lambda: qt_window.on_window_thread(lambda: qt_window.bring_forward(window)))
+    guard = qt_window.PageGuard(window, url, data_dir, storage_dir)
+
+    def _come_forward() -> bool:
+        """Whether the window's thread has seen to it. One that hangs does not, and then nobody waits for the window."""
+        done = threading.Event()
+
+        def _bring() -> None:
+            try:
+                qt_window.bring_forward(window)
+            finally:
+                done.set()
+
+        qt_window.on_window_thread(_bring)
+        return done.wait(_COMES_WITHIN_S)
+
+    bell = doorbell.Doorbell(data_dir, _come_forward)
     window.events.before_show += guard.attach  # pywebview calls this on the window's thread
     window.events.shown += qt_window.leave_no_traces
     window.events.shown += bell.open

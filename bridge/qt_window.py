@@ -117,12 +117,11 @@ def mark(window: Any) -> None:
 
 def bring_forward(window: Any) -> None:
     """Show the window in front of the others. A desktop may not allow that; then its button is marked."""
-    from PySide6.QtCore import QTimer
+    from PySide6.QtCore import Qt, QTimer
     from PySide6.QtWidgets import QApplication
 
     native = window.native
-    if native.isMinimized():
-        native.showNormal()
+    native.setWindowState(native.windowState() & ~Qt.WindowState.WindowMinimized)  # and maximized if it was that before
     native.show()
     native.raise_()
     native.activateWindow()
@@ -137,21 +136,24 @@ def may_have(permission: Any, origin: str, own: str) -> bool:
     return permission == QWebEnginePermission.PermissionType.ClipboardReadWrite and (asks.scheme, asks.netloc) == (is_ours.scheme, is_ours.netloc)
 
 
-def tell(window: Any, text: str, again: Callable[[], None]) -> None:
-    """A box over the window, drawn by Qt: a page would need the process that does not stay."""
+def tell(window: Any, text: str, again: Callable[[], None], close: Callable[[], None]) -> None:
+    """A box over the window, drawn by Qt: a page would need the process that does not stay. The window's own cross
+    does nothing while it is there."""
     from PySide6.QtWidgets import QMessageBox
 
     box = QMessageBox(QMessageBox.Icon.Warning, WINDOW_TITLE, text, parent=window.native)
     box.addButton("Load it again", QMessageBox.ButtonRole.AcceptRole)
-    box.finished.connect(lambda _result: again())
+    leave = box.addButton("Close Bridge", QMessageBox.ButtonRole.DestructiveRole)
+    box.finished.connect(lambda _result: close() if box.clickedButton() is leave else again())
     box.open()
 
 
 class PageGuard:
     """Loads the page again when its process dies. Bridge and its chats run in another and notice nothing."""
 
-    def __init__(self, window: Any, url: str, data_dir: Path, *, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self, window: Any, url: str, data_dir: Path, storage_dir: Path, *, clock: Callable[[], float] = time.monotonic) -> None:
         self._window, self._url, self._data_dir, self._clock = window, url, Path(data_dir), clock
+        self._cache = Path(storage_dir) / "Cache"
         self._deaths: list[float] = []
         self._count = 0
         self._stopped = False
@@ -167,6 +169,7 @@ class PageGuard:
         page.featurePermissionRequested.disconnect()  # pywebview's answer fails, and then the page waits for ever
         page.permissionRequested.connect(self._asked)
         page.profile().setPersistentPermissionsPolicy(QWebEngineProfile.PersistentPermissionsPolicy.StoreInMemory)
+        page.profile().setCachePath(str(self._cache))  # else all Bridges of a user would write into the same one
         page.renderProcessTerminated.connect(self._died)
 
     def stop(self) -> None:
@@ -207,7 +210,7 @@ class PageGuard:
             f"Bridge's page stopped {len(self._deaths)} times within a minute, so Bridge does not load it again by itself. "
             f"Your chats go on.\n\nThe last time it {_IN_WORDS.get(reason, reason)} (code {exit_code}). More is in {crash_log_path(self._data_dir)}."
         )
-        tell(self._window, text, self._load)
+        tell(self._window, text, self._load, lambda: on_window_thread(self._window.native.close))
 
     def _write_down(self, reason: str, exit_code: int) -> None:
         from PySide6.QtWebEngineCore import qWebEngineChromiumVersion

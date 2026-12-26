@@ -18,6 +18,8 @@ async def start_held(job: system.ProcessJob | None, argv: list[str], **options: 
     An error means that nothing of it runs, and that the job is closed.
     """
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    if os.name != "nt":
+        options["start_new_session"] = True  # Ctrl+C in a terminal is for Bridge, which closes its chats itself
     if job is None:
         return await asyncio.create_subprocess_exec(*argv, creationflags=flags, **options)
     proc, taken = None, False

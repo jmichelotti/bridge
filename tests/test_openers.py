@@ -5,6 +5,7 @@ import subprocess
 import time
 import webbrowser
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -263,6 +264,9 @@ def test_the_text_editor_is_the_desktops(_desktop):
     assert name == "notepad"
     system.start_program(argv)
     assert _desktop(ADDRESS) == ["gtk-launch", "org.x.editor.desktop", ADDRESS]
+    _desktop.put("gtk-launch", "exit 2")  # the program that is named there is gone
+    system.start_program(argv)
+    assert _desktop(ADDRESS) == ["xdg-open", ADDRESS]
 
 
 @linux
@@ -295,8 +299,11 @@ def test_what_pywebview_opens_goes_the_same_way(monkeypatch):
     monkeypatch.setattr(webbrowser, "_tryorder", None)
     monkeypatch.setattr(webbrowser, "_browsers", {})
     system_linux._links_go_outside()
+    webbrowser.register("other", None, SimpleNamespace(open=lambda url, *_: opened.append(f"other: {url}") or True))  # as on a desktop
     assert webbrowser.open("https://example.org/", 2, True) is True and opened == ["https://example.org/"]
-    assert webbrowser.open("file:///etc/passwd", 2, True) is False and len(opened) == 1
+    for url in ("file:///etc/passwd", "vscode://file/etc/passwd", "mailto:a@example.org", "x-scheme:y"):
+        webbrowser.open(url, 2, True)
+    assert len(opened) == 1  # nobody else is asked either
 
 
 @linux

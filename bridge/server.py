@@ -1006,6 +1006,14 @@ def build_app(
 
             raise Refused(f"Unknown op: {op!r}")
 
+        async def _answer(req_id: Any, **said: Any) -> bool:
+            """False when the page has gone meanwhile: it was loaded again, or its window is closed."""
+            try:
+                await _send_json_locked(hooks, ws, {"type": "reply", "id": req_id, **said})
+            except ConnectionResetError:
+                return False
+            return True
+
         try:
             async for frame in ws:
                 if frame.type != WSMsgType.TEXT:
@@ -1017,42 +1025,15 @@ def build_app(
                         raise Refused("Request frame must be a JSON object.")
                     req_id = msg.get("id")
                     result, after_reply = await _dispatch(msg)
-                    await _send_json_locked(
-                        hooks,
-                        ws,
-                        {"type": "reply", "id": req_id, "ok": True, "result": result},
-                    )
-                    if after_reply is not None:
+                    if await _answer(req_id, ok=True, result=result) and after_reply is not None:
                         after_reply()
                 except Refused as exc:
-                    await _send_json_locked(
-                        hooks,
-                        ws,
-                        {"type": "reply", "id": req_id, "ok": False, "error": str(exc)},
-                    )
+                    await _answer(req_id, ok=False, error=str(exc))
                 except KeyError as exc:
-                    await _send_json_locked(
-                        hooks,
-                        ws,
-                        {
-                            "type": "reply",
-                            "id": req_id,
-                            "ok": False,
-                            "error": f"Unknown or missing field: {exc}",
-                        },
-                    )
+                    await _answer(req_id, ok=False, error=f"Unknown or missing field: {exc}")
                 except Exception:
                     logger.exception("Unhandled error while processing WS message")
-                    await _send_json_locked(
-                        hooks,
-                        ws,
-                        {
-                            "type": "reply",
-                            "id": req_id,
-                            "ok": False,
-                            "error": "Internal error",
-                        },
-                    )
+                    await _answer(req_id, ok=False, error="Internal error")
         finally:
             for sid in list(subs):
                 await _cancel_sub(sid)

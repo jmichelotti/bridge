@@ -59,12 +59,13 @@ class Page:
         self.featurePermissionRequested.connect(lambda *_a: pytest.fail("pywebview answers, with arguments Qt does not take"))
         self.loadFinished = Signal()
         self.loaded: list[str] = []
+        self.caches: list[str] = []
 
     def load(self, url: Any) -> None:
         self.loaded.append(url.toString())
 
     def profile(self) -> Any:
-        return SimpleNamespace(setPersistentPermissionsPolicy=lambda _p: None)
+        return SimpleNamespace(setPersistentPermissionsPolicy=lambda _p: None, setCachePath=self.caches.append)
 
 
 def a_window(page: Page, in_front: bool = False) -> Any:
@@ -103,7 +104,7 @@ def test_only_the_clipboard_and_only_for_bridge(tmp_path: Path, kind: Any, origi
 
     assert qt_window.may_have(kind, origin, URL) is expected
     page, said = Page(), []
-    qt_window.PageGuard(a_window(page), URL, tmp_path).attach()
+    qt_window.PageGuard(a_window(page), URL, tmp_path, tmp_path / "webview").attach()
     asked = SimpleNamespace(permissionType=lambda: kind, origin=lambda: QUrl(origin), grant=lambda: said.append(True), deny=lambda: said.append(False))
     page.permissionRequested.emit(asked)
     page.featurePermissionRequested.emit(origin, kind)  # pywebview's own answer is out of the way
@@ -113,9 +114,9 @@ def test_only_the_clipboard_and_only_for_bridge(tmp_path: Path, kind: Any, origi
 def test_a_page_that_dies_is_loaded_again_three_times_a_minute(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     now = 1000.0
     told: list[tuple[str, Any]] = []
-    monkeypatch.setattr(qt_window, "tell", lambda _window, text, again: told.append((text, again)))
+    monkeypatch.setattr(qt_window, "tell", lambda _window, text, again, close: told.append((text, again)))
     page = Page()
-    guard = qt_window.PageGuard(a_window(page), URL, tmp_path, clock=lambda: now)
+    guard = qt_window.PageGuard(a_window(page), URL, tmp_path, tmp_path / "webview", clock=lambda: now)
     guard.attach()
 
     for at in (1000.0, 1010.0, 1020.0):
@@ -145,7 +146,7 @@ def test_a_page_that_dies_is_loaded_again_three_times_a_minute(tmp_path: Path, m
 
 def test_a_page_that_goes_with_the_window_is_not_loaded_again(tmp_path: Path) -> None:
     page = Page()
-    guard = qt_window.PageGuard(a_window(page), URL, tmp_path)
+    guard = qt_window.PageGuard(a_window(page), URL, tmp_path, tmp_path / "webview")
     guard.attach()
     guard.stop()
     page.renderProcessTerminated.emit(CRASHED, 9)
@@ -156,16 +157,44 @@ def test_nothing_is_put_into_a_page_that_did_not_load(tmp_path: Path) -> None:
     """A load that another one cuts short has "finished" too, and the next page is only beginning then."""
     page = Page()
     window = a_window(page)
-    qt_window.PageGuard(window, URL, tmp_path).attach()
+    qt_window.PageGuard(window, URL, tmp_path, tmp_path / "webview").attach()
     page.loadFinished.emit(False)
     assert window.native.injected == 0
     page.loadFinished.emit(True)
     assert window.native.injected == 1
 
 
+def test_the_pages_cache_is_in_this_bridges_folder(tmp_path: Path) -> None:
+    """Qt has one for every program of a name, so two Bridges would write into it at the same time."""
+    page = Page()
+    qt_window.PageGuard(a_window(page), URL, tmp_path, tmp_path / "webview").attach()
+    assert page.caches == [str(tmp_path / "webview" / "Cache")]
+
+
+def test_a_second_start_hears_nothing_of_a_window_that_hangs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "run").mkdir()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "run"))
+    came: list[Any] = []
+    monkeypatch.setattr(qt_window, "bring_forward", came.append)
+    window = a_window(Page())
+    window.events = SimpleNamespace(before_show=Handlers(), shown=Handlers(), closed=Handlers())
+    system.watch_window(window, URL, tmp_path, tmp_path / "webview", False)
+    for shown in window.events.shown:
+        shown()
+    try:
+        assert system.show_window("Bridge", 1, tmp_path) is True and came == [window]
+        monkeypatch.setattr(qt_window, "on_window_thread", lambda _fn: None)  # it does not get to it
+        assert system.show_window("Bridge", 1, tmp_path) is False
+        monkeypatch.setattr(qt_window, "on_window_thread", lambda fn: fn())
+        assert system.show_window("Bridge", 1, tmp_path) is True and len(came) == 2
+    finally:
+        for closed in window.events.closed:
+            closed()
+
+
 def test_the_page_can_be_loaded_again_by_hand(tmp_path: Path) -> None:
     page = Page()
-    guard = qt_window.PageGuard(a_window(page), URL, tmp_path)
+    guard = qt_window.PageGuard(a_window(page), URL, tmp_path, tmp_path / "webview")
     guard.attach()
     assert guard.restart_engine(disable_accessibility=True)["ok"] is True
     assert page.loaded == [URL]
@@ -310,6 +339,41 @@ def test_the_application_has_bridges_name_and_leaves_the_environment_as_it_was()
     about, left = done.stdout.strip().splitlines()
     assert about == "bridge-test bridge-test offscreen False", done
     assert left == str({"QT_API": None, "QT_QPA_PLATFORM": None, "QTWEBENGINE_REMOTE_DEBUGGING": None, "QTWEBENGINE_CHROMIUM_FLAGS": None, "QT_STYLE_OVERRIDE": "fusion"})
+
+
+_IN_FRONT = """
+from pathlib import Path
+from types import SimpleNamespace
+from bridge import qt_window
+qt_window.prepare("bridge-test", Path("none.png"), True)
+from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox
+app = QApplication.instance()
+native = QMainWindow()
+window = SimpleNamespace(native=native)
+
+for show in (native.showNormal, native.showMaximized):
+    show(); app.processEvents(); native.showMinimized(); app.processEvents()
+    before = native.isMinimized()
+    qt_window.bring_forward(window); app.processEvents()
+    print(before, native.isMinimized(), native.isMaximized())
+
+def answer(words):
+    did = []
+    qt_window.tell(window, "It stopped.", lambda: did.append("again"), lambda: did.append("closed"))
+    app.processEvents()
+    [box] = [w for w in app.topLevelWidgets() if isinstance(w, QMessageBox) and w.isVisible()]
+    next(b for b in box.buttons() if b.text() == words).click()
+    app.processEvents()
+    return did
+print(answer("Load it again"), answer("Close Bridge"))
+"""
+
+
+def test_the_window_comes_back_as_it_was_and_a_page_that_keeps_dying_does_not_lock_it() -> None:
+    """The box about such a page is in front of the window, whose cross does nothing meanwhile."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("QT")}
+    done = subprocess.run([sys.executable, "-c", _IN_FRONT], capture_output=True, text=True, env=env, timeout=40)
+    assert done.stdout.splitlines() == ["True False False", "True False True", "['again'] ['closed']"], done
 
 
 _TOLD_TO_CLOSE = """

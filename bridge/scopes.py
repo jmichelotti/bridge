@@ -3,7 +3,8 @@
 A scope is a group of processes that the kernel keeps (cgroup v2). A child is born into its parent's, and
 nothing gets out by detaching, by clearing its environment or by losing its parent. That is what a job object
 is on Windows. Bridge puts itself into one, and starts every harness process in another that is bound to it: when
-Bridge ends, however it ends, systemd ends those too, with SIGTERM and after two seconds with SIGKILL.
+Bridge ends, however it ends, systemd ends those too, with SIGTERM and after two seconds with SIGKILL. At the end of
+the session it tells Bridge first, so that Bridge can close its chats itself.
 
 There is no weaker way. Where no scope can be made, no harness starts, and the chat says why.
 """
@@ -26,6 +27,7 @@ SCOPE_ENV = "BRIDGE_SCOPE"
 _SLICE = "app.slice"  # where systemd puts what a user starts
 _GROUPS = Path("/sys/fs/cgroup")
 _PATIENCE_S = 10.0
+_CLOSES_WITHIN_S = 20  # after that systemd ends a Bridge that it has told to; it would hold up the end of the session
 _TICK_S = 1 / os.sysconf("SC_CLK_TCK")
 
 _own: str | None = None  # Bridge's own scope
@@ -64,10 +66,11 @@ def _ask_for_a_scope(name: str) -> str | None:
         ("Slice", "s", _SLICE),
         ("PIDs", "au", "1", str(os.getpid())),
         ("CollectMode", "s", "inactive-or-failed"),
+        ("TimeoutStopUSec", "t", str(_CLOSES_WITHIN_S * 1_000_000)),
         # Else systemd would end Bridge and every chat when the kernel ends one process for lack of memory.
         ("OOMPolicy", "s", "continue"),
         # One that a chat has started, say in its tests, ends with that chat.
-        *((bond, "as", "1", around) for bond in ("BindsTo", "After") if re.fullmatch(r"bridge-[\d-]+\.scope", around)),
+        *((bond, "as", "1", around) for bond in ("BindsTo", "Before") if re.fullmatch(r"bridge-[\d-]+\.scope", around)),
     )
     manager = ("org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager")
     call = ["busctl", "--user", "call", *manager, "StartTransientUnit", "ssa(sv)a(sa(sv))", name, "fail", str(len(properties))]
@@ -111,15 +114,16 @@ def cannot_hold() -> str | None:
     return _why_not
 
 
-def _run(*more: str) -> list[str]:
-    """systemd-run becomes the program, under the same process id, once the scope is there."""
-    return ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--expand-environment=no", f"--slice={_SLICE}", *more, "--"]
+def _run(what: str, *more: str) -> list[str]:
+    """systemd-run becomes the program, under the same process id, once the scope is there. `what` goes into the
+    system's journal. Without it systemd-run would write the whole command line there."""
+    return ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--expand-environment=no", f"--description={what}", f"--slice={_SLICE}", *more, "--"]
 
 
 def outside(argv: list[str]) -> list[str]:
     """Started like this, a program outlives Bridge: an editor, a browser. Where Bridge is in no scope, nothing
     ends with it anyway."""
-    return list(argv) if _own is None else [*_run(), *argv]
+    return list(argv) if _own is None else [*_run("Opened from Bridge"), *argv]
 
 
 class ProcessJob:
@@ -137,13 +141,15 @@ class ProcessJob:
         self._closed = False
 
     def wrap(self, argv: list[str]) -> list[str]:
-        bound = ("-p", f"BindsTo={_own}", "-p", f"After={_own}", "-p", "OOMPolicy=continue", "-p", "TimeoutStopSec=2")
-        return [*_run(f"--unit={self.name}", *bound), *argv]
+        # What is bound with `Before` is told to end after Bridge, not ahead of it.
+        bound = ("-p", f"BindsTo={_own}", "-p", f"Before={_own}", "-p", "OOMPolicy=continue", "-p", "TimeoutStopSec=2")
+        return [*_run("A chat of Bridge's", f"--unit={self.name}", *bound), *argv]
 
     def program(self, path: str) -> str:
-        """A program that starts `path` held, for a caller that takes nothing but the path of one."""
+        """A program that starts `path` held, for a caller that takes nothing but the path of one. In a session of
+        its own, as `held_start` does it: Ctrl+C in a terminal is for Bridge."""
         self._script = runtime_dir() / f"{self.name}.sh"
-        self._script.write_text(f'#!/bin/sh\nexec {shlex.join(self.wrap([path]))} "$@"\n', encoding="utf-8")
+        self._script.write_text(f'#!/bin/sh\nexec setsid {shlex.join(self.wrap([path]))} "$@"\n', encoding="utf-8")
         self._script.chmod(0o700)
         return str(self._script)
 

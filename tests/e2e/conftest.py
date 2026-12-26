@@ -125,6 +125,8 @@ def _close_control(index: int) -> str:
 
 async def _reset_layout(app) -> None:
     """Close every pane through its close control until one draft pane is left."""
+    from bridge.testkit import SandboxError
+
     for _ in range(8):
         await app.wait_until(_RENDERED, timeout=5.0)
         state = await app.eval(_PANES)
@@ -134,11 +136,14 @@ async def _reset_layout(app) -> None:
             await app.click(_close_control(state["count"] - 1), timeout=5.0)
         else:
             await app.click(_close_control(0), timeout=5.0)
-        await app.wait_until(
-            "(() => { const s = window.__bridge.store; "
-            f"return s.panes.length !== {state['count']} || !s.panes[0].session; }})()",
-            timeout=5.0,
-        )
+        try:
+            await app.wait_until(
+                "(() => { const s = window.__bridge.store; "
+                f"return s.panes.length !== {state['count']} || !s.panes[0].session; }})()",
+                timeout=2.0,
+            )
+        except SandboxError:
+            pass  # the header was drawn anew under the click, as at the end of a turn: once more
     raise AssertionError(f"the layout did not reset to one draft pane: {await app.eval(_PANES)}")
 
 

@@ -81,6 +81,49 @@ def test_index_names_the_system(tmp_path, monkeypatch, name):
     asyncio.run(run())
 
 
+def test_a_page_that_goes_while_it_is_answered_is_no_error(tmp_path, monkeypatch, caplog):
+    """It was loaded again, say. The next one has a connection of its own."""
+
+    async def run():
+        app, manager, _ledger, hooks, _data = _setup(tmp_path)
+        asked, gone = asyncio.Event(), asyncio.Event()
+
+        async def probe(harness):
+            asked.set()
+            await gone.wait()
+            if harness == "refused":
+                raise Refused("no")
+            return []
+
+        monkeypatch.setattr(manager, "probe", probe)
+        runner, port = await serve(app, hooks)
+        address = f"http://127.0.0.1:{port}/ws?token=secret-token"
+        try:
+            async with aiohttp.ClientSession() as http:
+                for harness in ("fake", "refused"):
+                    asked.clear()
+                    gone.clear()
+                    ws = await http.ws_connect(address)
+                    [there] = hooks.sockets
+                    await ws.send_json({"id": "1", "op": "probe", "harness": harness})
+                    await asyncio.wait_for(asked.wait(), 3)
+                    ws._response.connection.transport.abort()
+                    await asyncio.sleep(0.1)
+                    gone.set()
+                    async with asyncio.timeout(3):
+                        while there in hooks.sockets:
+                            await asyncio.sleep(0.01)
+                async with http.ws_connect(address) as another:
+                    reply, _ = await _ws_call(another, "probe", "2", harness="fake")
+                    assert reply["ok"] is True
+        finally:
+            await manager.stop_all()
+            await runner.cleanup()
+
+    asyncio.run(run())
+    assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == []
+
+
 def test_wrong_token_gets_403(tmp_path):
     async def run():
         app, manager, _ledger, _hooks, _data = _setup(tmp_path)

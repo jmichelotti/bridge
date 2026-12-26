@@ -17,7 +17,7 @@ import pytest
 if os.name == "nt":
     pytest.skip("Linux: systemd scopes", allow_module_level=True)
 
-from bridge import scopes, system
+from bridge import held_start, scopes, system
 from bridge.adapters.acp import AcpClient, AcpError
 from bridge.adapters.claude import ClaudeAdapter
 from tests.processes import alive, start_held
@@ -106,6 +106,79 @@ def test_when_bridge_is_killed_its_chats_end() -> None:
         os.kill(free, signal.SIGKILL)
 
 
+# A Bridge in small that takes a moment to close, and a chat in it. Both write down when they are told to end.
+_TOLD = r"""
+import signal, subprocess, sys, time
+from bridge import scopes
+note = "import sys; open(sys.argv[1], 'a').write(sys.argv[2] + chr(10))"
+def write(what): subprocess.run([sys.executable, "-c", note, sys.argv[1], what])
+def told(*_):
+    write("Bridge is told")
+    time.sleep(0.5)
+    write("Bridge has closed")
+    sys.exit()
+signal.signal(signal.SIGTERM, told)
+scopes.hold_bridge()
+job = scopes.ProcessJob()
+chat = "import signal, sys, time; signal.signal(signal.SIGTERM, lambda *_: (open(sys.argv[1], 'a').write('the chat is told' + chr(10)), sys.exit())); print(1, flush=True); time.sleep(60)"
+child = subprocess.Popen(job.wrap([sys.executable, "-c", chat, sys.argv[1]]), stdout=subprocess.PIPE)
+job.adopt(child.pid)
+child.stdout.readline()
+print(scopes._own, flush=True)
+time.sleep(60)
+"""
+
+
+def test_at_the_end_of_the_session_bridge_is_told_first(tmp_path: Path) -> None:
+    """systemd ends what depends on another one before that. A chat would lose its harness while Bridge still works with it."""
+    env = {k: v for k, v in os.environ.items() if k != scopes.SCOPE_ENV}
+    bridge = subprocess.Popen([sys.executable, "-c", _TOLD, str(tmp_path / "said")], stdout=subprocess.PIPE, text=True, env=env)
+    try:
+        own = bridge.stdout.readline().strip()
+        assert _show(own, "TimeoutStopUSec") == "20s"  # a Bridge that hangs does not hold up the end of the session for longer
+        subprocess.run(["systemctl", "--user", "stop", own], check=True, timeout=20)
+        bridge.wait(5)
+        assert (tmp_path / "said").read_text().splitlines() == ["Bridge is told", "Bridge has closed", "the chat is told"]
+    finally:
+        bridge.kill()
+
+
+def test_a_terminal_reaches_bridge_and_not_its_chats(tmp_path: Path) -> None:
+    """Ctrl+C goes to every process of the group that Bridge was started in. Bridge closes its chats itself."""
+
+    async def run() -> None:
+        job = system.ProcessJob()
+        proc = await held_start.start_held(job, ["sleep", "60"])
+        assert os.getsid(proc.pid) == os.getpgid(proc.pid) == proc.pid != os.getsid(0)
+        job.close()
+        await proc.wait()
+
+    asyncio.run(run())
+
+
+def test_the_journal_does_not_learn_what_a_chat_was_given() -> None:
+    """systemd writes the description of each scope into the journal, and takes the whole command line for it if there is none."""
+
+    async def run() -> None:
+        job = system.ProcessJob()
+        proc = await start_held(job, ["sleep", "60", "0"])
+        assert _show(job.name, "Description") == "A chat of Bridge's"
+        job.close()
+        await proc.wait()
+
+    asyncio.run(run())
+    free = subprocess.Popen(scopes.outside(["sleep", "60"]))
+    try:
+        until = time.monotonic() + 5
+        while "/run-" not in (group := Path(f"/proc/{free.pid}/cgroup").read_text()):
+            assert time.monotonic() < until, group
+            time.sleep(0.01)
+        assert _show(group.strip().rsplit("/", 1)[1], "Description") == "Opened from Bridge"
+    finally:
+        free.kill()
+        free.wait()
+
+
 def test_two_bridges_do_not_touch_each_other() -> None:
     one, two = _a_bridge(), _a_bridge()
     try:
@@ -162,7 +235,7 @@ def test_arguments_arrive_as_they_are(tmp_path: Path) -> None:
     """systemd would fill in `$HOME`, `${USER}` and `%h` if it were let."""
     folder = tmp_path / "Prüf $ordner 100%"
     folder.mkdir()
-    words = ["$HOME", "${USER}", "%h", "%%", "$$", "a b", "ü", "'\"\\", "", "x" * 100_000]
+    words = ["$HOME", "${USER}", "%h", "%%", "$$", "a b", "ü", "'\"\\", "two\nlines", "", "x" * 100_000]
     code = "import json, os, sys; print(json.dumps([sys.argv[1:], os.getcwd(), sys.stdin.readline(), os.environ['LEFT_ALONE']]), flush=True); sys.exit(7)"
 
     async def run() -> None:
@@ -283,11 +356,12 @@ def test_kill_tree_ends_the_whole_scope_and_a_free_process_alone() -> None:
 
 # Claude Code as far as opening a chat needs it. It notes each start, and what it leaves running.
 _CLAUDE = r"""
-import json, pathlib, subprocess, sys
+import json, os, pathlib, subprocess, sys
 here = pathlib.Path(__file__).parent
 server = subprocess.Popen(["sleep", "60"], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 with open(here / "starts", "a") as starts:
     print(server.pid, file=starts)
+(here / "session").write_text(str(os.getsid(0) == os.getpid()))  # a terminal's Ctrl+C does not reach it
 for line in sys.stdin:
     asked = json.loads(line)
     if asked["type"] == "control_request":
@@ -308,7 +382,7 @@ def test_a_claude_chat_takes_what_it_started_along(tmp_path: Path) -> None:
     async def run() -> None:
         session = await ClaudeAdapter(cli_path=str(cli)).open(tmp_path, {}, None, emit)
         server = int((tmp_path / "starts").read_text())  # started once
-        assert alive(server)
+        assert alive(server) and (tmp_path / "session").read_text() == "True"
         await session.close()
         assert (tmp_path / "saved").exists() and await asyncio.to_thread(_gone, [server], 1.0)
 
@@ -334,14 +408,14 @@ def test_a_client_that_leaves_a_server_running_takes_it_along(tmp_path: Path) ->
     asyncio.run(run())
 
 
-def test_a_harness_that_ends_at_once_says_its_own_reason(tmp_path: Path) -> None:
+def test_a_harness_that_ends_at_once_is_not_taken_for_one_that_cannot_be_held(tmp_path: Path) -> None:
     async def run() -> None:
         client = AcpClient([sys.executable, "-c", "import sys; sys.exit('no licence')"], tmp_path, _nothing, _nothing, _nothing)
         try:
             await client.start()
             await client.call("initialize", {}, timeout=5)
         except AcpError as exc:
-            assert "bus" not in str(exc) and "hold" not in str(exc)
+            assert "code 1" in str(exc) and "bus" not in str(exc) and "hold" not in str(exc)
         else:
             raise AssertionError("it cannot have answered")
         finally:
