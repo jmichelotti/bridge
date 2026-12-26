@@ -11,7 +11,7 @@ lease_acquired: 2026-12-26T13:23:00-08:00
 lease_expires: 2026-12-27T13:23:00-08:00
 integration_owner: claude-coordinator
 round_cap: 6
-current_stage: "04"
+current_stage: "06"
 retrofitted: false
 dispatch: driven
 commit_note: the thread is committed locally on the branch task-sources only; nothing is pushed or merged without the operator's word (ON-047)
@@ -70,8 +70,25 @@ stages:
     deadline: null
     dispatches:
       - {participant: codex-a, at: "2026-12-26T13:35:41-08:00", kind: initial}
+    released: [04-review-codex-a.md]
+    independence: sequential
+  - stage: "05"
+    role: synthesis
+    expected: [claude-coordinator]
+    deadline: null
+    dispatches: []
+    released: [05-synthesis-claude-coordinator.md]
+    independence: sequential
+  - stage: "06"
+    role: review
+    label: last challenge, the round cap is reached with it
+    expected: [codex-a]
+    deadline: null
+    dispatches:
+      - {participant: codex-a, at: "2026-12-26T13:40:27-08:00", kind: initial}
     released: []
     independence: sequential
+
 objections:
   - id: codex-a/O1
     class: safety
@@ -82,7 +99,7 @@ objections:
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: resolved in 04
   - id: codex-a/O3
     class: safety
     raised_in: 02-review-codex-a.md
@@ -92,7 +109,7 @@ objections:
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: true
-    disposition: open
+    disposition: resolved in 04 but for the operator's ruling on closing tasks through vk.py
   - id: codex-a/O5
     class: safety
     raised_in: 02-review-codex-a.md
@@ -102,7 +119,7 @@ objections:
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: resolved in 04
   - id: codex-a/O7
     class: safety
     raised_in: 02-review-codex-a.md
@@ -117,7 +134,7 @@ objections:
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: resolved in 04
   - id: codex-a/O10
     class: factual
     raised_in: 02-review-codex-a.md
@@ -127,13 +144,37 @@ objections:
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: resolved in 04
   - id: codex-a/O12
     class: preference
     raised_in: 02-review-codex-a.md
     risk_residual: false
+    disposition: resolved in 04
+  - id: codex-a/O13
+    class: safety
+    raised_in: 04-review-codex-a.md
+    risk_residual: false
     disposition: open
-round_extensions: []
+  - id: codex-a/O14
+    class: safety
+    raised_in: 04-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O15
+    class: safety
+    raised_in: 04-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O16
+    class: factual
+    raised_in: 04-review-codex-a.md
+    risk_residual: false
+    disposition: open
+round_extensions:
+  - at: "2026-12-26T13:40:27-08:00"
+    stages: "05 and 06"
+    reason: ten objections were sustained or new in stage 04, and the coordinator accepts all of them
+    basis: the coordinator had told the operator that it would fix or answer every objection and stop at 35 percent of the weekly Codex limit; the operator answered on 2026-12-26 that it should go ahead, do what it needs and run the round table (ON-047). The limit stands at 2 percent. This stays within the round cap, and nothing follows after it without the operator
 escalations: []
 rulings: []
 deferred: []
