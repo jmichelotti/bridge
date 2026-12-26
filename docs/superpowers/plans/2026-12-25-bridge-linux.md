@@ -248,12 +248,12 @@ def test_the_entry():
 
 ### Task 9 (Gate): Live, with Claude Code and Codex
 
-- [ ] **Step 1: Ask.** Push the branch `linux` to GitHub; on the Linux machine install `uv` in the home folder (`UV_NO_MODIFY_PATH=1`, so that no start file of a shell changes), clone the branch, make the menu entry, and run about ten short turns with Claude Code and Codex in a scratch folder. The operator runs `sudo apt install libxcb-cursor0`.
-- [ ] **Step 2:** Both GitHub jobs pass.
-- [ ] **Step 3:** Go through the design's acceptance table with these two harnesses: every row but those on helpers, dollars and newer versions. What only eyes can judge, the operator looks at: the icon in the panel, the dialogs, "needs you", coming back over NoMachine. Codex without its sandbox: in the container of Task 1 without user namespaces.
-- [ ] **Step 4:** Write what was seen, with versions, into the design's table. What contradicts the design: stop and tell the operator.
-- [ ] **Step 5:** On Windows: the whole suite, `-m e2e`, and a start of Bridge from this branch with another data folder.
-- [ ] **Step 6:** A fresh reviewer reads the branch against the design. Report, and ask to merge.
+- [x] **Step 1: Ask.** Push the branch `linux` to GitHub; on the Linux machine install `uv` in the home folder (`UV_NO_MODIFY_PATH=1`, so that no start file of a shell changes), clone the branch, make the menu entry, and run about ten short turns with Claude Code and Codex in a scratch folder. The operator runs `sudo apt install libxcb-cursor0`.
+- [x] **Step 2:** Both GitHub jobs pass.
+- [x] **Step 3:** Go through the design's acceptance table with these two harnesses: every row but those on helpers, dollars and newer versions. What only eyes can judge, the operator looks at: the icon in the panel, the dialogs, "needs you", coming back over NoMachine. Codex without its sandbox: in the container of Task 1 without user namespaces.
+- [x] **Step 4:** Write what was seen, with versions, into the design's table. What contradicts the design: stop and tell the operator.
+- [x] **Step 5:** On Windows: the whole suite, `-m e2e`, and a start of Bridge from this branch with another data folder.
+- [x] **Step 6:** A fresh reviewer reads the branch against the design. Report, and ask to merge.
 
 ---
 
@@ -287,14 +287,14 @@ PACKAGES_ = ["dpkg -i x.deb", "flatpak install x", "zypper install x", "apt-get 
 
 ### Task 11 (Gate): Live, with opencode and Vibe
 
-- [ ] **Step 1: Ask.** On the Linux machine: `npm install -g --prefix ~/.local opencode-ai@1.19.5`, `uv tool install mistral-vibe==3.1.0`, copy opencode's key, and its settings with the one Windows path in them changed, over ssh and without showing them; about fifteen short turns. The operator signs in to Vibe.
-- [ ] **Step 2:** The acceptance rows for both harnesses. A web helper, a folder helper, and a worker that edits, runs a project's own tests through `.venv/bin/python` and is refused `cat /etc/hostname`, `git push` and `sudo ls`.
-- [ ] **Step 3:** After Stop, after closing Bridge and after `kill -9` of it, a detached `sleep` started by each of the four harnesses is gone; an editor opened from Bridge is still there.
-- [ ] **Step 4:** Results with versions into the design's table.
+- [x] **Step 1: Ask.** On the Linux machine: `npm install -g --prefix ~/.local opencode-ai@1.19.5`, `uv tool install mistral-vibe==3.1.0`, copy opencode's key, and its settings with the one Windows path in them changed, over ssh and without showing them; about fifteen short turns. The operator signs in to Vibe.
+- [x] **Step 2:** The acceptance rows for both harnesses. A web helper, a folder helper, and a worker that edits, runs a project's own tests through `.venv/bin/python` and is refused `cat /etc/hostname`, `git push` and `sudo ls`.
+- [x] **Step 3:** After Stop, after closing Bridge and after `kill -9` of it, a detached `sleep` started by each of the four harnesses is gone; an editor opened from Bridge is still there.
+- [x] **Step 4:** Results with versions into the design's table.
 
 ### Task 12: Finish
 
-- [ ] **Step 1:** Everything on Windows and in the container, `-m e2e` on both, and both GitHub jobs.
-- [ ] **Step 2:** README and `AGENTS.md` say what is true now. In `AGENTS.md`: the test kit runs on both systems, and `tools/linux_tests.py` is how a change on Windows is tried on Linux before a push.
-- [ ] **Step 3:** A fresh reviewer reads Milestone B against the design; what it finds is fixed, each with a test.
-- [ ] **Step 4:** ON-044 in the operator notes: what works, what part 2 brings. Report, and ask to merge and push.
+- [x] **Step 1:** Everything on Windows and in the container, `-m e2e` on both, and both GitHub jobs.
+- [x] **Step 2:** README and `AGENTS.md` say what is true now. In `AGENTS.md`: the test kit runs on both systems, and `tools/linux_tests.py` is how a change on Windows is tried on Linux before a push.
+- [x] **Step 3:** A fresh reviewer reads Milestone B against the design; what it finds is fixed, each with a test.
+- [x] **Step 4:** ON-044 in the operator notes: what works, what part 2 brings. Report, and ask to merge and push.
