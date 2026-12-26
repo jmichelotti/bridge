@@ -229,13 +229,13 @@ def test_the_entry():
 
 **Interfaces, produced:** in `codex.py` `async def _why_not_write(client: CodexClient, folder: Path) -> str | None`: None when Codex may write, else the text of the card.
 
-- [ ] **Step 1: Failing tests.** The fake Codex server answers `command/exec` with `SANDBOX_RUN` (default `{"exitCode": 0, "stdout": "", "stderr": ""}`).
+- [x] **Step 1: Failing tests.** The fake Codex server answers `command/exec` with `SANDBOX_RUN` (default `{"exitCode": 0, "stdout": "", "stderr": ""}`).
   - With `codex.system.NAME` set to `linux`: Bridge asks for `{"command": ["true"], "cwd": <folder>, "sandboxPolicy": {"type": "workspaceWrite", "writableRoots": [], "networkAccess": false, "excludeTmpdirEnvVar": true, "excludeSlashTmp": true}, "timeoutMs": 10000}` and never for `windowsSandbox/readiness`; exit code 0 → every mode; exit code 1 with `bwrap: No permissions to create a new namespace` →
     a writing mode is refused with a text that has this line and names Read-only and Plan, which open; an error or no answer counts the same. With `windows`: as today, and no `command/exec`.
   - `unwrap_command`: `/bin/bash -lc 'git status'` → `git status`; `/usr/bin/zsh -lc ls` → `ls`; `/bin/bash -lc 'a' b`, `./bash -lc 'ls'`, `bash -lc 'ls'` and an open quote stay whole.
   - opencode's `ask` rules on Linux have `"sudo*": "ask"`; on Windows they are today's.
   - A transcript is found for the folder `/home/op/Prüf ordner/my_repo` (Linux).
-- [ ] **Step 2:** They fail. **Step 3: Implement**; `codex_map` compares `cwd` in the way of the system. **Step 4:** **Both:** the four files, then everything. Commit "Run Codex, opencode and Claude Code on Linux (ON-044)".
+- [x] **Step 2:** They fail. **Step 3: Implement**; `codex_map` compares `cwd` in the way of the system. **Step 4:** **Both:** the four files, then everything. Commit "Run Codex, opencode and Claude Code on Linux (ON-044)".
 
 ### Task 8: The tests on GitHub
 

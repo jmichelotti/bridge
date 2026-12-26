@@ -38,6 +38,7 @@ MODELS = [
 ]
 SKILLS = [{"name": "pdf:pdf", "description": "PDFs", "path": "C:\\s\\SKILL.md", "enabled": True}]
 READINESS = "ready"
+SANDBOX_RUN = {"exitCode": 0, "stdout": "", "stderr": ""}
 SAVED = {MAIN}
 OPEN_AS = {}
 CONFIRM = True
@@ -89,6 +90,9 @@ def handle(msg):
     if EXTRA(msg): return
     if m == "initialize": reply(msg, {"userAgent": "stub"})
     elif m == "windowsSandbox/readiness": reply(msg, {"status": READINESS})
+    elif m == "command/exec":
+        if isinstance(SANDBOX_RUN, dict): reply(msg, SANDBOX_RUN)
+        elif SANDBOX_RUN: error(msg, -32600, SANDBOX_RUN)
     elif m == "config/read": reply(msg, {"config": CONFIG})
     elif m == "model/list": reply(msg, {"data": MODELS, "nextCursor": None})
     elif m == "skills/list": reply(msg, {"data": [{"cwd": "", "skills": SKILLS, "errors": []}]})
@@ -131,6 +135,9 @@ def main():
 '''
 
 OPEN = {"model": "gpt-6-luna", "effort": "low", "mode": "default"}
+# Codex's sandbox does not work: what it says on Windows, and on Linux.
+BWRAP = "bwrap: No permissions to create a new namespace"
+NO_SANDBOX = f'READINESS = "notConfigured"\nSANDBOX_RUN = {{"exitCode": 1, "stdout": "", "stderr": "{BWRAP}, likely because\\nthe kernel says so"}}'
 
 
 class Harness:
@@ -295,7 +302,7 @@ def test_defaults_come_from_codex_config(tmp_path: Path) -> None:
         ({"model": "opus"}, "", ["opus", "gpt-6-luna"]),
         ({"effort": "warp"}, "", ["warp", "low, high"]),
         ({"mode": "bypassPermissions"}, "", ["bypassPermissions", "default"]),
-        ({}, 'READINESS = "notConfigured"', ["sandbox", "codex"]),
+        ({}, NO_SANDBOX, ["sandbox", "Codex", "Read-only"]),
         ({}, 'OPEN_AS = {"sandboxPolicy": {"type": "workspaceWrite"}}', ["read-only"]),
         ({}, 'OPEN_AS = {"approvalPolicy": "untrusted"}', ["read-only"]),
         ({}, "CONFIRM = False", ["confirm"]),
@@ -319,6 +326,60 @@ def test_open_refused(
         assert h.sent()[-1] == {"eof": True}  # the child was closed
 
 
+def test_on_linux_codex_shows_that_its_sandbox_works(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """It says "not configured" about the Windows one there, which means nothing."""
+    monkeypatch.setattr(codex_mod.system, "NAME", "linux")
+
+    async def body(h: Harness) -> None:
+        await h.open(mode="default")
+        for mode in ("ask", "auto-review", "plan", "read-only", "default"):
+            await h.session.set_option("mode", mode)
+            assert h.option("mode")["value"] == mode
+
+    h = run(tmp_path, body, 'READINESS = "notConfigured"')
+    policy = {"type": "workspaceWrite", "writableRoots": [], "networkAccess": False, "excludeTmpdirEnvVar": True, "excludeSlashTmp": True}
+    assert [m["params"] for m in h.sent("command/exec")] == [{"command": ["true"], "cwd": str(h.folder), "sandboxPolicy": policy, "timeoutMs": 10000}]
+    assert h.sent("windowsSandbox/readiness") == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "says"),
+    [
+        (NO_SANDBOX, BWRAP),
+        ('SANDBOX_RUN = {"exitCode": 1, "stdout": "", "stderr": ""}', "code 1"),
+        ('SANDBOX_RUN = "no such method"', "no such method"),
+        ("SANDBOX_RUN = None", "timed out"),
+    ],
+)
+def test_on_linux_codex_does_not_write_without_its_sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: str, says: str) -> None:
+    monkeypatch.setattr(codex_mod.system, "NAME", "linux")
+    monkeypatch.setattr(codex_mod, "SANDBOX_TIMEOUT", 0.5)
+
+    async def body(h: Harness) -> None:
+        for mode in ("default", "ask", "auto-review"):
+            with pytest.raises(AdapterError) as refused:
+                await h.open(mode=mode)
+            assert says in str(refused.value) and "the kernel says so" not in str(refused.value)
+            assert "Read-only" in str(refused.value) and "Plan" in str(refused.value)
+        for mode in ("read-only", "plan"):
+            await h.open(mode=mode)
+            with pytest.raises(AdapterError, match="sandbox"):
+                await h.session.set_option("mode", "default")
+            await h.session.close()
+
+    run(tmp_path, body, answer)
+
+
+def test_on_windows_nothing_is_run_to_see_whether_the_sandbox_works(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(codex_mod.system, "NAME", "windows")
+
+    async def body(h: Harness) -> None:
+        await h.open(mode="default")
+
+    h = run(tmp_path, body, 'SANDBOX_RUN = {"exitCode": 1, "stdout": "", "stderr": ""}')
+    assert h.sent("command/exec") == [] and len(h.sent("windowsSandbox/readiness")) == 1
+
+
 def test_read_only_mode_does_not_need_the_sandbox(tmp_path: Path) -> None:
     async def body(h: Harness) -> None:
         await h.open(mode="plan")
@@ -326,7 +387,7 @@ def test_read_only_mode_does_not_need_the_sandbox(tmp_path: Path) -> None:
             await h.session.set_option("mode", "default")
         assert h.option("mode")["value"] == "plan"
 
-    run(tmp_path, body, 'READINESS = "notConfigured"')
+    run(tmp_path, body, NO_SANDBOX)
 
 
 def test_activity_before_the_mode_is_confirmed_refuses_the_open(tmp_path: Path) -> None:
@@ -1112,7 +1173,7 @@ def test_plan_approval_cannot_write_without_the_sandbox(tmp_path: Path) -> None:
         await h.event("request_opened", 2)
         assert "sandbox" in h.of("error")[0].data["message"]
 
-    h = run(tmp_path, body, 'READINESS = "notConfigured"\n' + _PLAN)
+    h = run(tmp_path, body, NO_SANDBOX + "\n" + _PLAN)
     assert len(h.sent("turn/start")) == 1
     assert all(m["params"]["sandboxPolicy"]["type"] == "readOnly" for m in h.sent("thread/settings/update"))
 

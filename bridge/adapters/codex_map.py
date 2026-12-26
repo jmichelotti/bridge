@@ -5,7 +5,7 @@ Message shapes are codex-cli 0.179.0's; see the harness design for what was obse
 from __future__ import annotations
 
 import json
-import ntpath
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
@@ -129,6 +129,9 @@ _WRAPPED = re.compile(
     r"""^"((?:[^"\\]|\\.)*)" -Command (?:'([^']*)'|"((?:[^"\\]|\\.)*)")$""", re.DOTALL
 )
 _ESCAPED = re.compile(r"""\\([\\"$`])""")
+# The same on Linux: a shell of the system's, by its full name, and one argument, which Codex may quote piece by piece.
+_WRAPPED_ON_LINUX = re.compile(r"(?:/usr(?:/local)?)?/bin/(?:ba|z|da|k|fi)?sh -lc (\S.*)", re.DOTALL)
+_PIECE = re.compile(r"""'([^']*)'|"((?:[^"\\$`]|\\.)*)"|([\w@%+=:,./-]+)""", re.DOTALL)
 
 
 @dataclass
@@ -151,15 +154,29 @@ class CodexMapState:
 
 
 def unwrap_command(command: str) -> str:
-    """The command inside ``"...powershell.exe" -Command '...'``, or the string unchanged.
+    """The command inside ``"...powershell.exe" -Command '...'`` or ``/bin/bash -lc '...'``, or the string unchanged.
 
-    Only that exact form, from a Windows or Program Files shell, is shortened. Anything else is
+    Only those exact forms, from a shell of the system's, are shortened. Anything else is
     shown as Codex sent it, so a card never hides part of what will run.
     """
+    if on_linux := _WRAPPED_ON_LINUX.fullmatch(command):
+        return _one_argument(on_linux[1]) or command
     match = _WRAPPED.match(command)
     if match is None or not _SHELLS.match(_ESCAPED.sub(r"\1", match[1])):
         return command
     return match[2] if match[2] is not None else _ESCAPED.sub(r"\1", match[3])
+
+
+def _one_argument(text: str) -> str | None:
+    """What a shell makes of this, if it is one argument and nothing else."""
+    made, at = "", 0
+    while at < len(text):
+        piece = _PIECE.match(text, at)
+        if piece is None:
+            return None
+        made += _ESCAPED.sub(r"\1", piece[2]) if piece[2] is not None else piece[1] or piece[3] or ""
+        at = piece.end()
+    return made or None
 
 
 def _hunks(diff: str) -> list[dict[str, Any]]:
@@ -630,7 +647,7 @@ def request_event(
         if extra:
             notes.append(f"Extra access: {json.dumps(extra, ensure_ascii=False)}")
         cwd = str(params.get("cwd") or "")
-        if cwd and ntpath.normcase(ntpath.normpath(cwd)) != ntpath.normcase(ntpath.normpath(state.folder)):
+        if cwd and os.path.normcase(os.path.normpath(cwd)) != os.path.normcase(os.path.normpath(state.folder)):
             notes.append(f"Runs in {cwd}")
     elif method == "item/fileChange/requestApproval":
         if params.get("grantRoot"):  # would allow a whole folder for the rest of the session

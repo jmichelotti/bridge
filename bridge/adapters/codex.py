@@ -47,6 +47,7 @@ from bridge.events import Event
 logger = logging.getLogger(__name__)
 
 SETUP_TIMEOUT = 30.0
+SANDBOX_TIMEOUT = 15.0
 SETTINGS_TIMEOUT = 5.0
 START_TIMEOUT = 60.0
 INTERRUPT_TIMEOUT = 10.0
@@ -61,6 +62,12 @@ _NO_SANDBOX = (
     "Codex's Windows sandbox is not set up, so Bridge will not let Codex write. Run codex once in a "
     "terminal and set the sandbox up, or choose the Read-only or Plan mode."
 )
+# What a sandbox that lets Codex write must be able to do, asked for without a model turn.
+_TRY_IT = {
+    "command": ["true"],
+    "sandboxPolicy": {"type": "workspaceWrite", "writableRoots": [], "networkAccess": False, "excludeTmpdirEnvVar": True, "excludeSlashTmp": True},
+    "timeoutMs": 10000,
+}
 
 
 class _Unconfirmed(AdapterError):
@@ -128,6 +135,24 @@ async def _start_server(client: CodexClient) -> None:
         timeout=SETUP_TIMEOUT,
     )
     await client.notify("initialized", {})
+
+
+async def _why_not_write(client: CodexClient, folder: Path) -> str | None:
+    """None when Codex's sandbox works here, so that Codex may write; else what the operator reads."""
+    if system.NAME == "windows":
+        readiness = await client.call("windowsSandbox/readiness", {}, timeout=SETUP_TIMEOUT)
+        return None if readiness.get("status") == "ready" else _NO_SANDBOX
+    # On Linux Codex does not say whether its sandbox works. It shows, when a command runs in one.
+    try:
+        done = await client.call("command/exec", {**_TRY_IT, "cwd": str(folder)}, timeout=SANDBOX_TIMEOUT)
+    except AcpError as exc:
+        said = str(exc)
+    else:
+        if done.get("exitCode") == 0:
+            return None
+        lines = f"{done.get('stderr') or ''}\n{done.get('stdout') or ''}".strip().splitlines()
+        said = lines[0].strip() if lines else f"it ended with code {done.get('exitCode')}"
+    return f"Codex's sandbox does not work here, so Bridge will not let Codex write: {said}. Choose the Read-only or Plan mode."
 
 
 async def _read_config(client: CodexClient, folder: Path) -> dict[str, Any]:
@@ -203,7 +228,7 @@ class CodexAdapterSession:
         self._models: list[dict[str, Any]] = []
         self._skills: dict[str, str] = {}
         self._limits: ToolLimits | None = None
-        self._sandbox_ready = False
+        self._why_not_write: str | None = _NO_SANDBOX  # until it is known
         self._mode = "default"
         self._before_plan = "default"
         self._model = ""
@@ -236,12 +261,11 @@ class CodexAdapterSession:
         client.on_exit = self._on_exit
         self._client = client
         await _start_server(client)
-        config, self._models, readiness = await asyncio.gather(
+        config, self._models, self._why_not_write = await asyncio.gather(
             _read_config(client, self._folder),
             _read_models(client),
-            client.call("windowsSandbox/readiness", {}, timeout=SETUP_TIMEOUT),
+            _why_not_write(client, self._folder),
         )
-        self._sandbox_ready = readiness.get("status") == "ready"
 
         tools = [t.strip() for t in (options.get("tools") or "").split(",") if t.strip()]
         if tools:
@@ -254,8 +278,8 @@ class CodexAdapterSession:
                 self._before_plan = "read-only"
                 if writes(mode):
                     mode = "read-only"
-        if writes(mode) and not self._sandbox_ready:
-            raise AdapterError(_NO_SANDBOX)
+        if writes(mode) and self._why_not_write:
+            raise AdapterError(self._why_not_write)
         self._model, self._effort = _choose(
             self._models, config, options.get("model"), options.get("effort")
         )
@@ -362,8 +386,8 @@ class CodexAdapterSession:
     async def _apply(self, mode: str, model: str, effort: str | None) -> None:
         """Change the settings and wait until codex reports exactly them. Hold ``_change_lock``."""
         assert self._client is not None
-        if writes(mode) and not self._sandbox_ready:
-            raise AdapterError(_NO_SANDBOX)
+        if writes(mode) and self._why_not_write:
+            raise AdapterError(self._why_not_write)
         self._settings_changed.clear()
         problem = "Codex did not confirm the change of mode, model or effort."
         try:

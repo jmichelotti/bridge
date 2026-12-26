@@ -38,6 +38,8 @@ ASK_PATTERNS: dict[str, str] = {
     "cmd.exe *": "ask",
     "*Remove-Item*": "ask",
 }
+if system.NAME == "linux":
+    ASK_PATTERNS["sudo*"] = "ask"
 
 TOOL_KEYS: tuple[str, ...] = (
     "read", "edit", "bash", "glob", "grep", "list",

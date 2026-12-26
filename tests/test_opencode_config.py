@@ -55,11 +55,11 @@ def resolved(**extra):
     return base
 
 
-def test_ask_patterns_are_the_specs_thirteen():
+def test_ask_patterns_are_the_specs_thirteen_and_on_linux_one_more():
     assert list(ASK_PATTERNS) == [
         "git push*", "git merge*", "git rebase*", "git pull*", "git reset --hard*", "*--force*",
         "*--no-verify*", "git commit*--amend*", "powershell*", "pwsh*", "cmd *", "cmd.exe *",
-        "*Remove-Item*",
+        "*Remove-Item*", *(["sudo*"] if os.name != "nt" else []),
     ]
     assert set(ASK_PATTERNS.values()) == {"ask"}
 

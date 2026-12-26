@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -158,6 +159,12 @@ def test_picker_options() -> None:
         (f"{PS} -Command 'git status --short'", "git status --short"),
         (f"{PS} -Command \"Get-Content 'C:\\\\a b\\\\n.txt'\"", "Get-Content 'C:\\a b\\n.txt'"),
         (f"{PS} -Command 'line one\nline two'", "line one\nline two"),
+        ("/bin/bash -lc 'git status'", "git status"),
+        ("/usr/bin/zsh -lc ls", "ls"),
+        ("/usr/bin/fish -lc 'line one\nline two'", "line one\nline two"),
+        ("""/bin/bash -lc "echo 'a b' \\$HOME" """.strip(), "echo 'a b' $HOME"),
+        ("""/bin/sh -lc 'it'"'"'s'""", "it's"),
+        ("""/bin/bash -lc "it's "'$HOME `x` \\ "q"'""", """it's $HOME `x` \\ "q\""""),
     ],
 )
 def test_unwrap_command(raw: str, want: str) -> None:
@@ -176,6 +183,22 @@ def test_unwrap_command(raw: str, want: str) -> None:
         f"{PS} -Command 'a'\\''b'",
         "git status",
         "",
+        "/bin/bash -lc 'a' b",
+        "/bin/bash -lc a b",
+        "/bin/bash -lc 'a'; rm -rf x",
+        "/bin/bash -lc 'a' # b",
+        "./bash -lc 'ls'",
+        "bash -lc 'ls'",
+        "/tmp/bin/bash -lc 'ls'",
+        "/bin/bash -c 'ls'",
+        "/bin/bash --rcfile x -lc 'ls'",
+        "/bin/bash -lc 'open",
+        '/bin/bash -lc "echo $HOME"',  # a shell would fill that in
+        "/bin/bash -lc ls;x",
+        "/bin/bash -lc",
+        "/bin/bash -lc ''",
+        "/bin/bash  -lc 'two blanks'",
+        "/bin/python3 -lc 'ls'",
     ],
 )
 def test_unwrap_command_leaves_anything_else_alone(raw: str) -> None:
@@ -492,16 +515,18 @@ def test_stdin_and_network_requests_say_what_they_are() -> None:
 def test_a_card_never_hides_where_or_with_what_a_command_runs() -> None:
     """GPT's O4: two requests that differ only in folder or extra access must not look the same."""
     method = "item/commandExecution/requestApproval"
-    state = CodexMapState(thread_id="main", folder="C:\\r")
+    here, the_same = ("C:\\r", "c:\\R") if os.name == "nt" else ("/home/op/r", "/home/op/./r/")
+    other = "C:\\other" if os.name == "nt" else "/home/op/R"  # another folder there
+    state = CodexMapState(thread_id="main", folder=here)
 
     def reason(**extra: Any) -> str:
-        params = {"threadId": "main", "itemId": "i", "command": "x", "cwd": "c:\\R", "reason": "Why", **extra}
+        params = {"threadId": "main", "itemId": "i", "command": "x", "cwd": the_same, "reason": "Why", **extra}
         ev = request_event(method, params, state, request_id="r", turn_id="t", outside=True)
         assert ev is not None
         return ev.data["reason"]
 
     assert reason() == "Why"
-    assert reason(cwd="C:\\other") == "Why\nRuns in C:\\other"
+    assert reason(cwd=other) == f"Why\nRuns in {other}"
     asked = {"fileSystem": {"write": ["C:\\Windows"], "read": None}, "network": {"enabled": True}}
     got = reason(additionalPermissions=asked)
     assert "Extra access:" in got and "C:\\\\Windows" in got and "network" in got

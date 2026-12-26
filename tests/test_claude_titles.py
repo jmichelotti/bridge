@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -87,6 +88,15 @@ def test_sanitize_project_path_matches_claude_cli_conventions() -> None:
     assert "-" in sanitized[200:]
     # Deterministic across repeated calls
     assert sanitize_project_path(long_path) == sanitized
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux: how Claude Code names the folder of a project there")
+def test_a_transcript_is_found_for_a_folder_on_linux(tmp_path: Path) -> None:
+    assert sanitize_project_path("/home/op/Prüf ordner/my_repo") == "-home-op-Pr-f-ordner-my-repo"
+    there = tmp_path / "projects" / "-home-op-Pr-f-ordner-my-repo" / "abc-123.jsonl"
+    there.parent.mkdir(parents=True)
+    there.write_text("{}\n", encoding="utf-8")
+    assert find_claude_transcript("abc-123", folder="/home/op/Prüf ordner/my_repo/", claude_dir=tmp_path) == there
 
 
 def test_find_and_read_transcript_title_precedence_and_safety(
