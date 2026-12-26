@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from bridge import qt_window, scopes
+from bridge import doorbell, qt_window, scopes
 from bridge.names import APP_NAME, TEST_APP_NAME
 from bridge.scopes import ProcessJob
 
@@ -60,6 +60,14 @@ def cannot_hold() -> str | None:
     return scopes.cannot_hold()
 
 
+def forget_venv() -> None:
+    """`uv run` puts Bridge's own Python first on the PATH. A chat would take it for the machine's, and install into it."""
+    own = os.environ.get("VIRTUAL_ENV", "")
+    if own and Path(own) == Path(sys.prefix):
+        del os.environ["VIRTUAL_ENV"]
+        os.environ["PATH"] = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if Path(p) != Path(own) / "bin")
+
+
 START_FLAGS = 0
 
 
@@ -102,7 +110,7 @@ def name_app(app_id: str) -> None:
 
 def show_window(title: str, pid: int, data_dir: Path) -> bool:
     """Bring the window of another Bridge to the front. False when it has none."""
-    raise NotImplementedError("Task 5")
+    return doorbell.ring(data_dir)
 
 
 _window: Any = None
@@ -142,8 +150,11 @@ def watch_window(window: Any, url: str, data_dir: Path, storage_dir: Path, offsc
     global _window
     _window = window
     guard = qt_window.PageGuard(window, url, data_dir)
+    bell = doorbell.Doorbell(data_dir, lambda: qt_window.on_window_thread(lambda: qt_window.bring_forward(window)))
     window.events.before_show += guard.attach  # pywebview calls this on the window's thread
     window.events.shown += qt_window.leave_no_traces
+    window.events.shown += bell.open
+    window.events.closed += bell.close
     return guard
 
 

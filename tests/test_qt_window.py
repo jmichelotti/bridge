@@ -57,6 +57,7 @@ class Page:
     def __init__(self) -> None:
         self.renderProcessTerminated, self.permissionRequested, self.featurePermissionRequested = Signal(), Signal(), Signal()
         self.featurePermissionRequested.connect(lambda *_a: pytest.fail("pywebview answers, with arguments Qt does not take"))
+        self.loadFinished = Signal()
         self.loaded: list[str] = []
 
     def load(self, url: Any) -> None:
@@ -67,7 +68,14 @@ class Page:
 
 
 def a_window(page: Page, in_front: bool = False) -> Any:
-    return SimpleNamespace(native=SimpleNamespace(webview=SimpleNamespace(page=lambda: page), isActiveWindow=lambda: in_front))
+    native = SimpleNamespace(webview=SimpleNamespace(page=lambda: page), isActiveWindow=lambda: in_front, injected=0)
+
+    def on_load_finished() -> None:  # pywebview puts its own scripts into the page
+        native.injected += 1
+
+    native.on_load_finished = on_load_finished
+    page.loadFinished.connect(lambda _ok: on_load_finished())
+    return SimpleNamespace(native=native)
 
 
 @pytest.fixture(autouse=True)
@@ -144,6 +152,17 @@ def test_a_page_that_goes_with_the_window_is_not_loaded_again(tmp_path: Path) ->
     assert page.loaded == [] and not (tmp_path / "logs").exists()
 
 
+def test_nothing_is_put_into_a_page_that_did_not_load(tmp_path: Path) -> None:
+    """A load that another one cuts short has "finished" too, and the next page is only beginning then."""
+    page = Page()
+    window = a_window(page)
+    qt_window.PageGuard(window, URL, tmp_path).attach()
+    page.loadFinished.emit(False)
+    assert window.native.injected == 0
+    page.loadFinished.emit(True)
+    assert window.native.injected == 1
+
+
 def test_the_page_can_be_loaded_again_by_hand(tmp_path: Path) -> None:
     page = Page()
     guard = qt_window.PageGuard(a_window(page), URL, tmp_path)
@@ -161,7 +180,7 @@ def test_only_a_window_that_is_not_in_front_is_marked(tmp_path: Path, monkeypatc
     monkeypatch.setattr("bridge.system_linux._window", None)
     system.needs_you("Bridge")  # before there is a window
     window = a_window(Page(), in_front)
-    window.events = SimpleNamespace(before_show=Handlers(), shown=Handlers())
+    window.events = SimpleNamespace(before_show=Handlers(), shown=Handlers(), closed=Handlers())
     system.watch_window(window, URL, tmp_path, tmp_path / "webview", False)
     system.needs_you("Bridge")
     assert marked == ([] if in_front else [window])

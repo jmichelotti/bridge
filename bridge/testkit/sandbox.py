@@ -80,8 +80,13 @@ _NEVER = 1 << 62  # a seq floor no record reaches
 _STALE_MARK = "window.__bridgeTestStale = true"
 # WebView2 lists the page target with Bridge's URL while the committed
 # document can still be about:blank; reloading that cancels Bridge's own
-# navigation (seen live), so the reload waits for Bridge's page first.
-_ON_BRIDGE_PAGE = 'location.origin.startsWith("http://127.0.0.1:")'
+# navigation (seen live), so the reload waits for Bridge's page first. And
+# for pywebview, which fills ``api`` last: it puts its scripts in from another
+# thread, and into the page after the reload they would come too early.
+_ON_BRIDGE_PAGE = (
+    'location.origin.startsWith("http://127.0.0.1:") '
+    "&& Object.keys(window.pywebview?.api ?? {}).length > 0"
+)
 _BOOT_PROBE = """(() => {
   if (!location.origin.startsWith("http://127.0.0.1:")) return null;
   if (window.__bridgeTestStale || document.readyState !== "complete") return null;

@@ -86,7 +86,7 @@ _STUB_SCRIPT = """(() => {
   };
   if (!st.watching) {
     st.watching = true;
-    w.addEventListener("pywebviewready", patch);
+    w.addEventListener("pywebviewready", () => { patch(); st.ready = true; });
     const timer = setInterval(() => { if (patch()) clearInterval(timer); }, 20);
   }
   patch();
@@ -101,8 +101,10 @@ def stub_script(returns: Mapping[str, Any]) -> str:
     }
 
 
+# Not before the page has heard that pywebview is there: it draws its header again then, and what the driver has
+# typed into it would be gone.
 STUBS_PATCHED = (
-    "!!(window.__bridgeTestDesktop && window.__bridgeTestDesktop.patched"
+    "!!(window.__bridgeTestDesktop && window.__bridgeTestDesktop.patched && window.__bridgeTestDesktop.ready"
     " && window.pywebview && window.pywebview.api"
     " && window.pywebview.api.pick_folder && window.pywebview.api.pick_folder.__bridgeTestStub)"
 )

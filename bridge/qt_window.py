@@ -26,6 +26,7 @@ from bridge.webview_guard import CrashRecord, crash_log_path, record_crash
 # A page that dies more often than this within a minute may do so because of what it shows.
 LOADS_A_MINUTE = 3
 _MINUTE_S = 60.0
+_COMES_WITHIN_MS = 500
 
 # What Mint and Ubuntu call the packages of the libraries that a fresh installation may lack.
 _PACKAGES = {"libxcb-cursor.so.0": "libxcb-cursor0", "libxkbfile.so.1": "libxkbfile1"}
@@ -116,13 +117,16 @@ def mark(window: Any) -> None:
 
 def bring_forward(window: Any) -> None:
     """Show the window in front of the others. A desktop may not allow that; then its button is marked."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+
     native = window.native
     if native.isMinimized():
         native.showNormal()
     native.show()
     native.raise_()
     native.activateWindow()
-    mark(window)  # does nothing to a window that is active
+    QTimer.singleShot(_COMES_WITHIN_MS, QApplication.instance(), lambda: mark(window))  # does nothing to a window that is in front
 
 
 def may_have(permission: Any, origin: str, own: str) -> bool:
@@ -156,7 +160,10 @@ class PageGuard:
         """Once the window is made, on its thread."""
         from PySide6.QtWebEngineCore import QWebEngineProfile
 
-        page = self._window.native.webview.page()
+        native = self._window.native
+        page = native.webview.page()
+        page.loadFinished.disconnect()  # pywebview's puts its scripts also into a page that has only begun to load
+        page.loadFinished.connect(lambda ok: native.on_load_finished() if ok else None)
         page.featurePermissionRequested.disconnect()  # pywebview's answer fails, and then the page waits for ever
         page.permissionRequested.connect(self._asked)
         page.profile().setPersistentPermissionsPolicy(QWebEngineProfile.PersistentPermissionsPolicy.StoreInMemory)

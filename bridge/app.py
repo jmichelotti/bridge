@@ -355,6 +355,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     system.hold_bridge()
+    system.forget_venv()
     args = _parse_args(argv)
     system.name_app(TEST_APP_ID if args.offscreen else APP_ID)
 
@@ -381,6 +382,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if place.waited:
             print(f"bridge: waited {place.waited:.1f} s for the last one to close", file=sys.stderr, flush=True)
+        why_not = system.cannot_hold()
+        if why_not is not None:
+            print(f"bridge: chats cannot start here: {why_not}", file=sys.stderr, flush=True)
 
         vibe_limits = resolve_vibe_limits(data_path, fake=args.fake)
         adapters, unavailable = resolve_adapters(fake=args.fake, data_dir=data_path, vibe_limits=vibe_limits)

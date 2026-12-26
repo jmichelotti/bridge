@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 
 import pytest
 
@@ -73,6 +75,30 @@ def test_default_returns_and_stub_script():
     script = _page.stub_script(returns)
     assert json.dumps(returns, ensure_ascii=False) in script
     assert json.dumps(list(_page.API_STUBS)) in script
+
+
+def test_the_page_counts_as_ready_once_it_has_heard_pywebview():
+    """Bridge draws its header again at that, and a folder the driver was typing into it is gone."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    code = f"""
+const heard = {{}};
+globalThis.window = globalThis;
+window.addEventListener = (name, fn) => (heard[name] ??= []).push(fn);
+const ready = () => eval({json.dumps(_page.STUBS_PATCHED)});
+eval({json.dumps(_page.stub_script({}))});
+const said = [ready()];
+window.pywebview = {{ api: {{ pick_folder: () => "real" }} }};
+setTimeout(() => {{
+  said.push(window.pywebview.api.pick_folder.__bridgeTestStub === true, ready());
+  heard.pywebviewready.forEach((fn) => fn());
+  said.push(ready());
+  console.log(JSON.stringify(said));
+}}, 60);
+"""
+    done = subprocess.run([node, "-e", code], capture_output=True, text=True, timeout=20)
+    assert json.loads(done.stdout) == [False, True, False, True], done.stderr
 
 
 def test_scripts_quote_selectors_and_text():

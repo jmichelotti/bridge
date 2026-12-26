@@ -99,7 +99,8 @@ def _container() -> None:
     _docker("rm", "-f", NAME, capture_output=True)
     _docker(
         "run", "-d", "--name", NAME, "--privileged", "--cgroupns=private", "--tmpfs", "/run", "--tmpfs", "/run/lock",
-        "--memory", "2g", "--cpus", "4", "-v", f"{NAME}-uv:/home/ubuntu/.cache/uv", tag,
+        # Chromium keeps what its processes share in /dev/shm. Docker's 64 MB are too little for two windows.
+        "--memory", "3g", "--shm-size", "512m", "--cpus", "4", "-v", f"{NAME}-uv:/home/ubuntu/.cache/uv", tag,
         check=True, stdout=subprocess.DEVNULL,
     )
     until = time.monotonic() + 60

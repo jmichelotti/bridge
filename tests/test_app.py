@@ -389,6 +389,17 @@ def test_main_ends_what_helpers_do_before_it_stops_the_chats(monkeypatch, tmp_pa
     assert order[:4] == ["load the chats", "window", "helpers ended", "chats stopped"]
 
 
+def test_main_writes_down_why_no_chat_can_start(monkeypatch, tmp_path, capsys):
+    """Bridge opens all the same, and every chat says it too."""
+    _app, run = _main_without_a_window(monkeypatch, [])
+    monkeypatch.setattr(system, "cannot_hold", lambda: "no bus")
+    run(tmp_path)
+    assert "bridge: chats cannot start here: no bus" in capsys.readouterr().err
+    monkeypatch.setattr(system, "cannot_hold", lambda: None)
+    run(tmp_path)
+    assert "cannot start" not in capsys.readouterr().err
+
+
 def test_main_goes_away_when_another_bridge_is_open_on_the_folder(monkeypatch, tmp_path):
     from bridge.one_bridge import Place
 

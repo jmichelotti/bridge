@@ -195,7 +195,7 @@ class PageGuard:                               # stop() and restart_engine() as 
 
 **Interfaces, produced:** `class Doorbell(data_dir: Path, on_ring: Callable[[], None])` with `open()` and `close()`; `ring(data_dir: Path, timeout: float = 2.0) -> bool`, True when a Bridge with a window has answered; the socket is `$XDG_RUNTIME_DIR/bridge/<first 16 digits of the sha256 of the resolved folder>.sock`, mode 600. In `make_shortcut.py`: `desktop_entry(repo: Path, uv: Path, path: str) -> str`, `entry_file(environ) -> Path`.
 
-- [ ] **Step 1: Failing tests** (Linux): `test_a_ring_is_answered`, `test_nobody_there` (no socket, and one left behind by a Bridge that was killed → False at once, and the next `open()` works), `test_only_the_same_folder_answers` (two data folders, only the one that was rung), `test_a_ring_that_gets_no_answer_ends_after_two_seconds`. In `test_window_life.py` the existing test of a second start runs on Linux too. And:
+- [x] **Step 1: Failing tests** (Linux): `test_a_ring_is_answered`, `test_nobody_there` (no socket, and one left behind by a Bridge that was killed → False at once, and the next `open()` works), `test_only_the_same_folder_answers` (two data folders, only the one that was rung), `test_a_ring_that_gets_no_answer_ends_after_two_seconds`. In `test_window_life.py` the existing test of a second start runs on Linux too. And:
 
 ```python
 def test_the_entry():
@@ -205,8 +205,8 @@ def test_the_entry():
 ```
 
   and `test_the_entry_starts_what_it_says`: written for a folder with that name, `desktop-file-validate` accepts it, and `gio launch` runs a stand-in for `uv` that writes down the arguments it got.
-- [ ] **Step 2:** They fail. **Step 3: Implement.** The doorbell is open from `shown` until the window closes, so that a start that finds no window waits as on Windows. `bring_forward` runs on a ring; if the window is not in front 0.5 s later, `mark`. `make_shortcut.py` writes the PATH of the terminal it runs in; its Windows code stays as it is. The image of Task 1 gets `desktop-file-utils libglib2.0-bin`.
-- [ ] **Step 4:** **Both:** `tests/test_doorbell.py tests/test_make_shortcut.py tests/test_one_bridge.py`, `-m e2e tests/e2e/test_window_life.py`. Commit "Start Bridge from the Linux menu (ON-044)".
+- [x] **Step 2:** They fail. **Step 3: Implement.** The doorbell is open from `shown` until the window closes, so that a start that finds no window waits as on Windows. `bring_forward` runs on a ring; if the window is not in front 0.5 s later, `mark`. `make_shortcut.py` writes the PATH of the terminal it runs in; its Windows code stays as it is. The image of Task 1 gets `desktop-file-utils libglib2.0-bin`.
+- [x] **Step 4:** **Both:** `tests/test_doorbell.py tests/test_make_shortcut.py tests/test_one_bridge.py`, `-m e2e tests/e2e/test_window_life.py`. Commit "Start Bridge from the Linux menu (ON-044)".
 
 ### Task 6: Folders, files and links
 

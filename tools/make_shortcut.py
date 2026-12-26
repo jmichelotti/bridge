@@ -1,18 +1,23 @@
-"""Create Bridge.lnk at the repo root targeting `uvw run --project <repo> bridge`.
+"""Put Bridge where programs are started from: a shortcut on Windows, a menu entry on Linux.
 
-Uses `uvw.exe` (uv's Windows GUI launcher) so double-clicking Bridge.lnk starts
+On Windows this creates Bridge.lnk at the repo root targeting `uvw run --project <repo> bridge`. It uses `uvw.exe` (uv's Windows GUI launcher) so double-clicking Bridge.lnk starts
 Bridge with no console window, and stamps `System.AppUserModel.ID`
 (`Bridge.Desktop`, matching `bridge.app.APP_ID`) via Windows COM so Windows 11
 groups the running window onto the pinned taskbar icon rather than opening a
 duplicate taskbar button.
 
     uv run python tools/make_shortcut.py [--start-menu]
+
+On Linux it writes `bridge.desktop` for the menu, from where Bridge can be pinned to the panel. The entry carries the
+PATH of the terminal this runs in, because the menu's own lacks what the shell adds, and Bridge looks for the
+harnesses on it. After a change to that PATH, or when the checkout has moved, run it again.
 """
 from __future__ import annotations
 
 import argparse
 import ctypes
 import os
+import re
 import shutil
 import sys
 import uuid
@@ -21,6 +26,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 from bridge.app import APP_ID
+from bridge.names import APP_NAME, WINDOW_TITLE
 
 REPO = Path(__file__).resolve().parent.parent
 SHORTCUT_NAME = "Bridge.lnk"
@@ -36,7 +42,7 @@ VT_LPWSTR = 31
 
 class _GUID(ctypes.Structure):
     _fields_ = [
-        ("Data1", wintypes.DWORD),
+        ("Data1", ctypes.c_uint32),  # a DWORD, which Python on Linux takes for 8 bytes
         ("Data2", wintypes.WORD),
         ("Data3", wintypes.WORD),
         ("Data4", ctypes.c_ubyte * 8),
@@ -268,6 +274,46 @@ def read_app_id(path: Path) -> str | None:
             ole32.CoUninitialize()
 
 
+def _word(text: str) -> str:
+    """One argument of a menu entry's command: quoted, and then escaped as every value in such a file is."""
+    quoted = re.sub(r'(["`$\\])', r"\\\1", text)
+    return '"' + quoted.replace("\\", "\\\\").replace("%", "%%") + '"'
+
+
+def desktop_entry(repo: Path, uv: Path, path: str) -> str:
+    """What the menu needs to know about Bridge. ``path`` is the PATH it is to run with."""
+    lines = {
+        "Type": "Application",
+        "Name": WINDOW_TITLE,
+        "Comment": "The sessions of several coding agents in one window",
+        "Exec": f"env {_word(f'PATH={path}')} {_word(uv.as_posix())} run --project {_word(repo.as_posix())} bridge",
+        "Icon": (repo / "bridge" / "gui" / "bridge.png").as_posix().replace("\\", "\\\\"),
+        "Terminal": "false",
+        "Categories": "Development;",
+        "StartupNotify": "true",
+        "StartupWMClass": APP_NAME,  # so that the panel puts the window onto the pinned icon
+    }
+    return "[Desktop Entry]\n" + "".join(f"{key}={value}\n" for key, value in lines.items())
+
+
+def entry_file(environ: Mapping[str, str] = os.environ) -> Path:
+    share = environ.get("XDG_DATA_HOME", "")
+    folder = Path(share) if share.startswith("/") else Path(environ["HOME"]) / ".local" / "share"
+    return folder / "applications" / f"{APP_NAME}.desktop"
+
+
+def make_entry(repo: Path, output: Path | None, environ: Mapping[str, str] = os.environ) -> Path:
+    uv = shutil.which("uv")
+    if uv is None:
+        raise FileNotFoundError("uv was not found on PATH.")
+    own = environ.get("VIRTUAL_ENV", "")  # `uv run` has put this in front, for this run only
+    path = os.pathsep.join(p for p in environ.get("PATH", "").split(os.pathsep) if not own or Path(p) != Path(own) / "bin")
+    entry = output or entry_file(environ)
+    entry.parent.mkdir(parents=True, exist_ok=True)
+    entry.write_text(desktop_entry(repo.resolve(), Path(uv), path), encoding="utf-8")
+    return entry
+
+
 def make_shortcut(
     repo: Path = REPO,
     *,
@@ -282,7 +328,7 @@ def make_shortcut(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Create Bridge.lnk at the repo root (windowless launch via uvw)."
+        description="Create Bridge.lnk at the repo root (windowless launch via uvw), or the menu entry on Linux."
     )
     parser.add_argument(
         "--repo",
@@ -294,15 +340,18 @@ def main(argv: list[str] | None = None) -> int:
         "--output",
         type=Path,
         default=None,
-        help="Shortcut file path to write (default: <repo>/Bridge.lnk)",
+        help="File to write (default: <repo>/Bridge.lnk, on Linux bridge.desktop in the menu's folder)",
     )
     parser.add_argument(
         "--start-menu",
         action="store_true",
-        help="Also write a shortcut in Start Menu Programs",
+        help="Also write a shortcut in Start Menu Programs (Windows)",
     )
     args = parser.parse_args(argv)
     try:
+        if os.name != "nt":
+            print(f"Wrote {make_entry(args.repo, args.output)}. Bridge is in the menu now, and can be pinned from there.")
+            return 0
         targets: list[Path | None] = [args.output]
         if args.start_menu:
             targets.append(start_menu_path())

@@ -198,6 +198,18 @@ def test_the_operator_is_asked_before_something_is_lost(run):
     run(scenario())
 
 
+@linux
+def test_a_second_start_goes_to_the_open_window(run):
+    async def scenario():
+        async with Sandbox.launch() as app:
+            code, took, said = await _start_another(app)
+            assert code == 0 and took < 5, (code, took, said)
+            assert "another one is open on this folder" in said
+            assert await app.eval("window.__bridge.boot.ok") is True
+
+    run(scenario())
+
+
 async def _comes_back(app: Sandbox, seconds: float) -> float:
     """How long until the page is there again, with nothing of the one before."""
     started = time.monotonic()
