@@ -378,6 +378,24 @@ def test_the_window_comes_back_as_it_was_and_a_page_that_keeps_dying_does_not_lo
     assert done.stdout.splitlines() == ["True False False", "True False True", "['again'] ['closed']"], done
 
 
+_PAGE_IS_GONE = """
+from pathlib import Path
+from threading import Semaphore
+from bridge import qt_window
+qt_window.prepare("bridge-test", Path("none.png"), True)
+import webview.util
+webview.util.Thread(target=Semaphore(0).acquire).start()  # as pywebview starts them, and nobody will answer this one
+print("closed", flush=True)
+"""
+
+
+def test_a_page_that_is_gone_does_not_keep_bridge_running() -> None:
+    """pywebview answers a call of the page in a thread that waits for the page. Where that was closed or loaded again, it waits for ever."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("QT")}
+    done = subprocess.run([sys.executable, "-c", _PAGE_IS_GONE], capture_output=True, text=True, env=env, timeout=10)
+    assert (done.stdout.strip(), done.returncode) == ("closed", 0), done
+
+
 _TOLD_TO_CLOSE = """
 import sys
 from pathlib import Path

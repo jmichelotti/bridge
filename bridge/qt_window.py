@@ -13,6 +13,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -79,7 +80,20 @@ def prepare(name: str, icon: Path, offscreen: bool) -> None:
         if missing is None:
             raise
         raise missing from exc
+    _let_threads_go()
     _make_application(name, icon)
+
+
+def _let_threads_go() -> None:
+    """pywebview answers a call of the page in a thread that waits for the page. One whose page was closed or loaded
+    again waits for ever, and would keep the process running after the window has closed."""
+    import webview.util
+
+    class Answer(threading.Thread):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **{**kwargs, "daemon": True})
+
+    webview.util.Thread = Answer
 
 
 def _make_application(name: str, icon: Path) -> None:
