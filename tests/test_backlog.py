@@ -15,7 +15,7 @@ from bridge.backlog import (
 )
 
 
-def test_schema_v1_wal_foreign_keys_and_idempotent_reopen(tmp_path: Path):
+def test_schema_wal_foreign_keys_and_idempotent_reopen(tmp_path: Path):
     db_path = tmp_path / "data" / "backlog.sqlite"
     store = BacklogStore(db_path)
     assert db_path.is_file()
@@ -39,13 +39,14 @@ def test_schema_v1_wal_foreign_keys_and_idempotent_reopen(tmp_path: Path):
     finally:
         conn.close()
 
-    assert user_version == SCHEMA_VERSION == 1
+    assert user_version == SCHEMA_VERSION == 2
     assert journal_mode == "wal"
     assert {"items", "item_sessions"}.issubset(tables)
     assert {
         "idx_items_folder_pos",
         "idx_items_parent",
         "idx_items_external",
+        "idx_items_outside",
         "idx_item_sessions_session",
     }.issubset(indexes)
 
@@ -84,6 +85,7 @@ def test_normalize_folder_windows_semantics():
 def test_crud_folder_grouping_filtering_and_counts(tmp_path: Path):
     demo, the_same = (r"E:\dev\demoapp", "e:/dev/demoapp/") if os.name == "nt" else ("/home/op/demoapp", "/home/op//demoapp/")
     store = BacklogStore(tmp_path / "backlog.sqlite")
+    store.shown_source = "jira"
 
     t1 = store.create(
         title="Fix seek bar",
@@ -395,3 +397,144 @@ def test_markdown_export_and_safe_snapshot(tmp_path: Path):
     assert snap.is_file()
     assert snap.resolve().is_relative_to(exports_dir.resolve())
     assert snap.read_text(encoding="utf-8") == md
+
+
+# ---- tasks from elsewhere (ON-047) ----
+
+# Word for word what Bridge made until 2026-12-26.
+_VERSION_1 = """
+CREATE TABLE items (
+    id TEXT PRIMARY KEY, folder TEXT, folder_key TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, status TEXT NOT NULL, title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '', position REAL NOT NULL, priority TEXT, parent_id TEXT REFERENCES items(id) ON DELETE SET NULL,
+    default_harness TEXT, default_model TEXT, default_effort TEXT, default_mode TEXT, default_blueprint_id TEXT, start_at REAL, due_at REAL,
+    external_source TEXT, external_key TEXT, external_url TEXT, external_meta_json TEXT,
+    created_at REAL NOT NULL, updated_at REAL NOT NULL, completed_at REAL
+);
+CREATE TABLE item_sessions (
+    item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE, session_id TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'work',
+    created_at REAL NOT NULL, PRIMARY KEY (item_id, session_id)
+);
+CREATE INDEX idx_items_folder_pos ON items (folder_key, position, created_at);
+CREATE INDEX idx_items_parent ON items (parent_id);
+CREATE INDEX idx_items_external ON items (external_source, external_key);
+CREATE INDEX idx_item_sessions_session ON item_sessions (session_id);
+INSERT INTO items (id, kind, status, title, body, position, created_at, updated_at) VALUES ('dump1', 'brain_dump', 'backlog', 'Ideas', 'Many of them', 1000, 1, 2);
+INSERT INTO items (id, kind, status, title, position, priority, parent_id, default_model, created_at, updated_at, completed_at)
+    VALUES ('task1', 'task', 'done', 'The first', 2000, 'high', 'dump1', 'claude-opus-5-6', 3, 4, 5);
+INSERT INTO item_sessions VALUES ('task1', 'chat1', 'work', 6);
+PRAGMA user_version = 1;
+"""
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> BacklogStore:
+    return BacklogStore(tmp_path / "backlog.sqlite")
+
+
+def _from_elsewhere(store: BacklogStore, key: str, title: str = "From there", *, source: str = "s 1", folder: str | None = None) -> dict:
+    return store.add_outside(source, key, f"https://tasks.example/tasks/{key}", title=title, body="", priority=None, folder=folder, meta={"there": key})
+
+
+def _rows(path: Path) -> tuple[int, list[tuple]]:
+    with sqlite3.connect(path) as conn:
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        rows = conn.execute("SELECT id, title, body, position, parent_id, completed_at FROM items ORDER BY id").fetchall()
+    conn.close()
+    return version, rows
+
+
+def test_an_old_file_goes_to_version_2(tmp_path: Path) -> None:
+    path, copy = tmp_path / "backlog.sqlite", tmp_path / "backlog.v1.sqlite"
+    with sqlite3.connect(path) as conn:
+        conn.executescript(_VERSION_1)
+    conn.close()
+    store = BacklogStore(path)
+    task = store.get("task1")
+    assert (task["title"], task["priority"], task["parent_title"], task["default_model"], task["completed_at"]) == ("The first", "high", "Ideas", "claude-opus-5-6", 5.0)
+    assert [s["session_id"] for s in task["sessions"]] == ["chat1"] and [i["id"] for i in store.list_items()] == ["dump1", "task1"]
+    rows = [("dump1", "Ideas", "Many of them", 1000.0, None, None), ("task1", "The first", "", 2000.0, "dump1", 5.0)]
+    assert _rows(path) == (2, rows) and _rows(copy) == (1, rows)
+    copy.unlink()
+    BacklogStore(path)
+    assert not copy.exists() and sorted(p.name for p in tmp_path.iterdir() if "v1" in p.name) == []
+
+
+def test_a_new_file_needs_no_copy(tmp_path: Path) -> None:
+    BacklogStore(tmp_path / "backlog.sqlite")
+    assert not (tmp_path / "backlog.v1.sqlite").exists()
+
+
+def test_a_copy_that_is_there_is_the_older_one(tmp_path: Path) -> None:
+    """Bridge ended between the copy and the change. The first copy counts."""
+    (tmp_path / "backlog.v1.sqlite").write_bytes(b"the first copy")
+    with sqlite3.connect(tmp_path / "backlog.sqlite") as conn:
+        conn.executescript(_VERSION_1)
+    conn.close()
+    BacklogStore(tmp_path / "backlog.sqlite")
+    assert (tmp_path / "backlog.v1.sqlite").read_bytes() == b"the first copy" and _rows(tmp_path / "backlog.sqlite")[0] == 2
+
+
+def test_an_old_file_in_which_a_key_stands_twice(tmp_path: Path) -> None:
+    """Nothing in Bridge ever wrote one, but the file must open all the same."""
+    twice = "INSERT INTO items (id, kind, status, title, position, external_source, external_key, created_at, updated_at) VALUES ('%s', 'task', 'backlog', 'x', 1, 'jira', 'A-1', 1, 1);"
+    with sqlite3.connect(tmp_path / "backlog.sqlite") as conn:
+        conn.executescript(_VERSION_1 + twice % "one" + twice % "two")
+    conn.close()
+    store = BacklogStore(tmp_path / "backlog.sqlite")
+    assert [store.get(i)["external_key"] for i in ("one", "two")] == ["A-1", None]
+
+
+def test_a_task_is_in_the_backlog_once(store: BacklogStore) -> None:
+    item = _from_elsewhere(store, "7")
+    assert (item["kind"], item["status"], item["external_source"], item["external_key"], item["external_meta"]) == ("task", "backlog", "s 1", "7", {"there": "7"})
+    assert item["external_url"] == "https://tasks.example/tasks/7"
+    with pytest.raises(BacklogError):
+        _from_elsewhere(store, "7")
+    other = _from_elsewhere(store, "7", source="s 2")
+    assert [i["id"] for i in store.outside("s 1")] == [item["id"]] and [i["id"] for i in store.outside("s 2")] == [other["id"]]
+    store.create(title="Made here")
+    store.create(title="Made here too")
+    store.update(item["id"], {"status": "archived"})
+    assert [i["id"] for i in store.outside("s 1")] == [item["id"]]  # what was put away is known as well
+
+
+def test_on_top_of_its_section(store: BacklogStore) -> None:
+    folder = "/dev/demoapp"
+    first = store.create(title="Was there", folder=folder)
+    for key in ("1", "2", "3"):
+        _from_elsewhere(store, key, f"Task {key}", folder=folder)
+    store.shown_source = "s 1"
+    assert [i["title"] for i in store.list_items(folder=folder)] == ["Task 3", "Task 2", "Task 1", "Was there"]
+    moved = store.set_outside(first["id"], patch={"folder": None}, meta={})
+    back = store.set_outside(moved["id"], patch={"folder": folder}, meta={})
+    assert [i["id"] for i in store.list_items(folder=folder)][0] == back["id"]
+
+
+def test_a_note_in_the_margin_is_no_change(store: BacklogStore) -> None:
+    item = store.add_outside("s 1", "7", "u", title="x", body="", priority=None, folder=None, meta={}, now=100.0)
+    noted = store.set_outside(item["id"], meta={"agreed": {"folder": ["", ""]}}, now=200.0)
+    assert (noted["updated_at"], noted["completed_at"], noted["external_meta"]) == (100.0, None, {"agreed": {"folder": ["", ""]}})
+    done = store.set_outside(item["id"], patch={"status": "done", "title": "y", "priority": "low"}, meta={}, now=300.0)
+    assert (done["updated_at"], done["completed_at"], done["title"], done["priority"], done["external_meta"]) == (300.0, 300.0, "y", "low", {})
+    assert done["position"] == item["position"]
+    with pytest.raises(BacklogError):
+        store.set_outside("nobody", meta={})
+
+
+def test_a_source_that_is_off_is_out_of_sight(store: BacklogStore) -> None:
+    here, there = store.create(title="Made here"), _from_elsewhere(store, "7")
+    assert [i["title"] for i in store.list_items()] == ["Made here"] and store.counts() == {"open_tasks": 1, "total": 1}
+    store.shown_source = "s 1"
+    assert {i["title"] for i in store.list_items()} == {"Made here", "From there"} and store.counts() == {"open_tasks": 2, "total": 2}
+    store.shown_source = "s 2"
+    assert [i["id"] for i in store.list_items()] == [here["id"]]
+    store.shown_source = None
+    store.link_session(there["id"], "chat")
+    assert len(store.list_items()) == 2 and store.counts()["open_tasks"] == 2  # a chat worked on it here
+
+
+def test_a_task_from_elsewhere_stays_a_task(store: BacklogStore) -> None:
+    item = _from_elsewhere(store, "7")
+    with pytest.raises(BacklogError, match="stays a task"):
+        store.update(item["id"], {"kind": "note"})
+    assert store.update(item["id"], {"kind": "task", "status": "ready"})["status"] == "ready"

@@ -190,7 +190,7 @@ async def test_a_task_that_is_done_or_gone(there): ...     # task() gives done T
 
 **Interfaces — produces**, in `BacklogStore`: `SCHEMA_VERSION = 2`; `outside(source: str) -> list[dict]` (every item of this source, archived ones too); `add_outside(source, key, url, *, title, body, priority, folder, meta, now=None) -> dict` (kind "task", on top of its folder's section); `set_outside(item_id, *, patch: dict | None = None, meta: dict, now=None) -> dict` (one transaction; `updated_at` moves only with a `patch`); the attribute `shown_source: str | None = None`: `list_items` and `counts` leave out items with an `external_source` other than this one, unless a chat is linked to them.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_an_old_file_goes_to_version_2(tmp_path): ...   # a file as version 1 made it, with a brain dump and a child task: everything reads the same, user_version is 2,
@@ -208,8 +208,8 @@ def test_a_source_that_is_off_is_out_of_sight(store):
 def test_a_task_from_elsewhere_stays_a_task(store): ...  # update(kind="note") on one with a key raises BacklogError
 ```
 
-- [ ] **Step 2:** They fail. **Step 3: Implement.** `VACUUM INTO` for the copy, before the first change; `CREATE UNIQUE INDEX … ON items (external_source, external_key) WHERE external_key IS NOT NULL`. **Step 4:** `uv run pytest -q tests/test_backlog.py tests/test_server.py`.
-- [ ] **Step 5:** Commit "Keep in the Backlog where a task comes from (ON-047)".
+- [x] **Step 2:** They fail. **Step 3: Implement.** `VACUUM INTO` for the copy, before the first change; `CREATE UNIQUE INDEX … ON items (external_source, external_key) WHERE external_key IS NOT NULL`. **Step 4:** `uv run pytest -q tests/test_backlog.py tests/test_server.py`.
+- [x] **Step 5:** Commit "Keep in the Backlog where a task comes from (ON-047)".
 
 ### Task 4: The look, and the folder
 
