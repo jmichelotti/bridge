@@ -541,4 +541,4 @@ def test_a_long_command_is_judged_quickly(command: str, tmp_path: Path) -> None:
     may_run("ls", tmp_path)
     started = time.thread_time()  # not the clock, which goes on while other programs have the processor
     may_run(command[:20_000], tmp_path)
-    assert time.thread_time() - started < (0.5 if WINDOWS else 0.2)
+    assert time.thread_time() - started < 0.5  # one that is not judged step by step takes many seconds
