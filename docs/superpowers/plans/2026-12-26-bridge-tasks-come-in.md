@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** ready for the operator's decision, after the round table. Nothing is built before their final yes.
+**Status:** approved by the operator on 2026-12-26 (ON-047), after the round table.
 
 **Goal:** The open tasks of a task source, first Vikunja, stand in Bridge's Backlog on both computers, sorted by folder, and a chat can be started from them.
 
@@ -359,5 +359,5 @@ Each step only with the operator's yes to it. The results go into the table in t
 
 - [ ] **Step 1:** Linux, a copy of Bridge from the branch with a data folder of its own, against the throwaway Vikunja: the rows of part 1.
 - [ ] **Step 2:** Windows: a clone in a folder of its own with a data folder of its own, filled from a `git bundle`; the throwaway Vikunja through `ssh -R`. The same rows, and both computers at once. The operator's Bridge there is not touched. Removed afterwards.
-- [ ] **Step 3:** The operator's Vikunja, in that copy, with the key they have made (which cannot change a task): the number of tasks against `vk.py list`, the section of each against `docs/notes/local-vikunja.md`; then one test task that `vk.py create` has made is sorted into a folder and back.
+- [ ] **Step 3:** The operator's Vikunja, in that copy, with the key they have made (which cannot change a task; the file for it, with the address filled in, is opened for them to paste it into): the number of tasks against `vk.py list`, the section of each against `docs/notes/local-vikunja.md`; then one test task that `vk.py create` has made is sorted into a folder and back.
 - [ ] **Step 4:** A report to the operator, who tries it and says whether part 1 is merged.

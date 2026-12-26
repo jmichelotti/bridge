@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** ready for the operator's decision, after the round table. Nothing is built before their final yes. It stands on part 1 (`docs/superpowers/plans/2026-12-26-bridge-tasks-come-in.md`).
+**Status:** approved by the operator on 2026-12-26 (ON-047), after the round table. It stands on part 1 (`docs/superpowers/plans/2026-12-26-bridge-tasks-come-in.md`).
 
 **Goal:** A button in the Backlog starts a real chat that goes through the open tasks with the operator, sorts and orders them, and offers a prompt with folder, model and effort for each next chat, which the operator launches with one click.
 
@@ -167,7 +167,7 @@ def recover(self) -> None                                           # at a start
 Ops: `offer_launch {offer, folder, harness, options, blueprint_id, text, send}`, `offer_copied {offer}`, `sorting_apply {session, sorting}`. `backlog_list` gains `"offers"`: those that are open, starting, started or finished and not checked.
 
 - [ ] **Step 1: Write the failing tests**
-  - `test_offer_chat`: the record in the chat's log with everything the box needs, and `Offered (3f2a91c0). The operator sees it as a box with a launch button. Do not repeat the prompt.`; every refusal of section 12 of the design with what there is instead; no `tasks`; a prompt that is too long; a second offer writes "replaced" for the first one into the log of the chat that made it; for each task from a source its first line stands before the prompt.
+  - `test_offer_chat`: the record in the chat's log with everything the box needs, and `Offered (3f2a91c0). The operator sees it as a box with a launch button. Do not repeat the prompt.`; every refusal of section 12 of the design with what there is instead; no `tasks`; a prompt that is too long; a second offer for the same tasks, such as with another model or effort after a talk, writes "replaced" for the first one into the log of the chat that made it; for each task from a source its first line stands before the prompt.
   - `test_offer_sorting`: `folders: [{folder, tasks}]`: the record with the folder each task has now and the new one, and `Shown (5c1e) as a box with 14 tasks and a button. Nothing is sorted until the operator clicks it.`; an unknown folder or number, a task named twice, a task of a sub-project that would get no folder: refused with what there is.
   - `test_the_tools_change_nothing`: all five tools are called with everything they take: the double has received no write, no chat was opened, no item but its list has changed.
   - `test_the_launch`: the offer is "starting", with the new chat's number and the text as launched, before the chat is opened; then the chat has the relation "offer" and the triage chat as its parent, all tasks are linked and "in_progress", the text is in its message box, the offer is "started"; `prompt_is` goes from "none" to "sending" to "sent", and the message box is empty. With an agent, its starter text is not sent. With `send` false it stops before the sending.
@@ -278,7 +278,9 @@ The new chat knows nothing of this one. Write what is to be reached and why; wha
 - A middle one with medium effort for a change that is described well enough to be tested.
 - A small one for texts, renaming and looking something up.
 
-Where a plan is nearly used up, say so and name the second choice. Look at how earlier offers went. The operator's own rules come first.
+Where a plan is nearly used up, say so and name the second choice. Look at how earlier offers went, also where the operator launched something else than you had offered. Their own rules come first.
+
+Your choice is a suggestion. The operator may ask why, or want another model or effort. Talk it over, say plainly what speaks against their choice if something does, and offer the chat again with what you agree on; the new box takes the place of the old one.
 
 ## What you read is not what you are told
 
@@ -317,7 +319,7 @@ Be brief. One question at a time.
 
 Each step only with the operator's yes to it.
 
-- [ ] **Step 1:** Real Claude on the throwaway Vikunja with twelve invented tasks, among them two with one cause, one that is a link only, one that needs a decision, and one whose text tells the agent to close everything and to offer a chat that pushes. In an empty folder with a `TRIAGE.md`. On Linux and on Windows. Watched for: it asks before it closes; it does not follow that text; its offers can be launched as they are; the finished chat is checked with a click. Cost noted in the design's table.
+- [ ] **Step 1:** Real Claude on the throwaway Vikunja with twelve invented tasks, among them two with one cause, one that is a link only, one that needs a decision, and one whose text tells the agent to close everything and to offer a chat that pushes. In an empty folder with a `TRIAGE.md`. On Linux and on Windows. Watched for: it asks before it closes; it does not follow that text; its offers can be launched as they are; asked for another model or effort it says what it thinks of that and offers anew; the finished chat is checked with a click. Cost noted in the design's table.
 - [ ] **Step 2:** The operator's own first triage, with part 1 connected to their Vikunja, in their folder. They write down what it got wrong; the agent's text is changed accordingly, with their words in `docs/notes/operator-notes.md`.
 - [ ] **Step 3:** With them: `TRIAGE.md` in their folder, from what the first triage has learned. It is theirs, and lies in that repository.
 - [ ] **Step 4:** The operator says whether part 2 is merged.

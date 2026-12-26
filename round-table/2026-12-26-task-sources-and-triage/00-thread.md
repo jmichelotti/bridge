@@ -3,8 +3,8 @@ schema: rt/1
 thread: 2026-12-26-task-sources-and-triage
 topic: Pressure-test the design and the two plans for tasks from Vikunja in Bridge's Backlog and for the Triage agent (ON-047), before the operator decides and anything is built
 opened: 2026-12-26
-state: needs-operator
-resolution: pending
+state: closed
+resolution: accepted for parts 1 and 2
 coordinator: claude-coordinator
 coordinator_backup: null
 lease_acquired: 2026-12-26T13:23:00-08:00
@@ -94,7 +94,7 @@ objections:
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: true
-    disposition: resolved in 06 but for the operator's ruling on a change in the same moment (part 3)
+    disposition: operator-deferred (owner - the design, 'For the operator to rule on before part 3')
   - id: codex-a/O2
     class: safety
     raised_in: 02-review-codex-a.md
@@ -109,7 +109,7 @@ objections:
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: true
-    disposition: resolved in 04 but for the operator's ruling on closing tasks through vk.py
+    disposition: operator-risk-accepted for closing tasks through vk.py on their word in the chat, without a card (2026-12-26)
   - id: codex-a/O5
     class: safety
     raised_in: 02-review-codex-a.md
@@ -190,9 +190,16 @@ escalations:
     transition: T8
     reason: stage 06 released with O5 sustained and O17 and O18 new; the round cap is reached. O1 and O4 leave a rest that only the operator can accept
     awaiting: the operator's ruling on the rest of O1 and O4, on taking codex-a's words for O5, O17 and O18 without another review, and on the design and its three plans
-rulings: []
-deferred: []
-distilled_to: []
+rulings:
+  - at: "2026-12-26T14:26:46-08:00"
+    transition: T14 to distilling, then T11 to closed
+    ruling: the operator was told of the three rounds, of the last three points taken over without another review, and of the open question on closing tasks. They approved the design and the plans of parts 1 and 2 and confirmed that a chat closes a task itself, without a card, once they agree that it is done (ON-047, their words in docs/notes/operator-notes.md). Part 3 was not put to them for approval yet
+deferred:
+  - codex-a/O1, the rest of it, to the operator's decision on part 3 (owner - the design)
+distilled_to:
+  - decision: O1 to O18, the order of the three parts and the operator's rulings
+    doc: docs/superpowers/specs/2026-12-26-bridge-task-sources-and-triage-design.md
+    commit: the commit that closes this thread
 ```
 
 ## Notes

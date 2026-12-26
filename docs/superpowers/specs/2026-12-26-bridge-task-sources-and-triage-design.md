@@ -1,6 +1,6 @@
 # Bridge: tasks from elsewhere, and the Triage agent (ON-047)
 
-Date: 2026-12-26. Status: **ready for the operator's decision; not approved, nothing is built.** Reviewed in three rounds by gpt-6.3-astra (`round-table/2026-12-26-task-sources-and-triage/`). The operator has agreed to the direction in chat (ON-047).
+Date: 2026-12-26. Status: **parts 1 and 2 approved by the operator on 2026-12-26 (ON-047); part 3 not decided yet.** Reviewed in three rounds by gpt-6.3-astra before that (`round-table/2026-12-26-task-sources-and-triage/`).
 Plans: `docs/superpowers/plans/2026-12-26-bridge-tasks-come-in.md` (part 1), `2026-12-26-bridge-triage-agent.md` (part 2), `2026-12-26-bridge-changes-go-back.md` (part 3).
 Private details of the operator's Vikunja, their projects and their past triage sessions are in the gitignored `docs/notes/local-vikunja.md`. Names of tasks and folders below are invented.
 
@@ -303,6 +303,7 @@ Only in a chat of an agent that asks for them with `bridge_tools: triage`, and o
 - `offer_chat` refuses a folder nobody knows, a model or effort that is not there, a task that is not open, and says what there is. So what the operator sees can be launched. For each task from a source Bridge puts the first line of section 6 in front of the prompt, so the agent does not have to know how chats claim a task here.
 - It is drawn with the prompt box that exists, in the chat at the place of the call, and at its tasks in the Backlog as a button with model and effort.
 - The button opens the launch sheet that exists, with everything filled in. The operator sees the prompt, may change anything, and presses Enter.
+- **Model and effort are a suggestion with a reason, and open to talk** (the operator, 2026-12-26). They can ask why, or say what they want instead; the agent then offers the chat anew, and the new box takes the place of the old one. Or they change both themselves in the sheet. What they launched is kept beside what was offered, so the agent sees where they chose otherwise.
 - **The launch is one step in the service**, and each stage of it is written down before it begins:
   1. The offer is taken, with the number of the new chat, what was chosen, and the text as the operator left it. So a second click or a second window cannot launch it again.
   2. The chat is opened. If that fails, the offer is open again; the failed chat stays in the list with its error, as today.
@@ -445,10 +446,13 @@ The click sorts exactly the tasks and folders that the box shows. A task whose f
 Top-level Dev is what is triaged. The triage is a real chat that they watch and talk to, started from a button in the Backlog. Its prompts come in the prompt box. The design is general enough for Jira, which is not designed now. Chats on another computer wait.
 Closing a task needs their word. A round table with gpt-6.3-astra at medium effort looks at design and plans before they do.
 
-## For the operator to rule on
+## Ruled by the operator after the round table (2026-12-26)
 
-1. **Part 2: closing tasks.** The triage chat closes, merges and comments through `vk.py`, as every chat does. That it asks first is an instruction, and Bridge cannot enforce it. Accept that, or have Bridge show a card in triage chats before such commands (section 15, Risks).
-2. **Part 3: a change in the same moment.** A title or text that somebody changes in Vikunja just while Bridge writes the same one is gone for good. Accept that, or title and text stay read-only in Bridge (section 19).
+- **Closing tasks (part 2):** a chat closes a task itself once the work is done and the operator agrees, without a card. That it asks first stays an instruction to the agent, as in every chat.
+
+## For the operator to rule on before part 3
+
+- **A change in the same moment.** A title or text that somebody changes in Vikunja just while Bridge writes the same one is gone for good. Accept that, or title and text stay read-only in Bridge (section 19).
 
 ## Decided here, open to a no
 

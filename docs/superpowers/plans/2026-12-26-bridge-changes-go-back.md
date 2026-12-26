@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** ready for the operator's decision, after the round table. It begins after parts 1 and 2, when the operator's Vikunja runs 2.7.1 or newer, and after they have accepted what remains of the risk in section 19 of the design.
+**Status:** not approved yet. It begins after parts 1 and 2, when the operator's Vikunja runs 2.7.1 or newer, and after they have accepted what remains of the risk in section 19 of the design.
 
 **Goal:** Title, text, priority and "done" of a task can be changed in the Backlog and go back to its source, and a task made in the Backlog appears there.
 
