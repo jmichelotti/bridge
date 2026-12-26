@@ -207,3 +207,24 @@ def test_the_other_computers_address_cannot_be_an_option_or_a_command(tmp_path):
         assert load_settings(tmp_path)["other_computer"] == "me@desk"
     (tmp_path / "settings.json").write_text(json.dumps({"other_computer": "-oProxyCommand=calc", "look_for_updates": "yes"}), encoding="utf-8")
     assert (load_settings(tmp_path)["other_computer"], load_settings(tmp_path)["look_for_updates"]) == ("", False)
+
+
+def test_the_task_source(tmp_path):
+    default = {"on": False, "kind": "vikunja", "place": "", "first_line": "Take {source} task {key}."}
+    assert load_settings(tmp_path)["task_source"] == default
+    save_settings(tmp_path, {"task_source": {"on": True}})
+    saved = save_settings(tmp_path, {"task_source": {"place": "3", "first_line": " Take task {key}.\nThen say so. "}})
+    assert saved["task_source"] == {"on": True, "kind": "vikunja", "place": "3", "first_line": "Take task {key}.\nThen say so."}
+    assert save_settings(tmp_path, {"task_source": {"first_line": " "}})["task_source"]["first_line"] == default["first_line"]
+    for wrong, said in [
+        ({"kind": "jira"}, "Bridge knows no task source called 'jira'."),
+        ({"first_line": "x" * 501}, "The first line of a prompt can have 500 characters at most."),
+        ({"on": "yes"}, "task_source.on"),
+        ({"place": 3}, "task_source.place"),
+        ("vikunja", "task_source must be an object"),
+    ]:
+        with pytest.raises(ValueError) as problem:
+            save_settings(tmp_path, {"task_source": wrong})
+        assert said in str(problem.value)
+    (tmp_path / "settings.json").write_text(json.dumps({"task_source": {"on": True, "kind": "jira", "place": 3, "first_line": "Go"}}), encoding="utf-8")
+    assert load_settings(tmp_path)["task_source"] == {"on": False, "kind": "vikunja", "place": "", "first_line": "Go"}  # one that only a newer Bridge knows is off here

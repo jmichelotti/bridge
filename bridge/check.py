@@ -1,7 +1,8 @@
 """``uv run bridge --check`` says what Bridge has on this computer and what it lacks (ON-044).
 
-It asks each program for its version and whether it is signed in, and changes nothing. Of what they answer it prints
-only that: no address, no name, no key. So the text can be shown to anybody.
+It asks each program for its version and whether it is signed in, and a connected source of tasks whether it answers,
+and changes nothing. Of what they say it prints only that: no address, no name, no key. So the text can be shown to
+anybody.
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from bridge import system
+from bridge.paths import data_dir, load_settings
+from bridge.tasksource import SOURCES, Keys, SourceError, make
 
 REPO = Path(__file__).resolve().parent.parent
 PATIENCE_S = 15.0  # for one program's answer
@@ -175,6 +178,23 @@ async def _bridge(ask: Ask, which: Which, home: Path, environ: Mapping[str, str]
     ]
 
 
+async def _tasks(data: Path) -> list[Line]:
+    """Whether the source of tasks answers, where one is connected (ON-047)."""
+    setting, source = load_settings(data)["task_source"], None
+    if not setting["on"]:
+        return []
+    label = SOURCES[setting["kind"]][0]
+    try:
+        source = make(setting["kind"], Keys(data / "sources"))
+        count = len(await source.open_tasks())
+    except (SourceError, ValueError) as problem:
+        return [Line("note", label, str(problem).removeprefix(f"{label} ").rstrip("."))]
+    finally:
+        if source is not None:
+            await source.close()
+    return [Line("ok", label, f"answers, {count} open task{'' if count == 1 else 's'}")]
+
+
 async def look(
     *,
     ask: Ask = ask_program,
@@ -182,13 +202,16 @@ async def look(
     which: Which = shutil.which,
     home: Path | None = None,
     environ: Mapping[str, str] = os.environ,
+    data: Path | None = None,
 ) -> list[Line]:
-    own, *harnesses = await asyncio.gather(
-        _bridge(ask, which, home or Path.home(), environ), *(_look_at(harness, ask, ask_vibe, which) for harness in _harnesses())
+    own, tasks, *harnesses = await asyncio.gather(
+        _bridge(ask, which, home or Path.home(), environ),
+        _tasks(data) if data is not None else asyncio.sleep(0, []),
+        *(_look_at(harness, ask, ask_vibe, which) for harness in _harnesses()),
     )
     if all(line.said == "not installed" for line in harnesses):
         own.append(Line("missing", "Harnesses", "at least one of these programs has to be there"))
-    return [*own, *harnesses]
+    return [*own, *harnesses, *tasks]
 
 
 def as_text(lines: list[Line]) -> str:
@@ -201,7 +224,7 @@ def as_text(lines: list[Line]) -> str:
     return "\n".join(out).encode("ascii", "replace").decode()
 
 
-def main() -> int:
-    lines = asyncio.run(look())
+def main(data: Path | None = None) -> int:
+    lines = asyncio.run(look(data=data or data_dir()))
     print(as_text(lines), flush=True)
     return int(any(line.state == "missing" for line in lines))

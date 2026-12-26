@@ -573,6 +573,14 @@ class BacklogStore:
         finally:
             conn.close()
 
+    def folders(self) -> list[str]:
+        """Every folder that an item stands in, the one that was used last first."""
+        conn = self._connect()
+        try:
+            return [row[0] for row in conn.execute("SELECT folder FROM items WHERE folder_key != '' GROUP BY folder_key ORDER BY MAX(updated_at) DESC")]
+        finally:
+            conn.close()
+
     def outside(self, source: str) -> list[dict[str, Any]]:
         """Every task that came from this source, also those that were put away."""
         conn = self._connect()

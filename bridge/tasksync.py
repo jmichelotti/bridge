@@ -7,8 +7,10 @@ differs from that. So there is no list of changes to send, and none is lost when
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import logging
 import time
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Awaitable, Callable, Collection, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -17,9 +19,12 @@ from bridge.backlog import ACTIVE_STATUSES, BacklogError, BacklogStore
 from bridge.foldernames import FolderNames, name_of
 from bridge.tasksource import NoAnswer, NotAllowed, NotTaken, Place, SourceError, Task, TaskSource
 
+logger = logging.getLogger(__name__)
+
 LOOK_SECONDS = 300.0  # between two looks while a window is open
 STALE_SECONDS = 30.0  # so old may the last look be when the Backlog is opened
 TURN_SECONDS = 5.0  # after a turn in a chat that is linked to a task
+PATIENCE = 2.0  # for a request that is on its way when Bridge closes
 _FIELDS = {"title": "title", "body": "text", "priority": "priority", "done": "done"}  # the Backlog's word for a field, and the sources'
 
 
@@ -55,6 +60,11 @@ class TaskSync:
         self._forbidden = ""  # the permission that the key lacks, in words
         self._written = False
         self._lock = asyncio.Lock()
+        self._asked, self._all, self._keys = asyncio.Event(), False, set[str]()  # what `poke` has asked for
+
+    @property
+    def source(self) -> TaskSource | None:
+        return self._source
 
     def use(self, source: TaskSource | None, setting: dict[str, Any] | None) -> None:
         """From now on this source, or none. What waits to be sent to another one stays with its tasks."""
@@ -64,6 +74,52 @@ class TaskSync:
         self._store.shown_source = source.id if source else None
         self.state = State("asking" if source else "off")
         self._forget_refusals()
+
+    # ---- when ----
+
+    async def run(self, window: Callable[[], Awaitable[None]]) -> None:
+        """Until it is cancelled: a look every five minutes while there is a window, and at once what `poke` asks for."""
+        while True:
+            await window()
+            await self._quietly(self.look())
+            until = time.monotonic() + LOOK_SECONDS
+            while (left := until - time.monotonic()) > 0:
+                try:
+                    await asyncio.wait_for(self._asked.wait(), left)
+                except TimeoutError:
+                    break
+                everything, keys = self._all, self._keys
+                self._all, self._keys = False, set()
+                self._asked.clear()
+                if everything:
+                    break
+                if keys:
+                    await self._quietly(self.look(keys))
+                await self._quietly(self.send())
+
+    def poke(self, what: str | set[str]) -> None:
+        """Have it look at everything ("look"), send what was sorted ("send"), or look at these tasks in a moment."""
+        if isinstance(what, set):
+            asyncio.get_running_loop().call_later(TURN_SECONDS, self._ask_for, what)
+        else:
+            self._ask_for(set(), everything=what == "look")
+
+    def _ask_for(self, keys: set[str], everything: bool = False) -> None:
+        self._keys |= keys
+        self._all = self._all or everything
+        self._asked.set()
+
+    async def _quietly(self, what: Awaitable[None]) -> None:
+        try:
+            await what
+        except Exception:
+            logger.exception("Keeping the Backlog and the task source alike failed")
+
+    async def settle(self) -> None:
+        """Bridge closes. A request that is on its way may still end, but not for long."""
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(PATIENCE), self._lock:
+                pass
 
     # ---- asking and sending ----
 
@@ -265,7 +321,7 @@ class TaskSync:
         meta = {key: value for key, value in (item["external_meta"] or {}).items() if key not in ("refused", "elsewhere")}
         if not item["external_key"]:
             raise ValueError("This task is not from elsewhere.")
-        if self._source is None or item["external_source"] != self._source.id:
+        if not self.knows(item):
             raise ValueError("This task is from another address.")
         if not name and not meta["main"]:
             raise ValueError(f"This task lies in the project {meta['place']}.")
@@ -276,6 +332,15 @@ class TaskSync:
                 raise ValueError(f"Bridge knows no folder called {name!r}.")
             meta["elsewhere"] = known
         return self._store.set_outside(item["id"], patch={"folder": str(here) if here else None}, meta=meta)
+
+    def knows(self, item: dict[str, Any]) -> bool:
+        """Whether an item is a task of the source that is in use."""
+        return self._source is not None and bool(item["external_key"]) and item["external_source"] == self._source.id
+
+    def linked_to(self, chat: str) -> set[str]:
+        """The tasks of this source that a chat is linked to."""
+        items = self._store.outside(self._source.id) if self._source else []
+        return {item["external_key"] for item in items if any(linked["session_id"] == chat for linked in item["sessions"])}
 
     def retry(self) -> None:
         """The operator has clicked: try again what was refused, and put away the tasks of projects that are gone."""
@@ -300,7 +365,7 @@ class TaskSync:
         meta = item["external_meta"]
         if not item["external_key"] or not meta:
             return None
-        source = self._source if self._source is not None and item["external_source"] == self._source.id else None
+        source = self._source if self.knows(item) else None
         section = {"kind": "folder", "name": name_of(item["folder"])}
         if source is not None and item["folder"] is None:
             if "elsewhere" in meta:

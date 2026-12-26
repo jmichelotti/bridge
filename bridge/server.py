@@ -17,7 +17,7 @@ from aiohttp import WSMsgType, web
 
 from bridge import looks, share, system, usage
 from bridge.adapter import Adapter
-from bridge.backlog import BacklogError, BacklogStore
+from bridge.backlog import BacklogError, BacklogStore, normalize_folder
 from bridge.blueprints import (
     BlueprintError,
     blueprint_from_dict,
@@ -28,6 +28,7 @@ from bridge.claude_limits import ClaudeLimitsTracker
 from bridge.codex_tracker import CodexTracker
 from bridge.deck import DeckFeed
 from bridge.eventlog import GapError
+from bridge.foldernames import FolderNames, name_of
 from bridge.helpers import HelperDesk
 from bridge.ledger import Ledger
 from bridge.mailbox import Mailbox
@@ -36,6 +37,8 @@ from bridge.opencode_limits import OpencodeLimits
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings, save_settings
 from bridge.session import Refused, Session
+from bridge.tasksource import SOURCES, Entered, KeyProblem, Keys, SourceError, TaskSource, make
+from bridge.tasksync import TaskSync
 from bridge.toolserver import add_tool_routes
 from bridge.unsent import Unsent, is_new_chat
 from bridge.updates import Offer, UpdateError, Updates
@@ -61,6 +64,9 @@ CODEX_IMPORT_SECONDS = 60.0
 CODEX_TURN_DELAYS = (1.0, 4.0)
 LIMITS_SECONDS = 300.0
 SWAP_SECONDS = 600.0  # usage, with the other computer
+# These wait for another computer, so they are answered whenever that is done. All others are answered one after another.
+_SLOW_OPS = frozenset({"tasks_connect"})
+_WHERE_FROM = ("external_source", "external_key", "external_url", "external_meta")
 
 _SAFE_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -339,6 +345,8 @@ def build_app(
     def _on_record(session: Session, record: dict[str, Any]) -> None:
         mailbox.on_record(session, record)
         desk.on_record(session, record)
+        if record["kind"] == "turn_done" and (keys := task_sync.linked_to(session.session_id)):
+            task_sync.poke(keys)
         if to_the_deck is not None:
             to_the_deck(session, record)
 
@@ -397,8 +405,9 @@ def build_app(
                         "exists": False,
                     }
                 )
-        out = dict(item)
+        out = {name: value for name, value in item.items() if name != "external_meta"}
         out["sessions"] = enriched_sessions
+        out["outside"] = task_sync.outside(item)
         return out
 
     async def _push_backlog_changed() -> None:
@@ -413,6 +422,95 @@ def build_app(
 
     def _schedule_backlog_changed() -> None:
         asyncio.create_task(_push_backlog_changed())
+
+    # Tasks from elsewhere (ON-047).
+    task_keys = Keys(data_root / "sources")
+    task_sync = TaskSync(
+        backlog_store, FolderNames(lambda: [f["path"] for f in load_settings(data_root)["saved_folders"]], backlog_store.folders), _schedule_backlog_changed
+    )
+    tasks_problem = ""  # why the source that the settings name cannot even be asked
+    leaving: set[asyncio.Task[None]] = set()
+
+    def _use_task_source() -> None:
+        """The source that the settings name from now on, or none."""
+        nonlocal tasks_problem
+        setting, before, source = load_settings(data_root)["task_source"], task_sync.source, None
+        tasks_problem = ""
+        if setting["on"]:
+            try:
+                source = make(setting["kind"], task_keys)
+            except (SourceError, ValueError) as exc:
+                tasks_problem = str(exc)
+        task_sync.use(source, setting)
+        if before is not None:
+            closing = asyncio.create_task(before.close())
+            leaving.add(closing)
+            closing.add_done_callback(leaving.discard)
+
+    _use_task_source()
+
+    def _task_source() -> dict[str, Any] | None:
+        """What the page is told of the source, None when none is connected."""
+        setting, source, state = load_settings(data_root)["task_source"], task_sync.source, task_sync.state
+        if not setting["on"]:
+            return None
+        here, elsewhere = task_sync.folder_names()
+        return {
+            "kind": state.kind if source else "key",
+            "said": state.said if source else tasks_problem,
+            "at": state.at,
+            "label": SOURCES[setting["kind"]][0],
+            "address": source.address if source else task_keys.address(setting["kind"]),
+            "takes": sorted(source.takes) if source else [],
+            "first_line": setting["first_line"],
+            "places": [{"key": p.key, "title": p.title, "parent": p.parent} for p in task_sync.places if not p.archived],
+            "main": task_sync.main,
+            "folders": list(here),
+            "elsewhere": elsewhere,
+        }
+
+    async def _connect_tasks(kind: str, address: str, key: str) -> dict[str, Any]:
+        """Try everything Bridge will read, and only then keep address and key and turn the source on."""
+        if not key.strip():
+            raise Refused("Enter the key too.")
+        trial: TaskSource | None = None
+        try:
+            trial = make(kind, Entered(address, key))
+            await trial.places()
+            await trial.folder_names()
+            for task in (await trial.open_tasks())[:1]:
+                await trial.task(task.key)
+        except (SourceError, ValueError) as exc:
+            raise Refused(str(exc)) from None
+        finally:
+            if trial is not None:
+                await trial.close()
+        same = trial.address == task_keys.address(kind)
+        task_keys.save(kind, trial.address, key.strip())
+        save_settings(data_root, {"task_source": {"on": True, "kind": kind, **({} if same else {"place": ""})}})
+        _use_task_source()
+        task_sync.poke("look")
+        return {"source": _task_source()}
+
+    def _refuse_what_is_fixed(item: dict[str, Any], patch: dict[str, Any]) -> None:
+        """What a source does not take back is changed there, or the next look would undo it."""
+        if any(name in patch for name in _WHERE_FROM):
+            raise Refused("Only Bridge says where a task comes from.")
+        said = task_sync.outside(item)
+        changed = {name for name in ("title", "body", "priority") if name in patch and patch[name] != item[name]}
+        status = patch.get("status")
+        if status not in (None, "archived") and (status == "done") != (item["status"] == "done"):
+            changed.add("done")
+        if said is not None and changed & set(said["fixed"]):
+            raise Refused(f"This is changed in {said['label']}.")
+
+    def _sort_there_too(item: dict[str, Any], folder: str | None) -> None:
+        """A task from elsewhere that goes into another folder here gets its tag there."""
+        stands = task_sync.outside(item)
+        if stands is None or not task_sync.knows(item):
+            return
+        if normalize_folder(folder)[1] != item["folder_key"] or (not folder and stands["section"]["kind"] == "elsewhere"):
+            task_sync.sort(item["id"], name_of(folder), folder or None)
 
     async def _send_unsent(sock: web.WebSocketResponse, key: str, text: str) -> None:
         try:
@@ -452,6 +550,13 @@ def build_app(
 
     window_connected = asyncio.Event()
     quiet_over = asyncio.Event()
+
+    async def _a_window() -> None:
+        """When Bridge's start is over and a window is open."""
+        await quiet_over.wait()
+        while not hooks.sockets:
+            window_connected.clear()
+            await window_connected.wait()
 
     async def handle_ws(request: web.Request) -> web.WebSocketResponse:
         _check_token(request, token)
@@ -721,7 +826,11 @@ def build_app(
                     if before["other_computer"]:
                         share.forget(data_root)
                     _swap_soon()
-                return {"settings": updated}, None
+                if any(updated["task_source"][name] != before["task_source"][name] for name in ("on", "kind", "place")):
+                    _use_task_source()
+                    task_sync.poke("look")
+                changed = updated["task_source"] != before["task_source"]
+                return {"settings": updated}, _schedule_backlog_changed if changed else None
 
             if op == "update_state":
                 return _update_state(), None
@@ -863,7 +972,36 @@ def build_app(
                 return {
                     "items": [_enrich_backlog_item(it, smap) for it in items],
                     "counts": counts,
+                    "source": _task_source(),
                 }, None
+
+            if op == "tasks_known":
+                kind = load_settings(data_root)["task_source"]["kind"]
+                address = task_keys.address(kind)
+                try:
+                    key = bool(address and task_keys.key_for(kind, address))
+                except KeyProblem:
+                    key = False
+                return {"address": address, "key": key}, None
+
+            if op == "tasks_connect":
+                return await _connect_tasks(str(msg["kind"]), str(msg["address"]), str(msg["key"])), _schedule_backlog_changed
+
+            if op == "tasks_look":
+                if task_sync.source is None:
+                    raise Refused(tasks_problem or "There is no task source here. Connect one in Settings.")
+                if msg.get("again"):
+                    task_sync.retry()
+                task_sync.poke("look")
+                return {"source": _task_source()}, _schedule_backlog_changed if msg.get("again") else None
+
+            if op == "tasks_sort":
+                try:
+                    item = task_sync.sort(str(msg["item_id"]), str(msg["name"]).strip())
+                except ValueError as exc:
+                    raise Refused(str(exc)) from exc
+                task_sync.poke("send")
+                return {"item": _enrich_backlog_item(item)}, _schedule_backlog_changed
 
             if op == "backlog_get":
                 item_id = str(msg["item_id"])
@@ -875,6 +1013,8 @@ def build_app(
                 return detail, None
 
             if op == "backlog_create":
+                if any(name in msg for name in _WHERE_FROM):
+                    raise Refused("Only Bridge says where a task comes from.")
                 try:
                     created = backlog_store.create(
                         title=msg["title"],
@@ -891,10 +1031,6 @@ def build_app(
                         default_blueprint_id=msg.get("default_blueprint_id"),
                         start_at=msg.get("start_at"),
                         due_at=msg.get("due_at"),
-                        external_source=msg.get("external_source"),
-                        external_key=msg.get("external_key"),
-                        external_url=msg.get("external_url"),
-                        external_meta=msg.get("external_meta"),
                     )
                 except BacklogError as exc:
                     raise Refused(str(exc)) from exc
@@ -904,14 +1040,23 @@ def build_app(
                 item_id = str(msg["item_id"])
                 patch = msg.get("patch")
                 try:
+                    item = backlog_store.get(item_id)
+                    if isinstance(patch, dict):
+                        _refuse_what_is_fixed(item, patch)
+                        if "folder" in patch:
+                            _sort_there_too(item, patch["folder"])
                     updated = backlog_store.update(item_id, patch)
-                except BacklogError as exc:
+                except ValueError as exc:
                     raise Refused(str(exc)) from exc
+                task_sync.poke("send")
                 return {"item": _enrich_backlog_item(updated)}, _schedule_backlog_changed
 
             if op == "backlog_delete":
                 item_id = str(msg["item_id"])
                 try:
+                    if backlog_store.get(item_id)["external_key"]:  # it stays where it comes from, so here it is only hidden
+                        backlog_store.update(item_id, {"status": "archived"})
+                        return {"hidden": True}, _schedule_backlog_changed
                     backlog_store.delete(item_id)
                 except BacklogError as exc:
                     raise Refused(str(exc)) from exc
@@ -927,9 +1072,14 @@ def build_app(
                 if "folder" in msg:
                     kwargs["folder"] = msg["folder"]
                 try:
+                    item = backlog_store.get(item_id)
+                    _refuse_what_is_fixed(item, {"status": kwargs["status"]})
+                    if "folder" in kwargs:
+                        _sort_there_too(item, kwargs["folder"])
                     reordered = backlog_store.reorder(item_id, **kwargs)
-                except BacklogError as exc:
+                except ValueError as exc:
                     raise Refused(str(exc)) from exc
+                task_sync.poke("send")
                 return {"item": _enrich_backlog_item(reordered)}, _schedule_backlog_changed
 
             if op == "backlog_extract_tasks":
@@ -956,9 +1106,12 @@ def build_app(
                 if "folder" in msg:
                     kwargs["folder"] = msg["folder"]
                 try:
+                    if kwargs.get("folder"):
+                        _sort_there_too(backlog_store.get(item_id), kwargs["folder"])
                     linked = backlog_store.link_session(item_id, session_id, **kwargs)
-                except BacklogError as exc:
+                except ValueError as exc:
                     raise Refused(str(exc)) from exc
+                task_sync.poke("send")
                 return {"item": _enrich_backlog_item(linked)}, _schedule_backlog_changed
 
             if op == "backlog_export_md":
@@ -997,27 +1150,47 @@ def build_app(
                 return False
             return True
 
+        async def _take_up(frame: Any) -> None:
+            req_id = None
+            try:
+                msg = frame.json()
+                if not isinstance(msg, dict):
+                    raise Refused("Request frame must be a JSON object.")
+                req_id = msg.get("id")
+                if msg.get("op") in _SLOW_OPS:
+                    later = asyncio.create_task(_carry_out(msg))
+                    slow.add(later)
+                    later.add_done_callback(slow.discard)
+                else:
+                    await _carry_out(msg)
+            except Refused as exc:
+                await _answer(req_id, ok=False, error=str(exc))
+            except Exception:
+                logger.exception("Unhandled error while reading a WS message")
+                await _answer(req_id, ok=False, error="Internal error")
+
+        async def _carry_out(msg: dict[str, Any]) -> None:
+            req_id = msg.get("id")
+            try:
+                result, after_reply = await _dispatch(msg)
+                if await _answer(req_id, ok=True, result=result) and after_reply is not None:
+                    after_reply()
+            except Refused as exc:
+                await _answer(req_id, ok=False, error=str(exc))
+            except KeyError as exc:
+                await _answer(req_id, ok=False, error=f"Unknown or missing field: {exc}")
+            except Exception:
+                logger.exception("Unhandled error while processing WS message")
+                await _answer(req_id, ok=False, error="Internal error")
+
+        slow: set[asyncio.Task[None]] = set()
         try:
             async for frame in ws:
-                if frame.type != WSMsgType.TEXT:
-                    continue
-                req_id = None
-                try:
-                    msg = frame.json()
-                    if not isinstance(msg, dict):
-                        raise Refused("Request frame must be a JSON object.")
-                    req_id = msg.get("id")
-                    result, after_reply = await _dispatch(msg)
-                    if await _answer(req_id, ok=True, result=result) and after_reply is not None:
-                        after_reply()
-                except Refused as exc:
-                    await _answer(req_id, ok=False, error=str(exc))
-                except KeyError as exc:
-                    await _answer(req_id, ok=False, error=f"Unknown or missing field: {exc}")
-                except Exception:
-                    logger.exception("Unhandled error while processing WS message")
-                    await _answer(req_id, ok=False, error="Internal error")
+                if frame.type == WSMsgType.TEXT:
+                    await _take_up(frame)
         finally:
+            for later in list(slow):
+                later.cancel()
             for sid in list(subs):
                 await _cancel_sub(sid)
             hooks.sockets.discard(ws)
@@ -1160,6 +1333,15 @@ def build_app(
         await swap.close()
         await asyncio.gather(task, *swaps, return_exceptions=True)
 
+    async def _watch_tasks(_app: web.Application) -> AsyncIterator[None]:
+        task = asyncio.create_task(task_sync.run(_a_window))
+        yield
+        await task_sync.settle()
+        task.cancel()
+        await asyncio.gather(task, *leaving, return_exceptions=True)
+        if task_sync.source is not None:
+            await task_sync.source.close()
+
     async def _limits_loop(name: str, tracker: ClaudeLimitsTracker | CodexTracker | VibeLimits | OpencodeLimits) -> None:
         await quiet_over.wait()
         while True:
@@ -1243,6 +1425,7 @@ def build_app(
     app.cleanup_ctx.append(_quiet_start)
     app.cleanup_ctx.append(_watch_options)
     app.cleanup_ctx.append(_watch_other_computer)
+    app.cleanup_ctx.append(_watch_tasks)
     if claude_limits is not None:
         app.cleanup_ctx.append(_watch_claude_limits)
     if codex is not None:

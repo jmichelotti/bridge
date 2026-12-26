@@ -69,6 +69,7 @@ class NotAllowed(NotTaken):
 class TaskSource(Protocol):
     id: str  # with the address in it: two addresses are two sources
     label: str
+    address: str  # its key goes nowhere else
     takes: frozenset[str]  # what it takes back, such as "folder"; everything else is read-only in Bridge
 
     async def places(self) -> list[Place]: ...
@@ -129,6 +130,19 @@ class Keys:
         values = [kept.get(name) if isinstance(kept, dict) else None for name in ("address", "key")]
         address, key = (value.strip() if isinstance(value, str) else "" for value in values)
         return address.rstrip("/"), key
+
+
+class Entered(Keys):
+    """An address and a key as the operator has just entered them, for the one source that tries them. Nothing is kept."""
+
+    def __init__(self, address: str, key: str) -> None:
+        self._address, self._key = address, key.strip()
+
+    def address(self, kind: str) -> str | None:
+        return self._address
+
+    def key_for(self, kind: str, address: str) -> str:
+        return self._key  # `address` is what the source has made of the one that was typed
 
 
 def make(kind: str, keys: Keys) -> TaskSource:

@@ -276,7 +276,7 @@ def test_judge_everywhere():
 - `backlog_list` gains `"source"`: `None`, or `{"kind", "said", "at", "label", "address", "takes", "first_line", "places": [{"key", "title", "parent"}], "main", "folders": [names here], "elsewhere": [names that are not here]}`; each item has `"outside"` instead of `"external_meta"`.
 - Ops: `tasks_connect {kind, address, key}` (tries `places` and `open_tasks`; only then it saves both and turns the source on; answers `{"source"}`), `tasks_look {again: bool}` (with `again` also `retry()`), `tasks_sort {item_id, name}`. `backlog_delete` on an item with a key archives it and answers `{"hidden": true}`. `backlog_create` and `backlog_update` refuse `external_…`, and `backlog_update` and `backlog_reorder` refuse a field that is `fixed`: `This is changed in Vikunja.`
 
-- [ ] **Step 1: Write the failing tests** (with the double, over the WebSocket, as the other server tests):
+- [x] **Step 1: Write the failing tests** (with the double, over the WebSocket, as the other server tests):
   - `test_without_a_source_nothing_is_asked`: the double gets no call; `backlog_list` has `source: None`; items carry `outside: None`; every backlog op answers as before.
   - `test_connect`: a wrong key or address: an error in words, no file, the switch stays off; a right one: the tasks are in `backlog_list` after one `backlog_changed`; connecting to a second double needs its key, and neither has seen the other's.
   - `test_sorting_reaches_the_source`: by `tasks_sort`, by `backlog_reorder` with a folder, and by `backlog_link_session` with one.
@@ -285,8 +285,8 @@ def test_judge_everywhere():
   - `test_the_key_never_leaves`: after connecting, a look, a refusal and a sorting, the key is in no frame to the page, no log line and no file but its own.
   - `test_turned_off`: no further call; what came from there is not listed; turned on again it is back with its order.
   - `test_check_says_how_the_source_is`: `--check` has a line `Vikunja  answers, 3 open tasks`, or a `note` with the sentence of the error; without a source no line.
-- [ ] **Step 2:** They fail. **Step 3: Implement.** The loop follows `_watch_other_computer`: after `quiet_over`, only while a window is connected; it ends when Bridge closes and waits at most 2 s for a request on its way. **Step 4:** `uv run pytest -q tests/test_server.py tests/test_paths.py tests/test_check.py tests/test_tasksync.py`; then Windows.
-- [ ] **Step 5:** Commit "Keep the Backlog up to date with the task source (ON-047)".
+- [x] **Step 2:** They fail. **Step 3: Implement.** The loop follows `_watch_other_computer`: after `quiet_over`, only while a window is connected; it ends when Bridge closes and waits at most 2 s for a request on its way. **Step 4:** `uv run pytest -q tests/test_server.py tests/test_paths.py tests/test_check.py tests/test_tasksync.py`; then Windows.
+- [x] **Step 5:** Commit "Keep the Backlog up to date with the task source (ON-047)".
 
 ### Task 6: The Backlog page
 
