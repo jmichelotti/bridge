@@ -4,18 +4,10 @@ FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
+COPY linux_packages.txt /tmp/
 RUN apt-get update -qq \
  && apt-get install -y -qq --no-install-recommends \
-      systemd systemd-sysv dbus dbus-user-session libpam-systemd \
-      python3 git bubblewrap procps ca-certificates curl xz-utils \
-      desktop-file-utils libglib2.0-bin \
-      fontconfig fonts-dejavu-core \
-      libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-shm0 \
-      libxcb-sync1 libxcb-dri3-0 libxcb-util1 libxcb-xinerama0 libxcb-xkb1 libxkbcommon0 libxkbcommon-x11-0 \
-      libx11-xcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxi6 libxrandr2 libxrender1 libxtst6 \
-      libegl1 libgl1 libgbm1 libdrm2 libnss3 libnspr4 libasound2t64 libsm6 libice6 libudev1 libxkbfile1 \
-      xvfb x11-utils \
-      libglib2.0-0t64 libfontconfig1 libgssapi-krb5-2 \
+      systemd systemd-sysv python3 git procps ca-certificates curl xz-utils $(tr -d '\r' < /tmp/linux_packages.txt) \
       >/dev/null \
  && rm -rf /var/lib/apt/lists/*
 RUN curl -fsSL https://nodejs.org/dist/v24.18.0/node-v24.18.0-linux-x64.tar.xz | tar xJ --strip-components=1 -C /usr/local

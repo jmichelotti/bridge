@@ -22,6 +22,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 DOCKERFILE = Path(__file__).with_name("linux_tests.Dockerfile")
+PACKAGES = Path(__file__).with_name("linux_packages.txt")  # the same as on GitHub (.github/workflows/tests.yml)
 NAME = "bridge-linux-tests"
 THERE = "/home/ubuntu/bridge"
 _SESSION = {
@@ -82,7 +83,8 @@ def _inside(user: str = "ubuntu") -> list[str]:
 
 
 def _image() -> str:
-    tag = f"{NAME}:{hashlib.sha256(DOCKERFILE.read_bytes().replace(b'\r\n', b'\n')).hexdigest()[:12]}"
+    made_of = b"".join(file.read_bytes().replace(b"\r\n", b"\n") for file in (DOCKERFILE, PACKAGES))
+    tag = f"{NAME}:{hashlib.sha256(made_of).hexdigest()[:12]}"
     if not _said("image", "inspect", "--format", "{{.Id}}", tag):
         print(f"building {tag}, once for this Dockerfile", file=sys.stderr)
         _docker("build", "-q", "-t", tag, "-f", str(DOCKERFILE), str(DOCKERFILE.parent), check=True, stdout=subprocess.DEVNULL)

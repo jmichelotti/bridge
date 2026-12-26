@@ -1,50 +1,67 @@
 # Bridge
 
-A Windows 11 desktop app that runs Claude Code and Antigravity (`agy`) sessions behind one
-interface. Start sessions in any folder, view up to four sessions side by side in resizable panes,
-get an in-app pulse and taskbar flash when a session needs you, cut down routine `agy` permission
-prompts with local approval rules, and track per-turn token usage.
+A desktop app for Windows and Linux that runs Claude Code, Codex, opencode, Mistral Vibe and
+Antigravity (`agy`) sessions behind one interface. Start sessions in any folder, view up to four
+sessions side by side in resizable panes, get an in-app pulse and a mark on the taskbar when a
+session needs you, cut down routine `agy` permission prompts with local approval rules, and track
+per-turn token usage.
 
-## Install (for teammates)
+## Install
 
 ### Prerequisites
 
-- **Windows 11**
-- **[uv](https://docs.astral.sh/uv/)** on `PATH` (provides Python 3.12/3.13 and `uvw.exe` for
-  launching without a console window)
-- Your own signed-in CLI installations on `PATH`:
-  - **Claude Code**: native `claude.exe` on `PATH`, signed in (`claude` works in a terminal).
-  - **Antigravity (`agy`)**: `agy` on `PATH`, signed in (`agy` works in a terminal).
+- **Windows 10 or 11**, or **Linux** with systemd and X11 (tried on Linux Mint 22.3, Cinnamon)
+- **[uv](https://docs.astral.sh/uv/)** on `PATH`. It brings Python 3.12 or 3.13.
+- On Linux one system package that Qt needs and Mint does not have: `sudo apt install libxcb-cursor0`
+- The command-line programs you want to use, on `PATH` and signed in. Bridge needs one of them and
+  shows only what is there.
 
-If only one of `claude` or `agy` is installed on `PATH`, Bridge still starts and shows the missing
-harness as unavailable in the **New Session** dialog with the reason.
+| | Program | Sign in with | The sign-in is kept in | On a second machine |
+|---|---|---|---|---|
+| Claude Code | `claude` | `claude` | a file, which it renews by itself | sign in again: a shared copy can sign the other machine out |
+| Codex | `codex` | `codex login` | a file, which it renews by itself | sign in again, for the same reason |
+| OpenCode Go | `opencode` | `opencode auth login` | a key in `auth.json` | the key may be copied |
+| Mistral Vibe | `vibe-app-server` | `vibe` | the system's keyring | sign in again |
+| Antigravity | `agy` | `agy` | | |
 
 ### Setup
 
-```powershell
+```
 git clone <repo-url> bridge
 cd bridge
 uv sync
 uv run python tools/make_shortcut.py
 ```
 
-`tools/make_shortcut.py` creates `Bridge.lnk` at the repo root targeting
-`uvw.exe run --project "<repo>" bridge` with Bridge's icon (`bridge/gui/bridge.ico`) so it
-launches with no console window and groups under its own taskbar icon. Double-click `Bridge.lnk`,
-or right-click it → **Show more options** → **Pin to taskbar**. Run
-`uv run python tools/make_icon.py` to regenerate `bridge.ico` and `bridge.png` (stdlib only).
+- **Windows:** the last line creates `Bridge.lnk` at the repo root targeting
+  `uvw.exe run --project "<repo>" bridge` with Bridge's icon (`bridge/gui/bridge.ico`) so it
+  launches with no console window and groups under its own taskbar icon. Double-click `Bridge.lnk`,
+  or right-click it → **Show more options** → **Pin to taskbar**.
+- **Linux:** it puts Bridge into the menu, under Programming. From there it can be pinned to the
+  panel (right-click). The entry carries the `PATH` of the terminal you ran this in, so that chats
+  find the same programs as you do there.
 
-`Bridge.lnk` holds this machine's paths and is ignored by git — run `tools/make_shortcut.py` again
-if you move the checkout.
+Run it again if you move the checkout, and on Linux also after a change to your `PATH`.
+`uv run python tools/make_icon.py` regenerates `bridge.ico` and `bridge.png` (stdlib only).
 
 ### Running from a terminal
 
-```powershell
-uv run bridge                      # desktop window with real Claude and agy adapters
-uv run bridge --browser            # serve locally and open in the default browser
-uv run bridge --fake               # desktop window against the scripted fake adapter (no tokens)
-uv run bridge --data-dir C:\tmp\b  # override the app data folder
 ```
+uv run bridge                   # the desktop window
+uv run bridge --browser         # serve locally and open in the default browser
+uv run bridge --fake            # desktop window against the scripted fake adapter (no tokens)
+uv run bridge --data-dir PATH   # override the app data folder
+```
+
+### On Linux some things are different
+
+- Whatever a chat starts ends when the chat is closed, also a server it left running. Bridge holds
+  every chat in a systemd scope of its own. Where that is not possible, as over plain ssh without a
+  user session, Bridge opens, but no chat starts, and it says why.
+- Codex may write only if its sandbox works. Bridge tries that when a chat opens. If it fails, the
+  chat says why, and Read-only and Plan still work.
+- The button in the panel is marked when a chat needs you, instead of flashing.
+- What you open from Bridge, such as VS Code or the browser, stays open when Bridge closes.
 
 ### Daily controls
 
@@ -66,7 +83,7 @@ uv run bridge --data-dir C:\tmp\b  # override the app data folder
 - **Text selection, markdown contrast & clickable `file://` links**: drag-select and copy output
   anywhere in chat, code blocks, diffs, tool outputs, and cards. `[label](file:///...#L10-L20)`
   links render as clickable file chips that open in your preferred editor per extension (VS Code by
-  default, `.txt` → Notepad, configurable in **Settings** via the sidebar gear button; UNC paths
+  default, `.txt` → Notepad or the desktop's text editor, configurable in **Settings** via the sidebar gear button; UNC paths
   and executables under `system` opener are refused).
 - **Composer & bottom statusline**: `Enter` sends, `Shift+Enter` adds a newline, `/` opens the
   harness's slash-command menu, paste images directly, or attach/drop files (including before first
@@ -124,7 +141,7 @@ on Claude Code; `_meta.antigravity.systemPrompt.append` on `agy acp` `session/ne
 
 ## Where app data lives
 
-All Bridge data is stored under `%LOCALAPPDATA%\Bridge` (overridable via `--data-dir` or the
+All Bridge data is stored under `%LOCALAPPDATA%\Bridge`, on Linux under `~/.local/share/bridge` (overridable via `--data-dir` or the
 `BRIDGE_DATA_DIR` environment variable):
 
 - `settings.json` — preferences including `default_harness`, `hidden_commands`, `saved_folders`,

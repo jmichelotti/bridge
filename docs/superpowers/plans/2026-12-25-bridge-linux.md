@@ -241,10 +241,10 @@ def test_the_entry():
 
 **Files:** Create `.github/workflows/tests.yml`. Modify `README.md`.
 
-- [ ] **Step 1:** Two jobs on every push, `permissions: contents: read`, no secrets. `windows` (`windows-latest`): `uv sync`, `uv run pytest -q` without `test_manager.py::test_recover_after_restart_derives_true_last_active_ignoring_stop_lost_and_title` and `test_claude_titles.py::test_recover_after_restart_backfills_existing_claude_titles_idempotently`, which hang there. `linux` (`ubuntu-24.04`): the
+- [x] **Step 1:** Two jobs on every push, `permissions: contents: read`, no secrets. `windows` (`windows-latest`): `uv sync`, `uv run pytest -q` without `test_manager.py::test_recover_after_restart_derives_true_last_active_ignoring_stop_lost_and_title` and `test_claude_titles.py::test_recover_after_restart_backfills_existing_claude_titles_idempotently`, which hang there. `linux` (`ubuntu-24.04`): the
   packages of Task 1, `sysctl kernel.apparmor_restrict_unprivileged_userns=0`, `loginctl enable-linger`, `BRIDGE_TESTS_NEED_SCOPES=1`, then `uv run pytest -q` and `uv run pytest -q -m e2e`. A failed window test keeps its pictures as an artifact.
-- [ ] **Step 2:** README: Linux beside Windows in "Prerequisites", "Setup" and "Running from a terminal", with the table of sign-ins from the design's section 9.
-- [ ] **Step 3:** Commit "Test every push on Windows and Linux (ON-044)". It runs for the first time in Task 9.
+- [x] **Step 2:** README: Linux beside Windows in "Prerequisites", "Setup" and "Running from a terminal", with the table of sign-ins from the design's section 9.
+- [x] **Step 3:** Commit "Test every push on Windows and Linux (ON-044)". It runs for the first time in Task 9.
 
 ### Task 9 (Gate): Live, with Claude Code and Codex
 

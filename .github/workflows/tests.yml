@@ -1,0 +1,72 @@
+# Every push runs the tests on both systems. They need no harness, no login and no secret.
+name: tests
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  UV_PYTHON: "3.12"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - run: uv sync --locked
+      - run: uv run pytest -q
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Without a user session the tests about scopes and windows would be skipped. Here they have to run.
+      BRIDGE_TESTS_NEED_SCOPES: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - name: Install what Qt and the tests need
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends $(cat tools/linux_packages.txt) > /dev/null
+      - name: Let programs have user namespaces, for Chromium's sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Start a systemd user session
+        run: |
+          sudo loginctl enable-linger "$USER"
+          session="/run/user/$(id -u)"
+          for _ in $(seq 100); do [ -S "$session/bus" ] && break; sleep 0.1; done
+          echo "XDG_RUNTIME_DIR=$session" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=$session/bus" >> "$GITHUB_ENV"
+          XDG_RUNTIME_DIR="$session" systemctl --user show --property Version
+      - run: uv sync --locked
+      - run: uv run pytest -q
+      - name: The real window
+        run: uv run pytest -q -m "e2e or e2e_acceptance"
+      - name: Keep what a failed window test left
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-that-failed
+          path: |
+            /tmp/bridge-sandbox-*/artefacts/
+            /tmp/bridge-sandbox-*/data/logs/
+            /tmp/bridge-sandbox-*/output.txt
+          if-no-files-found: ignore
