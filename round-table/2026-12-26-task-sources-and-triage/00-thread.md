@@ -3,7 +3,7 @@ schema: rt/1
 thread: 2026-12-26-task-sources-and-triage
 topic: Pressure-test the design and the two plans for tasks from Vikunja in Bridge's Backlog and for the Triage agent (ON-047), before the operator decides and anything is built
 opened: 2026-12-26
-state: collecting
+state: needs-operator
 resolution: pending
 coordinator: claude-coordinator
 coordinator_backup: null
@@ -86,7 +86,7 @@ stages:
     deadline: null
     dispatches:
       - {participant: codex-a, at: "2026-12-26T13:40:27-08:00", kind: initial}
-    released: []
+    released: [06-review-codex-a.md]
     independence: sequential
 
 objections:
@@ -94,7 +94,7 @@ objections:
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: true
-    disposition: open
+    disposition: resolved in 06 but for the operator's ruling on a change in the same moment (part 3)
   - id: codex-a/O2
     class: safety
     raised_in: 02-review-codex-a.md
@@ -104,7 +104,7 @@ objections:
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: resolved in 06
   - id: codex-a/O4
     class: safety
     raised_in: 02-review-codex-a.md
@@ -114,7 +114,7 @@ objections:
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: sustained in 06; codex-a's test taken over word for word in 2b8d2c0, not reviewed again
   - id: codex-a/O6
     class: safety
     raised_in: 02-review-codex-a.md
@@ -124,12 +124,12 @@ objections:
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: resolved in 06
   - id: codex-a/O8
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: resolved in 06
   - id: codex-a/O9
     class: factual
     raised_in: 02-review-codex-a.md
@@ -139,7 +139,7 @@ objections:
     class: factual
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: resolved in 06
   - id: codex-a/O11
     class: factual
     raised_in: 02-review-codex-a.md
@@ -154,28 +154,42 @@ objections:
     class: safety
     raised_in: 04-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: resolved in 06
   - id: codex-a/O14
     class: safety
     raised_in: 04-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: resolved in 06
   - id: codex-a/O15
     class: safety
     raised_in: 04-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: resolved in 06
   - id: codex-a/O16
     class: factual
     raised_in: 04-review-codex-a.md
     risk_residual: false
-    disposition: open
+    disposition: resolved in 06
+  - id: codex-a/O17
+    class: safety
+    raised_in: 06-review-codex-a.md
+    risk_residual: false
+    disposition: raised in 06; codex-a's test taken over word for word in 2b8d2c0, not reviewed again
+  - id: codex-a/O18
+    class: safety
+    raised_in: 06-review-codex-a.md
+    risk_residual: false
+    disposition: raised in 06; codex-a's test taken over word for word in 2b8d2c0, not reviewed again
 round_extensions:
   - at: "2026-12-26T13:40:27-08:00"
     stages: "05 and 06"
     reason: ten objections were sustained or new in stage 04, and the coordinator accepts all of them
     basis: the coordinator had told the operator that it would fix or answer every objection and stop at 35 percent of the weekly Codex limit; the operator answered on 2026-12-26 that it should go ahead, do what it needs and run the round table (ON-047). The limit stands at 2 percent. This stays within the round cap, and nothing follows after it without the operator
-escalations: []
+escalations:
+  - at: "2026-12-26T13:42:40-08:00"
+    transition: T8
+    reason: stage 06 released with O5 sustained and O17 and O18 new; the round cap is reached. O1 and O4 leave a rest that only the operator can accept
+    awaiting: the operator's ruling on the rest of O1 and O4, on taking codex-a's words for O5, O17 and O18 without another review, and on the design and its three plans
 rulings: []
 deferred: []
 distilled_to: []
