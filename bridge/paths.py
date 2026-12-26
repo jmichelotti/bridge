@@ -3,12 +3,14 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 from pathlib import Path
 from typing import Any
 
 from bridge import system
 
 VALID_OPENER_PRESETS = frozenset({"vscode", "notepad", "explorer", "system"})
+_ADDRESS = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._@:\[\]-]{0,254}")  # what ssh gets, so it can never be read as an option of ssh's
 
 
 def _default_settings() -> dict[str, Any]:
@@ -29,6 +31,8 @@ def _default_settings() -> dict[str, Any]:
         "model_aliases": {},
         "deck_look": "",  # the folder of a look for the deck (bridge/looks.py); "" is Bridge's own
         "new_chat_worker": None,  # who does the coding work in new Claude chats: {"harness", "model", "effort", "reviewer": {"model", "effort"} | None} (ON-039)
+        "look_for_updates": False,  # ask `origin` and GitHub for a newer Bridge (bridge/updates.py)
+        "other_computer": "",  # the ssh address of the one that usage is swapped with (bridge/share.py)
     }
 
 
@@ -179,6 +183,15 @@ def _normalize_model_aliases(value: Any, *, strict: bool) -> dict[str, str] | No
     return cleaned
 
 
+def _normalize_address(value: Any, *, strict: bool) -> str | None:
+    address = value.strip() if isinstance(value, str) else None
+    if address is not None and (not address or _ADDRESS.fullmatch(address)):
+        return address
+    if strict:
+        raise ValueError("other_computer must be an address for ssh, such as name@computer, or empty.")
+    return None
+
+
 def _named_model(value: Any, *keys: str) -> dict[str, Any] | None:
     """These names and an effort, or None when one of them is missing or something is no text."""
     given = value if isinstance(value, dict) else {}
@@ -272,6 +285,16 @@ def _merge_settings(
             merged["deck_look"] = value
         elif key == "new_chat_worker":
             merged["new_chat_worker"] = _normalize_worker(value, strict=strict)
+        elif key == "look_for_updates":
+            if not isinstance(value, bool):
+                if strict:
+                    raise ValueError("look_for_updates must be a boolean.")
+                continue
+            merged["look_for_updates"] = value
+        elif key == "other_computer":
+            address = _normalize_address(value, strict=strict)
+            if address is not None:
+                merged["other_computer"] = address
         else:
             merged[key] = value
     return merged

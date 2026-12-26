@@ -327,7 +327,7 @@ def test_nothing_is_left_of_a_scope_whose_processes_have_ended() -> None:
         time.sleep(0.05)
 
 
-def test_kill_tree_ends_the_whole_scope_and_a_free_process_alone() -> None:
+def test_kill_tree_ends_the_whole_scope_or_the_group_or_the_process_alone() -> None:
     async def run() -> None:
         job = system.ProcessJob()
         proc = await start_held(job, [sys.executable, "-c", _ESCAPES], **PIPES)
@@ -341,6 +341,13 @@ def test_kill_tree_ends_the_whole_scope_and_a_free_process_alone() -> None:
         await system.kill_tree(own.pid)
         assert await asyncio.wait_for(own.wait(), 2) == -signal.SIGKILL
         await system.kill_tree(own.pid)  # not there any more
+
+        both = "import subprocess, sys, time; print(subprocess.Popen(['sleep', '60']).pid, flush=True); time.sleep(60)"
+        first = await asyncio.create_subprocess_exec(sys.executable, "-c", both, stdout=subprocess.PIPE, start_new_session=True)
+        second = int(await first.stdout.readline())
+        await system.kill_tree(first.pid)  # it leads a group of its own
+        assert await asyncio.to_thread(gone, first.pid, second, within=2)
+        await first.wait()
 
     asyncio.run(run())
 

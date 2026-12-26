@@ -253,11 +253,14 @@ def _about(pid: int) -> tuple[int, float] | None:
 
 
 async def kill_tree(pid: int) -> None:
-    """End a process and everything it started: its scope, if it is in one of Bridge's for a harness, else it alone."""
+    """End a process and everything it started: its scope, if it is in one of Bridge's for a harness; else its group, if
+    it leads one; else it alone."""
     try:
         group = group_of(pid)
         if _own is not None and group.name.startswith(_own.removesuffix(".scope") + "-"):
             end_all(group)
+        elif os.getpgid(pid) == pid:
+            os.killpg(pid, signal.SIGKILL)
         else:
             os.kill(pid, signal.SIGKILL)
     except OSError:

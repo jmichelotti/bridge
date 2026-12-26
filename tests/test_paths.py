@@ -184,3 +184,26 @@ def test_save_settings_persists_model_aliases(tmp_path):
         "gemini-4-hydrogen": "Hydrogen",
     }
     assert load_settings(tmp_path)["model_aliases"] == saved["model_aliases"]
+
+
+def test_nothing_is_asked_about_other_computers_until_the_operator_says_so(tmp_path):
+    settings = load_settings(tmp_path)
+    assert (settings["look_for_updates"], settings["other_computer"]) == (False, "")
+    assert save_settings(tmp_path, {"look_for_updates": True})["look_for_updates"] is True
+    assert load_settings(tmp_path)["look_for_updates"] is True
+    for wrong in ("yes", 1, None):
+        with pytest.raises(ValueError, match="look_for_updates"):
+            save_settings(tmp_path, {"look_for_updates": wrong})
+    for address in ("desk", "me@192.0.2.7", "me@desk-2.example.com", "fe80::1", "_x", ""):
+        assert save_settings(tmp_path, {"other_computer": f" {address} "})["other_computer"] == address == load_settings(tmp_path)["other_computer"]
+
+
+def test_the_other_computers_address_cannot_be_an_option_or_a_command(tmp_path):
+    """It becomes an argument of ssh."""
+    save_settings(tmp_path, {"other_computer": "me@desk"})
+    for wrong in ("-oProxyCommand=calc", "a b", "a;b", "a\nb", "$(b)", "@desk", "a/b", "a" * 300, 5, None):
+        with pytest.raises(ValueError, match="other_computer"):
+            save_settings(tmp_path, {"other_computer": wrong})
+        assert load_settings(tmp_path)["other_computer"] == "me@desk"
+    (tmp_path / "settings.json").write_text(json.dumps({"other_computer": "-oProxyCommand=calc", "look_for_updates": "yes"}), encoding="utf-8")
+    assert (load_settings(tmp_path)["other_computer"], load_settings(tmp_path)["look_for_updates"]) == ("", False)

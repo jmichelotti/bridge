@@ -117,6 +117,8 @@ def test_load_settings_missing_and_corrupt_return_defaults(tmp_path):
         "model_aliases": {},
         "deck_look": "",
         "new_chat_worker": None,
+        "look_for_updates": False,
+        "other_computer": "",
     }
     (tmp_path / "settings.json").write_text("{not json", encoding="utf-8")
     assert load_settings(tmp_path) == defaults
