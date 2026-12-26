@@ -3990,6 +3990,7 @@ details.thinking-block summary:hover {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable; /* else the buttons move when more rows bring the bar */
   padding: 18px 22px 28px;
   background: var(--panel);
   border: var(--border-w) solid var(--hairline);

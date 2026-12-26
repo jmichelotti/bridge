@@ -1394,6 +1394,10 @@ def test_the_usage_of_two_computers(app, run):
             # The text beside the buttons grows and shrinks. A button that moves with it is gone when a second click comes.
             both = await _places(app, ".usage-header")
             assert {text: both[text] for text in alone} == alone
+            for size in ("maxHeight = '200px'", "minHeight = '5000px'"):  # with and without the bar at the side, which many rows bring
+                await app.eval(f"void (document.querySelector('#usage-view').style.{size})")
+                assert await _places(app, ".usage-header") == both, size
+            await app.eval("document.querySelector('#usage-view').removeAttribute('style')")
 
             await app.click_text("This computer", within="#usage-computers")
             await app.wait_until("!document.querySelector('#usage-by-harness').innerText.includes('claude')")
