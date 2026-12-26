@@ -111,8 +111,8 @@ What is swapped: `{"version": 1, "computer": <a random id made once>, "name": <h
 
 **Files:** Modify `usage.js`, `composer.js`, `store.js`, `computers.js`, `settings.js`, `index.html`, `style.css`, `tests/test_gui_*.py`, `tests/e2e/test_scenarios.py`.
 
-- [ ] **Step 1: Failing tests.** The status line's dollars and "today" are the sum; the tooltip names the parts: `this computer $12.40 · <name> $3.10 (as of 14:05)`, with the day when it is not today. The Usage tab has a choice `All computers`, `This computer`, `<name>` as soon as there is another one, and not before. The cap counts the sum. Settings, under "Computers": the address with its help text, and what the last swap said. With one computer the page is as before.
-- [ ] **Step 2:** They fail. **Step 3: Implement. Step 4: Both**, with `-m e2e`. **Step 5:** Commit "Show the usage of both computers (ON-044)".
+- [x] **Step 1: Failing tests.** The status line's dollars and "today" are the sum; the tooltip names the parts: `this computer $12.40 · <name> $3.10 (as of 14:05)`, with the day when it is not today. The Usage tab has a choice `All computers`, `This computer`, `<name>` as soon as there is another one, and not before. The cap counts the sum. Settings, under "Computers": the address with its help text, and what the last swap said. With one computer the page is as before.
+- [x] **Step 2:** They fail. **Step 3: Implement. Step 4: Both**, with `-m e2e`. **Step 5:** Commit "Show the usage of both computers (ON-044)".
 
 ### Task 8 (Gate): Live, with both computers
 

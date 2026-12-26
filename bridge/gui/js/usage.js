@@ -1,7 +1,7 @@
 // Usage & Spend view: Today / 7 Days / 30 Days with By Harness, By Model, and By Folder tables.
 // Unknown-cost turns are always kept separate from dollar totals, never folded into zero.
 
-import { setView, setUsageSummary, formatDollars, showToast } from "./store.js";
+import { setView, setUsageSummary, formatDollars, formatWhen, showToast, store } from "./store.js";
 
 function rangeStartSeconds(rangeKey) {
   const now = new Date();
@@ -43,6 +43,7 @@ function formatPlanUsage(row, byHarness) {
 
 export function initUsage(usageEl, ctx) {
   let currentRange = "today";
+  let whose = "*"; // which computer's: "*" is all of them, null this one, else the number of another
   let refreshSeq = 0;
 
   // Build static shell once
@@ -104,6 +105,40 @@ export function initUsage(usageEl, ctx) {
     else setView("workspace");
   });
 
+  // Whose usage, as soon as there is another computer.
+  const computersSeg = document.createElement("div");
+  computersSeg.className = "seg";
+  computersSeg.id = "usage-computers";
+  computersSeg.setAttribute("role", "group");
+  computersSeg.setAttribute("aria-label", "Computer");
+  computersSeg.hidden = true;
+  let drawnComputers = "";
+
+  function renderComputers() {
+    const others = store.usageSummary.computers.filter((c) => c.id !== null);
+    if (whose !== "*" && whose !== null && !others.some((c) => c.id === whose)) whose = "*";
+    computersSeg.hidden = others.length === 0;
+    if (others.length === 0) return others;
+    const choices = [["*", "All computers", ""], [null, "This computer", ""], ...others.map((c) => [c.id, c.name, `As of ${formatWhen(c.at)}`])];
+    const now = JSON.stringify([choices, whose]);
+    if (now === drawnComputers) return others;
+    drawnComputers = now;
+    computersSeg.replaceChildren(
+      ...choices.map(([id, label, title]) => {
+        const btn = Object.assign(document.createElement("button"), { type: "button", textContent: label, title });
+        btn.classList.toggle("active", id === whose);
+        btn.addEventListener("click", () => {
+          whose = id;
+          renderComputers();
+          refresh();
+        });
+        return btn;
+      })
+    );
+    return others;
+  }
+
+  headerActions.appendChild(computersSeg);
   headerActions.appendChild(seg);
   headerActions.appendChild(btnRefresh);
   headerActions.appendChild(btnBack);
@@ -314,10 +349,25 @@ export function initUsage(usageEl, ctx) {
     kpiOutput.sub.textContent = `${formatCompact(totalThinking)} thinking tokens`;
   }
 
+  let harnessRows = []; // as the table shows them
+
+  function renderSubtitle() {
+    const has = (key) => harnessRows.some((r) => r.key === key);
+    const shown = store.usageSummary.computers.filter((c) => c.id !== null && (whose === "*" || c.id === whose));
+    const where = shown.length === 0 ? "on this PC" : whose === "*" ? "on all your computers" : `on ${shown[0].name}`;
+    subtitle.textContent =
+      SUBTITLE +
+      (has("codex") ? CODEX_NOTE.replace("on this PC", where) : "") +
+      (has("vibe") ? VIBE_NOTE : "") +
+      shown.map((c) => ` The figures of ${c.name} are as of ${formatWhen(c.at)}.`).join("");
+  }
+
   async function refreshSidebarSummary() {
     try {
       const res = await ctx.ws.call("usage_summary");
       setUsageSummary(res);
+      renderComputers();
+      renderSubtitle(); // it may be the first time that there is another computer
     } catch (_) {}
   }
 
@@ -325,16 +375,18 @@ export function initUsage(usageEl, ctx) {
     const seq = ++refreshSeq;
     const range = currentRange;
     const since = rangeStartSeconds(range);
+    const others = renderComputers();
+    const asked = others.length > 0 ? { since, computer: whose } : { since };
     try {
       const [byHarness, byModel, byFolder] = await Promise.all([
-        ctx.ws.call("usage", { since, group_by: "harness" }),
-        ctx.ws.call("usage", { since, group_by: "model" }),
-        ctx.ws.call("usage", { since, group_by: "folder" }),
+        ctx.ws.call("usage", { ...asked, group_by: "harness" }),
+        ctx.ws.call("usage", { ...asked, group_by: "model" }),
+        ctx.ws.call("usage", { ...asked, group_by: "folder" }),
       ]);
       if (seq !== refreshSeq) return;
       renderKpis(byHarness.rows || []);
-      const has = (key) => (byHarness.rows || []).some((r) => r.key === key);
-      subtitle.textContent = SUBTITLE + (has("codex") ? CODEX_NOTE : "") + (has("vibe") ? VIBE_NOTE : "");
+      harnessRows = byHarness.rows || [];
+      renderSubtitle();
       fillTable(tbodyHarness, byHarness.rows || [], true);
       fillTable(tbodyModel, byModel.rows || [], false);
       fillTable(tbodyFolder, byFolder.rows || [], false);

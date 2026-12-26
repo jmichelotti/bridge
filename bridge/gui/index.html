@@ -234,6 +234,12 @@
           </label>
           <span class="settings-help">Bridge then asks GitHub after each start and every six hours. It offers a version only when its tests passed on Windows and on Linux.</span>
           <span class="settings-help" id="set-updates-said" role="status" hidden></span>
+          <div class="form-row">
+            <label for="set-other-computer">Count the usage of another computer too (optional)</label>
+            <input id="set-other-computer" class="settings-input" type="text" placeholder="name@computer" autocomplete="off" spellcheck="false">
+            <span class="settings-help">Its address for ssh. It has to be a Linux computer that you can sign in to with your key, and Bridge must have been open there once. Bridge asks it every ten minutes, and each of the two then counts for both.</span>
+            <span class="settings-help" id="set-swap-said" role="status" hidden></span>
+          </div>
         </section>
 
         <div id="set-error" class="modal-error" hidden></div>

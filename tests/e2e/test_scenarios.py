@@ -15,11 +15,14 @@ import os
 import subprocess
 import time
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 import aiohttp
 import pytest
 
+from bridge import share
+from bridge.ledger import Ledger
 from bridge.testkit import SandboxError
 from tests.e2e.conftest import _RENDERED, _reset_layout
 
@@ -1253,6 +1256,11 @@ def test_a_newer_bridge_is_offered(app, run):
             await told(sha="def")
             await _says(app, bar, "A newer Bridge is ready.")
 
+            # The page is drawn anew all the time while chats are at work. A button that is replaced under the mouse takes no click.
+            await app.eval(f"window.__button = document.querySelector('{press('install')}')")
+            await app.eval("import('./js/store.js').then((m) => { m.notify(); return new Promise((done) => setTimeout(done, 300)); })")
+            assert await app.eval(f"window.__button === document.querySelector('{press('install')}')")
+
             # A chat is at work: it asks first, and nothing has begun.
             sid, _ = await app.send("perm", folder=app.paths.work)
             await app.wait_until(f"{_state(sid)} === 'waiting'")
@@ -1332,5 +1340,66 @@ def test_the_setting_for_newer_versions(app, run):
             await app.eval("window.__undo()")
             await app.eval("window.__bridge.computersCtrl.frame({ state: null })")
             await app.eval("window.__bridge.actions.loadSettings().then(() => window.__bridge.computersCtrl.render())")
+
+    run(scenario())
+
+
+def test_the_usage_of_two_computers(app, run):
+    """ON-044. The figures of the other computer are put where a swap leaves them. Nobody is asked."""
+    now = datetime.now()
+    name = "tower<b>x</b>"
+    total = {"dollars": 40.0, "quota_dollars": 0.25, "unknown_turns": 0, "turns": 2}
+    figures = {
+        "version": share.VERSION, "computer": "f" * 32, "name": name, "at": now.timestamp(), "month": f"{now:%Y-%m}", "today": f"{now:%Y-%m-%d}",
+        "month_by_harness": {"claude": {"dollars": 40.0, "unknown_turns": 0, "turns": 1}, "codex": {"quota_dollars": 0.25, "unknown_turns": 0, "turns": 1}}, "month_total": total, "today_total": total,
+        "turns": [
+            [1, now.timestamp(), "claude", "claude-x", "high", "/home/op/far away", 10, 2, 0, 0, 0, 40.0, "reported"],
+            [2, now.timestamp(), "codex", "gpt-x", None, "/home/op/far away", 10, 2, 0, 0, 0, 0.25, "subscription"],
+        ],
+    }
+
+    async def scenario():
+        sid, tid = await app.send("hi", folder=app.paths.work)  # something of this computer's own
+        await app.wait_turn_done(tid)
+        ledger = Ledger(app.paths.data / "ledger.sqlite", Path(share.__file__).with_name("prices.json"))
+        try:
+            await app.click("#btn-nav-usage")
+            await _says(app, "#usage-view", "Usage & Spend", "fake")
+            assert await app.eval("document.querySelector('#usage-computers').hidden") is True
+            assert await app.eval("document.querySelector('#btn-nav-usage').title") == ""
+            assert share.take(ledger, app.paths.data, figures) is True
+            await app.click_text("Refresh", within="#usage-view")
+            await _says(app, "#usage-computers", "All computers", "This computer", name)
+            await _says(app, "#usage-by-harness", "fake", "claude", "codex", "$40.00")
+            await _says(app, "#usage-by-folder", "/home/op/far away")
+            await _says(app, "#usage-view .usage-subtitle", "on all your computers", f"The figures of {name} are as of")
+            assert await app.eval("document.querySelectorAll('#usage-view b').length") == 0
+            await app.wait_until("document.querySelector('#btn-nav-usage').title !== ''", timeout=5.0)  # with the next frame
+            title = await app.eval("document.querySelector('#btn-nav-usage').title")
+            assert title.startswith("this computer $0.0") and f" · {name} $40.00 (as of " in title, title
+
+            await app.click_text("This computer", within="#usage-computers")
+            await app.wait_until("!document.querySelector('#usage-by-harness').innerText.includes('claude')")
+            await _says(app, "#usage-by-harness", "fake")
+            await app.click_text(name, within="#usage-computers")
+            await _says(app, "#usage-by-harness", "claude", "codex", "~$0.25")
+            assert "fake" not in await app.text("#usage-by-harness")
+            await _says(app, "#usage-view .usage-subtitle", f"on {name}")
+            await app.click("#btn-nav-usage")
+            await _says(app, f"{_pane(sid)} .composer-statusline", "claude: $40.00", "codex: ~$0.25")
+
+            await app.click("#btn-open-settings")
+            await app.wait_until("!document.querySelector('#settings-modal').hidden")
+            await _says(app, "#set-computers", "Count the usage of another computer too (optional)".upper(), f"Counted together with {name}, which asks this computer.")
+            await app.eval("(() => { const i = document.querySelector('#set-other-computer'); i.value = '-oProxyCommand=x'; i.dispatchEvent(new Event('input', { bubbles: true })); })()")
+            await app.click("#btn-settings-save")
+            await _says(app, "#set-error", "other_computer must be an address for ssh")
+            assert await app.eval("window.__bridge.store.settings.other_computer") == ""
+            await app.click("#btn-settings-cancel")
+        finally:
+            share.forget(app.paths.data)
+            await app.eval("window.__bridge.actions.saveSettings({ monthly_spend_cap: null })")  # it reads the sums anew
+        await app.wait_until("window.__bridge.store.usageSummary.computers.length === 0", timeout=5.0)
+        await app.wait_until("document.querySelector('#btn-nav-usage').title === ''", timeout=5.0)
 
     run(scenario())

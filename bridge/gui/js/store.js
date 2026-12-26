@@ -416,6 +416,8 @@ export const store = {
     month: { dollars: null, unknown_turns: 0, turns: 0 },
     month_by_harness: null,
     monthly_spend_cap: null,
+    computers: [],
+    swap: null,
   },
   connected: false,
   lastFolder: readStorage(LAST_FOLDER_KEY) || "",
@@ -1208,6 +1210,17 @@ export function setUsageSummary(summary) {
     month,
     month_by_harness: monthByHarness,
     monthly_spend_cap: cap,
+    // The parts of these sums, this computer (whose id is null) first; empty when there is no other one.
+    computers: (Array.isArray(summary.computers) ? summary.computers : []).map((c) => ({
+      id: c.id ?? null,
+      name: String(c.name || ""),
+      at: Number(c.at) || 0,
+      today: c.today ? norm(c.today) : null,
+      month_by_harness: Object.fromEntries(
+        Object.entries(c.month_by_harness || {}).map(([harness, m]) => [harness, { ...norm(m), quota_dollars: safeDollar(m?.quota_dollars) }])
+      ),
+    })),
+    swap: summary.swap || null,
   };
   expireLimits();
 

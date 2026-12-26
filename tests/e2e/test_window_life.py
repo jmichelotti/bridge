@@ -346,7 +346,10 @@ def test_it_closes_when_it_is_told_to(run, told, busy_with):
             else:
                 await asyncio.to_thread(subprocess.run, ["systemctl", "--user", "stop", job._job.name], check=True, timeout=25)
             assert await asyncio.to_thread(job.wait_exit, 10) == 0
-            assert job.pids() == []
+            until = time.monotonic() + 2
+            while job.pids():  # the engine's processes notice the end of Bridge by themselves
+                assert time.monotonic() < until, job.pids()
+                await asyncio.sleep(0.02)
             [log] = app.paths.data.rglob(f"{chat}/events.jsonl")
             records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
             assert records[-1]["kind"] == "state" and records[-1]["data"]["state"] == "stopped", records[-3:]

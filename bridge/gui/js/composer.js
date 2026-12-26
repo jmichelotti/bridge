@@ -16,6 +16,7 @@ import {
   recordPromptHistory,
   showToast,
 } from "./store.js";
+import { monthOf, partsOf } from "./computers.js";
 import { whileSending } from "./losable.js";
 import { keepUnsent, newChatKey, takeLeftover, unsentIsKnown, unsentText, watchUnsent } from "./unsent.js";
 
@@ -109,6 +110,13 @@ const PLAN_MONTH_NOTES = {
   codex: "Dollars: Codex use on this PC this month at OpenAI's list prices; not billed per turn on a ChatGPT plan",
   vibe: "Percent: all Vibe use on your account. Dollars: Bridge's own Vibe turns this month at Mistral's list prices, counted against your plan",
 };
+// Two computers are counted together (computers.js): the notes speak of both, and each part is named.
+function planNotes(harness, computers) {
+  const note = PLAN_MONTH_NOTES[harness];
+  const parts = partsOf(computers, monthOf(harness), { field: "quota_dollars" });
+  return parts ? [note.replace("on this PC", "on all your computers"), parts] : [note];
+}
+
 const PLAN_SESSION_NOTES = {
   codex:
     "This session at OpenAI's list prices, subagents included, counted against your Codex limits; not billed per turn",
@@ -116,13 +124,13 @@ const PLAN_SESSION_NOTES = {
 };
 
 // OpenCode Go, Codex and Vibe: what is used of each limit window, then this month's list-price estimate.
-function planSegment(harness, month) {
+function planSegment(harness, month, computers) {
   const { parts, notes, tone } = describeLimits(month.limits);
   const unknown = month.unknown_turns;
   const cost =
     month.quota_dollars == null && month.turns > 0 ? "—" : `~${formatDollars(month.quota_dollars ?? 0)}`;
   parts.push(`${cost}${unknown > 0 ? ` +${unknown}?` : ""}`);
-  notes.push(PLAN_MONTH_NOTES[harness]);
+  notes.push(...planNotes(harness, computers));
   if (unknown > 0) notes.push(`${unknown} unknown-cost turn${unknown === 1 ? "" : "s"} excluded`);
   return {
     kind: `month-${harness}`,
@@ -269,7 +277,10 @@ export function formatStatuslineSegments({
     if (claude.external_dollars != null) {
       breakdownParts.push(`Local Claude Code: ${formatDollars(claude.external_dollars)}`);
     }
-    const breakdownNote = breakdownParts.length > 0 ? ` (${breakdownParts.join(" · ")})` : "";
+    const own = breakdownParts.length > 0 ? ` (${breakdownParts.join(" · ")})` : "";
+    const byComputer = partsOf(usageSummary.computers, monthOf("claude"), { note: own });
+    const breakdownNote = byComputer ? "" : own;
+    const parts = byComputer ? ` · ${byComputer}` : "";
     const cUnkNote = cUnk > 0 ? ` · ${cUnk} unknown-cost turn${cUnk === 1 ? "" : "s"} excluded` : "";
 
     if (claude.dollars != null) {
@@ -280,14 +291,14 @@ export function formatStatuslineSegments({
         segs.push({
           kind: "month-claude",
           text: `claude: ${base}/${capStr} (${pct}%)${cUnkSuffix}`,
-          title: `Claude month-to-date: ${base}${breakdownNote} against $${capStr} cap${cUnkNote}`,
+          title: `Claude month-to-date: ${base}${breakdownNote} against $${capStr} cap${cUnkNote}${parts}`,
           tone,
         });
       } else {
         segs.push({
           kind: "month-claude",
           text: `claude: ${base}${cUnkSuffix}`,
-          title: `Claude month-to-date: ${base}${breakdownNote}${cUnkNote}`,
+          title: `Claude month-to-date: ${base}${breakdownNote}${cUnkNote}${parts}`,
           tone: cUnk > 0 ? "warn" : "",
         });
       }
@@ -295,7 +306,7 @@ export function formatStatuslineSegments({
       segs.push({
         kind: "month-claude",
         text: cap != null ? `claude: —/${capStr} (?)${cUnkSuffix}` : `claude: —${cUnkSuffix}`,
-        title: `Claude month-to-date: ${cUnk} turn${cUnk === 1 ? "" : "s"} with unknown cost`,
+        title: `Claude month-to-date: ${cUnk} turn${cUnk === 1 ? "" : "s"} with unknown cost${parts}`,
         tone: "warn",
       });
     } else {
@@ -317,7 +328,8 @@ export function formatStatuslineSegments({
     if (agy && typeof agy === "object") {
       const aUnk = Number(agy.unknown_turns) || 0;
       const aUnkSuffix = aUnk > 0 ? ` +${aUnk}?` : "";
-      const aUnkNote = aUnk > 0 ? ` (${aUnk} unknown-cost turn${aUnk === 1 ? "" : "s"} excluded)` : "";
+      const aParts = partsOf(usageSummary.computers, monthOf("agy"));
+      const aUnkNote = (aUnk > 0 ? ` (${aUnk} unknown-cost turn${aUnk === 1 ? "" : "s"} excluded)` : "") + (aParts ? ` · ${aParts}` : "");
       if (agy.dollars != null) {
         const aBase = formatDollars(agy.dollars);
         segs.push({
@@ -345,7 +357,7 @@ export function formatStatuslineSegments({
 
     for (const name of Object.keys(PLAN_MONTH_NOTES)) {
       const onPlan = byHarness[name];
-      if (onPlan && typeof onPlan === "object") segs.push(planSegment(name, onPlan));
+      if (onPlan && typeof onPlan === "object") segs.push(planSegment(name, onPlan, usageSummary.computers));
     }
   } else {
     const month = usageSummary?.month || { dollars: null, unknown_turns: 0, turns: 0 };

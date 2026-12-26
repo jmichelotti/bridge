@@ -46,7 +46,7 @@ import { leftovers, newChatKey, startUnsent, takeLeftover, unsentElsewhere, unse
 import { mountHeader, mountDraftHeader } from "./header.js";
 import { initUsage } from "./usage.js";
 import { initDeck } from "./deck.js";
-import { initComputers } from "./computers.js";
+import { initComputers, todayByComputer } from "./computers.js";
 import { initSettings } from "./settings.js";
 import { initBacklog } from "./backlog.js";
 import { initBlueprints } from "./blueprints.js";
@@ -235,6 +235,8 @@ export async function boot() {
       sidebarBlueprintsMeta.textContent = String((store.blueprints || []).length);
     }
     sidebarUsageMeta.textContent = store.todaySpendLabel;
+    btnNavUsage.title = todayByComputer(store.usageSummary);
+    if (computersCtrl) computersCtrl.render();
     if (sessionsCtrl) sessionsCtrl.render();
     if (panesCtrl) panesCtrl.render();
     if (backlogCtrl) backlogCtrl.render();
@@ -1048,6 +1050,7 @@ export async function boot() {
       flushBacklogIfActive();
       setView("usage");
       if (usageCtrl) usageCtrl.refresh();
+      if (store.settings.other_computer) ws.call("swap_usage").catch(() => {}); // it says `usage_changed` when it is done
     }
   });
 
