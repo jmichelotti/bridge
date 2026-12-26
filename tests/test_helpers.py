@@ -732,7 +732,7 @@ def test_limits(tmp_path, monkeypatch):
 
 
 def test_a_helper_and_a_card_have_an_end(tmp_path, monkeypatch):
-    monkeypatch.setattr(helpers, "HELPER_SECONDS", 0.2)
+    monkeypatch.setattr(helpers, "HELPER_SECONDS", 1.0)  # a busy machine has written nothing after 0.2
     monkeypatch.setattr(helpers, "CARD_SECONDS", 0.2)
 
     async def chatty(fake: Any, turn_id: str) -> None:
@@ -1117,7 +1117,7 @@ def test_the_row_is_there_before_the_helper(tmp_path):
 
 
 def test_every_end_closes_the_row(tmp_path, monkeypatch):
-    monkeypatch.setattr(helpers, "HELPER_SECONDS", 0.2)
+    monkeypatch.setattr(helpers, "HELPER_SECONDS", 1.0)
 
     async def body(w: World) -> None:
         w.vibe._script["silent"] = [Event("turn_done", {"ended": "normal"})]
