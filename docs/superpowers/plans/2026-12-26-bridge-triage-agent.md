@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** draft in the round table. Nothing is built before the operator's final yes. It stands on part 1 (`docs/superpowers/plans/2026-12-26-bridge-tasks-come-in.md`).
+**Status:** ready for the operator's decision, after the round table. Nothing is built before their final yes. It stands on part 1 (`docs/superpowers/plans/2026-12-26-bridge-tasks-come-in.md`).
 
 **Goal:** A button in the Backlog starts a real chat that goes through the open tasks with the operator, sorts and orders them, and offers a prompt with folder, model and effort for each next chat, which the operator launches with one click.
 
@@ -161,7 +161,7 @@ def recover(self) -> None                                           # at a start
 # launch_blueprint also takes session_id, as manager.create does.
 # manager.create: a chat that is asked for with the relation "handoff" or "blueprint" and whose parent is a triage chat gets the relation "offer". One with `helper` set is left alone.
 # Session.send(...) -> bool: whether the harness took it (`_dispatch_send` says so already).
-# Session.prompted: bool, in session.json: true for a new chat with the relation "offer", false once the harness has taken a message. While it is true, a message of the operator's goes out with the origin "offer".
+# Session.prompted: bool, in session.json: true for a new chat with the relation "offer", false once the harness has taken a message. While it is true, a message of the operator's goes out with the origin "offer". `recover` makes it true again where `prompt_is` becomes "unknown".
 ```
 
 Ops: `offer_launch {offer, folder, harness, options, blueprint_id, text, send}`, `offer_copied {offer}`, `sorting_apply {session, sorting}`. `backlog_list` gains `"offers"`: those that are open, starting, started or finished and not checked.
@@ -175,6 +175,7 @@ Ops: `offer_launch {offer, folder, harness, options, blueprint_id, text, send}`,
   - `test_bridge_ends_during_a_launch`: the desk is dropped after each stage and `recover()` runs on the same files. "starting" and no chat, or one whose log never says "idle": open again. "starting" and a chat that was ready: "started", its tasks are linked, the text is in its message box. `prompt_is` "sending": "unknown", the text is in the message box, nothing is sent, and the box in the triage chat says `Bridge ended while it sent the prompt. Look whether it has arrived.`
   - `test_launched_differently`: other model, folder and text are taken, and kept beside what was offered. `test_a_second_click`: two launches at the same time: one chat; the other is refused with `This prompt has been launched already.` An offer that was replaced or withdrawn is refused in words too.
   - `test_whose_word_it_is`: in a chat launched from an offer, from a plain prompt box of a triage chat, or with `send` false and the text sent from the message box, changed or not: "ask GLM 5.3 through Vibe" in the first message gives a card and not a start. The same after the harness has not taken it and it is sent again, and after a restart of Bridge before or during the sending. Once a message was taken, the same sentence in the next one starts it. A chat handed off from any other chat is as today. A worker that the operator has set for new chats works there without a card, as in every new chat.
+  - `test_unknown_prompt_keeps_its_origin`: End Bridge after saving `prompted=False` but before saving `prompt_is=sent`. On recovery, an unknown offer draft, edited or unchanged, has origin `offer` whenever it is sent again. Its helper request requires a card.
   - `test_a_helper_of_a_triage_chat_is_a_helper`: `ask_helper` from a triage chat, allowed on its card: the helper's chat has the relation "helper", its brief has the origin "lead", and the answer comes back as in every other chat.
   - `test_a_sorting_from_yesterday`: the click sorts what the box shows; a task whose folder is another one by now is left and named; a second click is refused with `These tasks have been sorted already.`
 - [ ] **Step 2:** They fail. **Step 3: Implement**, with these descriptions:

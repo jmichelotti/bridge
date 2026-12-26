@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** draft in the round table. Nothing is built before the operator's final yes.
+**Status:** ready for the operator's decision, after the round table. Nothing is built before their final yes.
 
 **Goal:** The open tasks of a task source, first Vikunja, stand in Bridge's Backlog on both computers, sorted by folder, and a chat can be started from them.
 

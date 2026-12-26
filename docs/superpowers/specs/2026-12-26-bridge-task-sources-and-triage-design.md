@@ -1,6 +1,6 @@
 # Bridge: tasks from elsewhere, and the Triage agent (ON-047)
 
-Date: 2026-12-26. Status: **draft in the round table `round-table/2026-12-26-task-sources-and-triage/`; not approved, nothing is built.** The operator has agreed to the direction in chat (ON-047) and wants the round table's result together with this text for the final yes.
+Date: 2026-12-26. Status: **ready for the operator's decision; not approved, nothing is built.** Reviewed in three rounds by gpt-6.3-astra (`round-table/2026-12-26-task-sources-and-triage/`). The operator has agreed to the direction in chat (ON-047).
 Plans: `docs/superpowers/plans/2026-12-26-bridge-tasks-come-in.md` (part 1), `2026-12-26-bridge-triage-agent.md` (part 2), `2026-12-26-bridge-changes-go-back.md` (part 3).
 Private details of the operator's Vikunja, their projects and their past triage sessions are in the gitignored `docs/notes/local-vikunja.md`. Names of tasks and folders below are invented.
 
@@ -337,7 +337,7 @@ The click sorts exactly the tasks and folders that the box shows. A task whose f
 
 ### 15. Whose word it is
 
-- **A chat that the operator launches from a triage chat never starts with the operator's word.** What is sent there has the origin `offer` until the harness has taken the first message: from the sheet or from the message box, changed or not, also after a failed try or a restart, and whether it came from an offer or from a plain prompt box in that chat. The agent has read web pages and
+- **A chat that the operator launches from a triage chat never starts with the operator's word.** What is sent there has the origin `offer` until the harness has taken the first message: from the sheet or from the message box, changed or not, also after a failed try or a restart, and whether it came from an offer or from a plain prompt box in that chat. If Bridge ended while it sent the prompt and does not know whether it arrived, what is sent there next has this origin too. The agent has read web pages and
   texts of strangers before it wrote it. The service decides this from the chat it was launched from, not the page. The new chat can still ask another model; the operator then gets a card. What they write there afterwards counts as always. What they have set for all new chats, such as who does the coding work, holds here too: that is their setting and not a word in the prompt.
   A helper that answers a question of the triage chat is no such chat; it stays what it is today.
 - **Closing, merging, archiving and commenting** the triage chat does as every chat does, through `vk.py` and after the operator's word for that task. That it waits for this word is an instruction to the agent, as in every chat today; Bridge cannot see what a command does. What is new is that no turn of it runs without the operator having begun it.
@@ -360,7 +360,7 @@ The click sorts exactly the tasks and folders that the box shows. A task whose f
 
 - "The same" means exactly the same, but for empty lines at the end of a text.
 - Right before each write Bridge reads the task again and compares once more. It reads the text in both forms, as Markdown and as it is stored, and both must be of the same moment. If the text there has got formatting meanwhile that Markdown loses, nothing is sent, and the operator picks.
-- **When a write gets no answer**, Bridge looks before it does anything else. If it finds exactly what it sent, the write has arrived. If it finds what was there before, a title, text, priority or folder goes out again, because sending it twice does no harm. If it finds something else, the operator picks. **A tick and a new task are never sent again by themselves**: a repeating task may be open again *because* the tick has arrived. Bridge says that it does not know, and has a button for each way.
+- **When a write gets no answer**, Bridge looks before it does anything else. If it finds exactly what it sent, the write has arrived. If it finds what was there before, and the task has not been touched since, a title, text, priority or folder goes out again. If the task has been touched, or that cannot be told, somebody may have set the old value on purpose: then, and if it finds something else, the operator picks. **A tick and a new task are never sent again by themselves**: a repeating task may be open again *because* the tick has arrived. Bridge says that it does not know, and has a button for each way.
 - Titles and texts go out once they have rested for 15 seconds, everything else at once.
 - A text with formatting that Markdown loses is read-only in Bridge, with a line that says why and a link to the task.
 - A repeating task that is ticked opens again by itself there, and Bridge shows what Vikunja answers.
@@ -377,8 +377,8 @@ The click sorts exactly the tasks and folders that the box shows. A task whose f
 - What is made **as a task** in the Backlog goes there by itself, into the main project, with its folder as tag. That holds for a new task, once it has a name, and for tasks split off from a brain dump. A setting turns it off.
 - Brain dumps, notes, and everything that was in the Backlog before stay in Bridge, also when they are turned into a task later: their text was not written for another place. Each has the button "Send to Vikunja".
 - "+ New Task" takes the folder of the selected item, as today, but without a selection none instead of the first pinned one. Otherwise a task would get a tag that nobody chose.
-- **No twins.** The last line of a new task's text names it: `created: Bridge @ <computer>, 2026-12-26 14:05, b-59432aad2739`, as the operator's script does for tasks that chats make. Bridge writes this mark down before it sends the task. If the connection could not even be made, it tries again later. If the answer never comes, it looks for the mark a minute later, among open and done
-  tasks. Exactly one: that is the task. None or several: the item says so, with the buttons "Send it again", "Keep it here" and one for each task found. It never goes by title or time, and never makes a second one by itself.
+- **No twins.** The last line of a new task's text names it: `created: Bridge @ <computer>, 2026-12-26 14:05, b-59432aad2739`, as the operator's script does for tasks that chats make. Bridge writes this mark and what it sends down before it sends the task. If the connection could not even be made, it tries again later. If the answer never comes, it looks for the mark a minute later, among open and done
+  tasks. Exactly one: that is the task, and what has changed since on either side is compared with what Bridge had sent, as always. None or several: the item says so, with the buttons "Send it again", "Keep it here" and one for each task found. It never goes by title or time, and never makes a second one by itself.
 
 ### 19. What protects the operator's tasks
 
@@ -444,6 +444,11 @@ The click sorts exactly the tasks and folders that the box shows. A task whose f
 
 Top-level Dev is what is triaged. The triage is a real chat that they watch and talk to, started from a button in the Backlog. Its prompts come in the prompt box. The design is general enough for Jira, which is not designed now. Chats on another computer wait.
 Closing a task needs their word. A round table with gpt-6.3-astra at medium effort looks at design and plans before they do.
+
+## For the operator to rule on
+
+1. **Part 2: closing tasks.** The triage chat closes, merges and comments through `vk.py`, as every chat does. That it asks first is an instruction, and Bridge cannot enforce it. Accept that, or have Bridge show a card in triage chats before such commands (section 15, Risks).
+2. **Part 3: a change in the same moment.** A title or text that somebody changes in Vikunja just while Bridge writes the same one is gone for good. Accept that, or title and text stay read-only in Bridge (section 19).
 
 ## Decided here, open to a no
 

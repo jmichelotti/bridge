@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** draft in the round table. It begins after parts 1 and 2, when the operator's Vikunja runs 2.7.1 or newer, and after they have accepted what remains of the risk in section 19 of the design.
+**Status:** ready for the operator's decision, after the round table. It begins after parts 1 and 2, when the operator's Vikunja runs 2.7.1 or newer, and after they have accepted what remains of the risk in section 19 of the design.
 
 **Goal:** Title, text, priority and "done" of a task can be changed in the Backlog and go back to its source, and a task made in the Backlog appears there.
 
@@ -17,7 +17,7 @@
 - All of part 1's. The only new calls: `GET /info`, `PUT /tasks/bulk` with exactly one task and named fields out of `title`, `description`, `priority`, `done`, and `POST /projects/{id}/tasks`. Never `PUT` or `PATCH` on `/tasks/{id}`, never a delete, a comment, an assignee, a column or another project.
 - A change is made only on Vikunja 2.7.1 or newer. Nothing but the named fields stands in `values`.
 - Two texts are the same only if they are exactly the same, but for empty lines at the end.
-- After a write without an answer Bridge looks first. A title, text, priority or folder goes out again only if there is still what was there before. A tick and a new task are never sent again without a click of the operator's.
+- After a write without an answer Bridge looks first. A title, text, priority or folder goes out again only if there is still what was there before and the task has not been touched since. A tick and a new task are never sent again without a click of the operator's.
 - Exact values: 15 s of rest for title and text, the rest at once; 60 s before Bridge looks for a task whose creation got no answer; 200 changes in 600 s; replaced texts are kept for 90 days.
 - A choice counts only for the two versions, a tick only for the stage, that the page has shown.
 
@@ -35,7 +35,7 @@
 
 **Files:** Modify `bridge/tasksource.py`, `bridge/vikunja.py`, `tests/vikunja_double.py`, `tests/test_vikunja.py`.
 
-**Interfaces — produces:** `Task.text_keeps: bool = True` (false when its text holds formatting that Markdown loses). `task(key)` asks in both formats, `markdown` and `html`; if their `updated` differ it asks once more, and then raises `NoAnswer("The task was changed while Bridge read it.")`. In `TaskSource`: `why_not: str` ("" or why it takes less than it could), and
+**Interfaces — produces:** `Task.text_keeps: bool = True` (false when its text holds formatting that Markdown loses); `Task.revision: str = ""` (Vikunja's `updated`; "" when it cannot be told). `task(key)` asks in both formats, `markdown` and `html`; if their `updated` differ it asks once more, and then raises `NoAnswer("The task was changed while Bridge read it.")`. In `TaskSource`: `why_not: str` ("" or why it takes less than it could), and
 
 ```python
     async def change(self, task: Task, fields: dict[str, Any]) -> Task: ...     # of "title", "text", "priority", "done"; as it is afterwards
@@ -73,7 +73,7 @@ async def test_what_markdown_loses(there): ...       # <u>, a colour, a highligh
 
 **Files:** Modify `bridge/tasksync.py`, `tests/test_tasksync.py`.
 
-**Interfaces — produces:** `judge(here, there, agreed, *, goes_back: bool, picks: bool = False)` with the new answer `"pick"`; `REST_SECONDS = 15.0`, `FUSE = (200, 600.0)`; state kind `"stopped"`; in `external_meta`: `agreed` for every field, `trying` (`{field: value}`, written down before a write and taken away with its answer), `pick` (fields the operator has to decide, each with a sentence); in `outside`: `pick` (`{field: {"there": the version there, "said"}}`), `fixed` as the source's `takes` and `text_keeps` say, with `why_fixed`; `class Replaced(path)` with `keep(item: dict, field: str, side: "here" | "there", text: str, now: float)`, which writes `replaced.jsonl` and drops lines older than 90 days when Bridge starts.
+**Interfaces — produces:** `judge(here, there, agreed, *, goes_back: bool, picks: bool = False)` with the new answer `"pick"`; `REST_SECONDS = 15.0`, `FUSE = (200, 600.0)`; state kind `"stopped"`; in `external_meta`: `agreed` for every field, `trying` (`{field: {"value", "revision"}}`, written down before a write, with the task's revision at that moment, and taken away with its answer), `pick` (fields the operator has to decide, each with a sentence); in `outside`: `pick` (`{field: {"there": the version there, "said"}}`), `fixed` as the source's `takes` and `text_keeps` say, with `why_fixed`; `class Replaced(path)` with `keep(item: dict, field: str, side: "here" | "there", text: str, now: float)`, which writes `replaced.jsonl` and drops lines older than 90 days when Bridge starts.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -92,7 +92,8 @@ def test_judge_with_a_choice():
   - `test_two_computers`: two `TaskSync` on two databases and one `Shelf`: both change the title while it is silent; it comes back; one goes out, the other gets a choice, whichever is first. The same with a text; with a priority the second one takes the first one's.
   - `test_overlapping_reads`: both read before either writes: the later one stands; the other Bridge takes it at its next look and has its own text in its `replaced.jsonl`. An edit made at the `Shelf` itself between read and write is gone and in no file: the test says so, as the design does.
   - `test_formatting_that_came_meanwhile`: the text there is the same Markdown but has `text_keeps` false by now: nothing is sent, `pick` has the text with `The text in Vikunja has formatting by now that Bridge cannot keep.`, and the draft stays here.
-  - `test_no_answer`, for a title, a text and a priority: there is exactly what was sent: agreed; there is still what was there before: it goes out again; there is something else (`x > 5` instead of `x < 5`, or the same written a little differently): a choice. The same when Bridge was ended in between.
+  - `test_no_answer`, for a title, a text and a priority: there is exactly what was sent: agreed; there is still what was there before, at the same revision: it goes out again; there is something else (`x > 5` instead of `x < 5`, or the same written a little differently): a choice. The same when Bridge was ended in between.
+  - `test_an_edit_back_to_the_old_value`: After an unanswered write, if the remote value equals the old value but its revision changed or cannot be established, retain both versions and ask before retrying.
   - `test_a_tick_without_an_answer`: done there: agreed. Open there, of a repeating task that has opened again and of any other: no second tick by any look or restart, but `pick` has `done` with `Bridge does not know whether your tick has arrived. The task is open there now.`
   - `test_it_comes_to_rest`: a source that writes every text a little differently: one write, then none in ten looks.
   - `test_changes_wait_and_go_out_once`: forty changes while the source is silent, some to the same title: afterwards each field is written once, with its last value; one of them is refused for good and the others go out.
@@ -105,11 +106,12 @@ def test_judge_with_a_choice():
 
 **Files:** Modify `bridge/tasksync.py`, `bridge/backlog.py`, `tests/test_tasksync.py`, `tests/test_backlog.py`.
 
-**Interfaces — produces**, in `TaskSync`: `made_here(item_ids: Iterable[str]) -> None` (tasks just made in the Backlog; they go there if `send_new` says so), `hand_over(item_id: str) -> dict` ("Send to Vikunja": it becomes a task there); in `external_meta`: `born` ("here" or "there"), `send`, `making` (`{"at", "mark"}`, written down before it is sent); `mark_of(item_id: str, computer: str, now: float) -> str` = `created: Bridge @ <computer>, 2026-12-26 14:05, b-<item id>`; `shown_source` keeps items that were born here.
+**Interfaces — produces**, in `TaskSync`: `made_here(item_ids: Iterable[str]) -> None` (tasks just made in the Backlog; they go there if `send_new` says so), `hand_over(item_id: str) -> dict` ("Send to Vikunja": it becomes a task there); in `external_meta`: `born` ("here" or "there"), `send`, `making` (`{"at", "mark", "fields"}`, written down before it is sent; `fields` is what is sent); `mark_of(item_id: str, computer: str, now: float) -> str` = `created: Bridge @ <computer>, 2026-12-26 14:05, b-<item id>`; `shown_source` keeps items that were born here.
 
 - [ ] **Step 1: Write the failing tests**
   - `test_a_new_task_goes_there`: into the main project, with its folder as tag in a second call; "Untitled task" waits for a name; one that is archived before does not go; brain dumps and notes stay; `hand_over` makes a task of a note and sends it; a brain dump that is turned into a task by hand stays here until `hand_over`; without `send_new` only `hand_over` sends; without a main project the item says `Choose the main project in Settings.`
   - `test_no_twins`: the connection cannot be made: it is tried again later. The creation arrives, its answer does not: after 60 s Bridge asks `find` for the mark. Exactly one, open or closed, with a changed title: it is linked, and no look in between has made a second item of it. None (it had not arrived, the mark was edited away, or the task was moved out of sight): nothing is sent, and `pick` has `new` with `Bridge does not know whether this task has arrived in Vikunja.` Two: both are named. A task of the same title that somebody made on the phone is a task of its own. Bridge killed in between (a new `TaskSync` on the same file): the same.
+  - `test_both_edit_during_creation`: Persist the submitted fields with `making` before POST. On recovery of a unique match, compare current local and remote fields against that snapshot. Preserve B and C as a choice, including after restart. (Bridge submits A, the operator edits here to B, the answer disappears, and the phone changes A to C.)
   - `test_the_operator_decides_on_a_new_task`: "Send it again" sends it with a new mark; "Keep it here" makes it one of Bridge's own; a named one is linked.
   - `test_the_mark_stays_there`: here the text is what the operator has typed; the mark is no change to send back.
   - `test_turned_off_what_was_made_here_stays`.
