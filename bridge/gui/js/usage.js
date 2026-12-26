@@ -52,15 +52,11 @@ export function initUsage(usageEl, ctx) {
   const header = document.createElement("div");
   header.className = "usage-header";
 
-  const titleGroup = document.createElement("div");
-  titleGroup.className = "usage-title-group";
   const h1 = document.createElement("h1");
   h1.textContent = "Usage & Spend";
   const subtitle = document.createElement("p");
   subtitle.className = "usage-subtitle";
   subtitle.textContent = SUBTITLE;
-  titleGroup.appendChild(h1);
-  titleGroup.appendChild(subtitle);
 
   const headerActions = document.createElement("div");
   headerActions.className = "usage-header-actions";
@@ -119,22 +115,27 @@ export function initUsage(usageEl, ctx) {
     if (whose !== "*" && whose !== null && !others.some((c) => c.id === whose)) whose = "*";
     computersSeg.hidden = others.length === 0;
     if (others.length === 0) return others;
-    const choices = [["*", "All computers", ""], [null, "This computer", ""], ...others.map((c) => [c.id, c.name, `As of ${formatWhen(c.at)}`])];
-    const now = JSON.stringify([choices, whose]);
-    if (now === drawnComputers) return others;
-    drawnComputers = now;
-    computersSeg.replaceChildren(
-      ...choices.map(([id, label, title]) => {
-        const btn = Object.assign(document.createElement("button"), { type: "button", textContent: label, title });
-        btn.classList.toggle("active", id === whose);
-        btn.addEventListener("click", () => {
-          whose = id;
-          renderComputers();
-          refresh();
-        });
-        return btn;
-      })
-    );
+    const choices = [["*", "All computers"], [null, "This computer"], ...others.map((c) => [c.id, c.name])];
+    const now = JSON.stringify(choices);
+    if (now !== drawnComputers) {
+      drawnComputers = now;
+      computersSeg.replaceChildren(
+        ...choices.map(([id, label]) => {
+          const btn = Object.assign(document.createElement("button"), { type: "button", textContent: label });
+          btn.addEventListener("click", () => {
+            whose = id;
+            renderComputers();
+            refresh();
+          });
+          return btn;
+        })
+      );
+    }
+    choices.forEach(([id], i) => {
+      const other = others.find((c) => c.id === id);
+      computersSeg.children[i].classList.toggle("active", id === whose);
+      computersSeg.children[i].title = other ? `As of ${formatWhen(other.at)}` : "";
+    });
     return others;
   }
 
@@ -142,8 +143,9 @@ export function initUsage(usageEl, ctx) {
   headerActions.appendChild(seg);
   headerActions.appendChild(btnRefresh);
   headerActions.appendChild(btnBack);
-  header.appendChild(titleGroup);
+  header.appendChild(h1);
   header.appendChild(headerActions);
+  header.appendChild(subtitle); // below the buttons: its length changes, and they must not move under the mouse
   usageEl.appendChild(header);
 
   // KPI Grid

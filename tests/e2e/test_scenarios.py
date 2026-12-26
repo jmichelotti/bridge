@@ -788,10 +788,22 @@ async def _helper_of(app, sid: str) -> str:
 
 async def _says(app, selector: str, *texts: str, timeout: float = 10.0) -> None:
     """Wait until the element shows every text. Letter case does not count: badges are capitals by style."""
-    await app.wait_until(
-        f"(() => {{ const e = document.querySelector({json.dumps(selector)}); const says = e ? e.innerText.toLowerCase() : ''; "
-        f"return {json.dumps([t.lower() for t in texts])}.every((t) => says.includes(t)); }})()",
-        timeout=timeout,
+    try:
+        await app.wait_until(
+            f"(() => {{ const e = document.querySelector({json.dumps(selector)}); const says = e ? e.innerText.toLowerCase() : ''; "
+            f"return {json.dumps([t.lower() for t in texts])}.every((t) => says.includes(t)); }})()",
+            timeout=timeout,
+        )
+    except SandboxError:
+        shown = await app.eval(f"document.querySelector({json.dumps(selector)})?.innerText")
+        raise AssertionError(f"{selector} does not say {texts} but {shown!r}") from None
+
+
+async def _places(app, selector: str) -> dict[str, list[int]]:
+    """Where the buttons in an element are, by their text."""
+    return await app.eval(
+        f"Object.fromEntries(Array.from(document.querySelectorAll({json.dumps(selector + ' button')})).filter((b) => b.offsetParent)"
+        ".map((b) => [b.textContent, [Math.round(b.getBoundingClientRect().x), Math.round(b.getBoundingClientRect().y)]]))"
     )
 
 
@@ -1367,6 +1379,7 @@ def test_the_usage_of_two_computers(app, run):
             await _says(app, "#usage-view", "Usage & Spend", "fake")
             assert await app.eval("document.querySelector('#usage-computers').hidden") is True
             assert await app.eval("document.querySelector('#btn-nav-usage').title") == ""
+            alone = await _places(app, ".usage-header")
             assert share.take(ledger, app.paths.data, figures) is True
             await app.click_text("Refresh", within="#usage-view")
             await _says(app, "#usage-computers", "All computers", "This computer", name)
@@ -1378,9 +1391,15 @@ def test_the_usage_of_two_computers(app, run):
             title = await app.eval("document.querySelector('#btn-nav-usage').title")
             assert title.startswith("this computer $0.0") and f" · {name} $40.00 (as of " in title, title
 
+            # The text beside the buttons grows and shrinks. A button that moves with it is gone when a second click comes.
+            both = await _places(app, ".usage-header")
+            assert {text: both[text] for text in alone} == alone
+
             await app.click_text("This computer", within="#usage-computers")
             await app.wait_until("!document.querySelector('#usage-by-harness').innerText.includes('claude')")
             await _says(app, "#usage-by-harness", "fake")
+            assert await _places(app, ".usage-header") == both
+            assert await app.eval("document.activeElement.textContent") == "This computer"  # for whoever goes on with the keys
             await app.click_text(name, within="#usage-computers")
             await _says(app, "#usage-by-harness", "claude", "codex", "~$0.25")
             assert "fake" not in await app.text("#usage-by-harness")
