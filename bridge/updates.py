@@ -145,6 +145,9 @@ class Updates:
         """Have uv get what the newer version needs into its own store, with the version's files in a folder of their own. The
         next Bridge finds everything there, also without a network, and what is missing shows now."""
         self._folder.mkdir(parents=True, exist_ok=True)
+        for left in self._folder.glob("next-*"):
+            await asyncio.to_thread(shutil.rmtree, left, ignore_errors=True)
+        # Windows does not delete a library that this Bridge has loaded, by whatever name. `after.py` does it then.
         with tempfile.TemporaryDirectory(prefix="next-", dir=self._folder, ignore_cleanup_errors=True) as folder:
             packed, project = Path(folder) / "bridge.zip", Path(folder) / "bridge"
             await self._git("archive", "--format=zip", f"--output={packed}", sha)

@@ -357,7 +357,9 @@ def test_other_packages_are_fetched_before_anything_moves(places: Places, uv: Pa
     (places.desk / name).write_text("version = 2\n", encoding="utf-8")
     git(places.desk, "add", name)
     sha = places.write("Need another package")
+    (places.root / "update" / "next-old" / "bridge").mkdir(parents=True)  # of an update that was not followed by a restart
     install(places, sha)
+    assert list((places.root / "update").iterdir()) == []
     said = json.loads(uv.read_text(encoding="utf-8"))
     assert said["head"] == before
     assert said["found"][name] == "version = 2\n" and "Need another package" in said["found"]["bridge.txt"]

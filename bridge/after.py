@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import time
 from datetime import datetime
@@ -30,6 +31,8 @@ def main() -> int:
         return 0
     wait_for_end(int(plan["pid"]))
     time.sleep(SETTLES_S)
+    for left in here.glob("next-*"):  # the update's own folder. On Windows it could not go while its libraries were loaded
+        shutil.rmtree(left, ignore_errors=True)
     log = Path(plan["log"])
     if _opens(plan, log):
         return 0

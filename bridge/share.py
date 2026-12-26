@@ -209,7 +209,8 @@ def take(ledger: Ledger, data_dir: Path, figures: dict[str, Any], now: datetime 
         raise NotUnderstood("That is the address of this computer itself.")
     since = figures["at"] - DAYS * 86400
     changed = ledger.take_turns(figures["computer"], [dict(zip(_TURN, turn)) for turn in figures["turns"] if turn[1] >= since], since)
-    known = _kept(data_dir)
+    # One of the same name with another number is the same computer, whose data folder was made anew.
+    known = {number: entry for number, entry in _kept(data_dir).items() if number == figures["computer"] or entry["name"] != figures["name"]}
     before = known.get(figures["computer"], {})
     entry = {key: figures[key] for key in ("name", "month", "today", "month_by_harness", "month_total", "today_total")}
     known[figures["computer"]] = {**entry, "at": now.timestamp()}  # when it came, by the clock that the operator looks at
@@ -281,8 +282,8 @@ async def run_ssh(address: str, text: str) -> str:
         raise NotReached(f"There is no Bridge on {address} that could answer. Open it there once, and it leaves what is needed.")
     lines = [line.strip() for line in done.complained.splitlines() if line.strip()]
     if done.code == 255:  # ssh itself
-        why = lines[-1].removeprefix("ssh: ") if lines else "no reason was given"
-        raise NotReached(f"{address} could not be reached: {why} Try it in a terminal: ssh {address}")
+        why = lines[-1].removeprefix("ssh: ").rstrip(".") if lines else "no reason was given"
+        raise NotReached(f"{address} could not be reached: {why}. Try it in a terminal: ssh {address}")
     raise NotReached(f"Bridge on {address} gave no figures: {lines[-1] if lines else f'exit code {done.code}'}")
 
 

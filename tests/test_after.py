@@ -63,6 +63,15 @@ def test_it_waits_for_the_last_bridge_and_opens_the_next_one(place: Path, tmp_pa
     assert sorted(p.name for p in place.iterdir()) == ["after.py", "logs"]
 
 
+def test_what_the_update_could_not_delete_goes_now(place: Path, told: list[str]) -> None:
+    """On Windows a library that the last Bridge had loaded, by another name."""
+    for name in ("next-abc", "next-def"):
+        (place / name / "bridge" / ".venv").mkdir(parents=True)
+        (place / name / "bridge" / ".venv" / "x.pyd").touch()
+    _leave(place, [FREE_PYTHON, "-I", "-c", "import pathlib, sys; raise SystemExit(len(list(pathlib.Path(sys.argv[1]).glob('next-*'))))", str(place)])
+    assert after.main() == 0 and told == []  # it is gone before the next one starts
+
+
 def test_it_uses_nothing_that_an_update_could_replace() -> None:
     tree = ast.parse(Path(after.__file__).read_text(encoding="utf-8"))
     names = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}

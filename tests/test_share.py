@@ -123,6 +123,20 @@ def test_a_computer_with_a_new_name_is_still_the_same(desk: Computer, tower: Com
     assert desk.ledger.totals(0, "harness", machine="*")[0]["turns"] == 4
 
 
+def test_a_computer_that_begins_anew_is_not_a_second_one(desk: Computer, tower: Computer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its data folder was deleted, say, and with it its number. Its name is the same."""
+    monkeypatch.setattr(share.socket, "gethostname", lambda: "tower")
+    desk.takes(tower.says())
+    again = Computer(tmp_path / "again")
+    again.turn(NOW, 6.0)
+    desk.takes(again.says())
+    [other] = desk.others()
+    assert other["id"] == again.says()["computer"] != tower.says()["computer"] and other["today"]["dollars"] == 6.0
+    monkeypatch.setattr(share.socket, "gethostname", lambda: "attic")
+    desk.takes(tower.says())
+    assert sorted(one["name"] for one in desk.others()) == ["attic", "tower"]  # and this one has another name
+
+
 def test_both_ask_each_other(desk: Computer, tower: Computer) -> None:
     for _ in range(3):
         desk.takes(tower.says())
@@ -303,7 +317,7 @@ def test_one_connection_serves_both(desk: Computer, tower: Computer, ssh: Ssh, m
 @pytest.mark.parametrize(
     ("how", "words"),
     [
-        ({"code": 255, "complains": "ssh: connect to host tower port 22: Connection refused\n"}, ["me@tower", "Connection refused", "ssh me@tower"]),
+        ({"code": 255, "complains": "ssh: connect to host tower port 22: Connection refused\n"}, ["me@tower could not be reached: connect to host tower port 22: Connection refused. Try it in a terminal: ssh me@tower"]),
         ({"code": 255, "complains": "Host key verification failed.\n"}, ["Host key verification failed", "ssh me@tower"]),
         ({"code": 127, "complains": "sh: 1: usage-share: not found\n"}, ["Bridge", "Open it there once"]),
         ({"code": 126, "complains": "Permission denied\n"}, ["Bridge", "Open it there once"]),
