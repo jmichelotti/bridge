@@ -116,10 +116,10 @@ What is swapped: `{"version": 1, "computer": <a random id made once>, "name": <h
 
 ### Task 8 (Gate): Live, with both computers
 
-- [ ] **Step 1:** `uv run bridge --check` on both.
-- [ ] **Step 2:** The address set on the Windows PC, in a Bridge from this branch with a copy of the ledger: the sums match what each computer counts for itself; the second swap changes nothing; with the other computer unreachable the figures stay.
-- [ ] **Step 3:** An update from `main`: a newer commit there is offered on the Linux machine only after its tests passed, installs with one click, and Bridge opens again. The same on Windows with a scratch clone.
-- [ ] **Step 4:** The last rows of the design's acceptance table.
+- [x] **Step 1:** `uv run bridge --check` on both.
+- [x] **Step 2:** The address set on the Windows PC, in a Bridge from this branch with a copy of the ledger: the sums match what each computer counts for itself; the second swap changes nothing; with the other computer unreachable the figures stay.
+- [x] **Step 3:** An update from `main`: a newer commit there is offered on the Linux machine only after its tests passed, installs with one click, and Bridge opens again. The same on Windows with a scratch clone.
+- [x] **Step 4:** The last rows of the design's acceptance table.
 
 ### Task 9: Finish
 

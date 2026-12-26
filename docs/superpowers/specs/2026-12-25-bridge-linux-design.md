@@ -101,6 +101,8 @@ Bridge at `705048e`. "Container" is Ubuntu 24.04, the base of Mint 22.3, on the 
 - **A process counts as ended a moment after it has left its scope**, and the kernel gives the time of its start in steps of a hundredth of a second. Tests that compared the two failed now and then.
 - **Codex** ends a detached command itself, when the command that started it ends in its sandbox. In a folder with a `'` in its name it tells its model `&apos;`, and the model may write into a folder of that name beside it.
 - **Vibe** without its sign-in answers `Missing MISTRAL_API_KEY environment variable for mistral provider`, which is what the chat shows until the setup check says it better.
+- **uv links the files of packages** instead of copying them. So on Windows the folder that a newer version's packages are fetched into cannot be deleted while Bridge has the same libraries loaded. The program that starts the next Bridge deletes it.
+- **A program that Explorer starts from a shortcut** is outside Bridge's job object, and stays when the Explorer process that started it ends after a minute.
 - **On GitHub's Windows** the Python that is there has a Tcl that does not start, so the workflow uses the one that uv brings. Even that now and then cannot read its own start file there; the tests that need a window of Tk's try again.
 
 ## Design
@@ -208,10 +210,10 @@ A second model reads this part before it is used, because it decides without the
 - **What is swapped:** this month's figures for each harness, and the ledger's turns of the last 31 days: time, harness, model, effort, folder, tokens, dollars, and whether the dollars are real money or list prices (`dollars_source`). No prompts, no titles, no ids of chats, nothing from the harnesses' folders.
 - **How.** One machine is given the other's ssh address in Settings. It can be only one of them: on the operator's machines ssh goes one way, on purpose, and that stays so. That Bridge runs a small command over there, sends its own figures along and gets the
   others back. So one connection serves both. It uses the operator's existing key, never asks for anything, and gives up after 30 s.
-- **The command** is written by every start of Bridge on Linux, always to `~/.local/share/bridge/usage-share`, so that the address is all that Settings needs. The machine that is asked has to be a Linux one for now.
+- **The command** is written by every start of Bridge on Linux, always to `~/.local/share/bridge/usage-share`, so that the address is all that Settings needs. It brings Bridge's own PATH, its data folder and the variables that say where harnesses keep their data, because a sign-in by ssh may not have them. The machine that is asked has to be a Linux one for now.
 - The machine that is asked has nothing to turn on: whoever can sign in to it by ssh could read these figures anyway.
 - It happens after the start, every 10 minutes while a window is open, and when the Usage tab is opened. The other Bridge need not be open: the command counts for itself, from its ledger and the harnesses' logs.
-- **How it is kept.** The other machine's turns go into the ledger with its name in a new column, under a key of their own, so that a repeat changes nothing. Every question the ledger answers today goes on meaning "this machine"; only the Usage tab and the sums below ask for all.
+- **How it is kept.** The other machine's turns go into the ledger with that machine's own number in a new column, under a key of their own, so that a repeat changes nothing and a new name makes no second machine. Every question the ledger answers today goes on meaning "this machine"; only the Usage tab and the sums below ask for all.
 - **What is shown.** The statusline's dollars and the "today" figure are the sum. The tooltip names the parts: "this computer $12.40 · <name> $3.10 (as of 14:05)". The Usage tab gets a choice, all or one of them, once there is another machine. The monthly cap counts the sum.
 - When the other machine cannot be reached, its last figures stay, with their time. Figures of an earlier month are not added to this one. An unknown cost stays unknown.
 - A version that the other side does not understand is left alone, and Settings says which side needs the newer Bridge.
@@ -220,10 +222,11 @@ A second model reads this part before it is used, because it decides without the
 
 - **Tests on GitHub** (`.github/workflows/tests.yml`) run on every push: the unit tests on Windows and on Ubuntu 24.04, and the window tests on Ubuntu. The workflow starts a systemd user session, and a test that would be skipped for want of one counts as failed there. No secrets, no harnesses.
 - Settings gets a section "Computers", with "Tell me about newer versions" and the other machine's address. **Both are off until the operator turns them on**, so the work laptop makes no new connection.
-- When it is on, Bridge asks `origin` for its newest `main` after the start and every 6 hours, and GitHub whether that version's tests passed. Only one that passed on both systems is offered: "A newer Bridge is ready", with **Update and restart**.
-- The button fetches, moves `main` forward (`--ff-only`), closes Bridge and starts it again; `uv run` brings the packages up to date on the way. If chats are working, it asks first. They can be resumed afterwards.
+- When it is on, Bridge asks `origin` for its newest `main` after the start and every 6 hours, and GitHub whether that version's tests passed. Only one that passed on both systems is offered: "A newer Bridge is ready", with **Update and restart**. While the tests still run, or without network, it looks again after 15 minutes.
+- The button first fetches the packages that the newer version needs, then moves `main` forward (`--ff-only`), closes Bridge and starts it again. So without network nothing has changed yet. If chats are working, it asks first. They can be resumed afterwards.
 - It is not offered when the checkout is on another branch, has changed files or commits of its own. Then the text says so, and nothing is touched.
 - The new Bridge is started by a small waiting program that lets the old one finish first: through a shortcut and `explorer.exe` on Windows, in an unbound scope on Linux. Python's packages cannot be replaced on Windows while they are in use.
+- When the newer one ends with an error within its first minute, that program puts the checkout back, starts the version before and shows a box with the reason.
 
 ### 9. The setup check and the sign-ins
 
@@ -293,8 +296,8 @@ Tried on 2026-12-25 and 26 with Claude Code 2.1.358, Codex 0.179.0, opencode 1.1
 | "Needs you" marks the panel | Yes, while a card waits and another window is in front |
 | A web helper, a folder helper, a worker that edits and runs tests; the worker is refused a path outside, `git push` and `sudo` | Claude (Sonnet 5.6) with DeepSeek V4.1 Flash on opencode: folder 5 s, web 10 s, a repair whose check passed 12 s. Refused: `git push` and `sudo` by Bridge, `cat /etc/hostname` already by opencode's own rule. `.venv/bin/python` may run |
 | Closing and opening NoMachine leaves the window alive | For the operator |
-| The month's dollars on both machines are the sum, and match what each counts for itself | |
-| A new version pushed from one machine is offered on the other, only after its tests passed, and installs with one click | |
+| The month's dollars on both machines are the sum, and match what each counts for itself | Yes, with both computers and a copy of the ledger, for all four harnesses; a second swap changes nothing. The first one is done 8 s after the window opens, and the other computer answers in 0.7 s. When it cannot be reached, that is said after 10 s, and its last figures stay with their time |
+| A new version pushed from one machine is offered on the other, only after its tests passed, and installs with one click | Yes. While GitHub's tests ran, only Settings said so. After one click the window was gone and back within 3 s on Linux and 7 s on Windows. A version with another package starts without network. One that does not start gives way to the version before by itself, and a box names the reason. Tried with clones whose `origin` held these versions, on both systems |
 | On Windows: the whole suite, `-m e2e`, and the operator's own start, unchanged; `uv sync` installs nothing new | The suites pass. A start from this branch with another data folder shows the same as `main`, at the same speed. `uv sync` would change nothing but Bridge itself |
 
 ## Left to the builder
