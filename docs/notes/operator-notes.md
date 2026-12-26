@@ -75,6 +75,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-044](#on-044--add-linux-support-for-bridge) | 2026-12-25 | `open` | Add Linux support for Bridge, with usage kept in step between two machines |
 | [ON-045](#on-045--the-window-is-broken-after-connecting-from-the-phone) | 2026-12-25 | `open` | The window is broken after connecting from the phone |
 | [ON-046](#on-046--a-chat-on-windows-gets-bridges-own-python) | 2026-12-26 | `done` | A chat on Windows gets Bridge's own Python |
+| [ON-047](#on-047--tasks-from-vikunja-and-other-sources-in-the-backlog) | 2026-12-26 | `open` | Tasks from Vikunja, and later from other sources, in the backlog |
 
 ---
 
@@ -1086,7 +1087,13 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > Ran vibe setup
   > added … and ran a session there
   > Off the top of my head I plan to work on katana-fleet, bridge, everything-razor, …, and thunderhead and probably more to come. I'm thinking about trying to shift as much of my dev work to … as possible because it is much more powerful than this thunderhead machine
+- **Operator (verbatim, 2026-12-26, in the first session on the Linux machine):**
+  > Also note under ON-044 that running chats from one computer on another waits until I ask for it.
 - **Agent notes:**
+  - 2026-12-26: **the second phase (B, chats that one computer runs on the other) waits until the operator asks for it** (above). Nothing is planned or built for it before that.
+  - 2026-12-26, seen in the first session on the Linux machine, not fixed yet: the window's animations are drawn in software there, 60 times a second, and cost far more than the 36 % of one core measured while it was built. In the operator's own window (maximized,
+    1920x1008, the machine busy with other work) 118 % of a core while one chat worked, 80 of them in the engine's compositor thread. In a sandbox of 1360x860: 114 to 123 % while a chat works, 353 to 361 % while one waits for the operator (the glow around the pane and the rows),
+    5 % when nothing moves. Tried there with styles only: spinners in 8 steps a turn and the two sweeping lines still, 23 %; the pulses in the sidebar in 4 steps and the pane's border still, 24 %.
   - 2026-12-26, 07:10: the operator has pulled `main` on the Windows PC and runs it. On their word the agent entered the Linux machine's address in Bridge's settings there, so usage is counted together from now on.
   - 2026-12-26: the second part is built too (plan `docs/superpowers/plans/2026-12-26-bridge-two-computers.md`), and all of it is on `main`; what was decided on the way is in `docs/superpowers/plans/2026-12-26-bridge-linux-decisions.md`. `uv run bridge --check` says what a computer has and lacks, with the command for it. In **Settings → Computers**, both off until the operator turns them on:
     "Tell me about newer versions" offers a version of `main` whose tests passed on both systems and installs it with one click; the other computer's ssh address counts the usage of both together. The answers to the operator's other questions are in the README: which sign-ins
@@ -1134,3 +1141,48 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Found by the agent while Bridge learned Linux (ON-044). `uv run` puts Bridge's own `.venv` first on the PATH and names it in `VIRTUAL_ENV`, and Bridge passed both on to its chats. There `import requests` failed although the operator's Python has it, and `uv pip install` would have installed into Bridge.
   - Fixed in `bridge/app.py` (`_forget_venv`), the same code on both systems. Test: `tests/test_app.py::test_a_chat_does_not_get_bridges_own_python`. Tried live on the Windows PC with a chat of DeepSeek V4.1 Flash through opencode: its shell finds Python 3.14 with the operator's packages.
   - The copies were made the same day: the operator's private notes, files of another project, and Claude's own notes about all projects. The operator's further wishes for the move to the Linux machine are in the gitignored `attachments/local-ON-044-verbatim.md`.
+
+### ON-047 — Tasks from Vikunja and other sources in the backlog
+
+- **Captured:** 2026-12-26
+- **Status:** `open`
+- **Operator (verbatim, the backlog item and the prompt for this work):**
+  > # Investigate Potential Ways to Integrate Vikunja Directly into the Bridge Backlog
+  >
+  > I'm wondering if we could start to add a way to integrate other sources into the backlog. For my personal it would come from Vikunja but I want make sure the design is flexible/general enough that if I want to add direct Jira integration on my work Bridge app that it will be easy to slot Jira in instead of Vikunja or any other task source that may come up in the future.
+  >
+  > I'm not sure exactly how I'd want it to tie in, but I can imagine something where it either loads new Vikunja tasks into some kind of queue that I then triage myself for what folder/project they should be under or if it's something where we start to split Vikunja up more instead of just the top level Dev project with a small number of sub projects, or maybe even add some tagging system in Vikunja where when I create a task there I can add the tag of what folder it is related to, if any.
+  >
+  > Jira could be similar where it checks if I have any new tasks/tickets/bugs/etc assigned to me in my specific projects and then I triage them and assign them to the appropriate folder, but we don't have to worry about the specifics of Jira for now since that will be Work only.
+  >
+  >
+  > Also not sure if we could have this be a two way communication so if I create tasks in the Backlog in Bridge that they can uploaded to Vikunja as well. Not sure if we would definitely need to have some sort of tagging or folder or project classification system for that
+  >
+  >
+  > This is also the first real Bridge session on this Linux machine, so tell me about anything in Bridge that looks or works wrong here.
+  >
+  > Read first:
+  > - AGENTS.md, and ON-014 and ON-044 in docs/notes/operator-notes.md
+  > - docs/notes/local-vikunja.md: what is already known about Bridge's backlog and my Vikunja. It's private, so keep its details out of tracked files.
+  > - docs/superpowers/specs/2026-12-15-bridge-backlog-design.md
+  >
+  > Check that Vikunja lets you in from here (vk.py doctor). If it doesn't, stop and tell me.
+  >
+  > First investigate, don't build yet. My Vikunja tasks are real, so only read them. Then send me one message with:
+  > 1. how tasks could come into Bridge and how I'd sort them into folders, with your recommendation
+  > 2. what should go back to Vikunja, and what happens when both sides changed
+  > 3. how Jira or another source could fit in later, without designing Jira now
+  > 4. every approval you need from me, including the key Bridge would use and any change to AGENTS.md
+  >
+  > After my yes: design, plan, then build test-first in a separate worktree and try it on both computers. Don't merge or push until I say so.
+  >
+  > Also note under ON-044 that running chats from one computer on another waits until I ask for it.
+- **Agent notes:**
+  - 2026-12-26: investigated, nothing built. The proposal went to the operator in the chat and waits for their yes. What is private (addresses, projects, counts) is in the gitignored `docs/notes/local-vikunja.md`.
+  - Read in the source of Vikunja 2.7.0, the version in use, and not tried by writing:
+    - Its newer interface (`/api/v2`) gives and takes task texts as Markdown (`format=markdown`) and converts them itself. What Markdown cannot hold, such as underlining, is lost when a text is written back that way.
+    - A change of named fields (`/tasks/bulk` with `fields`) leaves the other fields alone, **but also deletes the task's assignees and reminders unless they are sent along**. 2.7.1 fixes that. So Bridge has to send them along.
+    - There is no "only if nobody changed it meanwhile": Bridge has to read a task again right before it writes.
+    - A key is limited by the kind of request, never to some projects. Only an account of its own keeps Bridge out of what is not shared with that account.
+  - Found in Bridge: the text of a backlog item goes into the new chat as if the operator had typed it (`buildPromptFromItem`), and `helper_words.py` takes the operator's words as leave to start other models. Text from outside has to stand there as a quotation, which that rule already leaves out.
+  - Found in Bridge, on both systems: the preview of a backlog item has none of the chat's styles for Markdown, so links are dark blue on black and the points of a list stand outside the box.
