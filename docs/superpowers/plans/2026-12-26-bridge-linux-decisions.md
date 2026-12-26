@@ -51,6 +51,7 @@ What the two plans ([Bridge on Linux](2026-12-25-bridge-linux.md), [Bridge on tw
 - The two tests that used to hang on Windows stay in, on GitHub too — their cause (git asked through asyncio) is gone, they passed 8 of 8 — a hang would end the job after 30 minutes.
 - One list of system packages, tools/linux_packages.txt, for the container and for GitHub — two lists drift — costs nothing.
 - The window job also runs e2e_acceptance — it costs 10 s there.
+- The Windows job opens no window. Tried: on the test kit's hidden desktop WebView2 does not start there ("Invalid window handle"), and on the ordinary one the window opens, but the engine leaves out its debugging port; the user there is an administrator. So the window tests on Windows are run on a person's computer before a change goes out, as `AGENTS.md` says — if wrong: a version whose window does not open on Windows is offered as "passed".
 
 ### Drawing
 
