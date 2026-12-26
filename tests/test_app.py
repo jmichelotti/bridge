@@ -14,6 +14,7 @@ from bridge.adapters.agy import AgyAdapter
 from bridge.adapters.claude_front import ClaudeFront
 from bridge.adapters.fake import FakeAdapter
 from bridge.app import (
+    _forget_venv,
     _JsApi,
     close_stderr_log,
     resolve_adapters,
@@ -642,3 +643,18 @@ def test_the_command_for_another_computer_is_left_for_the_usual_data_only(monkey
     [(argv, variables)] = left
     assert argv == [str(Path("/home/op/.local/bin/uv")), "run", "--no-sync", "--quiet", "--project", str(app_mod.REPO), "bridge", "--share-usage", "--data-dir", str(tmp_path / "usual")]
     assert variables["CODEX_HOME"] == "/home/op/codex" and "PATH" in variables and "VIBE_HOME" not in variables
+
+
+def test_a_chat_does_not_get_bridges_own_python(monkeypatch, tmp_path):
+    """`uv run` puts it first on the PATH. A chat would miss the operator's packages, and `uv pip install` go into Bridge (ON-046)."""
+    own, others = Path(sys.executable).parent, [str(tmp_path / "their own"), str(tmp_path / "bin")]
+    monkeypatch.setenv("VIRTUAL_ENV", sys.prefix)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(own), *others]))
+    _forget_venv()
+    assert "VIRTUAL_ENV" not in os.environ and os.environ["PATH"] == os.pathsep.join(others)
+    another = tmp_path / "another"  # the operator's own, from the terminal
+    before = os.pathsep.join([str(another / own.name), *others])
+    monkeypatch.setenv("VIRTUAL_ENV", str(another))
+    monkeypatch.setenv("PATH", before)
+    _forget_venv()
+    assert os.environ["VIRTUAL_ENV"] == str(another) and os.environ["PATH"] == before

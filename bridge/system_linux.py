@@ -68,14 +68,6 @@ def cannot_hold() -> str | None:
     return scopes.cannot_hold()
 
 
-def forget_venv() -> None:
-    """`uv run` puts Bridge's own Python first on the PATH. A chat would take it for the machine's, and install into it."""
-    own = os.environ.get("VIRTUAL_ENV", "")
-    if own and Path(own) == Path(sys.prefix):
-        del os.environ["VIRTUAL_ENV"]
-        os.environ["PATH"] = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if Path(p) != Path(own) / "bin")
-
-
 START_FLAGS = 0
 
 

@@ -406,9 +406,18 @@ def _leave_command(data_path: Path) -> None:
         print(f"bridge: the command for another computer could not be written: {exc}", file=sys.stderr, flush=True)
 
 
+def _forget_venv() -> None:
+    """`uv run` puts Bridge's own Python first on the PATH. A chat would take it for the computer's: the operator's packages are
+    not in it, and what `uv pip install` brings would go into Bridge."""
+    own = os.environ.get("VIRTUAL_ENV", "")
+    if own and Path(own) == Path(sys.prefix):
+        del os.environ["VIRTUAL_ENV"]
+        os.environ["PATH"] = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if Path(p) != Path(sys.executable).parent)
+
+
 def main(argv: list[str] | None = None) -> int:
     system.hold_bridge()
-    system.forget_venv()
+    _forget_venv()
     args = _parse_args(argv)
     if args.check:
         from bridge import check

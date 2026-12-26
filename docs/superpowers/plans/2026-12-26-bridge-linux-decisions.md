@@ -29,7 +29,7 @@ What the two plans ([Bridge on Linux](2026-12-25-bridge-linux.md), [Bridge on tw
 
 ### Folders, files, links and the start
 
-- Bridge takes its own venv off PATH and VIRTUAL_ENV on Linux (system.forget_venv) — "chats find the same programs as in a terminal" — on Windows chats go on finding Bridge's own python first (seen in this very chat); to be told to the operator, not changed.
+- Bridge takes its own venv off PATH and VIRTUAL_ENV on Linux (system.forget_venv) — "chats find the same programs as in a terminal" — on Windows chats went on finding Bridge's own python first (seen in this very chat). Changed there too on 2026-12-26, on the operator's word (ON-046).
 - `_GUID` in make_shortcut.py uses c_uint32 instead of wintypes.DWORD — on Linux that is 8 bytes and the module did not load — the same on Windows.
 - Pywebview's scripts go only into pages that did load (loadFinished(ok)) — a load that another cuts short "finished" too.
 - The test driver waits for pywebview before its reload and for `pywebviewready` after it — two races of the driver, one old, one made worse by the first fix — launches take ~0.1 s longer.

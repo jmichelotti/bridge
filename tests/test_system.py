@@ -115,19 +115,6 @@ def test_a_terminal_is_what_counts_as_a_console(monkeypatch):
         assert system.has_console() is expected
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Linux: chats find the same programs as in a terminal")
-def test_a_chat_does_not_get_bridges_own_python(monkeypatch):
-    """`uv run` puts it first on the PATH, and `pip install` in a chat would go into Bridge."""
-    monkeypatch.setenv("VIRTUAL_ENV", sys.prefix)
-    monkeypatch.setenv("PATH", f"{sys.prefix}/bin:/home/op/.local/bin:/usr/bin")
-    system.forget_venv()
-    assert "VIRTUAL_ENV" not in os.environ and os.environ["PATH"] == "/home/op/.local/bin:/usr/bin"
-    monkeypatch.setenv("VIRTUAL_ENV", "/home/op/another")  # the operator's own, from the terminal
-    monkeypatch.setenv("PATH", "/home/op/another/bin:/usr/bin")
-    system.forget_venv()
-    assert os.environ["VIRTUAL_ENV"] == "/home/op/another" and os.environ["PATH"] == "/home/op/another/bin:/usr/bin"
-
-
 @pytest.mark.skipif(os.name == "nt", reason="Linux: there are no short names")
 def test_a_folder_keeps_its_name(tmp_path):
     assert system.full_name(tmp_path / "a~1") == tmp_path / "a~1"

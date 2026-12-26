@@ -74,10 +74,6 @@ def cannot_hold() -> str | None:
     return None
 
 
-def forget_venv() -> None:
-    """Chats find Bridge's own Python first here, as they always have."""
-
-
 START_FLAGS = procjob.CREATE_SUSPENDED
 
 

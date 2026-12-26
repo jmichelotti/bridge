@@ -74,6 +74,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-043](#on-043--bridge-takes-more-than-5-seconds-to-start) | 2026-12-25 | `done` | Bridge takes more than 5 seconds to start |
 | [ON-044](#on-044--add-linux-support-for-bridge) | 2026-12-25 | `open` | Add Linux support for Bridge, with usage kept in step between two machines |
 | [ON-045](#on-045--the-window-is-broken-after-connecting-from-the-phone) | 2026-12-25 | `open` | The window is broken after connecting from the phone |
+| [ON-046](#on-046--a-chat-on-windows-gets-bridges-own-python) | 2026-12-26 | `done` | A chat on Windows gets Bridge's own Python |
 
 ---
 
@@ -1122,3 +1123,14 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     Story, limits and what was measured: `docs/troubleshooting/webview2-crashes.md`, last section.
   - Not shown yet: that this cures the window after a real crash of `dwm.exe`, which cannot be brought about at will. So this stays open until the operator has seen it work.
   - What is left is Windows' part, `dwm.exe` itself. Filed as Vikunja Dev task 504: restart the PC, a newer graphics driver, or a Windows policy, each only on the operator's word.
+
+### ON-046 — A chat on Windows gets Bridge's own Python
+
+- **Captured:** 2026-12-26
+- **Status:** `done`
+- **Operator (verbatim, to two offers of the agent: to copy what git does not carry to the Linux machine, and to let chats on the Windows PC use the operator's own Python, as on Linux):**
+  > do the first 2
+- **Agent notes:**
+  - Found by the agent while Bridge learned Linux (ON-044). `uv run` puts Bridge's own `.venv` first on the PATH and names it in `VIRTUAL_ENV`, and Bridge passed both on to its chats. There `import requests` failed although the operator's Python has it, and `uv pip install` would have installed into Bridge.
+  - Fixed in `bridge/app.py` (`_forget_venv`), the same code on both systems. Test: `tests/test_app.py::test_a_chat_does_not_get_bridges_own_python`. Tried live on the Windows PC with a chat of DeepSeek V4.1 Flash through opencode: its shell finds Python 3.14 with the operator's packages.
+  - The copies were made the same day: the operator's private notes, files of another project, and Claude's own notes about all projects. The operator's further wishes for the move to the Linux machine are in the gitignored `attachments/local-ON-044-verbatim.md`.
