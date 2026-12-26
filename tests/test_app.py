@@ -400,6 +400,21 @@ def test_main_writes_down_why_no_chat_can_start(monkeypatch, tmp_path, capsys):
     assert "cannot start" not in capsys.readouterr().err
 
 
+def test_the_next_bridge_gets_the_same_arguments(monkeypatch, tmp_path):
+    """Whatever folder it is started in, and without the variables of this one."""
+    from bridge.app import _arguments_again, _parse_args
+
+    monkeypatch.setattr(system, "data_dir", lambda: tmp_path / "usual")
+    monkeypatch.chdir(tmp_path)
+    assert _arguments_again(_parse_args([]), tmp_path / "usual") == []
+    assert _arguments_again(_parse_args(["--data-dir", "usual"]), Path("usual")) == []
+    assert _arguments_again(_parse_args([]), tmp_path / "from BRIDGE_DATA_DIR") == ["--data-dir", str(tmp_path / "from BRIDGE_DATA_DIR")]
+    given = ["--fake", "--offscreen", "--data-dir", "my data", "--enable-webview-accessibility"]
+    again = ["--fake", "--offscreen", "--data-dir", str(tmp_path / "my data"), "--enable-webview-accessibility"]
+    assert _arguments_again(_parse_args(given), Path("my data")) == again == _arguments_again(_parse_args(again), tmp_path / "my data")
+    assert _arguments_again(_parse_args(["--disable-webview-accessibility"]), tmp_path / "usual") == ["--disable-webview-accessibility"]
+
+
 def test_main_goes_away_when_another_bridge_is_open_on_the_folder(monkeypatch, tmp_path):
     from bridge.one_bridge import Place
 

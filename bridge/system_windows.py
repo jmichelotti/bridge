@@ -150,6 +150,18 @@ def start_program(argv: list[str]) -> None:
     subprocess.Popen(argv, shell=False, close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW)
 
 
+def start_after(argv: list[str], folder: Path) -> None:
+    """Start a program that is still there when Bridge has ended. Bridge's job holds everything that Bridge starts itself, so
+    the desktop does it, by way of a shortcut in ``folder``, a place for such things."""
+    from bridge.shortcut_windows import write_shortcut
+
+    link = write_shortcut(
+        {"path": str(folder / "start.lnk"), "target": argv[0], "arguments": subprocess.list2cmdline(argv[1:]), "working_directory": str(folder), "description": "Opens Bridge again"}
+    )
+    explorer = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"
+    subprocess.Popen([str(explorer), str(link)], close_fds=True)
+
+
 # ---- the window ----
 
 

@@ -40,6 +40,7 @@ from bridge.paths import data_dir as default_data_dir, load_settings, save_setti
 from bridge.session import Refused, Session
 from bridge.toolserver import add_tool_routes
 from bridge.unsent import Unsent, is_new_chat
+from bridge.updates import UpdateError
 from bridge.vibe_limits import VibeLimits
 
 logger = logging.getLogger(__name__)
@@ -69,6 +70,7 @@ class Hooks:
     def __init__(self) -> None:
         self.sockets: set[web.WebSocketResponse] = set()
         self.needs_you_hook: Callable[[Session], None] | None = None
+        self.restart_hook: Callable[[], None] | None = None  # closes Bridge and has it opened again; an UpdateError says why it cannot
         self.loop: asyncio.AbstractEventLoop | None = None
         self.unavailable_harnesses: dict[str, str] = {}
         self._locks: dict[web.WebSocketResponse, asyncio.Lock] = {}
@@ -397,6 +399,19 @@ def build_app(
             await _send_json_locked(hooks, sock, {"type": "unsent", "key": key, "text": text})
         except Exception:
             pass
+
+    async def _open_again(anyway: bool) -> dict[str, Any]:
+        """Close Bridge and open it again. Chats that are at work are stopped by that, so the page asks first."""
+        working = sum(s["state"] in ("starting", "working", "waiting") for s in manager.summaries())
+        if working and not anyway:
+            return {"working": working}
+        if hooks.restart_hook is None:
+            raise Refused("Close Bridge and open it again. It cannot do that by itself here.")
+        try:
+            await asyncio.to_thread(hooks.restart_hook)
+        except UpdateError as exc:
+            raise Refused(str(exc)) from exc
+        return {}
 
     window_connected = asyncio.Event()
     quiet_over = asyncio.Event()
@@ -744,6 +759,9 @@ def build_app(
 
             if op == "get_settings":
                 return {"settings": load_settings(data_root)}, None
+
+            if op == "restart":
+                return await _open_again(bool(msg.get("anyway"))), None
 
             if op == "save_settings":
                 patch = msg.get("patch")

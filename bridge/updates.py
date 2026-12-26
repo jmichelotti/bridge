@@ -3,6 +3,10 @@
 Bridge runs from a git checkout, so a newer version is a newer commit on `main` of its `origin`. It is offered only when its
 tests passed on both systems, and only to a checkout that nobody works in. Looking changes nothing in the checkout but
 what git knows about `origin`.
+
+To take it, the checkout is moved, and a small program outside Bridge (`after.py`) opens the next Bridge once this one has
+ended: `uv run` brings the packages up to date on the way. What can fail is tried first. Until everything is there, nothing
+moves.
 """
 
 from __future__ import annotations
@@ -13,9 +17,12 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 import threading
 import time
-from collections.abc import Awaitable, Callable
+import zipfile
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -26,6 +33,8 @@ from bridge import system
 from bridge.gitinfo import run_git
 
 PATIENCE_S = 60.0  # for one answer of git's
+PACKAGES_WITHIN_S = 1200.0  # Qt alone is some hundred megabytes
+TAKES_OVER_WITHIN_S = 20.0  # the small program that opens the next Bridge
 JOBS = ("windows", "linux")  # in .github/workflows/tests.yml
 _TIMEOUT = 15.0  # for GitHub
 _TITLES = 20
@@ -36,6 +45,8 @@ _ALONE = {  # git asks nobody anything, and writes nothing down on the way
     "SSH_ASKPASS_REQUIRE": "never",
     "GIT_OPTIONAL_LOCKS": "0",
 }
+_AFTER = Path(__file__).with_name("after.py").read_text(encoding="utf-8")  # this version's, whatever the checkout has later
+_PACKAGES = ("pyproject.toml", "uv.lock")  # they say which there are
 _ON_GITHUB = re.compile(r"(?:https://(?:[^/@]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)([\w.-]+/[\w.-]+?)(?:\.git)?/?")
 
 
@@ -46,6 +57,10 @@ class State:
     sha: str = ""  # the version that is ready
     titles: tuple[str, ...] = ()  # what it brings, newest first
     at: float = 0.0
+
+
+class UpdateError(Exception):
+    """Why the newer version is not running, in words for the operator."""
 
 
 class _CannotTell(Exception):
@@ -89,9 +104,12 @@ def _went(runs: list[dict[str, Any]]) -> bool | None:
 
 
 class Updates:
-    def __init__(self, repo: Path, tests: Callable[[str, str], Awaitable[bool | None]] = passed_on_github) -> None:
-        self._repo, self._tests = Path(repo), tests
+    """`repo` is the checkout Bridge runs from, `folder` one of Bridge's own, for what an update needs on its way."""
+
+    def __init__(self, repo: Path, folder: Path, tests: Callable[[str, str], Awaitable[bool | None]] = passed_on_github) -> None:
+        self._repo, self._folder, self._tests = Path(repo), Path(folder), tests
         self._one_at_a_time = asyncio.Lock()  # git locks what it writes
+        self.came_from = ""  # the version that was here before `install`
 
     async def look(self) -> State:
         async with self._one_at_a_time:
@@ -100,6 +118,73 @@ class Updates:
             except _CannotTell as why:
                 state = State("unknown", f"Could not look for a newer Bridge: {why}.")
             return replace(state, at=time.time())
+
+    async def install(self, sha: str) -> None:
+        """Move the checkout to a version that `look` has shown as ready. After an `UpdateError` it is where it was."""
+        async with self._one_at_a_time:
+            try:
+                state = await self._look()
+                if state.kind != "ready":
+                    raise UpdateError(state.said)
+                if state.sha != sha:
+                    raise UpdateError("Meanwhile there is an even newer Bridge. Have a look at that one first.")
+                before = await self._git("rev-parse", "HEAD")
+                if await self._git("diff", "--name-only", before, sha, "--", *_PACKAGES):
+                    await self._fetch_packages(sha)
+            except _CannotTell as why:
+                raise UpdateError(f"The newer Bridge could not be installed: {why}.") from None
+            code, said = await run_git(self._repo, ["merge", "--quiet", "--ff-only", sha], timeout=PACKAGES_WITHIN_S, env=_ALONE)
+            if code != 0:
+                raise UpdateError(f"The newer Bridge could not be installed: {' '.join(said.partition('Please ')[0].split()).removeprefix('error: ') or 'git did not answer'}")
+            self.came_from = before
+
+    async def _fetch_packages(self, sha: str) -> None:
+        """Have uv get what the newer version needs into its own store, with the version's files in a folder of their own. The
+        next Bridge finds everything there, also without a network, and what is missing shows now."""
+        self._folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="next-", dir=self._folder, ignore_cleanup_errors=True) as folder:
+            packed, project = Path(folder) / "bridge.zip", Path(folder) / "bridge"
+            await self._git("archive", "--format=zip", f"--output={packed}", sha)
+            await asyncio.to_thread(_unpack, packed, project)
+            env = {**os.environ, "UV_PROJECT_ENVIRONMENT": str(project / ".venv")}
+            env.pop("VIRTUAL_ENV", None)
+            argv = [str(_uv()), "sync", "--project", str(project), "--frozen", "--no-progress", "--python", str(_free_python())]
+            code, said = await _run_with_all(argv, PACKAGES_WITHIN_S, env)
+            if code != 0:
+                raise _CannotTell(f"its packages are not to be had ({_complaint(said)})")
+
+    def hand_over(self, args: list[str], log: Path) -> None:
+        """Start the small program that opens the next Bridge with these arguments. When this returns, the program is there and
+        waits for this Bridge to end. It takes a moment, so this is called from a thread."""
+        note = self._folder / "next.json"
+        try:
+            uv = _uv()
+            windowless = uv.with_name("uvw" + uv.suffix)  # Windows has one
+            plan = {
+                "pid": os.getpid(),
+                "folder": str(self._repo),
+                "command": [str(windowless if windowless.is_file() else uv), "run", "--project", str(self._repo), "bridge", *args],
+                "log": str(log),
+                "back": self.came_from,
+                "git": shutil.which("git"),
+            }
+            self._folder.mkdir(parents=True, exist_ok=True)
+            program = self._folder / "after.py"
+            program.write_text(_AFTER, encoding="utf-8", newline="\n")
+            note.write_text(json.dumps(plan), encoding="utf-8")
+            system.start_after([str(_free_python(windowless=True)), "-I", str(program)], self._folder)
+        except (OSError, RuntimeError, _CannotTell) as why:
+            note.unlink(missing_ok=True)
+            raise UpdateError(f"The newest version is in place. Close Bridge and open it again: it cannot do that by itself here ({why}).") from None
+        until = time.monotonic() + TAKES_OVER_WITHIN_S
+        while note.exists():
+            if time.monotonic() > until:
+                try:
+                    note.unlink()  # one that comes late finds nothing to do
+                except FileNotFoundError:
+                    return
+                raise UpdateError("The newest version is in place. Close Bridge and open it again: the program that does it did not start.")
+            time.sleep(0.05)
 
     async def _look(self) -> State:
         address = await self._origin()
@@ -159,37 +244,65 @@ class Updates:
         return out
 
     async def _fetch(self) -> None:
-        """Ask `origin` for its newest `main`. The asking is done by programs that git starts, so all of them are ended when
-        it takes too long or Bridge closes: a program that waits for the network would keep Bridge from ending."""
-        argv = ["git", "-C", str(self._repo), "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "origin", f"+refs/heads/main:{_NEWEST}"]
-        given_up = threading.Event()
-        started: list[subprocess.Popen[bytes]] = []
-
-        def _ask() -> tuple[int, str]:
-            if given_up.is_set():
-                return -1, ""
-            how: dict[str, Any] = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}  # to be ended together
-            nothing = subprocess.DEVNULL
-            with subprocess.Popen(argv, stdin=nothing, stdout=nothing, stderr=subprocess.PIPE, env={**os.environ, **_ALONE}, **how) as proc:
-                started.append(proc)
-                said = proc.communicate()[1]
-            return proc.returncode, said.decode("utf-8", errors="replace").strip()
-
-        asking = asyncio.ensure_future(asyncio.to_thread(_ask))
-        try:
-            code, said = await asyncio.wait_for(asyncio.shield(asking), PATIENCE_S)
-        except TimeoutError:
-            raise _CannotTell(f"no answer within {PATIENCE_S:.0f} seconds") from None
-        except OSError as exc:
-            raise _CannotTell(str(exc)) from None
-        finally:
-            given_up.set()
-            while not asking.done():
-                for proc in started:
-                    await system.kill_tree(proc.pid)
-                await asyncio.wait([asking], timeout=0.5)  # or it was just about to start
+        """Ask `origin` for its newest `main`."""
+        what = ["--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "origin", f"+refs/heads/main:{_NEWEST}"]
+        code, said = await _run_with_all(["git", "-C", str(self._repo), "fetch", *what], PATIENCE_S, {**os.environ, **_ALONE})
         if code != 0:
             raise _CannotTell(_complaint(said))
+
+
+# ---- other programs ----
+
+
+async def _run_with_all(argv: list[str], patience: float, env: Mapping[str, str]) -> tuple[int, str]:
+    """A program's exit code and what it complained about. Programs that ask the network do it through others, so when it takes
+    too long, or Bridge closes, all of them are ended: one that still waits would keep Bridge from ending."""
+    given_up = threading.Event()
+    started: list[subprocess.Popen[bytes]] = []
+
+    def _run() -> tuple[int, str]:
+        if given_up.is_set():
+            return -1, ""
+        how: dict[str, Any] = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}  # to be ended together
+        nothing = subprocess.DEVNULL
+        with subprocess.Popen(argv, stdin=nothing, stdout=nothing, stderr=subprocess.PIPE, env=env, **how) as proc:
+            started.append(proc)
+            said = proc.communicate()[1]
+        return proc.returncode, said.decode("utf-8", errors="replace").strip()
+
+    running = asyncio.ensure_future(asyncio.to_thread(_run))
+    try:
+        return await asyncio.wait_for(asyncio.shield(running), patience)
+    except TimeoutError:
+        raise _CannotTell(f"no answer within {patience:.0f} seconds") from None
+    except OSError as exc:
+        raise _CannotTell(f"{argv[0]} could not be started: {exc.strerror or exc}") from None
+    finally:
+        given_up.set()
+        while not running.done():
+            for proc in started:
+                await system.kill_tree(proc.pid)
+            await asyncio.wait([running], timeout=0.5)  # or it was just about to start
+
+
+def _uv() -> Path:
+    """The uv that runs Bridge. It says so itself to what it starts."""
+    found = os.environ.get("UV") or shutil.which("uv")
+    if not found:
+        raise _CannotTell("uv was not found")
+    return Path(found)
+
+
+def _free_python(windowless: bool = False) -> Path:
+    """The Python that Bridge's own was made from. An update leaves it alone."""
+    free = Path(getattr(sys, "_base_executable", None) or sys.executable)
+    without = free.with_name("pythonw" + free.suffix)  # Windows has one
+    return without if windowless and without.is_file() else free
+
+
+def _unpack(packed: Path, folder: Path) -> None:
+    with zipfile.ZipFile(packed) as files:
+        files.extractall(folder)
 
 
 def _complaint(said: str) -> str:

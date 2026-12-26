@@ -38,12 +38,16 @@ from bridge.opencode_limits import OpencodeLimits
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings
 from bridge.server import DESK, MAILBOX, Hooks, build_app, make_manager, serve
+from bridge.updates import Updates
 from bridge.vibe_limits import VibeLimits
 from bridge.webview_guard import crash_log_path, webview_storage_dir
 
 # How long closing waits for the chats to stop before it lets the rest of the program end. The
 # process stays until they have.
 CLOSE_PATIENCE_S = 10.0
+REPO = Path(__file__).resolve().parent.parent
+
+
 @dataclass
 class StderrRedirect:
     original: TextIO | None
@@ -354,6 +358,16 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _arguments_again(args: argparse.Namespace, data_path: Path) -> list[str]:
+    """The same ones for the next Bridge, which starts in another folder and without the variables of this one."""
+    again = [flag for flag, given in (("--fake", args.fake), ("--offscreen", args.offscreen)) if given]
+    if data_path.resolve() != system.data_dir().resolve():
+        again += ["--data-dir", str(data_path.resolve())]
+    if args.disable_webview_accessibility is not None:
+        again.append("--disable-webview-accessibility" if args.disable_webview_accessibility else "--enable-webview-accessibility")
+    return again
+
+
 def main(argv: list[str] | None = None) -> int:
     system.hold_bridge()
     system.forget_venv()
@@ -403,6 +417,7 @@ def main(argv: list[str] | None = None) -> int:
         gui_dir = Path(__file__).with_name("gui")
         prices_path = Path(__file__).with_name("prices.json")
         token = secrets.token_urlsafe(32)
+        updates = Updates(REPO, data_path / "update")
 
         hooks = Hooks()
         hooks.unavailable_harnesses.update(unavailable)
@@ -525,6 +540,12 @@ def main(argv: list[str] | None = None) -> int:
             guard = system.watch_window(window, url, data_path, storage_dir, offscreen)
             api.attach_guard(guard)
 
+            def _open_again() -> None:
+                """Have the next Bridge started, and close this one once somebody waits for that."""
+                updates.hand_over(_arguments_again(args, data_path), data_path / "logs" / "update.log")
+                threading.Timer(0.3, window.destroy).start()  # the page gets its answer first
+
+            hooks.restart_hook = _open_again
             try:
                 webview.start(private_mode=False, storage_path=str(storage_dir), **system.start_options(gui_dir))
             finally:

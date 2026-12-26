@@ -147,6 +147,11 @@ def start_program(argv: list[str]) -> None:
     subprocess.Popen(scopes.outside(argv), stdin=nothing, stdout=nothing, stderr=nothing, start_new_session=True)
 
 
+def start_after(argv: list[str], folder: Path) -> None:
+    """Start a program that is still there when Bridge has ended. Nothing has to be put into ``folder`` for it here."""
+    start_program(argv)
+
+
 class _Browser(webbrowser.BaseBrowser):
     """What pywebview opens when a page asks for a new window goes the same way."""
 

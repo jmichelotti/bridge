@@ -3,8 +3,11 @@ of the test's own."""
 from __future__ import annotations
 
 import asyncio
+import json
+import os
 import re
 import subprocess
+import sys
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -14,8 +17,9 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from bridge import updates
-from bridge.updates import State, Updates, passed_on_github, slug_of
+from bridge import system, updates
+from bridge.updates import State, UpdateError, Updates, passed_on_github, slug_of
+from tests.programs import make_program
 
 ADDRESS = "https://github.com/someone/bridge.git"
 REPO = Path(__file__).resolve().parent.parent
@@ -37,6 +41,9 @@ class Places:
         git(root, "init", "-q", "--bare", "-b", "main", str(self.origin))
         git(root, "clone", "-q", str(self.origin), str(self.desk))
         git(self.desk, "checkout", "-q", "-b", "main")
+        for name in ("pyproject.toml", "uv.lock"):
+            (self.desk / name).write_text("version = 1\n", encoding="utf-8")
+            git(self.desk, "add", name)
         self.write("The first version")
         git(root, "clone", "-q", str(self.origin), str(self.here))
         git(self.here, "remote", "set-url", "origin", ADDRESS)
@@ -77,7 +84,7 @@ class Tests:
 
 
 def look(folder: Path, tests: Tests | None = None) -> State:
-    return asyncio.run(Updates(folder, tests or Tests()).look())
+    return asyncio.run(Updates(folder, folder.parent / "update", tests or Tests()).look())
 
 
 # ---- what is there ----
@@ -262,7 +269,7 @@ def test_an_origin_that_never_answers_is_given_up(places: Places, monkeypatch: p
         async with _Silent() as silent:
             git(places.here, "remote", "set-url", "origin", silent.address)
             started = time.monotonic()
-            state = await Updates(places.here, Tests()).look()
+            state = await Updates(places.here, places.root / "update", Tests()).look()
             assert state.kind == "unknown" and "no answer" in state.said
             assert time.monotonic() - started < 15
             await asyncio.wait_for(silent.hung_up.wait(), 10)  # git's own helpers are gone too
@@ -274,7 +281,7 @@ def test_nothing_of_git_stays_when_bridge_closes(places: Places) -> None:
     async def run() -> None:
         async with _Silent() as silent:
             git(places.here, "remote", "set-url", "origin", silent.address)
-            looking = asyncio.create_task(Updates(places.here, Tests()).look())
+            looking = asyncio.create_task(Updates(places.here, places.root / "update", Tests()).look())
             await asyncio.wait_for(silent.called.wait(), 30)
             started = time.monotonic()
             looking.cancel()
@@ -290,10 +297,187 @@ def test_two_looks_at_once_are_not_in_each_others_way(places: Places) -> None:
     sha = places.write("Say hello")
 
     async def run() -> list[State]:
-        both = Updates(places.here, Tests())
+        both = Updates(places.here, places.root / "update", Tests())
         return await asyncio.gather(both.look(), both.look(), both.look())
 
     assert [(state.kind, state.sha) for state in asyncio.run(run())] == [("ready", sha)] * 3
+
+
+# ---- taking it ----
+
+
+# Stands in for uv: writes down how it was called, and what it found where it was sent.
+_UV = """
+import json, os, pathlib, subprocess, sys
+said = pathlib.Path(os.environ["SAID"])
+project = pathlib.Path(sys.argv[sys.argv.index("--project") + 1])
+head = subprocess.run(["git", "-C", os.environ["HERE"], "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+names = ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT")
+found = {p.relative_to(project).as_posix(): p.read_text() for p in project.rglob("*") if p.is_file()}
+said.write_text(json.dumps({"args": sys.argv[1:], "project": str(project), "found": found, "head": head, "env": {n: os.environ.get(n) for n in names}}))
+print("Resolved 3 packages")
+if os.environ.get("FAILS"):
+    print("error: Failed to fetch: `https://pypi.org/simple/aiohttp/`\\n  Caused by: dns error", file=sys.stderr)
+    raise SystemExit(2)
+"""
+
+
+@pytest.fixture()
+def uv(places: Places, monkeypatch: pytest.MonkeyPatch) -> Path:
+    said = places.root / "said.json"
+    monkeypatch.setenv("UV", str(make_program(places.root / "programs", "uv", _UV)))
+    monkeypatch.setenv("SAID", str(said))
+    monkeypatch.setenv("HERE", str(places.here))
+    monkeypatch.setenv("VIRTUAL_ENV", str(places.root / "venv"))
+    monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", str(places.root / "venv"))
+    return said
+
+
+def install(places: Places, sha: str, tests: Tests | None = None) -> Updates:
+    own = Updates(places.here, places.root / "update", tests or Tests())
+    asyncio.run(own.install(sha))
+    return own
+
+
+def test_the_newer_version_is_put_in_place(places: Places, uv: Path) -> None:
+    before = git(places.here, "rev-parse", "HEAD")
+    sha = places.write("Say hello")
+    own = install(places, sha)
+    assert git(places.here, "rev-parse", "HEAD") == sha and git(places.here, "branch", "--show-current") == "main"
+    assert (places.here / "bridge.txt").read_text(encoding="utf-8").endswith("Say hello\n")
+    assert git(places.here, "status", "--porcelain") == ""
+    assert own.came_from == before
+    assert not uv.exists()  # the packages are the same
+    assert asyncio.run(own.look()).kind == "none"
+
+
+@pytest.mark.parametrize(("name"), ["uv.lock", "pyproject.toml"])
+def test_other_packages_are_fetched_before_anything_moves(places: Places, uv: Path, name: str) -> None:
+    before = git(places.here, "rev-parse", "HEAD")
+    (places.desk / name).write_text("version = 2\n", encoding="utf-8")
+    git(places.desk, "add", name)
+    sha = places.write("Need another package")
+    install(places, sha)
+    said = json.loads(uv.read_text(encoding="utf-8"))
+    assert said["head"] == before
+    assert said["found"][name] == "version = 2\n" and "Need another package" in said["found"]["bridge.txt"]
+    assert said["args"][0] == "sync" and "--frozen" in said["args"]
+    assert said["args"][said["args"].index("--python") + 1] == getattr(sys, "_base_executable", sys.executable)
+    # Not the packages of the Bridge that is running.
+    assert said["env"]["VIRTUAL_ENV"] is None and Path(said["env"]["UV_PROJECT_ENVIRONMENT"]).is_relative_to(said["project"])
+    assert not Path(said["project"]).exists()
+    assert git(places.here, "rev-parse", "HEAD") == sha
+
+
+def test_packages_that_cannot_be_fetched_leave_everything_as_it_is(places: Places, uv: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    before = git(places.here, "rev-parse", "HEAD")
+    (places.desk / "uv.lock").write_text("version = 2\n", encoding="utf-8")
+    git(places.desk, "add", "uv.lock")
+    sha = places.write("Need another package")
+    monkeypatch.setenv("FAILS", "1")
+    with pytest.raises(UpdateError, match="packages.*Failed to fetch"):
+        install(places, sha)
+    said = json.loads(uv.read_text(encoding="utf-8"))
+    assert git(places.here, "rev-parse", "HEAD") == before and not Path(said["project"]).exists()
+    monkeypatch.setenv("UV", str(places.root / "no-such-uv"))
+    with pytest.raises(UpdateError, match="uv"):
+        install(places, sha)
+    monkeypatch.delenv("UV")
+    monkeypatch.setattr(updates.shutil, "which", lambda name: None if name == "uv" else "git")
+    with pytest.raises(UpdateError, match="uv was not found"):
+        install(places, sha)
+    assert git(places.here, "rev-parse", "HEAD") == before
+
+
+@pytest.mark.parametrize(("make", "word"), [(_on_another_branch, "branch work"), (_with_a_changed_file, "changed"), (_with_a_commit, "commits of its own")])
+def test_a_checkout_that_somebody_works_in_is_not_moved(places: Places, make: Callable[[Path], None], word: str) -> None:
+    sha = places.write("Say hello")
+    make(places.here)
+    before = git(places.here, "rev-parse", "HEAD")
+    with pytest.raises(UpdateError, match=word):
+        install(places, sha)
+    assert git(places.here, "rev-parse", "HEAD") == before
+
+
+def test_only_the_version_that_was_shown_is_taken(places: Places) -> None:
+    before = git(places.here, "rev-parse", "HEAD")
+    shown = places.write("Say hello")
+    places.write("Say good-bye")
+    with pytest.raises(UpdateError, match="even newer"):
+        install(places, shown)
+    with pytest.raises(UpdateError, match="tests failed"):
+        install(places, shown, Tests(False))
+    assert git(places.here, "rev-parse", "HEAD") == before
+
+
+def test_a_file_in_the_way_is_named(places: Places) -> None:
+    before = git(places.here, "rev-parse", "HEAD")
+    (places.desk / "notes.txt").write_text("theirs\n", encoding="utf-8")
+    git(places.desk, "add", "notes.txt")
+    sha = places.write("Bring notes along")
+    (places.here / "notes.txt").write_text("mine\n", encoding="utf-8")
+    with pytest.raises(UpdateError, match="notes.txt"):
+        install(places, sha)
+    assert git(places.here, "rev-parse", "HEAD") == before
+    assert (places.here / "notes.txt").read_text(encoding="utf-8") == "mine\n"
+
+
+# ---- handing over to the next Bridge ----
+
+
+def test_the_next_bridge_is_asked_for(places: Places, uv: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    before = git(places.here, "rev-parse", "HEAD")
+    own, folder, started = install(places, places.write("Say hello")), places.root / "update", []
+
+    def _starts(argv: list[str], where: Path) -> None:
+        started.append((argv, where, json.loads((folder / "next.json").read_text(encoding="utf-8"))))
+        (folder / "next.json").unlink()  # as the small program does it
+
+    monkeypatch.setattr(system, "start_after", _starts)
+    own.hand_over(["--data-dir", "my data"], places.root / "update.log")
+    [(argv, where, plan)] = started
+    free = Path(getattr(sys, "_base_executable", sys.executable))
+    assert where == folder and Path(argv[0]).parent == free.parent and argv[1:] == ["-I", str(folder / "after.py")]
+    assert (folder / "after.py").read_bytes() == Path(updates.__file__).with_name("after.py").read_bytes()
+    assert plan == {
+        "pid": os.getpid(),
+        "folder": str(places.here),
+        "command": [os.environ["UV"], "run", "--project", str(places.here), "bridge", "--data-dir", "my data"],
+        "log": str(places.root / "update.log"),
+        "back": before,
+        "git": updates.shutil.which("git"),
+    }
+
+
+def test_the_windowless_uv_is_taken_where_there_is_one(places: Places, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    for name in ("uv.exe", "uvw.exe"):
+        (tmp_path / name).touch()
+    monkeypatch.setenv("UV", str(tmp_path / "uv.exe"))
+    taken: list[str] = []
+
+    def _starts(_argv: list[str], where: Path) -> None:
+        taken.extend(json.loads((where / "next.json").read_text(encoding="utf-8"))["command"])
+        (where / "next.json").unlink()
+
+    monkeypatch.setattr(system, "start_after", _starts)
+    Updates(places.here, places.root / "update").hand_over([], places.root / "update.log")
+    assert taken[0] == str(tmp_path / "uvw.exe")
+
+
+def test_bridge_does_not_close_when_nobody_takes_over(places: Places, uv: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(system, "start_after", lambda _argv, _where: None)
+    monkeypatch.setattr(updates, "TAKES_OVER_WITHIN_S", 0.3)
+    own = Updates(places.here, places.root / "update")
+    with pytest.raises(UpdateError, match="Close Bridge and open it again"):
+        own.hand_over([], places.root / "update.log")
+    assert not (places.root / "update" / "next.json").exists()  # one that comes late finds nothing to do
+
+    def _cannot(_argv: list[str], _where: Path) -> None:
+        raise OSError("no explorer")
+
+    monkeypatch.setattr(system, "start_after", _cannot)
+    with pytest.raises(UpdateError, match="Close Bridge and open it again.*no explorer"):
+        own.hand_over([], places.root / "update.log")
 
 
 # ---- GitHub ----

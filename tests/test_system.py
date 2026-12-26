@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import ast
+import json
 import os
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -13,8 +16,8 @@ from bridge import system
 
 BRIDGE = Path(__file__).resolve().parent.parent / "bridge"
 WINDOWS, LINUX = BRIDGE / "system_windows.py", BRIDGE / "system_linux.py"
-# The files that are Windows' own. Nothing else may use these parts of Python there.
-WINDOWS_ONLY = {"system_windows.py", "taskbar.py", "flash.py", "jobobject.py", "procjob.py", "webview_guard.py", "testkit/winjob.py"}
+# The files that are Windows' own, and `after.py`, which runs without the rest of Bridge. Nothing else may use these parts of Python.
+WINDOWS_ONLY = {"system_windows.py", "taskbar.py", "flash.py", "jobobject.py", "procjob.py", "webview_guard.py", "shortcut_windows.py", "after.py", "testkit/winjob.py"}
 WINDOWS_PARTS = {"msvcrt", "winreg", "_winapi", "wintypes", "WinDLL", "windll", "oledll", "WINFUNCTYPE", "startfile"}
 
 
@@ -128,3 +131,27 @@ def test_a_chat_does_not_get_bridges_own_python(monkeypatch):
 @pytest.mark.skipif(os.name == "nt", reason="Linux: there are no short names")
 def test_a_folder_keeps_its_name(tmp_path):
     assert system.full_name(tmp_path / "a~1") == tmp_path / "a~1"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows: the desktop starts it, outside Bridge's job")
+def test_a_program_that_stays_is_started_by_the_desktop(monkeypatch, tmp_path):
+    folder, started = tmp_path / "ein Ordner ü", []
+    argv = [sys.executable, "-I", str(folder / "after.py")]
+    with monkeypatch.context() as patched:
+        patched.setattr("bridge.system_windows.subprocess.Popen", lambda argv, **_how: started.append(argv))
+        system.start_after(argv, folder)
+    [[explorer, link]] = started
+    assert Path(explorer).is_file() and Path(explorer).name.lower() == "explorer.exe" and Path(link).parent == folder
+    ask = "$l = (New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK); ConvertTo-Json @($l.TargetPath, $l.Arguments, $l.WorkingDirectory)"
+    said = subprocess.run(["powershell", "-NoProfile", "-Command", f"[Console]::OutputEncoding = [Text.Encoding]::UTF8; {ask}"], env={**os.environ, "LINK": link}, capture_output=True, check=True, timeout=60).stdout
+    assert json.loads(said.decode("utf-8-sig")) == [sys.executable, f'-I "{folder / "after.py"}"', str(folder)]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux: outside Bridge's scope")
+def test_a_program_that_stays_is_started(tmp_path):
+    said = tmp_path / "said"
+    system.start_after([sys.executable, "-c", "import pathlib, sys; pathlib.Path(sys.argv[1]).write_text('here')", str(said)], tmp_path)
+    until = time.monotonic() + 10
+    while not (said.exists() and said.read_text()) and time.monotonic() < until:
+        time.sleep(0.02)
+    assert said.read_text() == "here"

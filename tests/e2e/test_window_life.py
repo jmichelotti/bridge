@@ -22,6 +22,7 @@ from bridge.testkit import sandbox as sb
 from bridge.testkit.cdp import CdpConnection, CdpError
 from bridge.testkit.job import JobProcess
 from bridge.webview_guard import seconds_connected
+from tests.processes import gone, running
 
 pytestmark = pytest.mark.e2e
 windows = pytest.mark.skipif(os.name != "nt", reason="Windows: WebView2 and its graphics process")
@@ -102,6 +103,91 @@ def test_the_window_over_its_life(run):
             # While nobody is connected Windows takes the graphics away again and again, which is another story.
             assert [k for k in _kinds(app) if k != "GpuProcessExited"] == ["BrowserProcessExited", "EngineIsBack"]
             assert bridge in app.pids()  # the process the chats run in noticed nothing of it
+
+    run(scenario())
+
+
+_ASK = """
+new Promise((done, failed) => {
+  const ws = new WebSocket(`ws://${location.host}/ws${location.search}`);
+  ws.onopen = () => ws.send(JSON.stringify({ id: "test", ...%s }));
+  ws.onmessage = (m) => { const said = JSON.parse(m.data); if (said.id === "test") { ws.close(); done(said); } };
+  ws.onerror = () => failed(new Error("no connection"));
+})
+"""
+
+
+def _holder(app: Sandbox) -> int:
+    """The Bridge that has the place on the folder, or had it last."""
+    try:
+        return int((app.paths.data / "running.lock").read_text(encoding="ascii"))
+    except (OSError, ValueError):
+        return 0
+
+
+def _has_a_page(bridge: int) -> bool:
+    """Whether a window's engine runs below this process, with a page in it."""
+    parents = {pid: parent for pid, parent, _line in running()}
+    for pid in (pid for pid, _parent, line in running() if "--type=renderer" in line):
+        while pid in parents:
+            pid = parents[pid]
+            if pid == bridge:
+                return True
+    return False
+
+
+def _close(app: Sandbox, bridge: int) -> None:
+    """End a Bridge that no sandbox holds, as a click on the cross would. What has opened it goes first: it would tell the
+    operator that Bridge did not start."""
+    for pid, _parent, line in running():
+        if "after.py" in line and app.paths.root.name in line:
+            os.kill(pid, signal.SIGTERM)
+    if os.name == "nt":
+        user32 = ctypes.WinDLL("user32")
+        each = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        user32.EnumDesktopWindows.argtypes = (wintypes.HANDLE, each, wintypes.LPARAM)
+        user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+
+        @each
+        def look(hwnd, _):
+            owner, title = wintypes.DWORD(), ctypes.create_unicode_buffer(20)
+            user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(owner))
+            user32.GetWindowTextW(wintypes.HWND(hwnd), title, 20)
+            if owner.value == bridge and title.value == "Bridge":
+                user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+            return True
+
+        user32.EnumDesktopWindows(app._job._desktop, look, 0)
+    else:
+        os.kill(bridge, signal.SIGTERM)
+    if not gone(bridge, within=20):
+        os.kill(bridge, signal.SIGTERM if os.name == "nt" else signal.SIGKILL)
+        raise AssertionError("the second Bridge did not close")
+
+
+def test_it_opens_again_when_it_is_told_to(run):
+    """As after an update: the next Bridge is started from outside, with the same arguments, once this one has ended."""
+
+    async def scenario():
+        async with Sandbox.launch() as app:
+            first, second = _holder(app), 0
+            log = app.paths.data / "logs" / "update.log"
+            await app.send("long", folder=app.paths.work)
+            assert (await app.eval(_ASK % '{"op": "restart"}'))["result"] == {"working": 1}
+            assert (await app.eval(_ASK % '{"op": "restart", "anyway": true}', timeout=40)) == {"type": "reply", "id": "test", "ok": True, "result": {}}
+            try:
+                assert await asyncio.to_thread(app._job.wait_exit, 20) == 0
+                until = time.monotonic() + 90
+                while (second := _holder(app)) in (0, first) or not await asyncio.to_thread(_has_a_page, second):
+                    assert time.monotonic() < until, log.read_text(encoding="utf-8", errors="replace") if log.exists() else "nobody has started it"
+                    await asyncio.sleep(0.5)
+                [line] = [line for pid, _parent, line in running() if pid == second]
+                assert "--fake" in line and "--offscreen" in line and app.paths.root.name in line
+                assert "did not" not in log.read_text(encoding="utf-8", errors="replace")
+                assert sorted(p.name for p in (app.paths.data / "update").iterdir()) in (["after.py"], ["after.py", "start.lnk"])
+            finally:
+                if second not in (0, first):
+                    await asyncio.to_thread(_close, app, second)
 
     run(scenario())
 

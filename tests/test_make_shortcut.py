@@ -13,13 +13,13 @@ from pathlib import Path
 import pytest
 
 from bridge.app import APP_ID
+from bridge.shortcut_windows import read_app_id
 from tools.make_shortcut import (
     desktop_entry,
     entry_file,
     find_uvw,
     main,
     make_shortcut,
-    read_app_id,
     shortcut_spec,
     start_menu_path,
 )

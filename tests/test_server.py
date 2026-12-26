@@ -1,6 +1,7 @@
 import asyncio
 import json
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from bridge.gitinfo import GitBranchCache
 from bridge.ledger import Ledger
 from bridge.server import DESK, MAILBOX, Hooks, build_app, make_manager, serve
 from bridge.session import Refused
+from bridge.updates import UpdateError
 
 PRICES = Path(__file__).resolve().parent.parent / "bridge" / "prices.json"
 
@@ -122,6 +124,40 @@ def test_a_page_that_goes_while_it_is_answered_is_no_error(tmp_path, monkeypatch
 
     asyncio.run(run())
     assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == []
+
+
+def test_bridge_is_opened_again_when_the_page_asks(tmp_path):
+    async def run():
+        app, manager, _ledger, hooks, _data = _setup(tmp_path)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client, client.ws_connect("/ws?token=secret-token") as ws:
+            reply, _ = await _ws_call(ws, "restart", "1")  # without a window of its own
+            assert not reply["ok"] and "Close Bridge and open it again" in reply["error"]
+
+            asked = []
+            hooks.restart_hook = lambda: asked.append(threading.current_thread())
+            reply, _ = await _ws_call(ws, "restart", "2")
+            assert reply["ok"] and reply["result"] == {}
+            assert len(asked) == 1 and asked[0] is not threading.current_thread()  # it takes a moment, and the page goes on
+
+            session = await manager.create(tmp_path, "fake", {})
+            await session.send(session.incarnation, [{"type": "text", "text": "perm"}])
+            async with asyncio.timeout(3):
+                while session.state != "waiting":
+                    await asyncio.sleep(0.01)
+            reply, _ = await _ws_call(ws, "restart", "3")
+            assert reply["ok"] and reply["result"] == {"working": 1} and len(asked) == 1
+            reply, _ = await _ws_call(ws, "restart", "4", anyway=True)
+            assert reply["ok"] and reply["result"] == {} and len(asked) == 2
+
+            def cannot():
+                raise UpdateError("Nobody there.")
+
+            hooks.restart_hook = cannot
+            reply, _ = await _ws_call(ws, "restart", "5", anyway=True)
+            assert not reply["ok"] and reply["error"] == "Nobody there."
+        await manager.stop_all()
+
+    asyncio.run(run())
 
 
 def test_wrong_token_gets_403(tmp_path):
