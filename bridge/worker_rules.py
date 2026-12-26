@@ -4,6 +4,8 @@ opencode asks before every command of a helper that works, and Bridge answers by
 taken apart the way bash does it, and every program in it is judged by its name and its arguments. What cannot be taken apart
 is refused.
 
+On Linux the same lists hold, and the paths are Linux's (`_JudgeOnLinux`, ON-044).
+
 It judges a text. That stops accidents, and what a model tries next when it was refused. It is no wall: a script that the
 worker wrote into a file can do anything.
 """
@@ -33,6 +35,7 @@ _ORDER = (COMMITS, REMOTE, DISCARDS, SHELL, BEYOND, NETWORK, PACKAGES, DELETES, 
 
 _MANY = 5  # files that one `rm` may name
 _DEEP = 5  # commands inside commands
+_MANY_PLACES = 20  # that one command line may go to
 
 
 def may_run(command: str, root: Path, *, secrets_near: bool = False, workdir: str | None = None) -> str | None:
@@ -43,7 +46,7 @@ def may_run(command: str, root: Path, *, secrets_near: bool = False, workdir: st
     ``workdir``: the folder it runs in, where the worker named one.
     """
     try:
-        judge = _Judge(root, secrets_near)
+        judge = (_Judge if os.name == "nt" else _JudgeOnLinux)(root, secrets_near)
         reasons = {*judge.runs_in(workdir or ""), *judge.text(command)}
     except (_Unclear, RecursionError, OSError, ValueError):
         return OUTSIDE
@@ -376,7 +379,7 @@ _KEYWORDS = _set("if then elif else fi while until do done ! { } esac coproc")
 _ASSIGNED = re.compile(r"([A-Za-z_]\w*)(?:\[[^\]]*\])?\+?=")
 
 _SHELLS = _set("sh bash dash ash")
-_OTHER_SHELLS = _set("powershell pwsh cmd wsl zsh fish ksh csh tcsh nu cscript wscript mshta")
+_OTHER_SHELLS = _set("powershell pwsh cmd wsl zsh fish ksh mksh yash rbash csh tcsh nu xonsh elvish cscript wscript mshta expect tclsh wish parallel")
 _CMDLET = re.compile(r"(?:remove|invoke|start|stop|set|new|copy|move|rename|clear|out|add)-(?:item|itemproperty|process|service|content|file|webrequest|restmethod|expression|command)")
 _REACHES_BEYOND = _set(
     # other machines
@@ -386,9 +389,18 @@ _REACHES_BEYOND = _set(
     "claude codex vibe vibe-acp vibe-app-server opencode agy gemini aider goose copilot cursor cursor-agent ollama llm "
     # the PC, its programs and its screen
     "reg regedit regsvr32 rundll32 schtasks at crontab sc net netsh systemctl service launchctl wmic msiexec setx icacls takeown diskpart bcdedit vssadmin fsutil cmdkey certutil bitsadmin subst mount umount "
-    "taskkill tskill pkill killall shutdown logoff runas sudo su doas psexec start explorer open xdg-open cygstart code notepad chrome msedge firefox clip gpg webbrowser"
+    "taskkill tskill pkill killall shutdown logoff runas sudo su doas psexec start explorer open xdg-open cygstart code notepad chrome msedge firefox clip gpg webbrowser "
+    # the same on Linux: the system and its session
+    "systemd-run systemd-inhibit busctl loginctl journalctl hostnamectl timedatectl localectl machinectl coredumpctl networkctl resolvectl udisksctl bluetoothctl nmcli reboot poweroff halt init telinit pkexec run0 "
+    "runuser setpriv sg newgrp nsenter unshare chroot bwrap firejail proot start-stop-daemon sshfs fusermount fusermount3 batch screen tmux byobu zellij "
+    # its desktop
+    "dbus-send gdbus qdbus gio gvfs-open kde-open exo-open gtk-launch dex xdg-email xdg-mime xdg-settings xdotool ydotool wmctrl xte xkill xrandr xset xclip xsel wl-copy wl-paste zenity kdialog yad notify-send gsettings dconf "
+    "secret-tool scrot gnome-screenshot flameshot maim grim pactl wpctl amixer pulseaudio spd-say espeak aplay paplay mpv vlc ffplay cinnamon-session-quit gnome-session-quit xfce4-session-logout "
+    "xed gedit gnome-text-editor pluma mousepad kate kwrite geany leafpad featherpad codium subl zed nemo nautilus thunar dolphin caja pcmanfm "
+    "google-chrome google-chrome-stable google-chrome-beta chromium chromium-browser brave brave-browser microsoft-edge microsoft-edge-stable vivaldi opera epiphany konqueror falkon firefox-esr "
+    "x-www-browser www-browser gnome-www-browser sensible-browser x-terminal-emulator gnome-terminal konsole xterm uxterm xfce4-terminal mate-terminal tilix terminator alacritty kitty wezterm ghostty"
 )
-_NETWORK_PROGRAMS = _set("curl wget aria2c http https xh nslookup ping dig host tracert traceroute whois lynx w3m")
+_NETWORK_PROGRAMS = _set("curl wget aria2c http https xh nslookup ping dig host tracert traceroute whois lynx w3m nmap mail mailx sendmail msmtp mutt")
 
 # Programs that start the one in their arguments, with their options that take a value of their own.
 _STARTERS: dict[str, frozenset[str]] = {
@@ -404,7 +416,20 @@ _STARTERS: dict[str, frozenset[str]] = {
     "exec": _set("-a"),
     "winpty": frozenset(),
     "xargs": _set("-I -n -P -L -d -a -E -s --max-args --max-procs --max-lines --max-chars --delimiter --arg-file"),
+    "flock": _set("-w --wait --timeout -E --conflict-exit-code"),
+    "ionice": _set("-c --class -n --classdata -p --pid -P --pgid -u --uid"),
+    "taskset": frozenset(),
+    "strace": _set("-a -b -e -E -I -o -O -p -P -s -S -u -U -X"),
+    "ltrace": _set("-a -A -D -e -F -l -n -o -p -s -u -w -x"),
+    "valgrind": frozenset(),
+    "unbuffer": frozenset(),
+    "fakeroot": _set("-l --lib --faked -s -i -b"),
+    "xvfb-run": _set("-e --error-file -f --auth-file -n --server-num -p --xauth-protocol -s --server-args -w --wait"),
+    "dbus-run-session": _set("--config-file --dbus-daemon"),
+    "entr": frozenset(),
+    "busybox": frozenset(),
 }
+_FIRST_AN_ARGUMENT = _set("timeout taskset flock")  # of their own: the time, the processors, the file
 _UV_OPTIONS = _set("--project --directory --cache-dir --config-file --color")
 _UV_RUN_OPTIONS = _UV_OPTIONS | _set(
     "--with --with-editable --with-requirements --extra --no-extra --group --no-group --only-group --python -p --env-file --index --default-index --index-url -i --extra-index-url --find-links -f "
@@ -415,7 +440,7 @@ _RUNNERS = _set("poetry pipenv pdm hatch rye")  # `poetry run x`
 # The package managers: what is known to install nothing, or what is known to install.
 _NPM_OPTIONS = _set("--prefix -C -w --workspace --loglevel --registry --cache --userconfig --script-shell")
 _NPM_MAY = _set("test t tst run run-script start stop restart ls list ll la explain why prefix root bin help pack")
-_YARN_MAY_NOT = _set("install i add remove rm un uninstall up update upgrade dlx create x global link ln unlink import publish fetch store setup env deploy self-update set")
+_YARN_MAY_NOT = _set("install i add remove rm un uninstall up update upgrade dlx create x global link ln unlink import publish fetch store setup env deploy self-update set info view outdated audit search login logout whoami npm version")
 _PIP_MAY = _set("list show freeze check help debug inspect")
 _UV_MAY = _set("run sync lock tree export venv build version help format init")
 _UV_MAY_TOO = _set("pip:list pip:show pip:freeze pip:tree pip:check python:list python:find python:dir cache:dir tool:list tool:dir")
@@ -435,7 +460,7 @@ _NOT = {  # program -> its subcommands that fetch or change what is installed
     "deno": _set("install add remove uninstall upgrade publish"),
     "playwright": _set("install install-deps uninstall"),
 }
-_ALWAYS_PACKAGES = _set("uvx bunx pipx apt apt-get brew choco winget scoop dnf yum pacman snap nuget corepack nvm fnm volta pyenv rustup")
+_ALWAYS_PACKAGES = _set("uvx bunx pipx apt apt-get brew choco winget scoop dnf yum pacman snap nuget corepack nvm fnm volta pyenv rustup dpkg aptitude flatpak zypper rpm nix-env")
 
 _GIT_LOOKS = _set(
     "status diff log show blame annotate grep ls-files ls-tree rev-parse rev-list merge-base cat-file check-ignore check-attr describe shortlog whatchanged name-rev for-each-ref show-ref show-branch "
@@ -480,7 +505,7 @@ _SECRET_NAMES = (".env", "prod.env", ".env.local", "x.env.y")  # for "would this
 
 _PYTHON = re.compile(r"(?:python|pypy)[\d.]*w?|py")
 _OTHER_INTERPRETERS = _set("node nodejs deno bun ruby perl php lua rscript")
-_SCRIPT_REACHES = re.compile(r"\b(?:winreg|ctypes|win32api|webbrowser)\b|\bos\.(?:startfile|kill)\b|\bprocess\.kill\b")
+_SCRIPT_REACHES = re.compile(r"\b(?:winreg|ctypes|win32api|webbrowser)\b|\bos\.(?:startfile|killpg|kill)\b|\bprocess\.kill\b|\b(?:import|from)\s+(?:dbus|pydbus|dasbus|gi\.repository|Xlib|pyautogui|pynput|secretstorage)\b")
 _SCRIPT_NETWORK = re.compile(
     r"\bimport\s+(?:[\w.]+\s*,\s*)*(?:requests|urllib3|urllib(?!\.parse\b)|httpx|aiohttp|socket|smtplib|ftplib|imaplib|poplib|paramiko|telnetlib|websockets?|http\.client)\b"
     r"|\bfrom\s+(?:requests|urllib3|urllib(?!\.parse\b|\s+import\s+parse\b)|httpx|aiohttp|socket|smtplib|ftplib|imaplib|poplib|paramiko|telnetlib|websockets?|http\.client)\b"
@@ -494,19 +519,19 @@ _SCRIPT_DELETES = re.compile(
 )
 _SCRIPT_DELETES_TOO = re.compile(r"(?<![\w.])unlink\b|\b(?:rm|rmdir)\s*\(")  # in JavaScript and Perl
 _SCRIPT_PACKAGES = re.compile(r"\bpip\.main\(|\bpip\._internal\b|\bfrom\s+pip\b")
-_WHOLE = r"(?:[\w.]+\(\s*){0,5}(?:\b(?:os\.)?environ|\bprocess\.env)\b"
+_WHOLE = r"(?:[\w.]+\(\s*){0,5}(?:\{\s*(?:\*\*|\.\.\.)\s*)?(?:\b(?:os\.)?environ|\bprocess\.env)\b(?:\.copy\(\))?"
 _SCRIPT_ENVIRONMENT = re.compile(
-    rf"\b(?:print|dumps?|write|log|info|debug|warn|error|table|dir|stringify|inspect|pprint)\(\s*{_WHOLE}\s*[,)]"
+    rf"\b(?:print|dumps?|write|log|info|debug|warn|error|table|dir|stringify|inspect|pprint)\(\s*{_WHOLE}\s*[,)}}]"
     r"|\benviron\.(?:items|values)\(|\bObject\.(?:entries|values)\(\s*process\.env\s*\)|\bdotenv_values\b"
     rf"|\bfor\s+\w+(?:\s*,\s*\w+)?\s+in\s+{_WHOLE}(?!\s*[.\[])|\bfor\s*\(\s*(?:const|let|var)\s[^()\n]{{1,60}}\s(?:in|of)\s+{_WHOLE}(?!\s*[.\[])"
     r"|%ENV\b|\$_ENV\b(?!\s*\[)|\bENV\.(?:to_h|to_a|each|map|values|inspect|sort)\b|\b(?:pp?|puts|print)\s+ENV\b(?!\s*[\[.])"
 )
 _HOME_NAMED = (
-    r"(?:\b(?:os\.)?(?:environ(?:\.get\(|\[)|getenv\()\s*['\"](?:HOME|HOMEPATH|USERPROFILE|(?:LOCAL)?APPDATA)['\"][^()\[\]\n]{0,40}[)\]]"
-    r"|\bprocess\.env\.(?:HOME|HOMEPATH|USERPROFILE|(?:LOCAL)?APPDATA)\b)"
+    r"(?:\b(?:os\.)?(?:environ(?:\.get\(|\[)|getenv\()\s*['\"](?:HOME|HOMEPATH|USERPROFILE|(?:LOCAL)?APPDATA|XDG_\w+)['\"][^()\[\]\n]{0,40}[)\]]"
+    r"|\bprocess\.env\.(?:HOME|HOMEPATH|USERPROFILE|(?:LOCAL)?APPDATA|XDG_\w+)\b)"
 )
 _SCRIPT_HOME = re.compile(  # the home folder, and the one above
-    r"\bPath\.home\(|\bhomedir\(|\bos\.pardir\b|\bcwd\(\)\s*\.parents?\b|\bdirname\(\s*(?:os\.getcwd|process\.cwd|Path\.cwd)\("
+    r"\bPath\.home\(|\bhomedir\(|\bpw_dir\b|\bos\.pardir\b|\bcwd\(\)\s*\.parents?\b|\bdirname\(\s*(?:os\.getcwd|process\.cwd|Path\.cwd)\("
     rf"|\b(?:join|open|Path|resolve|\w+Sync|listdir|scandir|walk|i?glob|exists|isfile|isdir|chdir)\(\s*{_HOME_NAMED}|{_HOME_NAMED}\s*\)?\s*[+/]|\{{\s*{_HOME_NAMED}\s*\}}[/\\]"
 )
 _SCRIPT_SECRET = re.compile(r"['\"`]([^'\"`\n]*\.env(?:\.[\w-]+)*)['\"`]", re.I)
@@ -514,16 +539,20 @@ _SCRIPT_GIT_FOLDER = re.compile(r"['\"`](?:[^'\"`\n]*[/\\])?\.git[/\\]+[\w.]|['\
 _SCRIPT_ROUTE = re.compile(r"(\.(?:get|post|put|patch|delete|head|options|websocket_connect|goto)\(\s*)(['\"`])/[^'\"`\n]{0,1000}\2")  # of a web app
 _SCRIPT_AWAY = re.compile(r"(['\"`])((?:\.\.(?=[/\\'\"`])|~(?=[/\\'\"`])|[A-Za-z]:[/\\]|/(?:[A-Za-z]|tmp|etc|usr|var|home|root|opt|mnt|proc|dev|bin|sbin)(?=[/'\"`])|\\\\\\\\)[^'\"`\n]{0,1000})")
 _SCRIPT_NAME = re.compile(r"['\"`]([\w. \-]+)[/\\][^'\"`\n]{0,1000}['\"`]")
-_SCRIPT_STARTS = re.compile(r"\bsubprocess\b|\bos\.(?:system|popen|exec\w*|spawn\w*)\b|\bchild_process\b|\bPopen\b|\bcreate_subprocess_\w+|\bsystem\s*\(")
+# On Linux: whatever begins with a slash, if there is such a folder at the top. `'/'` alone is mostly a sign, and `'data'` a word, unless something opens it.
+_SCRIPT_AWAY_ON_LINUX = re.compile(r"(['\"`])((?:\.\.(?=[/'\"`])|~(?=[/'\"`])|/(?=[\w.]))[^'\"`\n]{0,1000})")
+_SCRIPT_OPENS = re.compile(r"\b(?:open|Path|listdir|scandir|walk|chdir|i?glob|\w+Sync)\(\s*(['\"`])(/|[\w. \-]+)\1")
+_SCRIPT_STARTS = re.compile(r"\bsubprocess\b|\bos\.(?:system|popen|exec\w*|(?:posix_)?spawn\w*)\b|\bpty\.spawn\b|\bchild_process\b|\bPopen\b|\bcreate_subprocess_\w+|\bsystem\s*\(")
 _SCRIPT_STRING = re.compile(r"(['\"])((?:\\.|(?!\1)[^\\\n]){0,2000})\1(\s*,\s*\[?\s*(?=['\"]))?")
 
 # ---- paths ----
 
 _URL = re.compile(r"\b(?!file:)[a-z][a-z0-9+.-]{0,20}://\S*", re.I)
 _VARIABLE = re.compile(r"\$\{(\w+)[^}]{0,200}\}|\$(\w+)|%(\w+(?:\(x86\))?)%")
-_HOMES = _set("HOME HOMEPATH USERPROFILE")
+_HOMES = _set("HOME HOMEPATH USERPROFILE XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR")
 # Where in a word a path may begin that leads out: at its start, after a short option, and after what separates.
 _AWAY = re.compile(r"(?:^-\w|^|:-|[=:,;@(<>\"'\[{|\s])(?=\.\.(?:[/\\]|$)|~(?:[/\\]|$)|[A-Za-z]:[/\\]|/[A-Za-z](?:/|$)|\\\\|\$\{?\w|\$\(\)|%\w)")
+_AWAY_ON_LINUX = re.compile(r"(?:^-\w|^|:-|[=:,;@(<>\"'\[{|\s])(?=\.\.(?:/|$)|~(?:[A-Za-z_+-][\w.-]*)?(?:/|$)|/|\$\{?\w|\$\(\))")
 _FILLED_IN = re.compile(r"^(?:\$\(\)|\$\{[^}]*\}|\$(?:\w+|[@*])|%\w+%)(?=[/\\]|$)")
 _ESCAPES = re.compile(r"(?:\\(?:[abefnrtv\\]|[0-7]{1,3}|x[0-9a-fA-F]{1,2}))+")  # `\\n` is no file
 _AFTER_SIGN = re.compile(r"-{0,2}[\w.\-]+=(.*)", re.S)
@@ -531,6 +560,12 @@ _SECRET = re.compile(r"(?:^|[/\\:=])(?!\.env\.example$)[^/\\:]*\.env(?!\.example
 _IN_GIT_FOLDER = re.compile(r"(?:^|[/\\:=])(?:\.git[. ]*|git~\d)(?=[/\\]|$)")
 _EXCLUDES = re.compile(r":(?:!|\^|\(exclude)|!")  # `:!x` and `!x`: everything but x
 _SOME = re.compile(r"[*?\[{]")
+_NO_FILE = re.compile(r"/dev/(?:null|zero|full|u?random|std(?:in|out|err)|tty|fd/\d+)")  # on Linux
+_A_SETTING = re.compile(r"[A-Z][A-Z0-9_]*=")  # `make PYTHON=…`
+_LOOKS_AT = _NAMES_ONLY | _set("readlink realpath file uv")  # they do not write to what they are given
+_LINKS = 40  # that one path may go through: as many as the kernel follows
+_FITS = 500  # places that the patterns of one command line are looked for in
+_LONGEST = 4096  # path that the kernel takes
 
 
 def _program(word: str) -> str:
@@ -577,6 +612,21 @@ def _fits_a_secret(pattern: str) -> bool:
 def _leaves_secrets_out(patterns: Iterable[str]) -> bool:
     given = [p.lower() for p in patterns]
     return all(any(fnmatchcase(name, p) for p in given) for name in _SECRET_NAMES)
+
+
+def _spelled_out(word: str) -> list[str]:
+    """What a shell makes of `src/{a,b}`. A word with quotes or blanks in it is a text in braces."""
+    words, done = [word], []
+    while words:
+        word = words.pop()
+        found = None if re.search(r"[\s\"']", word) else re.search(r"(?<!\$)\{([^{}]*,[^{}]*)\}", word)
+        if found is None:
+            done.append(word)
+        else:
+            words += [word[: found.start()] + part + word[found.end() :] for part in found[1].split(",")]
+        if len(words) + len(done) > _FITS:
+            raise _Unclear
+    return done
 
 
 # ---- git ----
@@ -644,6 +694,12 @@ def _git_only_looks(sub: str, rest: list[str]) -> bool:
     return False
 
 
+def _ends_others(args: list[str]) -> bool:
+    """Whether `kill` is given more than jobs of its own, as in `kill %1` and `kill -9 $!`. `-1` is every program of the user, and a minus before another number a group."""
+    of = args[2:] if args[:1] in (["-s"], ["-n"], ["--signal"]) else args[1:] if args and args[0].startswith("-") and args[0] != "--" else args
+    return any(a != "--" and not re.fullmatch(r"%\d*|\$!|\$\{?(?!PPID\b)[A-Za-z_]\w*\}?", a) for a in of)
+
+
 # ---- packages ----
 
 
@@ -684,14 +740,14 @@ class _Judge:
         self._places = [self._root]  # and the folders the command goes into
         self._names: dict[str, set[str]] = {}  # what lies in such a place
         self._own: set[str] = set()  # variables the command sets itself
-        self._out: dict[str, bool] = {}
+        self._out: dict[tuple[str, int], bool] = {}
         self._depth = 0
 
     def runs_in(self, folder: str) -> Iterator[str]:
         """The reasons against the folder that a command runs in."""
         yield from self._path(folder)
         if folder and not self._leads_out(folder):
-            self._places.append(os.path.join(self._root, folder))
+            self._go_to(folder)
 
     def text(self, command: str) -> Iterator[str]:
         """The reasons against a command line."""
@@ -699,12 +755,14 @@ class _Judge:
         for c in commands:
             if c.words[:1] in (["cd"], ["pushd"]) and len(c.words) > 1:
                 if not self._leads_out(c.words[-1]):  # else it is refused, and nobody has to look there: that can take long on the network
-                    self._places.append(os.path.join(self._root, c.words[-1]))
+                    self._go_to(c.words[-1])
+                    if len(self._places) > _MANY_PLACES:
+                        raise _Unclear
             elif c.words[:1] in (["for"], ["select"], ["read"]):
-                self._own |= {w.upper() for w in c.words[1:]}
+                self._own |= {self._key(w) for w in c.words[1:]}
             else:
-                self._own |= {found[1].upper() for found in map(_ASSIGNED.match, c.words[c.words[:1] in (["export"], ["local"], ["readonly"]) :][:1]) if found}
-        if self._depth >= _DEEP or len(self._places) > 20:
+                self._own |= {self._key(found[1]) for found in map(_ASSIGNED.match, c.words[c.words[:1] in (["export"], ["local"], ["readonly"]) :][:1]) if found}
+        if self._depth >= _DEEP:
             raise _Unclear
         self._depth += 1
         try:
@@ -723,7 +781,7 @@ class _Judge:
             elif words[at] == "function":
                 at += 2
             elif _ASSIGNED.match(words[at]):
-                yield from self._path(words[at])
+                yield from self._looked_at(words[at])
                 at += 1
             else:
                 break
@@ -747,20 +805,36 @@ class _Judge:
             yield OUTSIDE  # nobody can say what that starts
             return
         if re.search(r"[/\\]", word):
-            yield from self._path(word)
+            yield from self._where_it_lies(word)
         if args == ["--version"] or args == ["--help"]:
             return
+        for other in self._leads_to(word):
+            if other != name and not (_PYTHON.fullmatch(other) and _PYTHON.fullmatch(name)):
+                yield from self._run([other, *args], c, fed)
         if name.startswith("git-"):
             name, args = "git", [name[4:], *args]
 
         if name in ("eval", "trap"):
             yield from self.text(" ".join(args) if name == "eval" else " ".join(args[:1]))
             return
+        if name == "watch":  # it gives its arguments to a shell
+            yield from self.text(" ".join(_after_options(args, _set("-n --interval -q --equexit"))))
+            return
+        if name == "script":  # it runs a command line, or a shell, and writes down what that prints
+            options, rest = _options(args, "cBEIOTmo", _set("--command --log-in --log-out --log-io --log-timing --echo --logging-format --output-limit"))
+            commands = [value for o, value in options if o in ("-c", "--command")]
+            if not commands:
+                yield SHELL
+            for command in commands:
+                yield from self.text(command)
+            for a in (*rest, *(value for o, value in options if o not in ("-c", "--command"))):
+                yield from self._path(a)
+            return
         inner = self._started(name, args)
         if inner is not None:
             tail = next((n for n, (a, b) in enumerate(zip(reversed(args), reversed(inner))) if a != b), min(len(args), len(inner)))
             for a in args[: len(args) - tail]:  # its own words
-                yield from self._path(a)
+                yield from self._looked_at(a) if name in _LOOKS_AT else self._path(a)
             if name == "env" and any(a == "-S" or a.startswith("--split-string") for a in args):
                 yield from self.text(" ".join(re.sub(r"^--split-string=?", "", a) for a in args if a != "-S"))
             elif inner:
@@ -790,13 +864,13 @@ class _Judge:
         if name in _TEXT_ONLY and not c.used or name == "tr":
             return
         for a in self._files(name, args):
-            yield from (why for why in self._path(a) if not (why == SECRETS and name in _NAMES_ONLY))
+            reasons = self._looked_at(a) if name in _LOOKS_AT or _A_SETTING.match(a) else self._path(a)
+            yield from (why for why in reasons if not (why == SECRETS and name in _NAMES_ONLY))
 
-    @staticmethod
-    def _puts_back(args: list[str], files: list[str]) -> bool:
+    def _puts_back(self, args: list[str], files: list[str]) -> bool:
         """`git show HEAD:a.py > a.py`"""
-        committed = {os.path.normpath(a.partition(":")[2]).lower() for a in args if ":" in a}
-        return any(os.path.normpath(name).lower() in committed for name in files)
+        committed = {self._same(os.path.normpath(a.partition(":")[2])) for a in args if ":" in a}
+        return any(self._same(os.path.normpath(name)) in committed for name in files)
 
     def _by_name(self, name: str, args: list[str], fed: bool) -> Iterator[str]:
         """The reasons that lie in what a program is for."""
@@ -809,9 +883,9 @@ class _Judge:
                 yield SECRETS
         elif name in _OTHER_SHELLS or _CMDLET.fullmatch(name):
             yield SHELL
-        elif name in _REACHES_BEYOND or name == "kill" and any(not re.fullmatch(r"%\d*|\$!|\$\{?[A-Za-z_]\w*\}?", a) for a in rest):
-            yield BEYOND  # a job of its own it may end: `kill %1`, `kill $!`
-        elif name in _NETWORK_PROGRAMS or name == "deno" and any(re.match(r"https?://", a, re.I) for a in rest):
+        elif name in _REACHES_BEYOND or name == "kill" and (fed or _ends_others(args)) or name == "fuser" and any(re.match(r"-\w*k|--kill", a) for a in args):
+            yield BEYOND
+        elif name in _NETWORK_PROGRAMS or name == "openssl" and args[:1] == ["s_client"] or name == "deno" and any(re.match(r"https?://", a, re.I) for a in rest):
             yield NETWORK
         elif name in ("source", ".") and rest[:1] == ["$()"]:
             yield SHELL
@@ -825,10 +899,12 @@ class _Judge:
             flags = {letter for a in args if re.match(r"-\w", a) for letter in a[1:]} | {a for a in args if a.startswith("--")}
             if fed or flags & {"r", "R", "d", "--recursive", "--dir"} or len(rest) > _MANY or any(_SOME.search(a) or "$" in a for a in rest):
                 yield DELETES
-        elif name in ("rmdir", "rd", "del", "erase", "shred", "rimraf"):
+        elif name in ("rmdir", "rd", "del", "erase", "shred", "rimraf", "trash", "trash-put", "trash-empty", "trash-rm"):
             yield DELETES
         elif name == "robocopy" and {"/mir", "/purge", "/mov", "/move"} & {a.lower() for a in args}:
             yield DELETES
+        elif name == "ps" and re.fullmatch(r"[A-Za-z]*e[A-Za-z]*", "".join(args[:1])):
+            yield SECRETS  # `ps eww` shows the environment of every program, `ps -e` does not
         elif name == "printenv" or not args and name in ("set", "export", "declare", "typeset") or name in ("export", "declare", "typeset") and not rest:
             yield SECRETS
         elif name == "cd" and not args:
@@ -840,7 +916,9 @@ class _Judge:
             if name == "command" and args[:1] in (["-v"], ["-V"]):
                 return None
             rest = _after_options(args, _STARTERS[name])
-            if name == "timeout":
+            if name == "flock" and rest[1:2] in (["-c"], ["--command"]):
+                return ["sh", "-c", *rest[2:]]
+            if name in _FIRST_AN_ARGUMENT:
                 return rest[1:]
             while name == "env" and rest and (rest[0] == "-" or _ASSIGNED.match(rest[0])):
                 rest = rest[1:]
@@ -858,9 +936,11 @@ class _Judge:
             return _after_options(args[min(args.index(a) for a in ("run", "--") if a in args) + 1 :], frozenset())
         if name in ("npx", "pnpm", "npm", "yarn", "bun"):
             rest = args if name == "npx" else args[1:] if args[:1] in (["exec"], ["x"]) else None
-            if rest is None or name == "npx" and any(a in ("-p", "-c", "--call") or a.startswith("--package") for a in args):
+            if rest is None:
                 return None
             rest = _after_options(rest, _NPM_OPTIONS)
+            if name == "npx" and any(a in ("-p", "-c", "--call") or a.startswith("--package") for a in args[: len(args) - len(rest)]):
+                return None
             return rest if rest and self._in_project(rest[0]) else None
         return None
 
@@ -868,7 +948,7 @@ class _Judge:
         if not re.fullmatch(r"[\w.\-]+", program):
             return False
         try:
-            below = [entry.path for entry in os.scandir(self._root) if entry.is_dir()]
+            below = [entry.path for entry in os.scandir(self._root) if entry.is_dir(follow_symlinks=os.name == "nt")]
         except OSError:
             below = []
         return any(os.path.isfile(os.path.join(place, "node_modules", ".bin", program + end)) for place in (*self._places, *below) for end in ("", ".cmd"))
@@ -966,8 +1046,8 @@ class _Judge:
         if _SCRIPT_GIT_FOLDER.search(text):
             yield GIT_FOLDER
         text = _SCRIPT_ROUTE.sub(r"\1", text)
-        names = {found[2] for found in _SCRIPT_AWAY.finditer(text)} | {found[0][1:-1] for found in _SCRIPT_NAME.finditer(text) if self._lies_here(found[1])}
-        if _SCRIPT_HOME.search(text) or any(self._leads_out(n.replace("\\\\", "\\")) for n in names):
+        names = self._away_in_script(text) | {found[0][1:-1] for found in _SCRIPT_NAME.finditer(text) if self._lies_here(found[1])}
+        if _SCRIPT_HOME.search(text) or any(OUTSIDE in self._looked_at(n.replace("\\\\", "\\"), whole=True) for n in names):
             yield OUTSIDE
         if _SCRIPT_STARTS.search(text):
             yield from self._started_by_script(text)
@@ -1062,10 +1142,44 @@ class _Judge:
                 skip = False
             elif a in _NOT_FILES or a == _SEPARATOR.get(name) or name == "find" and a in _FIND_PATTERNS or name in ("tree", "ls", "diff") and a in ("-I", "-x"):
                 skip = True
-            elif _EXCLUDES.match(a) or a.partition("=")[0] in _NOT_FILES:
+            elif _EXCLUDES.match(a) or a.partition("=")[0] in _NOT_FILES or name in _SEPARATOR and a.startswith(_SEPARATOR[name]) or name == "git" and a[:2] in ("-S", "-G"):
                 continue
             else:
                 yield a
+
+    # What differs on Linux: `_JudgeOnLinux` has its own of these.
+
+    @staticmethod
+    def _key(variable: str) -> str:
+        return variable.upper()
+
+    @staticmethod
+    def _same(name: str) -> str:
+        return name.lower()
+
+    def _go_to(self, folder: str) -> None:
+        self._places.append(os.path.join(self._root, folder))
+
+    def _where_it_lies(self, program: str) -> Iterator[str]:
+        """The reasons against the place of a program that is given with its folder."""
+        yield from self._path(program)
+
+    def _leads_to(self, program: str) -> Iterable[str]:
+        """The names of the programs that a link leads to."""
+        return ()
+
+    def _looked_at(self, word: str, whole: bool = False) -> Iterator[str]:
+        """As `_path`, for a word that is not written to. ``whole``: it is a name, and not a word that may hold one."""
+        if not whole:
+            yield from self._path(word)
+        elif self._leads_out(word):
+            yield OUTSIDE
+
+    def _away_in_script(self, text: str) -> set[str]:
+        """The strings in a script that may lead out."""
+        return {found[2] for found in _SCRIPT_AWAY.finditer(text)}
+
+    # The same on both.
 
     def _path(self, word: str) -> Iterator[str]:
         """The reasons against a word, if it is the name of a file or holds one."""
@@ -1080,8 +1194,7 @@ class _Judge:
         if any(self._leads_out(name) for name in self._candidates(word)):
             yield OUTSIDE
 
-    @staticmethod
-    def _candidates(word: str) -> Iterator[str]:
+    def _candidates(self, word: str) -> Iterator[str]:
         after_sign = _AFTER_SIGN.fullmatch(word)
         if after_sign is not None:
             yield after_sign[1]
@@ -1106,13 +1219,14 @@ class _Judge:
         return False
 
     def _leads_out(self, name: str) -> bool:
-        if name not in self._out:
-            self._out[name] = self._look_where(name)
-        return self._out[name]
+        asked = name, len(self._places)
+        if asked not in self._out:
+            self._out[asked] = self._look_where(name)
+        return self._out[asked]
 
     def _look_where(self, name: str) -> bool:
         for found in _VARIABLE.finditer(name):
-            key = next(g for g in found.groups() if g).upper()
+            key = self._key(next(g for g in found.groups() if g))
             if key in _HOMES:
                 return True
             if key in self._own or key in ("PWD", "CD"):
@@ -1168,6 +1282,171 @@ class _Judge:
                 self._looked[at] = known, there
             real, there = self._looked[at]
         return real
+
+
+class _JudgeOnLinux(_Judge):
+    """The same with the paths of Linux. Links are followed one after the other, as the kernel does it, and never looked at
+    outside, where a drive of the network may not answer."""
+
+    def __init__(self, root: Path, secrets_near: bool) -> None:
+        self._secrets_near = secrets_near
+        self._root = os.path.realpath(root)
+        temp = os.path.abspath(tempfile.gettempdir())
+        self._tops = (self._root, os.path.realpath(temp))  # no links on the way to these
+        # opencode's folder counts only where it is: anybody could have made a link there that leads elsewhere
+        self._inside = [self._root, os.path.join(self._tops[1], "opencode")]
+        self._ways = [*self._inside, os.path.abspath(root), os.path.join(temp, "opencode")]  # as they may be written
+        self._places = [self._root]
+        self._links: dict[str, str | None] = {}  # path -> what the link there says
+        self._names: dict[str, set[str]] = {}
+        self._own: set[str] = set()
+        self._out: dict[tuple[str, int], bool] = {}
+        self._at_the_top: set[str] | None = None
+        self._looked_for = 0  # how many places a pattern was looked for in
+        self._depth = 0
+
+    @staticmethod
+    def _key(variable: str) -> str:
+        return variable
+
+    @staticmethod
+    def _same(name: str) -> str:
+        return name
+
+    def _go_to(self, folder: str) -> None:
+        folder = _FILLED_IN.sub(lambda _m: self._root, folder)
+        for place in list(self._places):  # one `cd` may follow another
+            for to in (os.path.join(place, folder), os.path.normpath(os.path.join(place, folder))):  # a shell takes `..` from the name, other programs from where a link leads
+                if to not in self._places and not self._is_out(to) and os.path.isdir(to):
+                    self._places.append(to)
+
+    def _where_it_lies(self, program: str) -> Iterator[str]:
+        """The program itself may be a link that leads out: `.venv/bin/python` always is one. Its folder may not."""
+        yield from (why for why in self._path(program) if why != OUTSIDE)
+        yield from (why for why in self._path(program.rpartition("/")[0] + "/") if why == OUTSIDE)
+
+    def _leads_to(self, program: str) -> Iterable[str]:
+        names: dict[str, None] = {}
+        program = _FILLED_IN.sub(lambda _m: self._root, program)
+        for place in self._places if "/" in program else ():
+            at = os.path.join(place, program)
+            for _ in range(_LINKS):
+                link = None if self._is_out(os.path.dirname(at)) else self._link(at)
+                if link is None:
+                    break
+                at = os.path.join(os.path.dirname(at), link)
+                names[_program(at)] = None
+        return names
+
+    def _looked_at(self, word: str, whole: bool = False) -> Iterator[str]:
+        after_sign = None if whole else _AFTER_SIGN.fullmatch(word)
+        name = after_sign[1] if after_sign else word
+        folder, _, own = name.rpartition("/")
+        of_an_environment = folder and _PYTHON.fullmatch(own) and not self._leads_out(folder) and any(map(_PYTHON.fullmatch, self._leads_to(name)))
+        yield from (why for why in super()._looked_at(word, whole) if why != OUTSIDE or not of_an_environment)
+
+    def _away_in_script(self, text: str) -> set[str]:
+        names = {found[2] for found in _SCRIPT_AWAY_ON_LINUX.finditer(text)}
+        return {n for n in names if not n.startswith("/") or self._is_at_the_top(n)} | {found[2] for found in _SCRIPT_OPENS.finditer(text)}
+
+    def _is_at_the_top(self, name: str) -> bool:
+        """Whether there is a folder like the first of this path. Without one it leads nowhere: `"/api/users"`."""
+        if self._at_the_top is None:
+            self._at_the_top = set(os.listdir("/"))
+        first = re.match(r"/+([\w.+-]*)", name)
+        return first is not None and first[1] in self._at_the_top
+
+    def _candidates(self, word: str) -> Iterator[str]:
+        after_sign = _AFTER_SIGN.fullmatch(word)
+        if after_sign is not None:
+            yield after_sign[1]
+        elif not word.startswith("-"):
+            yield word
+        many = 0
+        for found in _AWAY_ON_LINUX.finditer(word):
+            name = word[found.end() : found.end() + 1000]
+            if not found.end() or name.startswith("/") and found[0][-1] != "=" and not found[0].startswith("-") and not self._is_at_the_top(name):
+                continue
+            many += 1
+            if many > 50:
+                raise _Unclear
+            yield name
+
+    def _look_where(self, name: str) -> bool:
+        if len(names := _spelled_out(name)) > 1:
+            return any(self._leads_out(one) for one in names)
+        for found in _VARIABLE.finditer(name):
+            key = found[1] or found[2]
+            if key in _HOMES:
+                return True
+            value = os.environ.get(key or "", "")
+            if key != "PWD" and key not in self._own and value.startswith("/") and ":" not in value:
+                return found.start() > 0 or self._leads_out(value + name[found.end() :])
+        name = _FILLED_IN.sub(lambda _m: self._root, name)  # nobody can say what that is, but `..` behind it leads out
+        if re.match(r"~(?:[A-Za-z_+-][\w.-]*)?(?:/|$)", name):
+            return True
+        if name.startswith("/"):
+            return _NO_FILE.fullmatch(name) is None and self._is_out(name)
+        if os.path.normpath(name).split("/")[0] == "..":
+            return True
+        first = next((part for part in name.split("/") if part not in ("", ".")), "")
+        return (self._lies_here(first) or _SOME.search(first) is not None) and any(self._is_out(os.path.join(place, name)) for place in self._places)
+
+    def _is_out(self, path: str) -> bool:
+        if len(path) > _LONGEST:
+            return True
+        at, followed = "/", 0
+        for top in self._tops:
+            if path.startswith(top + "/"):
+                at, path = top, path[len(top) :]
+                break
+        left = path.split("/")[::-1]
+        while left:
+            part = left.pop()
+            if part in ("", "."):
+                continue
+            if part == "..":
+                at = os.path.dirname(at)
+                continue
+            if _SOME.search(part) and self._lies_inside(at) and (names := self._fitting(at, part)):
+                return any(self._is_out("/".join([at, one, *reversed(left)])) for one in names)
+            at = f"{at}/{part}" if at != "/" else f"/{part}"
+            if not self._is_on_a_way(at):
+                return True
+            link = self._link(at)
+            if link is not None:
+                followed += 1
+                if followed > _LINKS:
+                    return True
+                at = "/" if link.startswith("/") else os.path.dirname(at)
+                left += link.split("/")[::-1]
+        return not self._lies_inside(at)
+
+    def _fitting(self, folder: str, pattern: str) -> list[str]:
+        """What a shell puts in the place of a pattern: `s*` for `src`. Nothing when there is a file of that very name, or none that fits."""
+        self._looked_for += 1
+        if self._looked_for > _FITS or self._link(f"{folder}/{pattern}") is not None:
+            return []
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            return []
+        return [] if pattern in names else [n for n in names if fnmatchcase(n, pattern) and (n[0] != "." or pattern[0] == ".") and not _SOME.search(n)]
+
+    def _lies_inside(self, path: str) -> bool:
+        return any(path == top or path.startswith(top + "/") for top in self._inside)
+
+    def _is_on_a_way(self, path: str) -> bool:
+        """Whether this is inside, or on the way there."""
+        return any(path == way or path.startswith(way + "/") or way.startswith(path + "/") for way in self._ways)
+
+    def _link(self, path: str) -> str | None:
+        if path not in self._links:
+            try:
+                self._links[path] = os.readlink(path)
+            except OSError:  # it is none, or nothing is there
+                self._links[path] = None
+        return self._links[path]
 
 
 def _given(c: _Command) -> str | None:

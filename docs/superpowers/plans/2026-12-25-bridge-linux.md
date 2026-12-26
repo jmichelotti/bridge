@@ -265,7 +265,7 @@ def test_the_entry():
 
 **Interfaces:** `may_run(command, root, *, secrets_near=False, workdir=None) -> str | None` and the reasons stay as they are.
 
-- [ ] **Step 1: Failing tests.** In a real folder `Prüf ordner` with `src/a.py`, `.venv/bin/python` → `/usr/bin/python3`, `node_modules/.bin/tsc` → `../typescript/tsc`, `tool` → `/usr/bin/ssh`, `out` → `/etc`, `in` → `src`; `{R}` stands for its path and `{U}` for the same in capitals (put in with `str.replace`):
+- [x] **Step 1: Failing tests.** In a real folder `Prüf ordner` with `src/a.py`, `.venv/bin/python` → `/usr/bin/python3`, `node_modules/.bin/tsc` → `../typescript/tsc`, `tool` → `/usr/bin/ssh`, `out` → `/etc`, `in` → `src`; `{R}` stands for its path and `{U}` for the same in capitals (put in with `str.replace`):
 
 ```python
 MAY = ["cat '{R}/src/a.py'", "cd '{R}' && ls", "cat in/a.py", "ls ./src/../src", "ls > /dev/null 2>&1", "echo x > /dev/stderr", "cat /tmp/opencode/x.txt", "echo x > /tmp/opencode/x.txt",
@@ -280,10 +280,10 @@ PACKAGES_ = ["dpkg -i x.deb", "flatpak install x", "zypper install x", "apt-get 
 ```
 
   A file `src/A.PY` that is not there is judged by its name alone, so it may. `SECRETS` in small letters and capitals, as on Windows: `cat '{R}/.env'`, `cat .ENV`. In `test_worker_rules.py` the cases that name no Windows path run on both. A command of 20,000 characters is judged within 0.2 s of processor time.
-- [ ] **Step 2:** They fail on Linux, first at `st_file_attributes`. **Step 3: Implement.** The path part of `_Judge` (`_path`, `_candidates`, `_lies_here`, `_look_where`, `_is_out`, `_real`, `_puts_back`) gets a Linux side: names compared as they are written, links by `stat.S_ISLNK`, `/` before a name as the start of a full path, variables whose value starts with `/`. The program word: its folder has to lie inside, and it is judged by its own
+- [x] **Step 2:** They fail on Linux, first at `st_file_attributes`. **Step 3: Implement.** The path part of `_Judge` (`_path`, `_candidates`, `_lies_here`, `_look_where`, `_is_out`, `_real`, `_puts_back`) gets a Linux side: names compared as they are written, links by `stat.S_ISLNK`, `/` before a name as the start of a full path, variables whose value starts with `/`. The program word: its folder has to lie inside, and it is judged by its own
   name and by the name of what it leads to. The new names go into the lists of both systems.
-- [ ] **Step 4:** **Both:** `tests/test_worker_rules.py tests/test_worker_rules_linux.py tests/test_work.py`; the 338 recorded commands keep their verdicts on Windows.
-- [ ] **Step 5:** A second model, GLM 5.3 through opencode, reads the rule and its cases and looks for commands that get out. Each one it finds becomes a case. Commit "Judge a worker's commands on Linux (ON-044)".
+- [x] **Step 4:** **Both:** `tests/test_worker_rules.py tests/test_worker_rules_linux.py tests/test_work.py`; the 338 recorded commands keep their verdicts on Windows.
+- [x] **Step 5:** A second model, GLM 5.3 through opencode, reads the rule and its cases and looks for commands that get out. Each one it finds becomes a case. Commit "Judge a worker's commands on Linux (ON-044)".
 
 ### Task 11 (Gate): Live, with opencode and Vibe
 

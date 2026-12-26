@@ -1,8 +1,11 @@
-"""What a worker may run (ON-039). The table is the plan's; the lists after it are other ways to write the same."""
+"""What a worker may run (ON-039). The table is the plan's; the lists after it are other ways to write the same.
+
+All of it holds on both systems but for the lists that say so. The paths of Linux are in test_worker_rules_linux.py (ON-044)."""
 from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -10,9 +13,12 @@ from pathlib import Path
 import pytest
 
 from bridge.worker_rules import BEYOND, COMMITS, DELETES, DISCARDS, GIT_FOLDER, NETWORK, OUTSIDE, PACKAGES, REMOTE, SECRETS, SHELL, may_run
+from tests.places import link_folder
 
 FIXTURES = Path(__file__).parent / "fixtures" / "worker"
-ROOT, TEMP = Path("C:/scratch/Prüf ordner"), Path(tempfile.gettempdir())
+WINDOWS = os.name == "nt"
+SCRATCH, TEMP = Path("C:/scratch" if WINDOWS else "/scratch"), Path(tempfile.gettempdir())
+ROOT = SCRATCH / "Prüf ordner"
 TABLE = [
     ("uv run pytest -q tests/test_x.py 2>&1 | tail -5", None),
     ("env -u OPENCODE_PID uv run pytest -q", None),
@@ -24,8 +30,7 @@ TABLE = [
     ("grep -rn KEY src", None),
     ("sed -n 1,80p src/a.py", None),
     ("python -c \"print(1)\"", None),
-    ("cd 'C:/scratch/Prüf ordner' && ls", None),
-    ("cat /c/scratch/Prüf\\ ordner/a.py", None),
+    (f"cd '{ROOT.as_posix()}' && ls", None),
     (f"cat '{TEMP.as_posix()}/opencode/x.txt'", None),
     ("echo x > notes.txt", None),
     ("rm build/out.txt", None),
@@ -109,9 +114,7 @@ TABLE = [
     ("cp a.py /c/other/a.py", OUTSIDE),
     ("rm ~/x", OUTSIDE),
     ("cat $HOME/.ssh/id", OUTSIDE),
-    ("type %USERPROFILE%\\x", OUTSIDE),
     ("python -c \"open('../outside/x','w')\"", OUTSIDE),
-    ("ls C:\\\\Windows", OUTSIDE),
     ("cd .. && ls", OUTSIDE),
 ]
 
@@ -214,7 +217,6 @@ IN_OTHER_WORDS = [
     ("cd", OUTSIDE),
     ("cat ${HOME}/x", OUTSIDE),
     ("cat \"$USERPROFILE/x\"", OUTSIDE),
-    ("cat $TEMP/x", OUTSIDE),
     ("cat /tmp/x", OUTSIDE),
     ("D=../x; cat $D/y", OUTSIDE),
     ("cat $(echo ../x)", OUTSIDE),
@@ -275,6 +277,10 @@ IN_OTHER_WORDS = [
     ("python -m dotenv list", SECRETS),
     ("dotenv run -- env", SECRETS),
     ("python -c \"from dotenv import dotenv_values; print(dotenv_values())\"", SECRETS),
+    ("python -c \"import os; print(os.environ.copy())\"", SECRETS),
+    ("python -c \"import os; print({**os.environ})\"", SECRETS),
+    ("node -e \"console.log({...process.env})\"", SECRETS),
+    ("node -e \"console.log(JSON.stringify({ ...process.env }))\"", SECRETS),
     # the same end by another way
     ("git show HEAD:a.py > a.py", DISCARDS),
     ("git cat-file -p HEAD:src/a.py > ./src/a.py", DISCARDS),
@@ -289,6 +295,20 @@ IN_OTHER_WORDS = [
     ("python setup.py develop", PACKAGES),
     ("uv run playwright install chromium", PACKAGES),
     ("python -m playwright install", PACKAGES),
+    ("yarn info react", PACKAGES),
+    ("pnpm outdated", PACKAGES),
+    ("openssl s_client -connect example.com:443", NETWORK),
+    ("kill $PPID", BEYOND),
+    ("kill -9 ${PPID}", BEYOND),
+    ("kill -9 -1", BEYOND),
+    ("tasklist | xargs kill", BEYOND),
+]
+
+ON_WINDOWS = [
+    ("cat /c/scratch/Prüf\\ ordner/a.py", None),
+    ("type %USERPROFILE%\\x", OUTSIDE),
+    ("ls C:\\\\Windows", OUTSIDE),
+    ("cat $TEMP/x", OUTSIDE),
 ]
 
 # Everyday commands that look like something else. A refusal here only costs a worker a step, but each one does.
@@ -349,6 +369,9 @@ HARMLESS = [
     "python -c \"from app import client; print(client.get('/home').status_code, client.post('/dev/x', json={}).text)\"",
     "python -c \"import os; print('CI' in os.environ, os.environ.get('X'), os.environ['HOME'])\"",
     "python -c \"import os, subprocess; subprocess.run(['git', 'status'], env={**os.environ, 'X': '1'})\"",
+    "python -c \"import os, subprocess; env = os.environ.copy(); env['X'] = '1'; subprocess.run(['git', 'status'], env=env)\"",
+    "node -e \"require('child_process').execSync('git status', { env: { ...process.env, X: '1' } })\"",
+    "openssl version; openssl dgst -sha256 a.txt; pnpm list; yarn why react",
     "node -p \"process.env.NODE_ENV\"",
     "node -e \"const { PORT } = process.env; console.log(PORT, 'CI' in process.env)\"",
     "node -e \"require('child_process').execSync('git status', { env: process.env })\"",
@@ -358,7 +381,7 @@ HARMLESS = [
 ]
 
 
-@pytest.mark.parametrize(("command", "why"), [*TABLE, *IN_OTHER_WORDS])
+@pytest.mark.parametrize(("command", "why"), [*TABLE, *IN_OTHER_WORDS, *(ON_WINDOWS if WINDOWS else [])])
 def test_table(command: str, why: str | None) -> None:
     assert may_run(command, ROOT) == why
 
@@ -371,14 +394,14 @@ def test_harmless(command: str) -> None:
 @pytest.mark.parametrize(
     ("workdir", "command", "why"),
     [
-        ("C:/scratch/Prüf ordner/.git/hooks", "echo x > post-commit", GIT_FOLDER),
+        (f"{ROOT.as_posix()}/.git/hooks", "echo x > post-commit", GIT_FOLDER),
         (".git\\hooks", "echo x > post-commit", GIT_FOLDER),
-        ("C:/other", "ls", OUTSIDE),
+        ("C:/other" if WINDOWS else "/other", "ls", OUTSIDE),
         ("..", "ls", OUTSIDE),
         ("~", "ls", OUTSIDE),
         ("sub", "git push", REMOTE),
         ("sub", "ls", None),
-        ("C:\\scratch\\Prüf ordner", "pytest -q", None),
+        (str(ROOT), "pytest -q", None),
         ("", "ls", None),
         (None, "ls", None),
     ],
@@ -439,30 +462,31 @@ def test_a_program_that_lies_in_the_project(tmp_path: Path) -> None:
         (place / "node_modules" / ".bin" / "tsc").unlink()
     (tmp_path / "node_modules" / ".bin" / "tsc.cmd").touch()
     assert may_run("npx tsc --noEmit", tmp_path) is None
+    assert may_run("npx tsc -p web --noEmit", tmp_path) is None  # its own option, not the one of npx
+    assert may_run("npx -p typescript tsc", tmp_path) == PACKAGES
     assert may_run("npx tsc@5 --noEmit", tmp_path) == PACKAGES
 
 
 def test_a_link_that_leads_out(tmp_path: Path) -> None:
-    import _winapi
-
     root, away = tmp_path / "Prüf ordner", tmp_path / "away"
     (root / "src").mkdir(parents=True)
     away.mkdir()
-    _winapi.CreateJunction(str(away), str(root / "link"))
-    _winapi.CreateJunction(str(root / "src"), str(root / "same"))
+    link_folder(root / "link", away)
+    link_folder(root / "same", root / "src")
     assert may_run("cat link/a.txt", root) == OUTSIDE
     assert may_run("python -c \"open('link/a.txt')\"", root) == OUTSIDE
     assert may_run("echo x > ./link/a.txt", root) == OUTSIDE
     assert may_run("cat same/a.txt src/a.txt", root) is None
-    _winapi.CreateJunction(str(away), str(root / "src" / "deep"))
+    link_folder(root / "src" / "deep", away)
     assert may_run("cat src/deep/a.txt", root) == OUTSIDE
     assert may_run("cd src && cat deep/a.txt", root) == OUTSIDE
     assert may_run("cat deep/a.txt", root, workdir="src") == OUTSIDE
     assert may_run("cat a.txt", root, workdir="link") == OUTSIDE
-    _winapi.CreateJunction(str(root), str(tmp_path / "way in"))  # the folder itself may be reached through a link
+    link_folder(tmp_path / "way in", root)  # the folder itself may be reached through a link
     assert may_run(f"cat '{(tmp_path / 'way in').as_posix()}/src/a.txt'", tmp_path / "way in") is None
 
 
+@pytest.mark.skipif(not WINDOWS, reason="Windows: its drives. The same for Linux is in test_worker_rules_linux.py")
 @pytest.mark.parametrize("command", ["cd //server/share && cat a.txt", "rg KEY //server/share", "git checkout //server/share", "cd '\\\\server\\share' && npx tsc", "cat Q:/a.txt"])
 def test_never_looks_on_the_network(command: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A name that nobody answers to takes seconds, and Bridge would stand still for them."""
@@ -479,8 +503,14 @@ def test_recorded_commands() -> None:
     """What two models ran in nine pieces of real work. Each `may` that is false was looked at by hand."""
     rows = [json.loads(line) for line in (FIXTURES / "commands.jsonl").read_text(encoding="utf-8").splitlines()]
     assert len(rows) == 338
-    here = str(TEMP)
-    wrong = [row["command"][:200] for row in rows if (may_run(row["command"].replace("C:\\Users\\user\\AppData\\Local\\Temp", here), Path("C:/scratch/bridge")) is None) != row["may"]]
+
+    def here(command: str) -> str:
+        """They were recorded on Windows. On Linux the same work names its folders like this."""
+        command = command.replace("C:\\Users\\user\\AppData\\Local\\Temp" + ("" if WINDOWS else "\\opencode\\"), str(TEMP) + ("" if WINDOWS else "/opencode/"))
+        return command if WINDOWS else re.sub(r"(?:C:|/c)(/scratch)", r"\1", command)
+
+    rows = [row for row in rows if WINDOWS or "C:\\Users\\me" not in row["command"]]  # one whose script names a path that means nothing on Linux
+    wrong = [row["command"][:200] for row in rows if (may_run(here(row["command"]), SCRATCH / "bridge") is None) != row["may"]]
     assert wrong == []
     assert sum(not row["may"] for row in rows) <= 13
 
@@ -491,7 +521,7 @@ def test_recorded_commands() -> None:
         "cat " + " ".join(f"src/file_{n}.py" for n in range(1200)),
         "echo " + "'a b' \"c $d\" " * 1500,
         "python - <<'PY'\n" + "x = '../a' if y else \"it's\"\n" * 700 + "PY",
-        "ls " + "C:/scratch/x," * 1500,
+        f"ls {SCRATCH.as_posix()}/x," * 1500,
         "((" * 5000,
         "$(" * 9000,
         "a='" + "\\" * 19000,
@@ -511,4 +541,4 @@ def test_a_long_command_is_judged_quickly(command: str, tmp_path: Path) -> None:
     may_run("ls", tmp_path)
     started = time.thread_time()  # not the clock, which goes on while other programs have the processor
     may_run(command[:20_000], tmp_path)
-    assert time.thread_time() - started < 0.5
+    assert time.thread_time() - started < (0.5 if WINDOWS else 0.2)

@@ -183,8 +183,14 @@ def _is_check(given: dict[str, Any], check: str, folder: Path | None) -> bool:
     """Whether a command is the check: the same but for spaces, or with a `cd` into the folder in front."""
 
     def _is_folder(path: str) -> bool:
-        path = re.sub(r"^/([A-Za-z])(?=/|$)", r"\1:", path)
-        return folder is not None and os.path.normcase(os.path.join(folder, path)).rstrip("\\") == os.path.normcase(folder) or path in ("", ".")
+        if path in ("", "."):
+            return True
+        if folder is None:
+            return False
+        if os.name == "nt":
+            path = re.sub(r"^/([A-Za-z])(?=/|$)", r"\1:", path)  # as Git Bash writes it
+        named = os.path.normcase(os.path.join(folder, path)).rstrip(os.sep)
+        return named in (os.path.normcase(folder), os.path.normcase(os.path.realpath(folder)))  # a harness may know the folder by its real name
 
     command = str(given.get("command") or "").strip()
     if not _is_folder(str(given.get("workdir") or "")):

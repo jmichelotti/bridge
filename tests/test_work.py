@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from typing import Any
 
@@ -10,8 +11,10 @@ import pytest
 from bridge import worker_rules
 from bridge.foldershot import Changes
 from bridge.work import MAX_PATCH, SEND_CHECK, SEND_FAILED, SEND_ON, SEND_REVIEW, WITH_CHECK, Done, carry_out, check_problem, report_message, seen_at_work
+from tests.places import link_folder
 
-ROOT = Path("C:/scratch/Prüf ordner")
+WINDOWS = os.name == "nt"
+ROOT = Path("C:/scratch/Prüf ordner" if WINDOWS else "/scratch/Prüf ordner")
 CHECK = "uv run pytest -q test_x.py"
 
 
@@ -177,8 +180,9 @@ def test_nothing_to_correct():
     [
         (CHECK, True),
         ("  uv run  pytest -q test_x.py\n", True),
-        ("cd '/c/scratch/Prüf ordner' && " + CHECK, True),
-        ('cd "C:/scratch/Prüf ordner"; ' + CHECK, True),
+        (f"cd '{ROOT.as_posix()}' && {CHECK}", True),
+        (f'cd "{ROOT.as_posix()}/"; {CHECK}', True),
+        ("cd '/c/scratch/Prüf ordner' && " + CHECK, WINDOWS),  # as Git Bash writes it
         ("cd . && " + CHECK, True),
         ("cd web && " + CHECK, False),
         ("cd /c/scratch/other && " + CHECK, False),
@@ -194,7 +198,15 @@ def test_what_counts_as_the_check(line, counts):
 
 
 def test_the_check_in_another_folder_does_not_count():
-    done, _sent = play([*command(CHECK, workdir="web"), *text("Report.")], [*command(CHECK, workdir="C:/scratch/Prüf ordner"), *text("Ok.")])
+    done, _sent = play([*command(CHECK, workdir="web"), *text("Report.")], [*command(CHECK, workdir=str(ROOT)), *text("Ok.")])
+    assert done.check == "passed"
+
+
+def test_the_folder_of_the_check_may_be_named_as_it_really_is(tmp_path):
+    """A harness that was started through a link knows the folder by its own name."""
+    (tmp_path / "real").mkdir()
+    link_folder(tmp_path / "link", tmp_path / "real")
+    done, _sent = play([*command(CHECK, workdir=str(tmp_path / "real")), *text("Report.")], folder=tmp_path / "link")
     assert done.check == "passed"
 
 
