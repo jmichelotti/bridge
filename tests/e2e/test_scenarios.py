@@ -1197,3 +1197,140 @@ def test_a_new_page_would_lose_what_is_attached_even_out_of_sight(app, run):
         assert await app.eval(ask) is None
 
     run(scenario())
+
+
+# Answers in the service's place where that would ask GitHub, or close Bridge. What it was asked is in `__asked`.
+_NO_REAL_UPDATE = """(() => {
+  const ws = window.__bridge.actions.ws, store = window.__bridge.store, real = ws.call;
+  window.__asked = [];
+  window.__answers = {};
+  ws.call = (op, params) => {
+    if (op === "save_settings") {
+      window.__asked.push([op, params]);
+      return Promise.resolve({ settings: { ...store.settings, ...params.patch } });
+    }
+    if (!["install_update", "restart"].includes(op)) return real(op, params);
+    window.__asked.push([op, params]);
+    return window.__answers[op] ? Promise.reject(new Error(window.__answers[op])) : Promise.resolve({});
+  };
+  window.__undo = () => { ws.call = real; };
+})()"""
+
+
+def test_a_newer_bridge_is_offered(app, run):
+    """ON-044: the bar above the panes, from the first word to the restart."""
+    ready = {"kind": "ready", "said": "A newer Bridge is ready.", "sha": "abc", "titles": ["Say hello", "<img src=x onerror=window.__hit=1>"], "at": time.time()}
+    bar = "#update-bar"
+
+    def press(name: str) -> str:
+        return f'{bar} button[data-do="{name}"]'
+
+    async def asked(op: str) -> list[dict]:
+        return [params for name, params in await app.eval("window.__asked") if name == op]
+
+    async def scenario():
+        async def told(**state) -> None:
+            await app.eval(f"window.__bridge.computersCtrl.frame({json.dumps({'state': {**ready, **state} if state != {'kind': None} else None})})")
+
+        await app.eval(_NO_REAL_UPDATE)
+        try:
+            assert await app.eval(f"document.querySelector('{bar}').hidden") is True
+            await told(kind="blocked", said="It is on the branch work.")
+            assert await app.eval(f"document.querySelector('{bar}').hidden") is True
+            await told()
+            await _says(app, bar, "A newer Bridge is ready.", "What is new", "Update and restart", "Later")
+            assert "Say hello" not in await app.text(bar)
+            await app.click("#btn-update-news")
+            await _says(app, bar, "Say hello", "<img src=x onerror=window.__hit=1>")
+            assert await app.eval("window.__hit === undefined && !document.querySelector('#update-bar img')")
+            above = "(() => { const a = document.querySelector('#update-bar').getBoundingClientRect(), b = document.querySelector('#workspace-view').getBoundingClientRect(), m = document.querySelector('#main-area').getBoundingClientRect(); return a.bottom <= b.top && b.bottom <= m.bottom && a.width > 200 && b.height > 300; })()"
+            assert await app.eval(above)
+            await app.click("#btn-update-news")
+            await app.click(press("later"))
+            assert await app.eval(f"document.querySelector('{bar}').hidden") is True
+            await told()  # a later look finds the same one
+            assert await app.eval(f"document.querySelector('{bar}').hidden") is True
+            await told(sha="def")
+            await _says(app, bar, "A newer Bridge is ready.")
+
+            # A chat is at work: it asks first, and nothing has begun.
+            sid, _ = await app.send("perm", folder=app.paths.work)
+            await app.wait_until(f"{_state(sid)} === 'waiting'")
+            await app.click(press("install"))
+            await _says(app, bar, "1 chat is at work. A restart stops it, and you can go on with it afterwards.", "Restart anyway", "Not now")
+            await app.click(press("not-now"))
+            await _says(app, bar, "A newer Bridge is ready.")
+            assert await asked("install_update") == []
+            await app.click(press("install"))
+            await app.click(press("anyway"))
+            await app.wait_until("window.__asked.length === 1")
+            assert await asked("install_update") == [{"sha": "def", "anyway": True}]
+
+            # It takes a while, and does not work at first.
+            await told(kind="installing", sha="def", said="Getting the newer Bridge. That can take some minutes.")
+            await _says(app, bar, "Getting the newer Bridge.")
+            assert await app.eval(f"document.querySelector('{press('install')}').disabled && document.querySelector('{press('later')}').disabled")
+            await told(kind="failed", sha="def", said="The newer Bridge could not be installed: its packages are not to be had.")
+            await _says(app, bar, "its packages are not to be had", "Try again")
+            await app.click(press("install"))
+            await app.click(press("anyway"))
+            await app.wait_until("window.__asked.length === 2")
+            await told(kind="installing", sha="def")
+            await told(kind="installed", sha="", titles=[], said="The newer Bridge is in place. It runs from the next start on.")
+            await app.wait_until("window.__asked.length === 3")  # by itself, as agreed
+            assert await asked("restart") == [{"anyway": True}]
+            await _says(app, bar, "Bridge opens again in a moment.")
+            await app.click(f"{_pane(sid)} .pane-stop-btn")
+            await app.wait_until(f"{_state(sid)} === 'stopped'")
+            await _reset_layout(app)
+
+            # A picture that was attached meanwhile would be lost, and it says so.
+            await told()
+            await told(kind=None)
+            await told(sha="ghi")
+            await app.click(press("install"))
+            await app.wait_until("window.__asked.length === 4")
+            assert (await asked("install_update"))[-1] == {"sha": "ghi", "anyway": False}
+            await app.eval(
+                """(() => { const files = new DataTransfer(); files.items.add(new File([new Uint8Array([137, 80, 78, 71])], "a.png", { type: "image/png" }));
+                  document.querySelector(".pane .composer-textarea").dispatchEvent(new DragEvent("drop", { dataTransfer: files, bubbles: true, cancelable: true })); })()"""
+            )
+            await app.wait_until("!!document.querySelector('.composer-attachments:not([hidden])')")
+            await told(kind="installed", sha="", titles=[], said="The newer Bridge is in place.")
+            await _says(app, bar, "A restart would lose an attached file or picture.")
+            assert len(await asked("restart")) == 1
+            await app.click(".composer-attachments:not([hidden]) button")
+            await app.click(press("not-now"))
+            await app.eval("window.__answers.restart = 'Close Bridge and open it again. It cannot do that by itself here.'")
+            await app.wait_until("window.__bridge.wouldLose() === null", timeout=12.0)
+            await app.click(press("restart"))
+            await _says(app, bar, "Close Bridge and open it again. It cannot do that by itself here.", "Restart now")
+        finally:
+            await told(kind=None)
+            await app.eval("window.__undo()")
+
+    run(scenario())
+
+
+def test_the_setting_for_newer_versions(app, run):
+    async def scenario():
+        await app.eval(_NO_REAL_UPDATE)
+        try:
+            await app.click("#btn-open-settings")
+            await app.wait_until("!document.querySelector('#settings-modal').hidden")
+            await _says(app, "#set-computers", "Computers", "Tell me about newer versions", "its tests passed on Windows and on Linux")
+            assert await app.eval("document.querySelector('#set-look-for-updates').checked") is False
+            await _unseen(app, "#set-updates-said")
+            await app.click("#set-look-for-updates")
+            await app.click("#btn-settings-save")
+            await app.wait_until("document.querySelector('#settings-modal').hidden")
+            [[_op, params]] = await app.eval("window.__asked")
+            assert params["patch"]["look_for_updates"] is True
+            await app.eval(f"window.__bridge.computersCtrl.frame({json.dumps({'state': {'kind': 'none', 'said': 'This is the newest version.', 'sha': '', 'titles': [], 'at': time.time()}})})")
+            assert "This is the newest version. (as of " in await app.eval("document.querySelector('#set-updates-said').textContent")
+        finally:
+            await app.eval("window.__undo()")
+            await app.eval("window.__bridge.computersCtrl.frame({ state: null })")
+            await app.eval("window.__bridge.actions.loadSettings().then(() => window.__bridge.computersCtrl.render())")
+
+    run(scenario())

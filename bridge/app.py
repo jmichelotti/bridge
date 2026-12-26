@@ -454,6 +454,7 @@ def main(argv: list[str] | None = None) -> int:
                     claude_limits=resolve_claude_limits(data_path, fake=args.fake),
                     vibe=vibe_limits,
                     opencode=resolve_opencode_limits(fake=args.fake),
+                    updates=updates,
                 )
                 app[MAILBOX].load()
                 app[DESK].recover()

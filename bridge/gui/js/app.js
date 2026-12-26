@@ -46,6 +46,7 @@ import { leftovers, newChatKey, startUnsent, takeLeftover, unsentElsewhere, unse
 import { mountHeader, mountDraftHeader } from "./header.js";
 import { initUsage } from "./usage.js";
 import { initDeck } from "./deck.js";
+import { initComputers } from "./computers.js";
 import { initSettings } from "./settings.js";
 import { initBacklog } from "./backlog.js";
 import { initBlueprints } from "./blueprints.js";
@@ -176,6 +177,7 @@ export async function boot() {
   let usageCtrl = null;
   let deckCtrl = null;
   let settingsCtrl = null;
+  let computersCtrl = null;
   let streamedUpdate = false; // true while a streamed record is being applied
   let lastSyncedBpFolderKey = null;
 
@@ -329,6 +331,9 @@ export async function boot() {
       }
       return store.settings;
     },
+    // What a page that is loaded anew would not have any more (losable.js).
+    wouldLose: () => wouldLose([document, ...panesCtrl.elements()]),
+    loadUpdateState: () => ws.call("update_state").then((res) => computersCtrl.frame(res)).catch(() => {}), // an older Bridge does not know it
     async openFile(uri) {
       return await ws.call("open_file", { uri });
     },
@@ -970,7 +975,10 @@ export async function boot() {
     (msg) => {
       if (deckCtrl) deckCtrl.frame(msg);
     },
-    unsentElsewhere
+    unsentElsewhere,
+    (msg) => {
+      if (computersCtrl) computersCtrl.frame(msg);
+    }
   );
 
   ws.setStatusListener((connected, isReconnect) => {
@@ -982,6 +990,7 @@ export async function boot() {
       scheduleUsageSummaryRefresh();
       scheduleBacklogRefresh();
       if (deckCtrl) deckCtrl.again();
+      actions.loadUpdateState();
     }
   });
 
@@ -1001,7 +1010,8 @@ export async function boot() {
   handoffCtrl = initHandoff(actions);
   usageCtrl = initUsage(usageView, actions);
   deckCtrl = initDeck(deckView, actions);
-  settingsCtrl = initSettings(actions);
+  computersCtrl = initComputers(actions);
+  settingsCtrl = initSettings(actions, computersCtrl);
 
   btnNavDeck.addEventListener("click", () => {
     if (store.view === "deck") {
@@ -1110,7 +1120,7 @@ export async function boot() {
 
   // Expose minimal debug/extension hook for Tasks 12 & 13 and the test driver;
   // `boot` is added once the initial load settles.
-  window.__bridge = { actions, store, deckCtrl, panesCtrl, backlogCtrl, blueprintsCtrl, handoffCtrl, unsent: unsentText, wouldLose: () => wouldLose([document, ...panesCtrl.elements()]), setUsageController(c) { usageCtrl = c; } };
+  window.__bridge = { actions, store, deckCtrl, panesCtrl, backlogCtrl, blueprintsCtrl, handoffCtrl, computersCtrl, unsent: unsentText, wouldLose: () => actions.wouldLose(), setUsageController(c) { usageCtrl = c; } };
   watchTyping(window);
 
   // Texts for new chats whose box is gone, as after a new start of Bridge, which opens with one pane:
@@ -1151,6 +1161,7 @@ export async function boot() {
     lastSyncedBpFolderKey = normalizeFolderKey(initialBpFolder);
     actions.loadBlueprints(initialBpFolder).catch(() => {});
     actions.loadBacklog().catch(() => {});
+    actions.loadUpdateState();
     renderAll();
     window.__bridge.boot = { ok: true };
   } catch (err) {

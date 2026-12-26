@@ -3,7 +3,7 @@
 // The list comes from bridge/deck.py: all of it when the view opens, then numbered changes. Names, states, counts and
 // messages are page elements; the picture behind them says the same once more and nothing else.
 
-import { folderName, normalizeFolderKey, showToast, store } from "./store.js";
+import { folderName, formatWhen, normalizeFolderKey, showToast, store } from "./store.js";
 import { layoutDeck, layoutLook } from "./decklayout.js";
 import { loadLook } from "./decklook.js";
 import { createScene, wayBetween } from "./deckscene.js";
@@ -38,12 +38,6 @@ function setText(el, text) {
 
 function harnessClass(harness) {
   return HARNESS_CLASSES.has(harness) ? `by-${harness}` : "by-other";
-}
-
-function clock(ts) {
-  const at = new Date(ts * 1000);
-  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return at.toDateString() === new Date().toDateString() ? time : `${at.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
 }
 
 /** Whether the window draws with a graphics chip. After a few changes of Remote Desktop it does not, until it is closed. */
@@ -438,7 +432,7 @@ export function initDeck(el, ctx) {
         item.dataset.kind = m.kind;
         const who = make("span", "deck-msg-who");
         who.append(make("span", harnessClass(m.from_harness), m.from_name), make("em", "", "to"), make("span", harnessClass(m.to_harness), m.to_name));
-        item.append(who, make("span", "deck-msg-text", m.text), make("span", "deck-msg-foot", `${KINDS[m.kind] || m.kind} · ${clock(m.ts)}`));
+        item.append(who, make("span", "deck-msg-text", m.text), make("span", "deck-msg-foot", `${KINDS[m.kind] || m.kind} · ${formatWhen(m.ts)}`));
         item.addEventListener("click", () => ctx.openSessionInFocusedPane(m.session));
       }
       if (item !== before) list.insertBefore(item, before);

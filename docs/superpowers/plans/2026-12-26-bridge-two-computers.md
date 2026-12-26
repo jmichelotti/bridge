@@ -83,8 +83,8 @@
 
 **Interfaces:** Ops `update_state` → `{"state": {...}, "on": bool}` and `install_update` `{sha}` → `{}` or an error; the push `{"type": "update_state", "state": {...}}`.
 
-- [ ] **Step 1: Failing tests.** The service looks after its quiet start and every 6 hours, only while `look_for_updates` is on, and at once when it is turned on. A bar above the panes says `A newer Bridge is ready` with `What is new` (the titles), `Update and restart` and `Later` (hides it until the next version or start). With a chat at work or an unsent text the click asks first and names how many chats work. While it installs, the buttons are off and the bar says so; an `UpdateError` shows its words there and leaves everything usable. Settings has the section "Computers": the check box `Tell me about newer versions`, and below it in one line what the last look said. With the switch off there is no bar and no connection.
-- [ ] **Step 2:** They fail. **Step 3: Implement.** **Step 4: Both:** the named files and `-m e2e tests/e2e/test_scenarios.py`. **Step 5:** Commit "Offer a newer Bridge in the window (ON-044)".
+- [x] **Step 1: Failing tests.** The service looks after its quiet start and every 6 hours, only while `look_for_updates` is on, and at once when it is turned on. A bar above the panes says `A newer Bridge is ready` with `What is new` (the titles), `Update and restart` and `Later` (hides it until the next version or start). With a chat at work or an unsent text the click asks first and names how many chats work. While it installs, the buttons are off and the bar says so; an `UpdateError` shows its words there and leaves everything usable. Settings has the section "Computers": the check box `Tell me about newer versions`, and below it in one line what the last look said. With the switch off there is no bar and no connection.
+- [x] **Step 2:** They fail. **Step 3: Implement.** **Step 4: Both:** the named files and `-m e2e tests/e2e/test_scenarios.py`. **Step 5:** Commit "Offer a newer Bridge in the window (ON-044)".
 
 ### Task 5: The figures of a computer
 

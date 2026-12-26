@@ -9,6 +9,7 @@ import secrets
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
+from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -40,7 +41,7 @@ from bridge.paths import data_dir as default_data_dir, load_settings, save_setti
 from bridge.session import Refused, Session
 from bridge.toolserver import add_tool_routes
 from bridge.unsent import Unsent, is_new_chat
-from bridge.updates import UpdateError
+from bridge.updates import Offer, UpdateError, Updates
 from bridge.vibe_limits import VibeLimits
 
 logger = logging.getLogger(__name__)
@@ -305,6 +306,7 @@ def build_app(
     claude_limits: ClaudeLimitsTracker | None = None,
     vibe: VibeLimits | None = None,
     opencode: OpencodeLimits | None = None,
+    updates: Updates | None = None,
 ) -> web.Application:
     app = web.Application(client_max_size=64 * 1024 * 1024)
     gui_root = Path(gui_dir).resolve()
@@ -400,9 +402,25 @@ def build_app(
         except Exception:
             pass
 
+    def _update_state() -> dict[str, Any]:
+        state = offer.state if offer is not None else None
+        return {"state": asdict(state) if state is not None else None}
+
+    async def _push_update_state() -> None:
+        for sock in list(hooks.sockets):
+            try:
+                await _send_json_locked(hooks, sock, {"type": "update_state", **_update_state()})
+            except Exception:
+                pass
+
+    offer = Offer(updates, lambda: bool(load_settings(data_root)["look_for_updates"]), _push_update_state) if updates is not None else None
+
+    def _at_work() -> int:
+        return sum(s["state"] in ("starting", "working", "waiting") for s in manager.summaries())
+
     async def _open_again(anyway: bool) -> dict[str, Any]:
         """Close Bridge and open it again. Chats that are at work are stopped by that, so the page asks first."""
-        working = sum(s["state"] in ("starting", "working", "waiting") for s in manager.summaries())
+        working = _at_work()
         if working and not anyway:
             return {"working": working}
         if hooks.restart_hook is None:
@@ -767,11 +785,29 @@ def build_app(
                 patch = msg.get("patch")
                 if not isinstance(patch, dict):
                     raise Refused("Settings patch must be an object.")
+                before = load_settings(data_root)
                 try:
                     updated = save_settings(data_root, patch)
                 except ValueError as exc:
                     raise Refused(str(exc)) from exc
+                if offer is not None and updated["look_for_updates"] != before["look_for_updates"]:
+                    offer.look_now()
                 return {"settings": updated}, None
+
+            if op == "update_state":
+                return _update_state(), None
+
+            if op == "install_update":
+                if offer is None:
+                    raise Refused("Bridge cannot do that here.")
+                working = _at_work()
+                if working and not msg.get("anyway"):
+                    return {"working": working}, None
+                try:
+                    offer.take(str(msg["sha"]))
+                except UpdateError as exc:
+                    raise Refused(str(exc)) from exc
+                return {}, None
 
             if op == "open_file":
                 uri = str(msg["uri"])
@@ -1158,6 +1194,18 @@ def build_app(
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
 
+    async def _watch_updates(_app: web.Application) -> AsyncIterator[None]:
+        assert offer is not None
+
+        async def _loop() -> None:
+            await quiet_over.wait()
+            await offer.run()
+
+        task = asyncio.create_task(_loop())
+        yield
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
     async def _push_usage_changed() -> None:
         for sock in list(hooks.sockets):
             try:
@@ -1255,6 +1303,8 @@ def build_app(
         app.cleanup_ctx.append(_watch_vibe)
     if opencode is not None:
         app.cleanup_ctx.append(_watch_opencode_limits)
+    if offer is not None:
+        app.cleanup_ctx.append(_watch_updates)
     app.on_shutdown.append(_close_desk)
     app.on_shutdown.append(_close_sockets)
     add_tool_routes(app, desk)

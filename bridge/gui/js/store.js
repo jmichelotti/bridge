@@ -1562,6 +1562,13 @@ export function folderName(pathStr) {
   return parts[parts.length - 1] || cleaned;
 }
 
+/** A time of today, and any other with its day. */
+export function formatWhen(ts, now = new Date()) {
+  const at = new Date(ts * 1000);
+  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return at.toDateString() === now.toDateString() ? time : `${at.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
+}
+
 export function showToast(text, kind = "info") {
   const stack = document.getElementById("toast-stack");
   if (!stack) return;

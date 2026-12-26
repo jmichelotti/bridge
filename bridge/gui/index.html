@@ -117,6 +117,12 @@
 
     <!-- Right Main Area: Workspace Panes OR Backlog View OR Blueprints Library OR Usage View -->
     <main id="main-area">
+      <div id="update-bar" class="update-bar" role="status" hidden>
+        <span id="update-bar-text" class="update-bar-text"></span>
+        <button id="btn-update-news" class="btn btn-ghost" type="button" aria-expanded="false" aria-controls="update-bar-titles">What is new</button>
+        <span id="update-bar-buttons" class="update-bar-buttons"></span>
+        <ul id="update-bar-titles" class="update-bar-titles" hidden></ul>
+      </div>
       <div id="workspace-view" aria-label="Session panes"></div>
       <section id="deck-view" hidden aria-label="Deck"></section>
       <section id="backlog-view" hidden aria-label="Project Backlog"></section>
@@ -218,6 +224,16 @@
               <button id="btn-settings-add-ext" class="btn" type="button">+ Add extension rule</button>
             </div>
           </div>
+        </section>
+
+        <section class="settings-section" id="set-computers">
+          <div class="settings-section-title">Computers</div>
+          <label class="settings-check-row" for="set-look-for-updates">
+            <input id="set-look-for-updates" type="checkbox">
+            <span>Tell me about newer versions</span>
+          </label>
+          <span class="settings-help">Bridge then asks GitHub after each start and every six hours. It offers a version only when its tests passed on Windows and on Linux.</span>
+          <span class="settings-help" id="set-updates-said" role="status" hidden></span>
         </section>
 
         <div id="set-error" class="modal-error" hidden></div>

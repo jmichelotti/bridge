@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import shutil
@@ -32,6 +33,10 @@ import aiohttp
 from bridge import system
 from bridge.gitinfo import run_git
 
+logger = logging.getLogger(__name__)
+
+LOOKS_EVERY_S = 6 * 3600.0
+LOOKS_AGAIN_S = 900.0  # after a look that told nothing: no network, or its tests were still running
 PATIENCE_S = 60.0  # for one answer of git's
 PACKAGES_WITHIN_S = 1200.0  # Qt alone is some hundred megabytes
 TAKES_OVER_WITHIN_S = 20.0  # the small program that opens the next Bridge
@@ -52,7 +57,7 @@ _ON_GITHUB = re.compile(r"(?:https://(?:[^/@]+@)?github\.com/|ssh://git@github\.
 
 @dataclass(frozen=True)
 class State:
-    kind: str  # "none", "ready", "testing", "failed_tests", "blocked" or "unknown"
+    kind: str  # "none", "ready", "testing", "failed_tests", "blocked" or "unknown"; from an `Offer` also "installing", "installed" or "failed"
     said: str
     sha: str = ""  # the version that is ready
     titles: tuple[str, ...] = ()  # what it brings, newest first
@@ -249,6 +254,78 @@ class Updates:
         code, said = await _run_with_all(["git", "-C", str(self._repo), "fetch", *what], PATIENCE_S, {**os.environ, **_ALONE})
         if code != 0:
             raise _CannotTell(_complaint(said))
+
+
+# ---- what the page is told ----
+
+
+class Offer:
+    """What is known about a newer Bridge, for the page: it looks now and then, and takes a version when the operator says so.
+    ``wanted`` tells whether the operator wants to know at all, and ``changed`` is called when there is something new to show."""
+
+    def __init__(self, updates: Updates, wanted: Callable[[], bool], changed: Callable[[], Awaitable[None]]) -> None:
+        self.state: State | None = None  # None: nobody has looked
+        self._updates, self._wanted, self._changed = updates, wanted, changed
+        self._now = asyncio.Event()
+        self._installing: asyncio.Task[None] | None = None
+
+    def look_now(self) -> None:
+        self._now.set()
+
+    async def run(self) -> None:
+        try:
+            while True:
+                self._now.clear()
+                try:
+                    await self._look()
+                except Exception:
+                    logger.exception("Looking for a newer Bridge failed")
+                told_nothing = self.state is not None and self.state.kind in ("unknown", "testing")
+                try:
+                    await asyncio.wait_for(self._now.wait(), LOOKS_AGAIN_S if told_nothing else LOOKS_EVERY_S)
+                except TimeoutError:
+                    pass
+        finally:
+            if self._installing is not None:
+                self._installing.cancel()
+                await asyncio.gather(self._installing, return_exceptions=True)
+
+    def _is_taken(self) -> bool:
+        """From then on a look would only find the version that is already in place, and not the one that runs."""
+        return self.state is not None and self.state.kind in ("installing", "installed")
+
+    async def _look(self) -> None:
+        if self._is_taken():
+            return
+        state = await self._updates.look() if self._wanted() else None
+        if self._is_taken():
+            return
+        state = state if self._wanted() else None  # it may have been switched off meanwhile
+        if state is not None or self.state is not None:
+            self.state = state
+            await self._changed()
+
+    def take(self, sha: str) -> None:
+        """Install the version that is on offer, in the background: its packages can take minutes, and the page goes on."""
+        ready = self.state
+        if ready is None or ready.sha != sha:
+            raise UpdateError("This version is not on offer any more.")
+        if not self._is_taken():
+            self.state = replace(ready, kind="installing", said="Getting the newer Bridge. That can take some minutes.")
+            self._installing = asyncio.create_task(self._install(ready))
+
+    async def _install(self, ready: State) -> None:
+        await self._changed()
+        try:
+            await self._updates.install(ready.sha)
+        except UpdateError as exc:
+            self.state = replace(ready, kind="failed", said=str(exc))
+        except Exception as exc:
+            logger.exception("Installing a newer Bridge failed")
+            self.state = replace(ready, kind="failed", said=f"The newer Bridge could not be installed: {exc}")
+        else:
+            self.state = State("installed", "The newer Bridge is in place. It runs from the next start on.", at=time.time())
+        await self._changed()
 
 
 # ---- other programs ----

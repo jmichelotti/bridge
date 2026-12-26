@@ -16,7 +16,7 @@ from bridge.gitinfo import GitBranchCache
 from bridge.ledger import Ledger
 from bridge.server import DESK, MAILBOX, Hooks, build_app, make_manager, serve
 from bridge.session import Refused
-from bridge.updates import UpdateError
+from bridge.updates import State, UpdateError
 
 PRICES = Path(__file__).resolve().parent.parent / "bridge" / "prices.json"
 
@@ -155,6 +155,74 @@ def test_bridge_is_opened_again_when_the_page_asks(tmp_path):
             hooks.restart_hook = cannot
             reply, _ = await _ws_call(ws, "restart", "5", anyway=True)
             assert not reply["ok"] and reply["error"] == "Nobody there."
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+class _Updates:
+    """Stands in for `bridge.updates.Updates`. Nobody is asked and nothing moves."""
+
+    def __init__(self):
+        self.looks, self.installed = 0, []
+
+    async def look(self):
+        self.looks += 1
+        return State("ready", "A newer Bridge is ready.", "abc", ("Say hello",), 5.0)
+
+    async def install(self, sha):
+        self.installed.append(sha)
+
+
+def test_a_newer_bridge_is_offered_when_the_operator_wants_to_know(tmp_path):
+    async def run():
+        app, manager, ledger, hooks, data = _setup(tmp_path)
+        own = _Updates()
+        app = build_app(manager, ledger, hooks, "secret-token", tmp_path / "gui", data, updates=own)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client, client.ws_connect("/ws?token=secret-token") as ws:
+            await asyncio.sleep(0.1)
+            reply, _ = await _ws_call(ws, "update_state", "1")
+            assert reply["result"] == {"state": None} and own.looks == 0
+
+            ready = {"kind": "ready", "said": "A newer Bridge is ready.", "sha": "abc", "titles": ["Say hello"], "at": 5.0}
+            _, frames = await _ws_call(ws, "save_settings", "2", patch={"look_for_updates": True})
+            frames = await _recv_until(ws, lambda seen: any(f["type"] == "update_state" for f in seen), frames)
+            assert [f for f in frames if f["type"] == "update_state"] == [{"type": "update_state", "state": ready}]
+            reply, _ = await _ws_call(ws, "update_state", "3")
+            assert reply["result"] == {"state": ready}
+            await _ws_call(ws, "save_settings", "4", patch={"monthly_spend_cap": 5, "look_for_updates": True})  # as it was
+            await asyncio.sleep(0.05)
+            assert own.looks == 1
+
+            session = await manager.create(tmp_path, "fake", {})
+            await session.send(session.incarnation, [{"type": "text", "text": "perm"}])
+            async with asyncio.timeout(3):
+                while session.state != "waiting":
+                    await asyncio.sleep(0.01)
+            reply, _ = await _ws_call(ws, "install_update", "5", sha="abc")
+            assert reply["result"] == {"working": 1} and own.installed == []
+            reply, frames = await _ws_call(ws, "install_update", "6", sha="abc", anyway=True)
+            assert reply["ok"] and reply["result"] == {}
+            frames = await _recv_until(ws, lambda seen: any((f.get("state") or {}).get("kind") == "installed" for f in seen if f["type"] == "update_state"), frames)
+            assert own.installed == ["abc"]  # the page restarts it: only that knows what would be lost
+
+            _, frames = await _ws_call(ws, "save_settings", "7", patch={"look_for_updates": False})
+            await asyncio.sleep(0.05)
+            reply, _ = await _ws_call(ws, "update_state", "8")
+            assert reply["result"]["state"]["kind"] == "installed"  # that is still so
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_a_bridge_that_cannot_look_for_itself_says_so(tmp_path):
+    async def run():
+        app, manager, _ledger, _hooks, _data = _setup(tmp_path)  # without `updates`, as the development server
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client, client.ws_connect("/ws?token=secret-token") as ws:
+            reply, _ = await _ws_call(ws, "update_state", "1")
+            assert reply["result"] == {"state": None}
+            reply, _ = await _ws_call(ws, "install_update", "2", sha="abc")
+            assert not reply["ok"]
         await manager.stop_all()
 
     asyncio.run(run())

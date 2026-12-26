@@ -1,4 +1,5 @@
 // Settings modal: per-extension file:// openers, bottom statusline toggle, monthly spend cap, who does the coding work in new chats.
+// The section "Computers" belongs to computers.js.
 
 import { store, formatModelLabel, setHarnessOptions, showToast } from "./store.js";
 import { needsDraftProbe } from "./header.js";
@@ -50,7 +51,7 @@ export function formatCommandArgs(argv) {
     .join(" ");
 }
 
-export function initSettings(actions) {
+export function initSettings(actions, computers) {
   const btnOpen = document.getElementById("btn-open-settings");
   const modal = document.getElementById("settings-modal");
   const btnClose = document.getElementById("btn-settings-close");
@@ -278,6 +279,7 @@ export function initSettings(actions) {
       } catch (_) {}
     }
     populateFromSettings(store.settings);
+    computers.fill(store.settings);
     modal.hidden = false;
     if (work[""]) await loadWork();
   }
@@ -344,6 +346,7 @@ export function initSettings(actions) {
           by_extension: byExtension,
         },
         ...(workLoaded ? { new_chat_worker: worker } : {}),
+        ...computers.patch(),
       });
       close();
       showToast("Settings saved");

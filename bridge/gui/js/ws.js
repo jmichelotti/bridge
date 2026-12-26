@@ -26,7 +26,8 @@ export function connect(
   onHarnessOptions,
   onUsageChanged,
   onDeck,
-  onUnsent
+  onUnsent,
+  onUpdateState
 ) {
   const token = getToken();
   const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -196,6 +197,11 @@ export function connect(
 
       if (msg.type === "unsent") {
         if (onUnsent) onUnsent(msg.key, msg.text);
+        return;
+      }
+
+      if (msg.type === "update_state") {
+        if (onUpdateState) onUpdateState(msg);
         return;
       }
 

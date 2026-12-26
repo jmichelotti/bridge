@@ -18,7 +18,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from bridge import system, updates
-from bridge.updates import State, UpdateError, Updates, passed_on_github, slug_of
+from bridge.updates import Offer, State, UpdateError, Updates, passed_on_github, slug_of
 from tests.programs import make_program
 
 ADDRESS = "https://github.com/someone/bridge.git"
@@ -478,6 +478,141 @@ def test_bridge_does_not_close_when_nobody_takes_over(places: Places, uv: Path, 
     monkeypatch.setattr(system, "start_after", _cannot)
     with pytest.raises(UpdateError, match="Close Bridge and open it again.*no explorer"):
         own.hand_over([], places.root / "update.log")
+
+
+# ---- what the page is told ----
+
+
+class _Looks:
+    """Stands in for `Updates`: each look gives the next of these, and the last one from then on."""
+
+    def __init__(self, *states: State) -> None:
+        self._states = list(states)
+        self.looks = 0
+        self.asked: list[str] = []
+        self.goes_wrong = ""
+        self.go_on = asyncio.Event()
+
+    async def look(self) -> State:
+        self.looks += 1
+        return self._states.pop(0) if len(self._states) > 1 else self._states[0]
+
+    async def install(self, sha: str) -> None:
+        self.asked.append(sha)
+        await self.go_on.wait()
+        if self.goes_wrong:
+            raise UpdateError(self.goes_wrong)
+
+
+NOTHING, READY = State("none", "This is the newest version."), State("ready", "A newer Bridge is ready.", "abc", ("Say hello",))
+
+
+def _offer(own: _Looks, body: Callable[..., Awaitable[None]], *, wanted: bool = True) -> None:
+    """Runs `body(offer, told, switch)`; `told` gets the kind of every state the page is told, `switch["on"]` is the setting."""
+
+    async def run() -> None:
+        told: list[str | None] = []
+        switch = {"on": wanted}
+
+        async def changed() -> None:
+            told.append(offer.state.kind if offer.state else None)
+
+        offer = Offer(own, lambda: switch["on"], changed)
+        running = asyncio.create_task(offer.run())
+        try:
+            async with asyncio.timeout(10):
+                await body(offer, told, switch)
+        finally:
+            running.cancel()
+            await asyncio.gather(running, return_exceptions=True)
+
+    asyncio.run(run())
+
+
+async def _until(test: Callable[[], bool]) -> None:
+    async with asyncio.timeout(5):
+        while not test():
+            await asyncio.sleep(0.005)
+
+
+def test_nobody_looks_until_the_operator_wants_it() -> None:
+    own = _Looks(READY)
+
+    async def body(offer: Offer, told: list[str | None], switch: dict[str, bool]) -> None:
+        await asyncio.sleep(0.05)
+        assert (own.looks, offer.state, told) == (0, None, [])
+        switch["on"] = True
+        offer.look_now()
+        await _until(lambda: told == ["ready"])
+        assert offer.state == READY
+        switch["on"] = False
+        offer.look_now()
+        await _until(lambda: told == ["ready", None])
+        assert own.looks == 1
+
+    _offer(own, body, wanted=False)
+
+
+def test_it_looks_again_after_hours_and_sooner_when_that_told_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    waits: list[float] = []
+    real = asyncio.wait_for
+
+    async def _wait_for(what: Any, seconds: float) -> Any:
+        waits.append(seconds)
+        return await real(what, 0.01)
+
+    monkeypatch.setattr(updates.asyncio, "wait_for", _wait_for)
+    own = _Looks(NOTHING, State("unknown", "Could not look."), State("testing", "Not yet."), READY)
+
+    async def body(offer: Offer, told: list[str | None], _switch: dict[str, bool]) -> None:
+        await _until(lambda: own.looks >= 5)
+        assert told[:4] == ["none", "unknown", "testing", "ready"]
+        assert waits[:4] == [6 * 3600, 900, 900, 6 * 3600]
+
+    _offer(own, body)
+
+
+def test_what_has_gone_wrong_and_what_is_done(monkeypatch: pytest.MonkeyPatch) -> None:
+    own = _Looks(READY)
+
+    async def body(offer: Offer, told: list[str | None], _switch: dict[str, bool]) -> None:
+        await _until(lambda: told == ["ready"])
+        own.goes_wrong = "Its packages are not to be had."
+        offer.take("abc")
+        offer.take("abc")  # another window, or a second click
+        await _until(lambda: offer.state.kind == "installing")
+        assert offer.state.titles == READY.titles
+        offer.look_now()  # that would only say what is known
+        await asyncio.sleep(0.05)
+        assert own.looks == 1
+        own.go_on.set()
+        await _until(lambda: offer.state.kind == "failed")
+        assert (offer.state.said, offer.state.sha, offer.state.titles) == ("Its packages are not to be had.", "abc", READY.titles)
+        assert own.asked == ["abc"]
+        own.goes_wrong = ""
+        offer.take("abc")
+        await _until(lambda: offer.state.kind == "installed")
+        assert "next start" in offer.state.said
+        offer.look_now()  # the checkout has the newest version now, and still an older one runs
+        await asyncio.sleep(0.05)
+        assert own.looks == 1 and offer.state.kind == "installed"
+        assert told == ["ready", "installing", "failed", "installing", "installed"]
+
+    _offer(own, body)
+
+
+def test_a_mistake_of_ours_leaves_no_bar_that_hangs() -> None:
+    class _Broken(_Looks):
+        async def install(self, sha: str) -> None:
+            raise RuntimeError("a mistake of ours")
+
+    async def body(offer: Offer, told: list[str | None], _switch: dict[str, bool]) -> None:
+        await _until(lambda: told == ["ready"])
+        offer.take("abc")
+        await _until(lambda: offer.state.kind == "failed")
+        assert "a mistake of ours" in offer.state.said
+
+    _offer(_Broken(READY), body)
 
 
 # ---- GitHub ----
