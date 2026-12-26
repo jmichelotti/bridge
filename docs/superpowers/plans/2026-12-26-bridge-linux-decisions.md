@@ -129,7 +129,7 @@ What the two plans ([Bridge on Linux](2026-12-25-bridge-linux.md), [Bridge on tw
 - Another computer that answers under the same name with another number replaces the one before (a new data folder over there) — else its turns count twice — if wrong: two computers that really have the same name cannot both be shown, but there is only one other anyway.
 - The folder of an update's packages is deleted by the small starter, or at the next update — on Windows Bridge has the same files loaded and cannot — if wrong: about 150 MB stay until then.
 - After going back, the operator hears of it after 10 s instead of a minute — the window is there after seconds — if wrong: a version before that ends badly after 10 s is called "back".
-- The update was tried with clones whose origin (the GitHub address, by insteadOf) held the newer version, and GitHub was really asked about it — the plan wanted a newer commit on main itself, which would have put an unreviewed version there — if wrong: the first real update from main is the operator's.
+- Before the review the update was tried with clones whose origin (the GitHub address, by insteadOf) held the newer version, and GitHub was really asked about it — the plan wanted a newer commit on main itself, which would have put an unreviewed version there. After the review it was tried with GitHub's own `main` on both systems.
 
 ### The Usage page's buttons
 
