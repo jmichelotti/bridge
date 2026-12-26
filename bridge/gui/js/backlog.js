@@ -24,6 +24,7 @@ import {
   numberButton,
   openThere,
   outsideSections,
+  promptFromTask,
   searchedToo,
   secondLine,
   sectionKey,
@@ -173,8 +174,9 @@ export function groupItemsByProject(items, savedFolders = [], source = null) {
   return sections;
 }
 
-export function buildPromptFromItem(item) {
+export function buildPromptFromItem(item, source = null) {
   if (!item || typeof item !== "object") return "";
+  if (item.outside) return promptFromTask(item, source);
   const title = String(item.title || "").trim();
   const body = String(item.body || "").replace(/\r\n?/g, "\n").trim();
   if (!body) return title;
@@ -1462,7 +1464,7 @@ export function initBacklog(rootEl, actions) {
     if (typeof actions?.openHandoffModal === "function") {
       actions.openHandoffModal({
         folder: opts.folder !== undefined ? opts.folder : fresh.folder || "",
-        promptText: buildPromptFromItem(fresh),
+        promptText: buildPromptFromItem(fresh, store.taskSource),
       });
       return;
     }

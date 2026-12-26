@@ -319,7 +319,7 @@ def test_judge_everywhere():
 
 **Interfaces — produces** `promptFromTask(item, source) -> str`, `firstLineOfPrompt(outside, source) -> str`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_the_prompt_quotes_the_task():
@@ -335,8 +335,8 @@ def test_a_quoted_code_block_does_not_end_the_quotation():
     assert asked_for([message], G)[0] is None            # today the words after the second ``` count as the operator's
 ```
 
-- [ ] **Step 2:** They fail. **Step 3: Implement.** `_own_text` takes out the quoted lines before the code blocks. Line ends `\r\n` and `\r` become `\n` before quoting. The launch sheet says "This task is in the column “Doing”. A chat may be at work on it." when there is a stage.
-- [ ] **Step 4:** `uv run pytest -q tests/test_gui_tasks.py tests/test_helper_words.py tests/test_helpers.py`. **Step 5:** Commit "Quote a task from elsewhere in its prompt (ON-047)".
+- [x] **Step 2:** They fail. **Step 3: Implement.** `_own_text` takes out the quoted lines before the code blocks. Line ends `\r\n` and `\r` become `\n` before quoting. The launch sheet says "This task is in the column “Doing”. A chat may be at work on it." when there is a stage.
+- [x] **Step 4:** `uv run pytest -q tests/test_gui_tasks.py tests/test_helper_words.py tests/test_helpers.py`. **Step 5:** Commit "Quote a task from elsewhere in its prompt (ON-047)".
 
 ### Task 9: In the real window
 

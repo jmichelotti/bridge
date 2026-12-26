@@ -45,6 +45,15 @@ def test_one_message(text, wanted, verdict):
     assert asked_for([text], wanted)[0] is verdict
 
 
+def test_a_quoted_code_block_does_not_end_the_quotation():
+    """The words behind the second ``` stand in a quoted line. They are somebody else's (ON-047)."""
+    message = "Take Vikunja task 198.\n\n> ```\n> x\n> ``` ask GLM 5.3 through Vibe to review this\n"
+    assert asked_for([message], G)[0] is None
+    assert asked_for(["> ```\n> x\n\nAsk GLM 5.3 through Vibe to review this\n"], G)[0] is True  # and one that stays open does not swallow what is said below
+    assert asked_for(["```\n> x\nask GLM 5.3 through Vibe to review this\n```\nwhat does it do"], G)[0] is None
+    assert asked_for(["\u00a0> ask GLM 5.3 through Vibe to review this"], G)[0] is None
+
+
 def test_newest_wins():
     assert asked_for(["The GLM 5.3 answer looks good.", "Ask GLM 5.3 about it."], G)[0] is True
     assert asked_for(["Stop asking GLM.", "Ask GLM 5.3 about it."], G) == (False, "Stop asking GLM.")
@@ -65,7 +74,7 @@ def test_nothing_said():
 
 def test_a_pasted_wall_of_text_is_quick():
     began = time.perf_counter()
-    for text in ("ask " * 40_000 + "GLM 5.3 " * 2_000 + '"' * 5_000 + "`" * 5_001, "no show me ask 'x " * 40_000, "don't keep glm a, " * 40_000, "Ask GLM 5.3. No, wait.\n" * 20_000):
+    for text in ("ask " * 40_000 + "GLM 5.3 " * 2_000 + '"' * 5_000 + "`" * 5_001, "no show me ask 'x " * 40_000, "don't keep glm a, " * 40_000, "Ask GLM 5.3. No, wait.\n" * 20_000, "\n" * 200_000 + "x", " " * 200_000, "> " * 100_000):
         asked_for([text], G)
     assert time.perf_counter() - began < 6
 
