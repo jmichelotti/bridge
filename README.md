@@ -48,6 +48,18 @@ there, which of them are signed in, and the command for whatever is missing. It 
 Run it again if you move the checkout, and on Linux also after a change to your `PATH`.
 `uv run python tools/make_icon.py` regenerates `bridge.ico` and `bridge.png` (stdlib only).
 
+### Newer versions
+
+`git pull` in the checkout and a new start of Bridge is all it takes. Bridge can also do it by itself: turn on
+**Settings → Computers → Tell me about newer versions** on each computer where you want that. Bridge then asks the checkout's
+`origin` after each start and every six hours, and asks GitHub whether that version's tests passed on Windows and on Linux. If
+they did, a bar offers **Update and restart**. If chats are at work, it asks first; you can go on with them afterwards.
+
+- The packages are fetched before anything is changed, so a failed update leaves the running version as it is.
+- A newer version that does not start gives way to the one before, and a box says why.
+- Bridge leaves a checkout alone that is on another branch than `main`, or has changed files or commits of its own. Settings
+  says so.
+
 ### Running from a terminal
 
 ```
@@ -55,6 +67,8 @@ uv run bridge                   # the desktop window
 uv run bridge --browser         # serve locally and open in the default browser
 uv run bridge --fake            # desktop window against the scripted fake adapter (no tokens)
 uv run bridge --data-dir PATH   # override the app data folder
+uv run bridge --check           # say what is here and what is missing, and open nothing
+uv run bridge --share-usage     # print what was used on this computer, for another one that asks
 ```
 
 ### On Linux some things are different
@@ -151,12 +165,17 @@ All Bridge data is stored under `%LOCALAPPDATA%\Bridge`, on Linux under `~/.loca
 
 - `settings.json` — preferences including `default_harness`, `hidden_commands`, `saved_folders`,
   `file_openers` (`default` + `by_extension`), `show_statusline`, `monthly_spend_cap`, optional
-  friendly `model_aliases`, and `deck_look`.
+  friendly `model_aliases`, `deck_look`, `look_for_updates` and `other_computer`.
 - `blueprints\*.md` — your personal Global Library of reusable Agent Blueprints (and overrides of
   built-in blueprints).
 - `looks\<name>\` — looks of your own for the Deck: `look.json` and its pictures.
 - `rules.json` — `agy` approval rules, created on first run from `bridge/rules_default.json`.
-- `ledger.sqlite` — SQLite usage ledger recording tokens and cost per turn.
+- `ledger.sqlite` — SQLite usage ledger recording tokens and cost per turn, also those of another computer that
+  counts together with this one.
+- `computer.json` — a random number that tells this computer from the other one, and `computers.json` the other one's
+  last figures.
+- `usage-share` — on Linux the command that another computer runs here by ssh. It is always in `~/.local/share/bridge`.
+- `update\` — used when a newer version is installed.
 - `claude_spend.sqlite` — what each Claude Code transcript of the month adds to the statusline's dollars,
   so that only new lines are read. It can be deleted; Bridge then reads the month once more.
 - `options_cache.json` — cached models, effort levels, and modes reported by each harness.
@@ -247,3 +266,15 @@ PATH and has no turns this month.
 - Any turn whose model has no price entry or that reports no token counts (such as a cancelled `agy`
   turn) is stored and displayed as **unknown** (shown as `+N?` beside the dollar total), never as
   `$0.00`.
+
+## The usage of two computers
+
+The percentages of a plan are the whole account's, on every computer. Dollars, turns and tokens are what was used on one
+computer. If you use Bridge on two, they can count together: enter the address of one under **Settings → Computers** on the
+other. From then on, both show the sum. The tooltips name each computer's part, and the **Usage** page can show one alone.
+
+- The computer whose address you enter has to run Linux, take your ssh key, and have opened Bridge once.
+- Only the other one asks, every ten minutes while it is open. It gives its own figures along, so nothing has to be entered on the first.
+- When the other computer cannot be reached, its last figures stay, with their time.
+- What is swapped: time, harness, model, effort, folder, tokens and dollars of each turn of the last 31 days, and the sums of
+  this month. No prompts and no titles. Whoever can sign in to a computer by ssh can read this there.

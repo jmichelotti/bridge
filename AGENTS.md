@@ -7,7 +7,8 @@ reads it through `CLAUDE.md`; agy and others read it directly).
 ## Where things are
 
 - Linux (ON-044): design `docs/superpowers/specs/2026-12-25-bridge-linux-design.md`, plan of the first part
-  `docs/superpowers/plans/2026-12-25-bridge-linux.md`.
+  `docs/superpowers/plans/2026-12-25-bridge-linux.md`, of the second (setup check, newer versions, usage of two
+  computers) `docs/superpowers/plans/2026-12-26-bridge-two-computers.md`.
 - Approved Stage 1 design: `docs/superpowers/specs/2026-12-11-bridge-design.md`. Read it in full
   before any work. It records what was tested against the real harnesses, with versions.
 - Completed Stage 1 plan: `docs/superpowers/plans/2026-12-11-bridge-first-version.md`
@@ -116,6 +117,9 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   opencode that `bridge/worker_rules.py` lets through. A worker starts only from a Claude chat in
   `auto`, never commits or pushes, and reaches nothing outside its repository that the rule can see.
   This is not auto-approve: it is one answer per request, and no other session gets it.
+- Bridge asks `origin` and GitHub about newer versions (`bridge/updates.py`), and swaps usage figures with one other
+  machine by ssh (`bridge/share.py`), only where the operator turned that on. The machine that is asked answers
+  whoever can sign in to it by ssh. The figures hold no prompts and no titles.
 - "Cost unknown" is stored as unknown, never as zero.
 - The default "bridge" theme is original work: no Star Wars (or other film or game) names,
   logos, fonts, sounds or artwork.
