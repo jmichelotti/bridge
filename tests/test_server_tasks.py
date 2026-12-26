@@ -112,7 +112,9 @@ def test_without_a_source_nothing_is_asked(tmp_path: Path) -> None:
             assert made["outside"] is None and "external_meta" not in made
             listed = await page.backlog()
             assert listed["source"] is None and [i["title"] for i in listed["items"]] == ["Made here"] and listed["counts"] == {"open_tasks": 1, "total": 1}
-            assert await page.ok("tasks_known") == {"address": None, "key": False}
+            known = await page.ok("tasks_known")
+            assert (known["kind"], known["label"], known["address"], known["key"]) == ("vikunja", "Vikunja", None, False)
+            assert "tasks labels: create, delete" in known["help"] and "folder: demoapp" in known["help"]
             assert "no task source" in await page.refused("tasks_look")
             assert (await page.ok("backlog_delete", item_id=made["id"])) == {"deleted": True}
             assert not (room.data / "sources").exists()
@@ -139,7 +141,8 @@ def test_connect(tmp_path: Path) -> None:
             source = listed["source"]
             assert abs(source["at"] - time.time()) < 5 and (source["said"], source["takes"], source["first_line"]) == ("", ["folder"], "Take {source} task {key}.")
             assert {p["title"]: p["parent"] for p in source["places"]} == {"Dev": None, "Website": source["main"]} and source["elsewhere"] == ["sample-repo"]
-            assert await page.ok("tasks_known") == {"address": double.url, "key": True}
+            known = await page.ok("tasks_known")
+            assert (known["address"], known["key"]) == (double.url, True)
 
             assert await page.refused("tasks_connect", kind="vikunja", address=second.url, key="") == "Enter the key too."
             save_settings(room.data, {"task_source": {"place": source["main"]}})
@@ -161,7 +164,8 @@ def test_a_key_that_was_pasted_into_its_file(tmp_path: Path) -> None:
             await page.ok("save_settings", patch={"task_source": {"on": False}})
             (room.data / "sources").mkdir()
             (room.data / "sources" / "vikunja.json").write_text(json.dumps({"address": double.url, "key": double.key}))
-            assert await page.ok("tasks_known") == {"address": double.url, "key": True}
+            known = await page.ok("tasks_known")
+            assert (known["address"], known["key"]) == (double.url, True)
             await page.ok("save_settings", patch={"task_source": {"on": True}})
             await page.until(lambda b: len(b["items"]) == 5)
 

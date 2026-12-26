@@ -37,7 +37,7 @@ from bridge.opencode_limits import OpencodeLimits
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings, save_settings
 from bridge.session import Refused, Session
-from bridge.tasksource import SOURCES, Entered, KeyProblem, Keys, SourceError, TaskSource, make
+from bridge.tasksource import SOURCES, Entered, KeyProblem, Keys, SourceError, TaskSource, help_for, make
 from bridge.tasksync import TaskSync
 from bridge.toolserver import add_tool_routes
 from bridge.unsent import Unsent, is_new_chat
@@ -982,7 +982,7 @@ def build_app(
                     key = bool(address and task_keys.key_for(kind, address))
                 except KeyProblem:
                     key = False
-                return {"address": address, "key": key}, None
+                return {"kind": kind, "label": SOURCES[kind][0], "help": help_for(kind), "address": address, "key": key}, None
 
             if op == "tasks_connect":
                 return await _connect_tasks(str(msg["kind"]), str(msg["address"]), str(msg["key"])), _schedule_backlog_changed

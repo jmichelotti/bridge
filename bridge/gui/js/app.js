@@ -49,6 +49,7 @@ import { initDeck } from "./deck.js";
 import { initComputers, todayByComputer } from "./computers.js";
 import { initSettings } from "./settings.js";
 import { initBacklog } from "./backlog.js";
+import { initTaskSettings } from "./tasks.js";
 import { initBlueprints } from "./blueprints.js";
 import { initHandoff } from "./handoff.js";
 import { configureMarkdownLinks } from "./markdown.js";
@@ -1014,7 +1015,7 @@ export async function boot() {
   usageCtrl = initUsage(usageView, actions);
   deckCtrl = initDeck(deckView, actions);
   computersCtrl = initComputers(actions);
-  settingsCtrl = initSettings(actions, computersCtrl);
+  settingsCtrl = initSettings(actions, computersCtrl, initTaskSettings(actions));
 
   btnNavDeck.addEventListener("click", () => {
     if (store.view === "deck") {

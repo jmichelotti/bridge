@@ -21,6 +21,12 @@
 - Exact values: 15 s of rest for title and text, the rest at once; 60 s before Bridge looks for a task whose creation got no answer; 200 changes in 600 s; replaced texts are kept for 90 days.
 - A choice counts only for the two versions, a tick only for the stage, that the page has shown.
 
+## Learned while part 1 was built
+
+- What Bridge keeps of a text is not letter for letter what Vikunja gave: outside of code `&lt;` and `&gt;` have become `<` and `>`, and `\_` inside an address has become `_` (`bridge/vikunja.py`, `_to_read`). So the agreed pair of a text has to hold both forms, and on the way back a `<` outside of code has to be written as `&lt;`, or
+  Vikunja takes what follows for a tag and drops it. A contract test has to show it: a text with `a < b` and `<e>` goes there and back unchanged.
+- `external_meta.there` holds place, tags, stage and age only. Title and text of the last state there have to be added for the comparison.
+
 ## Review Focus
 
 1. **The operator types while a newer text arrives**, from the phone or from the other computer: neither is written over. Task 4, `test_a_save_from_an_older_text_becomes_a_choice`.

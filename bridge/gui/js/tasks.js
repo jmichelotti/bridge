@@ -1,5 +1,6 @@
-// Tasks from elsewhere on the page (ON-047): what the Backlog says of them and of the source they come from. What a task
-// says of itself (`item.outside`) and of its source comes from the service, and no source is known here by its name.
+// Tasks from elsewhere on the page (ON-047): what the Backlog says of them and of the source they come from, and the
+// section in Settings. What a task says of itself (`item.outside`) and of its source comes from the service, and no source
+// is known here by its name.
 
 import { formatWhen, normalizeFolderKey } from "./store.js";
 
@@ -169,4 +170,101 @@ export function fillStrip(el, item) {
   el.append(numberButton(outside), make("span", "backlog-outside-words", words), ...chipsOf({ ...outside, stage: "" }));
   if (outside.unsent && outside.said) el.append(make("span", "backlog-outside-words", outside.said));
   if (outside.fixed.length > 0 && !outside.gone) el.append(opener(outside, "backlog-outside-change", `Change it in ${outside.label}`));
+}
+
+// ---- the section in Settings ----
+
+/** How the source stands. `known` is what the service has of it: its address, and whether there is a key. */
+export function stateLine(known, source, now = new Date()) {
+  if (source) return headLine(source, now);
+  if (!known?.address) return { text: "Not connected.", warn: false };
+  return known.key ? { text: `Off. Bridge has a key for ${known.address}.`, warn: false } : { text: `There is no key for ${known.address} yet.`, warn: true };
+}
+
+/** The projects that lie in no other one. Only when there are several has the operator to say which is the main one. */
+export function topPlaces(source) {
+  const places = source?.places || [];
+  return places.filter((place) => !places.some((other) => other.key === place.parent));
+}
+
+export function initTaskSettings(actions) {
+  const el = (name) => document.getElementById(`set-tasks-${name}`);
+  const on = el("on");
+  const onRow = el("on-row");
+  const said = el("said");
+  const address = el("address");
+  const key = el("key");
+  const connect = el("connect");
+  const help = el("help");
+  const place = el("place");
+  const placeRow = el("place-row");
+  const line = el("first-line");
+
+  let known = null;
+  let source = null;
+  let chosen = ""; // the main project, as it was saved
+
+  function say({ text, warn }) {
+    said.textContent = text;
+    said.classList.toggle("is-warn", warn);
+  }
+
+  function show() {
+    say(stateLine(known, source));
+    onRow.hidden = !source && !known?.key;
+    key.placeholder = known?.key ? "A key is entered" : "";
+    const top = topPlaces(source);
+    placeRow.hidden = top.length < 2;
+    place.replaceChildren(
+      ...[{ key: "", title: "None chosen" }, ...top].map(({ key: value, title }) => Object.assign(document.createElement("option"), { value, textContent: title }))
+    );
+    place.value = chosen;
+  }
+
+  async function tryIt() {
+    const entered = { kind: known?.kind, address: address.value, key: key.value };
+    key.value = "";
+    connect.disabled = true;
+    say({ text: "Connecting…", warn: false });
+    try {
+      source = (await actions.ws.call("tasks_connect", entered)).source;
+      known = { ...known, address: source.address, key: true };
+      address.value = source.address;
+      on.checked = true;
+      show();
+    } catch (err) {
+      say({ text: err?.message || "That did not work.", warn: true });
+      key.focus();
+    } finally {
+      connect.disabled = false;
+    }
+  }
+
+  connect.addEventListener("click", tryIt);
+  key.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return undefined;
+    e.preventDefault();
+    return tryIt();
+  });
+
+  return {
+    /** What it shows when the dialog opens. `now` is the source as the Backlog has it. */
+    async fill(settings, now) {
+      const setting = settings.task_source || {};
+      source = now;
+      chosen = setting.place || "";
+      on.checked = Boolean(setting.on);
+      line.value = setting.first_line || "";
+      key.value = "";
+      try {
+        known = await actions.ws.call("tasks_known");
+      } catch (_) {
+        known = null; // an older Bridge does not know it
+      }
+      address.value = known?.address || "";
+      help.textContent = known?.help || "";
+      show();
+    },
+    patch: () => ({ task_source: { on: on.checked, place: placeRow.hidden ? chosen : place.value, first_line: line.value } }),
+  };
 }

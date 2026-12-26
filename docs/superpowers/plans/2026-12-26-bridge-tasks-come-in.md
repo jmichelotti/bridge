@@ -309,9 +309,9 @@ def test_judge_everywhere():
 
 **Interfaces — produces** `initTaskSettings(actions) -> {fill(settings, source), patch() -> {task_source}}`, used by `settings.js` as `computers` is.
 
-- [ ] **Step 1: Write the failing tests:** `patch()` has every field and never a key or an address; the section's state for "not connected", "connected", "refused". **Step 2:** They fail.
-- [ ] **Step 3: Implement** "Tasks from elsewhere": the switch (there once something is connected), `Address`, `Key` (a password field, empty again as soon as it was sent, with "A key is entered" as its placeholder), "Connect", `Main project` when there are several at the top, `First line of a prompt` with its three words in the help text, and one line with what the last look said. The help text names the bot, its share, the permissions of section 4 of the design and the line `folder: …` for a project's description.
-- [ ] **Step 4:** They pass. **Step 5:** Commit "Connect a task source in Settings (ON-047)".
+- [x] **Step 1: Write the failing tests:** `patch()` has every field and never a key or an address; the section's state for "not connected", "connected", "refused". **Step 2:** They fail.
+- [x] **Step 3: Implement** "Tasks from elsewhere": the switch (there once something is connected), `Address`, `Key` (a password field, empty again as soon as it was sent, with "A key is entered" as its placeholder), "Connect", `Main project` when there are several at the top, `First line of a prompt` with its three words in the help text, and one line with what the last look said. The help text names the bot, its share, the permissions of section 4 of the design and the line `folder: …` for a project's description.
+- [x] **Step 4:** They pass. **Step 5:** Commit "Connect a task source in Settings (ON-047)".
 
 ### Task 8: A chat from such a task
 

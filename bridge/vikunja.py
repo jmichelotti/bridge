@@ -18,6 +18,12 @@ import aiohttp
 
 from bridge.tasksource import KeyProblem, Keys, NoAnswer, NotAllowed, NotTaken, Place, SourceError, Task
 
+# For the section in Settings, in the words of Vikunja's own page.
+HELP = (
+    "In Vikunja, under Settings → Bot Users, make a bot, and share your project with it (read and write). Then create a token for it that may do this and no more: "
+    "projects: read all · tasks: read all, read one · labels: read all, create · tasks labels: create, delete. "
+    "A project belongs to a folder when a line of its description says so, such as folder: demoapp."
+)
 TIMEOUT = 15.0  # seconds for one request
 MOST = 1000  # open tasks, projects or labels
 _PAGE = 50  # what Vikunja gives at most

@@ -196,3 +196,72 @@ def test_the_store_keeps_what_it_was_told_of_the_source() -> None:
     node = shutil.which("node") or pytest.skip("needs Node")
     done = subprocess.run([node, "--input-type=module", "-e", script], input=json.dumps({"source": SOURCE}), capture_output=True, text=True, encoding="utf-8", timeout=20)
     assert json.loads(done.stdout) == ["Vikunja", "Vikunja", None], done.stderr
+
+
+# ---- the section in Settings ----
+
+KNOWN = {"kind": "vikunja", "label": "Vikunja", "help": "How to get a key.", "address": "https://tasks.example", "key": True}
+_DIALOG = """(() => {
+  const els = {};
+  const make = () => ({ value: "", checked: false, hidden: false, disabled: false, textContent: "", dataset: {}, children: [], on: {}, options: [],
+    addEventListener(name, fn) { this.on[name] = fn; }, focus() { this.focused = true; }, classList: { toggle() {} },
+    append(...more) { this.children.push(...more); }, replaceChildren(...more) { this.children = more; } });
+  document.getElementById = (id) => (els[id] ??= make());
+  document.createElement = make;
+  const calls = [];
+  const answers = { tasks_known: given.known, tasks_connect: given.answer };
+  const call = async (op, params) => { calls.push([op, params ?? null]); if (answers[op]?.error) throw new Error(answers[op].error); return answers[op]; };
+  const section = m.initTaskSettings({ ws: { call } });
+  return (async () => {
+    await section.fill({ task_source: given.setting }, given.source);
+    const seen = (id) => { const e = els[`set-tasks-${id}`]; return e && { value: e.value, text: e.textContent, hidden: e.hidden, checked: e.checked, placeholder: e.placeholder, focused: e.focused ?? false }; };
+    await given.act.reduce(async (before, [id, name, value]) => { await before; const e = els[`set-tasks-${id}`]; Object.assign(e, value); await e.on[name]?.({ key: value?.key, preventDefault() {} }); }, null);
+    return { calls, patch: section.patch(), on: seen("on"), row: seen("on-row"), said: seen("said"), address: seen("address"), key: seen("key"), place: seen("place-row"), line: seen("first-line"), choices: (els["set-tasks-place"]?.children || []).map((o) => [o.value, o.textContent]) };
+  })();
+})()"""
+
+
+def _dialog(known: dict[str, Any] | None = None, source: dict[str, Any] | None = None, setting: dict[str, Any] | None = None, act: list[Any] | None = None, answer: Any = None) -> Any:
+    setting = {"on": source is not None, "kind": "vikunja", "place": "", "first_line": "Take {source} task {key}.", **(setting or {})}
+    return _say(f"await {_DIALOG}", known=known or {**KNOWN, "address": None, "key": False}, source=source, setting=setting, act=act or [], answer=answer)
+
+
+def test_settings_before_anything_is_connected() -> None:
+    shown = _dialog()
+    assert shown["row"]["hidden"] is True and shown["said"]["text"] == "Not connected." and shown["place"]["hidden"] is True
+    assert (shown["address"]["value"], shown["key"]["value"], shown["key"]["placeholder"]) == ("", "", "")
+    assert shown["patch"] == {"task_source": {"on": False, "place": "", "first_line": "Take {source} task {key}."}}
+
+
+def test_settings_of_a_source_that_is_connected() -> None:
+    source = {**SOURCE, "places": [{"key": "1", "title": "Dev", "parent": None}, {"key": "2", "title": "Website", "parent": "1"}]}
+    shown = _dialog(KNOWN, source)
+    assert shown["row"]["hidden"] is False and shown["on"]["checked"] is True and shown["said"]["text"].startswith("Vikunja · ")
+    assert (shown["address"]["value"], shown["key"]["value"], shown["key"]["placeholder"]) == ("https://tasks.example", "", "A key is entered")
+    assert shown["place"]["hidden"] is True and shown["patch"]["task_source"]["on"] is True  # only one project is at the top
+    source["places"].append({"key": "9", "title": "Garden", "parent": None})
+    shown = _dialog(KNOWN, source, {"place": "9"})
+    assert shown["place"]["hidden"] is False and shown["choices"] == [["", "None chosen"], ["1", "Dev"], ["9", "Garden"]]
+    assert shown["patch"]["task_source"]["place"] == "9"
+
+
+def test_settings_of_a_source_that_is_refused_or_off() -> None:
+    refused = "Vikunja refuses the key. It may have run out: enter a new one in Settings."
+    assert _dialog(KNOWN, {**SOURCE, "kind": "key", "said": refused})["said"]["text"] == refused
+    off = _dialog(KNOWN, None)
+    assert off["said"]["text"] == "Off. Bridge has a key for https://tasks.example." and off["row"]["hidden"] is False and off["on"]["checked"] is False
+    assert _dialog({**KNOWN, "key": False}, None)["said"]["text"] == "There is no key for https://tasks.example yet."
+    assert _dialog(KNOWN, None, act=[["on", "change", {"checked": True}]])["patch"]["task_source"]["on"] is True
+
+
+def test_connecting_in_settings() -> None:
+    enter = [["address", "input", {"value": " https://tasks.example/ "}], ["key", "input", {"value": "tk_secret"}], ["connect", "click", {}]]
+    done = _dialog(act=enter, answer={"source": SOURCE})
+    assert done["calls"][1] == ["tasks_connect", {"kind": "vikunja", "address": " https://tasks.example/ ", "key": "tk_secret"}]
+    assert (done["key"]["value"], done["key"]["placeholder"], done["address"]["value"]) == ("", "A key is entered", "https://tasks.example")
+    assert done["row"]["hidden"] is False and done["on"]["checked"] is True and done["patch"]["task_source"]["on"] is True
+    assert "tk_secret" not in json.dumps(done["patch"])
+    failed = _dialog(act=enter, answer={"error": "Vikunja does not answer."})
+    assert failed["said"]["text"] == "Vikunja does not answer." and failed["key"]["value"] == "" and failed["patch"]["task_source"]["on"] is False
+    by_key = _dialog(act=[*enter[:2], ["key", "keydown", {"key": "Enter"}]], answer={"source": SOURCE})
+    assert by_key["calls"][1][0] == "tasks_connect"

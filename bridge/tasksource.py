@@ -145,6 +145,11 @@ class Entered(Keys):
         return self._key  # `address` is what the source has made of the one that was typed
 
 
+def help_for(kind: str) -> str:
+    """How the operator gets a key for it."""
+    return importlib.import_module(SOURCES[kind][1]).HELP
+
+
 def make(kind: str, keys: Keys) -> TaskSource:
     if kind not in SOURCES:
         raise SourceError(f"Bridge knows no task source called {kind!r}.")

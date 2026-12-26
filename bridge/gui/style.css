@@ -4377,6 +4377,25 @@ details.thinking-block summary:hover {
   width: 100%;
 }
 
+textarea.settings-input {
+  height: auto;
+  padding: 6px 10px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.settings-help.is-warn {
+  color: var(--warn);
+}
+
+/* An address, its key, and the button that tries both */
+.settings-connect {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr auto;
+  gap: 8px;
+  align-items: end;
+}
+
 .settings-ext-list {
   display: flex;
   flex-direction: column;
