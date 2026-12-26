@@ -1,4 +1,5 @@
 import os
+import time
 import uuid
 
 import pytest
@@ -11,6 +12,18 @@ import tkinter as tk
 from bridge.flash import find_window, flash_window, is_foreground, show_window
 
 
+def _window() -> tk.Tk:
+    """On a busy machine Tcl now and then cannot read its own start file."""
+    for left in reversed(range(5)):
+        try:
+            return tk.Tk()
+        except tk.TclError:
+            if not left:
+                raise
+            time.sleep(0.5)
+    raise AssertionError
+
+
 def test_flash_noop_for_zero():
     assert is_foreground(0) is False
     flash_window(0)  # must not raise
@@ -18,7 +31,7 @@ def test_flash_noop_for_zero():
 
 def test_find_window_finds_a_real_window():
     title = f"bridge-test-{uuid.uuid4().hex[:8]}"
-    root = tk.Tk()
+    root = _window()
     try:
         root.title(title)
         root.geometry("120x80+-32000+-32000")
@@ -32,7 +45,7 @@ def test_find_window_finds_a_real_window():
 
 def test_show_window_only_of_a_process_that_shows_one():
     title = f"bridge-test-{uuid.uuid4().hex[:8]}"
-    root = tk.Tk()
+    root = _window()
     try:
         root.title(title)
         root.geometry("120x80+-32000+-32000")

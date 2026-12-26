@@ -136,10 +136,10 @@ def test_a_strays_own_children_are_strays_too(tmp_path: Path) -> None:
 
     async def body(job: ProcessJob, proc: asyncio.subprocess.Process) -> None:
         await _until(lambda: _pid(tmp_path / "leaf1") > 0)
-        await _until(lambda: len(job.pids()) >= 4)  # the root, the middle, the leaf and what that has started
         await _say(proc, "drop")
+        await _until(lambda: len(job.strays(proc.pid)) >= 2)  # the leaf, and what that has started by now
         strays = job.strays(proc.pid)
-        assert _pid(tmp_path / "leaf1") in strays and len(strays) >= 2
+        assert _pid(tmp_path / "leaf1") in strays
         job.end(strays)
         await _until(lambda: not job.strays(proc.pid))
         assert proc.returncode is None

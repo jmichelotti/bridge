@@ -75,7 +75,7 @@ def test_spawn_lists_and_ends_the_tree(folder: Path, code: str) -> None:
         assert job.pid == main and job.alive() and job.wait_exit(0) is None
         assert {main, other} <= set(job.pids())
         job.terminate()
-        assert _until(lambda: job.pids() == []) and not alive(other) and not job.alive()
+        assert _until(lambda: job.pids() == [] and not job.alive()) and not alive(other)  # it leaves the scope a moment before it counts as ended
         assert job.wait_exit(1) == -signal.SIGKILL
     finally:
         job.close()

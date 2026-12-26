@@ -325,9 +325,10 @@ from PySide6.QtWidgets import QApplication
 app = QApplication.instance()
 os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--from-pywebview"
 os.environ["QT_STYLE_OVERRIDE"] = ""
-qt_window.leave_no_traces()
 print(app.applicationName(), app.desktopFileName(), app.platformName(), app.windowIcon().isNull())
-print({k: os.environ.get(k) for k in ("QT_API", "QT_QPA_PLATFORM", "QTWEBENGINE_REMOTE_DEBUGGING", "QTWEBENGINE_CHROMIUM_FLAGS", "QT_STYLE_OVERRIDE")})
+print(os.environ["QT_QUICK_BACKEND"], os.environ["QT_XCB_GL_INTEGRATION"])
+qt_window.leave_no_traces()
+print({k: v for k, v in os.environ.items() if k.startswith("QT")})
 """
 
 
@@ -336,9 +337,10 @@ def test_the_application_has_bridges_name_and_leaves_the_environment_as_it_was()
     env = {k: v for k, v in os.environ.items() if not k.startswith("QT")}
     icon = Path(app_mod.__file__).with_name("gui") / "bridge.png"
     done = subprocess.run([sys.executable, "-c", _APPLICATION, str(icon)], capture_output=True, text=True, env=env, timeout=40)
-    about, left = done.stdout.strip().splitlines()
+    about, drawn, left = done.stdout.strip().splitlines()
     assert about == "bridge-test bridge-test offscreen False", done
-    assert left == str({"QT_API": None, "QT_QPA_PLATFORM": None, "QTWEBENGINE_REMOTE_DEBUGGING": None, "QTWEBENGINE_CHROMIUM_FLAGS": None, "QT_STYLE_OVERRIDE": "fusion"})
+    assert drawn == "software none"  # Qt draws in Bridge's own process, and a graphics driver that fails would end every chat
+    assert left == str({"QT_STYLE_OVERRIDE": "fusion"})
 
 
 _IN_FRONT = """

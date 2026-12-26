@@ -68,7 +68,7 @@ class JobProcess:
         if shutil.which(argv[0], path=env.get("PATH")) is None:
             raise JobError(f"there is no program {argv[0]}")
         scopes.hold_bridge()
-        job = scopes.ProcessJob()
+        job = scopes.ProcessJob(ends_within=scopes.CLOSES_WITHIN_S)  # it is a Bridge
         with open(Path(cwd) / "output.txt", "ab") as output:
             process = subprocess.Popen(
                 job.wrap(argv), env={**env, scopes.SCOPE_ENV: job.name}, cwd=cwd,

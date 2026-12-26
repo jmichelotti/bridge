@@ -32,7 +32,7 @@ _COMES_WITHIN_MS = 500
 _PACKAGES = {"libxcb-cursor.so.0": "libxcb-cursor0", "libxkbfile.so.1": "libxkbfile1"}
 
 # Set for Bridge's own window. A program that a chat starts would take them for its own.
-_OURS = ("QT_API", "QT_QPA_PLATFORM", "QT_STYLE_OVERRIDE", "QTWEBENGINE_CHROMIUM_FLAGS")
+_OURS = ("QT_API", "QT_QPA_PLATFORM", "QT_STYLE_OVERRIDE", "QT_QUICK_BACKEND", "QT_XCB_GL_INTEGRATION", "QTWEBENGINE_CHROMIUM_FLAGS")
 _DEBUGGING = "QTWEBENGINE_REMOTE_DEBUGGING"
 _before: dict[str, str | None] = {}
 
@@ -61,6 +61,10 @@ def prepare(name: str, icon: Path, offscreen: bool) -> None:
     """Before pywebview makes its window: the application that window will belong to."""
     _before.update({key: os.environ.get(key) for key in _OURS})
     os.environ["QT_API"] = "pyside6"
+    # Qt draws in this process, where Windows has one for that. A graphics driver that fails would take Bridge and every
+    # chat along, so Bridge draws without it. That costs little: it is a page of text.
+    os.environ["QT_QUICK_BACKEND"] = "software"
+    os.environ["QT_XCB_GL_INTEGRATION"] = "none"
     if offscreen:
         os.environ["QT_QPA_PLATFORM"] = "offscreen"
     try:

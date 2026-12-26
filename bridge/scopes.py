@@ -27,7 +27,8 @@ SCOPE_ENV = "BRIDGE_SCOPE"
 _SLICE = "app.slice"  # where systemd puts what a user starts
 _GROUPS = Path("/sys/fs/cgroup")
 _PATIENCE_S = 10.0
-_CLOSES_WITHIN_S = 20  # after that systemd ends a Bridge that it has told to; it would hold up the end of the session
+CLOSES_WITHIN_S = 20  # after that systemd ends a Bridge that it has told to; it would hold up the end of the session
+_ENDS_WITHIN_S = 2  # the same for a harness, whose Bridge is gone then
 _TICK_S = 1 / os.sysconf("SC_CLK_TCK")
 
 _own: str | None = None  # Bridge's own scope
@@ -66,7 +67,7 @@ def _ask_for_a_scope(name: str) -> str | None:
         ("Slice", "s", _SLICE),
         ("PIDs", "au", "1", str(os.getpid())),
         ("CollectMode", "s", "inactive-or-failed"),
-        ("TimeoutStopUSec", "t", str(_CLOSES_WITHIN_S * 1_000_000)),
+        ("TimeoutStopUSec", "t", str(CLOSES_WITHIN_S * 1_000_000)),
         # Else systemd would end Bridge and every chat when the kernel ends one process for lack of memory.
         ("OOMPolicy", "s", "continue"),
         # One that a chat has started, say in its tests, ends with that chat.
@@ -130,9 +131,10 @@ class ProcessJob:
     """What one process starts ends with it. Start what `wrap` gives, then `adopt` it; from when `holds` is true
     on, the program runs. Or let somebody else start what `program` gives."""
 
-    def __init__(self) -> None:
+    def __init__(self, ends_within: int = _ENDS_WITHIN_S) -> None:
         if _own is None:
             raise CannotHold(_why_not or "Bridge is in no scope")
+        self._ends_within = ends_within
         self.name = f"{_own.removesuffix('.scope')}-{next(_numbers)}.scope"
         self._group = group_of("self").parent / self.name
         self._pid = 0
@@ -142,7 +144,7 @@ class ProcessJob:
 
     def wrap(self, argv: list[str]) -> list[str]:
         # What is bound with `Before` is told to end after Bridge, not ahead of it.
-        bound = ("-p", f"BindsTo={_own}", "-p", f"Before={_own}", "-p", "OOMPolicy=continue", "-p", "TimeoutStopSec=2")
+        bound = ("-p", f"BindsTo={_own}", "-p", f"Before={_own}", "-p", "OOMPolicy=continue", "-p", f"TimeoutStopSec={self._ends_within}")
         return [*_run("A chat of Bridge's", f"--unit={self.name}", *bound), *argv]
 
     def program(self, path: str) -> str:

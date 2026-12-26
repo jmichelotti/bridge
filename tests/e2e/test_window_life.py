@@ -244,16 +244,21 @@ def test_a_page_that_dies_comes_back(run):
 
 
 @linux
-@pytest.mark.parametrize("told", [signal.SIGINT, signal.SIGTERM])
+@pytest.mark.parametrize("told", ["Ctrl+C", "SIGTERM", "systemd"])
 @pytest.mark.parametrize("busy_with", ["long", "perm"])
 def test_it_closes_when_it_is_told_to(run, told, busy_with):
-    """As on a click on the cross: Ctrl+C in a terminal, and what systemd sends at the end of the session."""
+    """As on a click on the cross: Ctrl+C in a terminal, which goes to the whole group, and what systemd does at the end of the session."""
 
     async def scenario():
         async with Sandbox.launch() as app:
             chat, turn = await app.send(busy_with, folder=app.paths.work)
             job = app._job
-            os.kill(job.pid, told)
+            if told == "Ctrl+C":
+                os.killpg(os.getpgid(job.pid), signal.SIGINT)
+            elif told == "SIGTERM":
+                os.kill(job.pid, signal.SIGTERM)
+            else:
+                await asyncio.to_thread(subprocess.run, ["systemctl", "--user", "stop", job._job.name], check=True, timeout=25)
             assert await asyncio.to_thread(job.wait_exit, 10) == 0
             assert job.pids() == []
             [log] = app.paths.data.rglob(f"{chat}/events.jsonl")
