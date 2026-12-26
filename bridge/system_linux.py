@@ -8,10 +8,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from bridge import scopes
+from bridge import qt_window, scopes
+from bridge.names import APP_NAME, TEST_APP_NAME
 from bridge.scopes import ProcessJob
 
 NAME = "linux"
+
+_ICON = Path(__file__).with_name("gui") / "bridge.png"
 
 
 # ---- files ----
@@ -94,7 +97,7 @@ def has_console() -> bool:
 
 
 def name_app(app_id: str) -> None:
-    raise NotImplementedError("Task 4")
+    """Qt's application has the name, from `prepare_engine` on."""
 
 
 def show_window(title: str, pid: int, data_dir: Path) -> bool:
@@ -102,13 +105,26 @@ def show_window(title: str, pid: int, data_dir: Path) -> bool:
     raise NotImplementedError("Task 5")
 
 
+_window: Any = None
+
+
 def needs_you(title: str) -> None:
-    raise NotImplementedError("Task 4")
+    """Mark the window's button in the panel, unless the window is in front."""
+    window = _window
+    if window is None:
+        return
+
+    def _mark() -> None:
+        if not window.native.isActiveWindow():
+            qt_window.mark(window)
+
+    qt_window.on_window_thread(_mark)
 
 
 def prepare_engine(disable_accessibility: bool | None, data_dir: Path, offscreen: bool) -> str:
     """Before pywebview makes its window. The text is for the log."""
-    raise NotImplementedError("Task 4")
+    qt_window.prepare(TEST_APP_NAME if offscreen else APP_NAME, _ICON, offscreen)
+    return "the window is Qt's"
 
 
 def window_options(offscreen: bool) -> dict[str, Any]:
@@ -118,9 +134,19 @@ def window_options(offscreen: bool) -> dict[str, Any]:
 
 def start_options(icon_dir: Path) -> dict[str, Any]:
     """More arguments for `webview.start`."""
-    raise NotImplementedError("Task 4")
+    return {"gui": "qt", "icon": str(_ICON)}
 
 
-def watch_window(window: Any, url: str, data_dir: Path, storage_dir: Path, offscreen: bool) -> Any:
+def watch_window(window: Any, url: str, data_dir: Path, storage_dir: Path, offscreen: bool) -> qt_window.PageGuard:
     """Between making the window and showing it: wires what has to happen to it."""
-    raise NotImplementedError("Task 4")
+    global _window
+    _window = window
+    guard = qt_window.PageGuard(window, url, data_dir)
+    window.events.before_show += guard.attach  # pywebview calls this on the window's thread
+    window.events.shown += qt_window.leave_no_traces
+    return guard
+
+
+def cannot_open(problem: Exception, log: Path | None) -> int | None:
+    """Tell the operator why Bridge does not open. The exit code; None when the error goes on as it is."""
+    return qt_window.cannot_open(problem, log)

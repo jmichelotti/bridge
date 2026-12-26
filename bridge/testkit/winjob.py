@@ -29,7 +29,21 @@ from bridge.jobobject import (
     _JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
 )
 
-__all__ = ["Desktop", "JobError", "JobProcess", "listeners"]
+__all__ = ["ENGINE_VARIABLES", "Desktop", "JobError", "JobProcess", "debugging", "debugging_port", "listeners"]
+
+# Variables that begin like this could point Bridge's window elsewhere.
+ENGINE_VARIABLES = ("WEBVIEW2_",)
+
+
+def debugging_port() -> int:
+    """0: WebView2 takes a free one and writes it into its profile."""
+    return 0
+
+
+def debugging(port: int) -> dict[str, str]:
+    """What makes the window's engine listen for the test kit, on this PC only."""
+    return {"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={port}"}
+
 
 _PROC_THREAD_ATTRIBUTE_JOB_LIST = 0x0002000D
 _EXTENDED_STARTUPINFO_PRESENT = 0x00080000

@@ -524,10 +524,13 @@ def main(argv: list[str] | None = None) -> int:
             _shutdown()
 
         return 0
-    except Exception:
+    except Exception as exc:
         if stderr_redirect is not None and sys.stderr is not None:
             traceback.print_exc(file=sys.stderr)
             sys.stderr.flush()
+        code = system.cannot_open(exc, stderr_redirect.path if stderr_redirect is not None else None)
+        if code is not None:
+            return code
         raise
     finally:
         if log_handler is not None:

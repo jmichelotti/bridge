@@ -11,6 +11,9 @@ from pathlib import Path
 
 import pytest
 
+if os.name != "nt":
+    pytest.skip("Windows: job objects and desktops", allow_module_level=True)
+
 from bridge.testkit.winjob import Desktop, JobError, JobProcess
 
 _K32 = ctypes.WinDLL("kernel32", use_last_error=True)

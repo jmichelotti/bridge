@@ -1,15 +1,19 @@
-"""Shared setup for the real-window tests (ON-025).
+"""Shared setup for the real-window tests (ON-025, ON-044).
 
-They run only on Windows with the WebView2 runtime installed; anywhere else
-each test is reported as skipped with the reason, never as passed.
+On Windows they need the WebView2 runtime, on Linux PySide6 and a systemd user
+session. Without those each test is reported as skipped with the reason, never
+as passed.
 """
 
 from __future__ import annotations
 
 import asyncio
-import sys
+import importlib.util
+import os
 
 import pytest
+
+from bridge import system
 
 _WEBVIEW2_CLIENT = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
@@ -33,18 +37,20 @@ def _webview2_version() -> str | None:
 
 
 def _skip_reason() -> str | None:
-    if sys.platform != "win32":
-        return "real-window tests need Windows"
-    if _webview2_version() is None:
-        return "real-window tests need the WebView2 runtime"
-    return None
+    if system.NAME == "windows":
+        return "real-window tests need the WebView2 runtime" if _webview2_version() is None else None
+    if importlib.util.find_spec("PySide6") is None:
+        return "real-window tests need PySide6"
+    system.hold_bridge()
+    why = system.cannot_hold()
+    return f"real-window tests need a systemd user session: {why}" if why else None
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _require_webview2() -> None:
+def _require_a_window() -> None:
     reason = _skip_reason()
     if reason:
-        pytest.skip(reason)
+        (pytest.fail if os.environ.get("BRIDGE_TESTS_NEED_SCOPES") else pytest.skip)(reason)
 
 
 @pytest.hookimpl(wrapper=True)

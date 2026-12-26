@@ -1,10 +1,10 @@
-"""The test kit's process, its desktop and who listens on a port, for the system it runs on (ON-044)."""
+"""What the test kit needs from the system it runs on (ON-044): its process, its desktop, and the window's debugging port."""
 
 import os
 
 if os.name == "nt":
-    from bridge.testkit.winjob import Desktop, JobError, JobProcess, listeners
+    from bridge.testkit.winjob import ENGINE_VARIABLES, Desktop, JobError, JobProcess, debugging, debugging_port, listeners
 else:
-    from bridge.testkit.linuxjob import Desktop, JobError, JobProcess, listeners
+    from bridge.testkit.linuxjob import ENGINE_VARIABLES, Desktop, JobError, JobProcess, debugging, debugging_port, listeners
 
-__all__ = ["Desktop", "JobError", "JobProcess", "listeners"]
+__all__ = ["ENGINE_VARIABLES", "Desktop", "JobError", "JobProcess", "debugging", "debugging_port", "listeners"]

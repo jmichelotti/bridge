@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import tempfile
 import time
 from pathlib import Path
@@ -20,9 +21,18 @@ from bridge.testkit.sandbox import (
     build_env,
     make_scratch,
 )
-from bridge.testkit.winjob import JobError, JobProcess
+from bridge.testkit.job import JobError, JobProcess
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Linux: Qt's variables")
+def test_build_env_strips_what_could_point_the_window_elsewhere(tmp_path):
+    parent = {"PATH": "x", "QTWEBENGINE_REMOTE_DEBUGGING": "9222", "QTWEBENGINE_CHROMIUM_FLAGS": "--proxy-server=x",
+              "BRIDGE_DATA_DIR": "/real", "BRIDGE_SCOPE": "another.scope"}
+    env = build_env(parent, claude_empty=tmp_path, port=4711)
+    assert env == {"PATH": "x", "QTWEBENGINE_REMOTE_DEBUGGING": "127.0.0.1:4711", "BRIDGE_CLAUDE_CONFIG_DIR": str(tmp_path)}
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows: WebView2's variables")
 def test_build_env_strips_inherited_webview2_and_data_dir(tmp_path):
     parent = {"PATH": "x", "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--remote-debugging-port=9222",
               "WEBVIEW2_USER_DATA_FOLDER": "C:/elsewhere", "BRIDGE_DATA_DIR": "C:/real"}
@@ -32,6 +42,7 @@ def test_build_env_strips_inherited_webview2_and_data_dir(tmp_path):
     assert env["BRIDGE_CLAUDE_CONFIG_DIR"] == str(tmp_path) and env["PATH"] == "x"
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows: names of variables have no case")
 def test_build_env_ignores_key_case_and_leaves_parent_alone(tmp_path):
     parent = {"Path": "x", "webview2_browser_executable_folder": "C:/x",
               "Bridge_Data_Dir": "C:/real", "BRIDGE_CLAUDE_CONFIG_DIR": "C:/mine"}
@@ -101,11 +112,12 @@ def test_send_refuses_folder_outside_root_unless_allowed(tmp_path):
 
 
 def test_assert_not_real_data_refuses_default(monkeypatch, tmp_path):
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setenv("LOCALAPPDATA" if os.name == "nt" else "XDG_DATA_HOME", str(tmp_path / "local"))
     monkeypatch.setenv("BRIDGE_DATA_DIR", str(tmp_path / "override"))
-    real = tmp_path / "local" / "Bridge"
-    for candidate in (real, tmp_path / "local" / "x" / ".." / "Bridge",
-                      Path(str(real).upper()), real / "sub"):
+    name = "Bridge" if os.name == "nt" else "bridge"
+    real = tmp_path / "local" / name
+    in_capitals = [Path(str(real).upper())] if os.name == "nt" else []  # the same folder there
+    for candidate in (real, tmp_path / "local" / "x" / ".." / name, real / "sub", *in_capitals):
         with pytest.raises(SandboxError, match="real"):
             assert_not_real_data(candidate)
     assert_not_real_data(tmp_path / "override")
@@ -156,18 +168,21 @@ def test_artefact_capture_has_a_deadline(tmp_path, monkeypatch):
     assert "screen" not in found
 
 
-# --- off-screen sandboxes run on a hidden desktop of their own ------------
+# --- on Windows off-screen sandboxes run on a hidden desktop of their own ------------
 
-import ctypes  # noqa: E402
-from ctypes import wintypes  # noqa: E402
+_desktops = pytest.mark.skipif(os.name != "nt", reason="Windows: desktops")
 
-from bridge.testkit.winjob import Desktop  # noqa: E402
+if os.name == "nt":
+    import ctypes
+    from ctypes import wintypes
 
-_U32 = ctypes.WinDLL("user32", use_last_error=True)
-_U32.OpenDesktopW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-_U32.OpenDesktopW.restype = wintypes.HANDLE
-_U32.CloseDesktop.argtypes = (wintypes.HANDLE,)
-_U32.CloseDesktop.restype = wintypes.BOOL
+    from bridge.testkit.winjob import Desktop
+
+    _U32 = ctypes.WinDLL("user32", use_last_error=True)
+    _U32.OpenDesktopW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    _U32.OpenDesktopW.restype = wintypes.HANDLE
+    _U32.CloseDesktop.argtypes = (wintypes.HANDLE,)
+    _U32.CloseDesktop.restype = wintypes.BOOL
 
 
 def _desktop_exists(path: str) -> bool:
@@ -212,6 +227,7 @@ def _recording_spawn(monkeypatch, calls, *, fail=False):
     monkeypatch.setattr(JobProcess, "spawn", staticmethod(spawn))
 
 
+@_desktops
 @pytest.mark.parametrize("offscreen", [True, False])
 def test_launch_puts_only_offscreen_on_its_own_desktop(tmp_path, monkeypatch, offscreen):
     calls: list[dict] = []
@@ -235,6 +251,7 @@ def test_launch_puts_only_offscreen_on_its_own_desktop(tmp_path, monkeypatch, of
         assert call["desktop"] is None
 
 
+@_desktops
 def test_restart_reuses_the_desktop_and_close_closes_it(tmp_path, monkeypatch):
     calls: list[dict] = []
     _recording_spawn(monkeypatch, calls)
@@ -257,6 +274,7 @@ def test_restart_reuses_the_desktop_and_close_closes_it(tmp_path, monkeypatch):
     assert not list(tmp_path.glob("bridge-sandbox-*"))
 
 
+@_desktops
 def test_desktop_failure_fails_launch_before_any_process(tmp_path, monkeypatch):
     calls: list[dict] = []
     _recording_spawn(monkeypatch, calls)

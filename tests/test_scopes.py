@@ -213,6 +213,27 @@ def test_bridge_stays_in_the_scope_that_was_made_for_it() -> None:
     assert said[1] == f"bridge-{said[2]}.scope"  # it was not in it, so it made its own
 
 
+def test_a_bridge_that_a_chat_starts_ends_with_the_chat() -> None:
+    """Say, in its tests. It moves into a scope of its own, and would be out of the chat's reach there."""
+
+    async def run() -> None:
+        job = system.ProcessJob()
+        env = {k: v for k, v in os.environ.items() if k != scopes.SCOPE_ENV}
+        chat = await start_held(job, ["sh", "-c", '"$@"; true', "sh", sys.executable, "-c", _BRIDGE], env=env, **PIPES)
+        held, free, unit = json.loads(await chat.stdout.readline())
+        inner = int(unit.split("-")[1])
+        try:
+            assert chat.pid in job.pids() and inner not in job.pids()
+            job.close()
+            assert await asyncio.to_thread(_gone, [chat.pid, inner, held], 5.0)
+            assert alive(free)
+            await chat.wait()
+        finally:
+            os.kill(free, signal.SIGKILL)
+
+    asyncio.run(run())
+
+
 def test_a_lack_of_memory_ends_one_process_and_not_the_rest() -> None:
     async def run() -> None:
         job = system.ProcessJob()

@@ -42,7 +42,7 @@ import aiohttp
 from bridge import system
 from bridge.testkit import _page
 from bridge.testkit.cdp import CdpConnection, CdpDisconnected, CdpError
-from bridge.testkit.job import Desktop, JobProcess, listeners
+from bridge.testkit.job import ENGINE_VARIABLES, Desktop, JobProcess, debugging, debugging_port, listeners
 from bridge.testkit.wire import WireLog
 
 __all__ = [
@@ -57,8 +57,7 @@ __all__ = [
 
 T = TypeVar("T")
 
-_DEBUG_SWITCH = "--remote-debugging-port=0"
-_GRACE = 15.0  # seconds Bridge gets to close after WM_CLOSE
+_GRACE = 15.0  # seconds Bridge gets to close after it was asked to
 _REAP = 5.0  # seconds for the job to empty, and for the root to delete
 _ARTEFACT_DEADLINE = 5.0  # total time for failure artefacts
 _POLL = 0.05
@@ -103,15 +102,15 @@ class BootError(SandboxError):
 # --- scratch folders and environment ------------------------------------
 
 
-def build_env(parent: Mapping[str, str], *, claude_empty: Path | None) -> dict[str, str]:
+def build_env(parent: Mapping[str, str], *, claude_empty: Path | None, port: int = 0) -> dict[str, str]:
     """The child's environment: the parent's, minus anything that could point
-    Bridge or WebView2 elsewhere, plus the debugging switch."""
+    Bridge or its window's engine elsewhere, plus the debugging switch."""
     env = {
         k: v
         for k, v in parent.items()
-        if not k.upper().startswith("WEBVIEW2_") and k.upper() != "BRIDGE_DATA_DIR"
+        if not k.upper().startswith(ENGINE_VARIABLES) and k.upper() != "BRIDGE_DATA_DIR"
     }
-    env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = _DEBUG_SWITCH
+    env.update(debugging(port))
     if claude_empty is not None:
         for key in [k for k in env if k.upper() == "BRIDGE_CLAUDE_CONFIG_DIR"]:
             del env[key]
@@ -319,6 +318,7 @@ class Sandbox:
         self._init_script = init_script
         self._startup_timeout = startup_timeout
         self._job: JobProcess | None = None
+        self._port = 0  # the window's debugging port
         self._desktop: Desktop | None = None
         self._http: aiohttp.ClientSession | None = None
         self._stage = "scratch"
@@ -611,8 +611,9 @@ class Sandbox:
             argv.append("--fake")
         if self._offscreen:
             argv.append("--offscreen")
+        self._port = debugging_port()
         env = build_env(
-            os.environ, claude_empty=self.paths.claude_empty if self._fake else None
+            os.environ, claude_empty=self.paths.claude_empty if self._fake else None, port=self._port
         )
         if self._offscreen and self._desktop is None:
             # Off-screen coordinates alone do not stop pywebview's window
@@ -649,12 +650,12 @@ class Sandbox:
 
         self._stage = "port file"
         port_file = self.paths.data.joinpath(*_PORT_FILE)
-        while (port := _read_port(port_file)) is None:
+        while not (port := self._port or _read_port(port_file)):
             self._check_alive()
             await asyncio.sleep(_POLL)
+        self._port = port
 
-        # The port file sits in this sandbox's profile; the listener must
-        # belong to this job and bind loopback only.
+        # The listener must belong to this job and bind loopback only.
         self._stage = "listener check"
         while not (rows := listeners(port)):
             self._check_alive()

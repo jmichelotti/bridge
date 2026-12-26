@@ -7,28 +7,31 @@ import contextlib
 import ctypes
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
 from ctypes import wintypes
+from pathlib import Path
 
 import aiohttp
 import pytest
 
-from bridge.testkit import Sandbox
+from bridge.testkit import Sandbox, SandboxError
 from bridge.testkit import sandbox as sb
 from bridge.testkit.cdp import CdpConnection, CdpError
 from bridge.testkit.job import JobProcess
 from bridge.webview_guard import seconds_connected
 
 pytestmark = pytest.mark.e2e
+windows = pytest.mark.skipif(os.name != "nt", reason="Windows: WebView2 and its graphics process")
+linux = pytest.mark.skipif(os.name == "nt", reason="Linux: the window that Qt draws")
 
 
 async def _tell_the_engine(app: Sandbox, method: str, times: int = 1) -> None:
     """`Browser.crash` is not a kill from outside: the engine ends as it does by itself, crash report and all."""
-    port = sb._read_port(app.paths.data.joinpath(*sb._PORT_FILE))
     async with aiohttp.ClientSession() as http:
-        async with http.get(f"http://127.0.0.1:{port}/json/version") as reply:
+        async with http.get(f"http://127.0.0.1:{app._port}/json/version") as reply:
             address = (await reply.json(content_type=None))["webSocketDebuggerUrl"]
         engine = await CdpConnection.connect(address, http=http)
         for _ in range(times):
@@ -79,6 +82,7 @@ async def _start_another(app: Sandbox) -> tuple[int | None, float, str]:
         other.close()
 
 
+@windows
 def test_the_window_over_its_life(run):
     async def scenario():
         async with Sandbox.launch(init_script=_AN_OLDER_BRIDGE) as app:  # fails unless the page starts
@@ -155,6 +159,7 @@ _DROP_A_PICTURE = """
 """
 
 
+@windows
 def test_a_window_that_lost_its_graphics_gets_a_fresh_engine(run):
     if seconds_connected() is None:
         pytest.skip(_NOBODY)
@@ -171,6 +176,7 @@ def test_a_window_that_lost_its_graphics_gets_a_fresh_engine(run):
     run(scenario())
 
 
+@windows
 def test_the_operator_is_asked_before_something_is_lost(run):
     if seconds_connected() is None:
         pytest.skip(_NOBODY)
@@ -188,5 +194,73 @@ def test_the_operator_is_asked_before_something_is_lost(run):
             assert _kinds(app)[3:] == ["RenewalWaits", "EngineReplaced", "EngineIsBack"]
             await asyncio.sleep(2)
             assert _talks_to(app, port)
+
+    run(scenario())
+
+
+async def _comes_back(app: Sandbox, seconds: float) -> float:
+    """How long until the page is there again, with nothing of the one before."""
+    started = time.monotonic()
+    while time.monotonic() - started < seconds:
+        with contextlib.suppress(CdpError, SandboxError, TimeoutError):
+            if await app.eval("!window.before && !!window.__bridge?.boot?.ok", timeout=1.0):
+                return time.monotonic() - started
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"the page did not come back within {seconds} s: {_kinds(app)}")
+
+
+@linux
+def test_a_page_that_dies_comes_back(run):
+    async def scenario():
+        async with Sandbox.launch() as app:
+            _, turn = await app.send("hi", folder=app.paths.work)
+            await app.wait_turn_done(turn)
+            bridge = app._job.pid
+            for _ in range(2):
+                await app.eval("window.before = true")
+                pages = [pid for pid in app.pids() if b"--type=renderer" in Path(f"/proc/{pid}/cmdline").read_bytes()]
+                assert pages
+                for pid in pages:
+                    os.kill(pid, signal.SIGKILL)
+                await _comes_back(app, 5)
+            assert _kinds(app) == ["RenderProcessExited"] * 2 and bridge in app.pids()
+            await app.wait_text("hi")  # the chat is there as before
+            _, turn = await app.send("again")
+            assert await app.wait_turn_done(turn) == "normal"
+
+    run(scenario())
+
+
+@linux
+@pytest.mark.parametrize("told", [signal.SIGINT, signal.SIGTERM])
+@pytest.mark.parametrize("busy_with", ["long", "perm"])
+def test_it_closes_when_it_is_told_to(run, told, busy_with):
+    """As on a click on the cross: Ctrl+C in a terminal, and what systemd sends at the end of the session."""
+
+    async def scenario():
+        async with Sandbox.launch() as app:
+            chat, turn = await app.send(busy_with, folder=app.paths.work)
+            job = app._job
+            os.kill(job.pid, told)
+            assert await asyncio.to_thread(job.wait_exit, 10) == 0
+            assert job.pids() == []
+            [log] = app.paths.data.rglob(f"{chat}/events.jsonl")
+            records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+            assert records[-1]["kind"] == "state" and records[-1]["data"]["state"] == "stopped", records[-3:]
+
+    run(scenario())
+
+
+@linux
+def test_the_clipboard_works(run):
+    """pywebview's own answer to the page's question fails, and then the page waits for ever."""
+
+    async def scenario():
+        async with Sandbox.launch() as app:
+            say = "navigator.clipboard.writeText('from Bridge').then(() => 'written', (e) => String(e))"
+            assert await app.eval(say, timeout=5) == "written"
+            assert await app.eval("navigator.clipboard.readText().then((t) => t, (e) => String(e))", timeout=5) == "from Bridge"
+            refused = "new Promise((done) => navigator.geolocation.getCurrentPosition(() => done('told'), (e) => done(e.code)))"
+            assert await app.eval(refused, timeout=5) == 1  # PERMISSION_DENIED
 
     run(scenario())

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import itertools
 import os
+import re
 import shlex
 import signal
 import subprocess
@@ -47,8 +48,8 @@ def runtime_dir() -> Path:
     return folder
 
 
-def _group_of(pid: int | str) -> Path:
-    """The group a process is in. OSError when it is gone."""
+def group_of(pid: int | str) -> Path:
+    """The folder of the group a process is in. OSError when it is gone."""
     for line in Path(f"/proc/{pid}/cgroup").read_text(encoding="utf-8").splitlines():
         if line.startswith("0::"):
             return _GROUPS / line[3:].lstrip("/")
@@ -57,6 +58,7 @@ def _group_of(pid: int | str) -> Path:
 
 def _ask_for_a_scope(name: str) -> str | None:
     """Move this process into a new scope. What went wrong, or None."""
+    around = group_of("self").name
     properties = (
         ("Description", "s", "Bridge"),
         ("Slice", "s", _SLICE),
@@ -64,6 +66,8 @@ def _ask_for_a_scope(name: str) -> str | None:
         ("CollectMode", "s", "inactive-or-failed"),
         # Else systemd would end Bridge and every chat when the kernel ends one process for lack of memory.
         ("OOMPolicy", "s", "continue"),
+        # One that a chat has started, say in its tests, ends with that chat.
+        *((bond, "as", "1", around) for bond in ("BindsTo", "After") if re.fullmatch(r"bridge-[\d-]+\.scope", around)),
     )
     manager = ("org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager")
     call = ["busctl", "--user", "call", *manager, "StartTransientUnit", "ssa(sv)a(sa(sv))", name, "fail", str(len(properties))]
@@ -74,11 +78,11 @@ def _ask_for_a_scope(name: str) -> str | None:
     if done.returncode != 0:
         return (done.stderr.strip().splitlines() or ["systemd's user session did not answer on the bus"])[0]
     until = time.monotonic() + _PATIENCE_S
-    while _group_of("self").name != name:
+    while group_of("self").name != name:
         if time.monotonic() > until:
             return "systemd did not put Bridge into its scope"
         time.sleep(0.002)
-    if not (_group_of("self") / "cgroup.kill").exists():
+    if not (group_of("self") / "cgroup.kill").exists():
         return "this kernel cannot end a scope at once; Linux 5.14 or newer is needed"
     return None
 
@@ -91,7 +95,7 @@ def hold_bridge() -> None:
     if _own is not None:
         return
     try:
-        if given and _group_of("self").name == given:
+        if given and group_of("self").name == given:
             _own, _why_not = given, None
             return
         name = f"bridge-{os.getpid()}.scope"
@@ -126,7 +130,7 @@ class ProcessJob:
         if _own is None:
             raise CannotHold(_why_not or "Bridge is in no scope")
         self.name = f"{_own.removesuffix('.scope')}-{next(_numbers)}.scope"
-        self._group = _group_of("self").parent / self.name
+        self._group = group_of("self").parent / self.name
         self._pid = 0
         self._handle: int | None = None
         self._script: Path | None = None
@@ -153,19 +157,13 @@ class ProcessJob:
     def holds(self) -> bool:
         """Whether the process is in its scope by now, which takes systemd a moment."""
         try:
-            return _group_of(self._pid) == self._group
+            return group_of(self._pid) == self._group
         except OSError:
             return False
 
     def pids(self) -> list[int]:
         """Every process in the scope now."""
-        found: list[int] = []
-        try:
-            for folder in (self._group, *(p for p in self._group.rglob("*") if p.is_dir())):
-                found += [int(line) for line in (folder / "cgroup.procs").read_text().split()]
-        except OSError:
-            pass  # the scope goes when its last process has ended
-        return found
+        return members(self._group)
 
     def strays(self, root: int, since: float | None = None, until: float | None = None) -> set[int]:
         """The processes in the scope that no longer hang under ``root``, because a parent on the way has ended.
@@ -173,14 +171,14 @@ class ProcessJob:
         With ``since`` or ``until`` (a ``time.time()``), only those created after or before it. The kernel tells the
         moment in steps of a hundredth of a second, and one within the same step counts as both.
         """
-        members = {pid: about for pid in self.pids() if (about := _about(pid)) is not None}
+        known = {pid: about for pid in self.pids() if (about := _about(pid)) is not None}
         found: set[int] = set()
-        for pid, (_parent, earliest) in members.items():
+        for pid, (_parent, earliest) in known.items():
             seen: set[int] = set()
             at = pid
-            while at != root and at in members and at not in seen:
+            while at != root and at in known and at not in seen:
                 seen.add(at)
-                at = members[at][0]
+                at = known[at][0]
             if at != root and (since is None or earliest + _TICK_S >= since) and (until is None or earliest <= until):
                 found.add(pid)
         return found
@@ -193,7 +191,7 @@ class ProcessJob:
             except OSError:
                 continue
             try:
-                group = _group_of(pid)
+                group = group_of(pid)
                 if group == self._group or self._group in group.parents:
                     signal.pidfd_send_signal(handle, signal.SIGKILL)
             except OSError:
@@ -206,7 +204,7 @@ class ProcessJob:
         if self._closed:
             return
         self._closed = True
-        _end_all(self._group)
+        end_all(self._group)
         if self._handle is not None:
             try:
                 signal.pidfd_send_signal(self._handle, signal.SIGKILL)  # it may still be on its way into the scope
@@ -217,7 +215,19 @@ class ProcessJob:
             self._script.unlink(missing_ok=True)
 
 
-def _end_all(group: Path) -> None:
+def members(group: Path) -> list[int]:
+    """Every process in a group and in those under it."""
+    found: list[int] = []
+    try:
+        for folder in (group, *(p for p in group.rglob("*") if p.is_dir())):
+            found += [int(line) for line in (folder / "cgroup.procs").read_text().split()]
+    except OSError:
+        pass  # a scope goes when its last process has ended
+    return found
+
+
+def end_all(group: Path) -> None:
+    """End every process in a group and in those under it, whatever they do about signals."""
     try:
         (group / "cgroup.kill").write_text("1")
     except OSError:
@@ -237,9 +247,9 @@ def _about(pid: int) -> tuple[int, float] | None:
 async def kill_tree(pid: int) -> None:
     """End a process and everything it started: its scope, if it is in one of Bridge's for a harness, else it alone."""
     try:
-        group = _group_of(pid)
+        group = group_of(pid)
         if _own is not None and group.name.startswith(_own.removesuffix(".scope") + "-"):
-            _end_all(group)
+            end_all(group)
         else:
             os.kill(pid, signal.SIGKILL)
     except OSError:

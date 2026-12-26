@@ -208,3 +208,8 @@ def watch_window(window: Any, url: str, data_dir: Path, storage_dir: Path, offsc
 
     window.events.shown += _strip_debugging_env
     return guard
+
+
+def cannot_open(problem: Exception, log: Path | None) -> int | None:
+    """Tell the operator why Bridge does not open. The exit code; None when the error goes on as it is."""
+    return None
