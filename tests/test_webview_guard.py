@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from bridge import system
 from bridge.app import _JsApi, _parse_args
 from bridge.webview_guard import (
     DISABLE_RENDERER_ACCESSIBILITY_FLAG,
@@ -1071,6 +1072,7 @@ def test_how_long_somebody_is_connected(state, station, connected, seconds):
     assert _connected_for(info) == seconds
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows: Remote Desktop")
 def test_seconds_connected_answers_and_never_raises(monkeypatch):
     seconds = seconds_connected()
     assert seconds is None or seconds >= 0
@@ -1080,7 +1082,7 @@ def test_seconds_connected_answers_and_never_raises(monkeypatch):
 def test_js_api_open_crash_log_creates_logs_dir_and_opens(tmp_path, monkeypatch):
     api = _JsApi(tmp_path)
     opened: list[str] = []
-    monkeypatch.setattr(os, "startfile", lambda p: opened.append(p), raising=False)
+    monkeypatch.setattr(system, "open_path", lambda p: opened.append(str(p)))
 
     # When crashes.jsonl does not exist yet, opens the logs directory
     res1 = api.open_crash_log()
@@ -1094,8 +1096,7 @@ def test_js_api_open_crash_log_creates_logs_dir_and_opens(tmp_path, monkeypatch)
     res2 = api.open_crash_log()
     assert res2["ok"] is True
     assert Path(res2["path"]) == log
-    if os.name == "nt":
-        assert opened == [str(tmp_path / "logs"), str(log)]
+    assert opened == [str(tmp_path / "logs"), str(log)]
 
 
 def test_diff_js_trims_prefix_suffix_and_caps_preview_lines():

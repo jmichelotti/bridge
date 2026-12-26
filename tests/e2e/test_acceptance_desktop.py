@@ -46,10 +46,11 @@ from pathlib import Path
 
 import pytest
 
-from bridge.app import APP_ID, _read_window_app_id
+from bridge.app import APP_ID
+from bridge.taskbar import _read_window_app_id
 from bridge.testkit import Sandbox
 from bridge.testkit import _page
-from bridge.testkit.winjob import JobError, JobProcess
+from bridge.testkit.job import JobError, JobProcess
 
 pytestmark = pytest.mark.e2e_acceptance
 
@@ -347,7 +348,7 @@ _STALLED_DRIVER = textwrap.dedent(
     import asyncio, json, os, sys
     from bridge.testkit import Sandbox
     from bridge.testkit import sandbox as sb
-    from bridge.testkit.winjob import JobProcess
+    from bridge.testkit.job import JobProcess
 
     jobs = []
     real_spawn = JobProcess.spawn

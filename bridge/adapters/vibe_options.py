@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
+from bridge import system
+
 # auto-approve and smart-approve are left out on purpose.
 MODES: dict[str, str] = {"accept-edits": "Accept edits", "ask": "Ask first", "read-only": "Read-only"}
 DEFAULT_MODE = "accept-edits"
@@ -123,12 +125,15 @@ class ToolLimits:
 
 NOTHING = ToolLimits([_NOTHING], subagents=False, connectors=False, mcp=False, skills=False)
 
+# Vibe compares as the system does, and on Linux a file in capitals is one of its own.
+_ENV_NAMES = (".env", ".envrc") if system.NAME == "windows" else (".env", ".envrc", ".[eE][nN][vV]", ".[eE][nN][vV][rR][cC]")
+
 # How a helper reads: in its folder and nowhere else, whatever the operator allows their own chats, and no `.env` files. Vibe's own
 # patterns for those know only `.env` and `.env.*`, and ask. These refuse, and Vibe tells the model why.
 _HELPER_READS = {
     "permission": "always",
     "allowlist": [],
-    "denylist": [f"*{name}{ending}" for name in (".env", ".envrc") for ending in ("", ".*", "~", "[ :]*")],
+    "denylist": [f"*{name}{ending}" for name in _ENV_NAMES for ending in ("", ".*", "~", "[ :]*")],
     "outside_workdir": "deny",
 }
 # What a helper gets (ON-039). Exact names: the search connector also has an `open_url`, which stays off.

@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-import os
 import re
 import shutil
-import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
+
+from bridge import system
 
 EXECUTABLE_EXTENSIONS: frozenset[str] = frozenset(
     {
@@ -187,13 +187,6 @@ def build_command(
     raise OpenerError(f"Unknown file opener preset: {opener!r}")
 
 
-def _default_runner(argv: list[str]) -> None:
-    kwargs: dict[str, Any] = {"shell": False, "close_fds": True}
-    if os.name == "nt":
-        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    subprocess.Popen(argv, **kwargs)
-
-
 def open_file_uri(
     uri: str,
     config: dict[str, Any],
@@ -223,15 +216,12 @@ def open_file_uri(
     opener_name, argv = build_command(resolved_target, opener, which=which)
 
     if argv is None:
-        sf = startfile or getattr(os, "startfile", None)
-        if sf is None:
-            raise OpenerError("System file opener is not available on this platform.")
         try:
-            sf(str(resolved_target.path))
+            (startfile or system.open_path)(str(resolved_target.path))
         except OSError as exc:
             raise OpenerError(f"Failed to open file with system opener: {exc}") from exc
     else:
-        launch = runner or _default_runner
+        launch = runner or system.start_program
         try:
             launch(argv)
         except OSError as exc:

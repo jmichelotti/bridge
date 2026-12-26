@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import ctypes
 import secrets
+import socket
+import struct
 import subprocess
 from collections.abc import Mapping
 from ctypes import wintypes
@@ -27,7 +29,7 @@ from bridge.jobobject import (
     _JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
 )
 
-__all__ = ["Desktop", "JobError", "JobProcess"]
+__all__ = ["Desktop", "JobError", "JobProcess", "listeners"]
 
 _PROC_THREAD_ATTRIBUTE_JOB_LIST = 0x0002000D
 _EXTENDED_STARTUPINFO_PRESENT = 0x00080000
@@ -505,3 +507,54 @@ class JobProcess:
         if self._desktop is not None:
             _U.CloseDesktop(self._desktop)
             self._desktop = None
+
+
+# --- who listens on the debugging port ----------------------------------
+
+_AF_INET = 2
+_TCP_TABLE_OWNER_PID_LISTENER = 3
+_ERROR_INSUFFICIENT_BUFFER = 122
+
+
+class _TcpRowOwnerPid(ctypes.Structure):
+    _fields_ = [
+        ("dwState", wintypes.DWORD),
+        ("dwLocalAddr", wintypes.DWORD),
+        ("dwLocalPort", wintypes.DWORD),
+        ("dwRemoteAddr", wintypes.DWORD),
+        ("dwRemotePort", wintypes.DWORD),
+        ("dwOwningPid", wintypes.DWORD),
+    ]
+
+
+def listeners(port: int) -> list[tuple[str, int]]:
+    """IPv4 listeners on ``port`` as (address, owning pid)."""
+    fn = ctypes.WinDLL("iphlpapi").GetExtendedTcpTable
+    fn.argtypes = (
+        ctypes.c_void_p,
+        ctypes.POINTER(wintypes.DWORD),
+        wintypes.BOOL,
+        wintypes.ULONG,
+        ctypes.c_int,
+        wintypes.ULONG,
+    )
+    fn.restype = wintypes.DWORD
+    size = wintypes.DWORD(0)
+    buf = None
+    for _ in range(8):
+        buf = ctypes.create_string_buffer(max(size.value, 4))
+        rc = fn(buf, ctypes.byref(size), False, _AF_INET, _TCP_TABLE_OWNER_PID_LISTENER, 0)
+        if rc == 0:
+            break
+        if rc != _ERROR_INSUFFICIENT_BUFFER:
+            raise JobError(f"GetExtendedTcpTable failed with {rc}")
+    else:
+        raise JobError("GetExtendedTcpTable kept growing")
+    count = wintypes.DWORD.from_buffer(buf).value
+    rows = (_TcpRowOwnerPid * count).from_buffer(buf, ctypes.sizeof(wintypes.DWORD))
+    found = []
+    for row in rows:
+        if socket.ntohs(row.dwLocalPort & 0xFFFF) == port:
+            addr = socket.inet_ntoa(struct.pack("<I", row.dwLocalAddr))
+            found.append((addr, int(row.dwOwningPid)))
+    return found

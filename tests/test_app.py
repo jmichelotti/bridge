@@ -1,17 +1,19 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 from pathlib import Path
 
+import pytest
 from aiohttp import test_utils
 
+from bridge import system
 from bridge.adapters.agy import AgyAdapter
 from bridge.adapters.claude_front import ClaudeFront
 from bridge.adapters.fake import FakeAdapter
 from bridge.app import (
     _JsApi,
-    _has_console,
     close_stderr_log,
     resolve_adapters,
     resolve_claude_limits,
@@ -85,7 +87,7 @@ def test_setup_stderr_log_noop_when_console_present(tmp_path):
 
 def test_has_console_false_when_stderr_is_none(monkeypatch):
     monkeypatch.setattr(sys, "stderr", None)
-    assert _has_console() is False
+    assert system.has_console() is False
 
 
 def test_harnesses_op_exposes_unavailable_harnesses(tmp_path):
@@ -185,8 +187,9 @@ def test_js_api_save_and_pick_markdown_files(tmp_path):
     assert "error" in picked[1]
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows: the taskbar")
 def test_relaunch_command_and_window_hwnd_helpers(tmp_path):
-    from bridge.app import _relaunch_command, _window_hwnd
+    from bridge.taskbar import _relaunch_command, _window_hwnd
 
     repo = tmp_path / "bridge_repo"
     repo.mkdir()
@@ -235,10 +238,12 @@ def test_relaunch_command_and_window_hwnd_helpers(tmp_path):
     assert _window_hwnd(None, finder=lambda _t: 654321) == 654321
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows: the taskbar")
 def test_stamp_window_taskbar_properties_roundtrip_and_nonfatal():
     import ctypes
     import os
-    from bridge.app import APP_ID, _read_window_app_id, _stamp_window_taskbar_props
+    from bridge.app import APP_ID
+    from bridge.taskbar import _read_window_app_id, _stamp_window_taskbar_props
 
     # Invalid HWND must fail softly (never raise)
     assert _stamp_window_taskbar_props(0) is False
@@ -288,21 +293,19 @@ def test_main_sets_app_id_before_gui_initialization(monkeypatch, tmp_path):
 
     order: list[str] = []
 
-    monkeypatch.setattr(app_mod, "assign_kill_on_close_job", lambda: order.append("job"))
-    monkeypatch.setattr(app_mod, "_set_app_id", lambda *_a: order.append("app_id"))
+    monkeypatch.setattr(system, "hold_bridge", lambda: order.append("job"))
+    monkeypatch.setattr(system, "name_app", lambda _id: order.append("app_id"))
     monkeypatch.setattr(app_mod, "setup_stderr_log", lambda _d: None)
     monkeypatch.setattr(app_mod, "resolve_adapters", lambda **_kw: ({}, {}))
 
     class _StopEarly(Exception):
         pass
 
-    def _fake_configure_webview_env(**_kw):
+    def _fake_prepare_engine(*_a):
         order.append("webview_env")
         raise _StopEarly()
 
-    monkeypatch.setattr(app_mod, "configure_webview_env", _fake_configure_webview_env)
-
-    import pytest
+    monkeypatch.setattr(system, "prepare_engine", _fake_prepare_engine)
 
     with pytest.raises(_StopEarly):
         app_mod.main(["--data-dir", str(tmp_path)])
@@ -330,15 +333,15 @@ def _main_without_a_window(monkeypatch, order: list[str], *, stopping_takes: flo
     class _WindowClosed(Exception):
         pass
 
-    def _window(**_kw):
+    def _window(*_a):
         order.append("window")
         raise _WindowClosed
 
-    monkeypatch.setattr(app_mod, "assign_kill_on_close_job", lambda: None)
-    monkeypatch.setattr(app_mod, "_set_app_id", lambda *a: None)
+    monkeypatch.setattr(system, "hold_bridge", lambda: None)
+    monkeypatch.setattr(system, "name_app", lambda _id: None)
     monkeypatch.setattr(app_mod, "setup_stderr_log", lambda _d: None)
     monkeypatch.setattr(app_mod, "resolve_adapters", lambda **_kw: ({}, {}))
-    monkeypatch.setattr(app_mod, "configure_webview_env", _window)
+    monkeypatch.setattr(system, "prepare_engine", _window)
     monkeypatch.setattr(server_mod, "Manager", _Manager)
 
     def run(data_dir: Path) -> int | None:
@@ -392,33 +395,28 @@ def test_main_goes_away_when_another_bridge_is_open_on_the_folder(monkeypatch, t
     order: list[str] = []
     app_mod, run = _main_without_a_window(monkeypatch, order)
     shown = []
-    monkeypatch.setattr(app_mod, "show_window", lambda title, pid: shown.append((title, pid)) or True)
+    monkeypatch.setattr(system, "show_window", lambda title, pid, data_dir: shown.append((title, pid, data_dir)) or True)
     other = Place(tmp_path, pid=4711)
     assert other.take()
     assert run(tmp_path) == 0
-    assert shown == [("Bridge", 4711)] and order == []  # the chats were not touched
+    assert shown == [("Bridge", 4711, tmp_path)] and order == []  # the chats were not touched
     other.leave()
     assert run(tmp_path) is None  # and the next start is an ordinary one
     assert order == ["load the chats", "window", "chats stopped"]
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows: Linux draws on no screen at all then")
 def test_window_placement_offscreen_and_normal():
-    from bridge.app import window_placement
-
-    assert window_placement(True) == {"x": -32000, "y": -32000, "focus": False}
-    assert window_placement(False) == {}
+    assert system.window_options(True) == {"x": -32000, "y": -32000, "focus": False}
+    assert system.window_options(False) == {}
 
 
 def _run_main_to_webview_env(monkeypatch, argv):
-    import pytest
-
     import bridge.app as app_mod
 
     seen: dict = {"app_ids": [], "hooks": []}
-    monkeypatch.setattr(app_mod, "assign_kill_on_close_job", lambda: None)
-    monkeypatch.setattr(
-        app_mod, "_set_app_id", lambda *a: seen["app_ids"].append(a[0] if a else app_mod.APP_ID)
-    )
+    monkeypatch.setattr(system, "hold_bridge", lambda: None)
+    monkeypatch.setattr(system, "name_app", seen["app_ids"].append)
     monkeypatch.setattr(app_mod, "setup_stderr_log", lambda _d: None)
     monkeypatch.setattr(app_mod, "resolve_adapters", lambda **_kw: ({}, {}))
 
@@ -432,10 +430,10 @@ def _run_main_to_webview_env(monkeypatch, argv):
     class _StopEarly(Exception):
         pass
 
-    def _stop(**_kw):
+    def _stop(*_a):
         raise _StopEarly()
 
-    monkeypatch.setattr(app_mod, "configure_webview_env", _stop)
+    monkeypatch.setattr(system, "prepare_engine", _stop)
     with pytest.raises(_StopEarly):
         app_mod.main(argv)
     return seen
@@ -453,8 +451,9 @@ def test_main_without_offscreen_keeps_desktop_app_id_and_flash_hook(monkeypatch,
     assert seen["hooks"][0].needs_you_hook is not None
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows: the taskbar")
 def test_apply_tool_window_style_never_raises_on_bad_hwnd():
-    from bridge.app import _apply_tool_window_style
+    from bridge.taskbar import _apply_tool_window_style
 
     assert _apply_tool_window_style(0) is False
 

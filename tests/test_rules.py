@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -108,14 +109,20 @@ def test_delete_outside_session_folder_checks(tmp_path):
 
     dangerous_deletes = [
         "rm -rf ../other",
-        r"Remove-Item C:\Users\x\file.txt",
         r"del $env:TEMP\x",
         "rm /other/file",
         "del //host/share/x",
-        r"Remove-Item -Path:C:\other\x",
-        r"Remove-Item -LiteralPath C:\other\x -Force",
         "rm -rf build/*",
+        "rm ~/x",
+        "rm $HOME/x",
+        "rm -rf /",
     ]
+    if os.name == "nt":  # elsewhere that is a file in the folder with an odd name
+        dangerous_deletes += [
+            r"Remove-Item C:\Users\x\file.txt",
+            r"Remove-Item -Path:C:\other\x",
+            r"Remove-Item -LiteralPath C:\other\x -Force",
+        ]
     for cmd in dangerous_deletes:
         d = decide(_cmd(cmd), False, repo, [], rules, app_dir)
         assert d == Decision(False, "ask: delete outside session folder"), cmd

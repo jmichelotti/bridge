@@ -7,9 +7,7 @@ sends a queued message from inside that loop. So nothing called from there may w
 from __future__ import annotations
 
 import asyncio
-import ctypes
 import logging
-import os
 import time
 import uuid
 from collections.abc import Coroutine
@@ -17,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from bridge import system
 from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo
 from bridge.adapters.acp import AcpClient, AcpError
 from bridge.adapters.codex_map import (
@@ -117,15 +116,6 @@ class _Question:
 class _Request:
     rpc_id: Any
     answer: asyncio.Future[dict[str, Any]]
-
-
-def _full_name(folder: Path) -> Path:
-    """The folder without Windows short names: codex's sandbox refuses to write in ``LONGNA~1``."""
-    if os.name != "nt" or "~" not in str(folder):
-        return folder
-    buffer = ctypes.create_unicode_buffer(32768)
-    size = ctypes.windll.kernel32.GetLongPathNameW(str(folder), buffer, len(buffer))
-    return Path(buffer.value) if 0 < size < len(buffer) else folder
 
 
 async def _start_server(client: CodexClient) -> None:
@@ -823,7 +813,7 @@ class CodexAdapter:
     async def open(
         self, folder: Path, options: dict[str, str], resume_id: str | None, emit: Emit
     ) -> CodexAdapterSession:
-        session = CodexAdapterSession(_full_name(Path(folder)), emit)
+        session = CodexAdapterSession(system.full_name(Path(folder)), emit)
         try:
             await session.open(self._argv, options, resume_id)
         except Exception as exc:

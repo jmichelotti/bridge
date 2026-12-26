@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -87,6 +88,14 @@ def test_save_settings_merges_and_persists_atomically(tmp_path):
     assert reloaded == saved2
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Linux: upper and lower case are two folders")
+def test_saved_folders_that_differ_only_in_case_are_two_on_linux(tmp_path):
+    asked = ["/home/op/dev/bridge", "/home/op/dev/bridge/", "/home/op/dev/Bridge"]
+    saved = save_settings(tmp_path, {"saved_folders": [{"path": path, "collapsed": False} for path in asked]})
+    assert [f["path"] for f in saved["saved_folders"]] == ["/home/op/dev/bridge", "/home/op/dev/Bridge"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows: upper and lower case are one folder")
 def test_save_settings_deduplicates_saved_folders_case_insensitively(tmp_path):
     saved = save_settings(
         tmp_path,

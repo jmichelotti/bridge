@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 from typing import Any
 
+from bridge import system
+
 VALID_OPENER_PRESETS = frozenset({"vscode", "notepad", "explorer", "system"})
 
 
@@ -32,12 +34,7 @@ def _default_settings() -> dict[str, Any]:
 
 def data_dir() -> Path:
     override = os.environ.get("BRIDGE_DATA_DIR")
-    if override:
-        return Path(override)
-    local = os.environ.get("LOCALAPPDATA")
-    if local:
-        return Path(local) / "Bridge"
-    return Path.home() / "AppData" / "Local" / "Bridge"
+    return Path(override) if override else system.data_dir()
 
 
 def _normalize_opener(value: Any, *, strict: bool) -> str | list[str] | None:

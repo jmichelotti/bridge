@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 import time
 
@@ -152,6 +153,7 @@ def test_missing_program_raises(tmp_path):
         asyncio.run(read_live_limits([str(tmp_path / "nope.exe")]))
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows: an npm install starts codex through a .cmd file")
 @pytest.mark.parametrize("mode", ["ok", "hang"])
 def test_lookup_through_a_cmd_shim_ends(server, tmp_path, mode):
     """An npm install puts codex.cmd on PATH: killing the shim alone leaves the real server."""

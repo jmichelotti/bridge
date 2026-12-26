@@ -23,7 +23,7 @@ import pytest
 
 from bridge.testkit import BootError, Sandbox, SandboxError
 from bridge.testkit import sandbox as sb
-from bridge.testkit.winjob import JobError, JobProcess
+from bridge.testkit.job import JobError, JobProcess
 
 pytestmark = pytest.mark.e2e_acceptance
 
@@ -159,7 +159,7 @@ def test_launch_ready_on_empty_sandbox_and_close_leaves_nothing(run, tracker):
             assert port_file.is_file()
             port = int(port_file.read_text().split()[0])
             pids = app.pids()
-            listeners = sb._listeners(port)
+            listeners = sb.listeners(port)
             assert listeners
             assert all(addr == "127.0.0.1" and pid in pids for addr, pid in listeners)
             assert app.errors() == []

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import subprocess
 from pathlib import Path
 
@@ -259,19 +260,25 @@ def test_a_repository_without_a_commit(tmp_path: Path) -> None:
 
 def test_a_file_that_nobody_may_read(repo: Path, tmp_path: Path) -> None:
     """Another program holds it. The rest is recorded all the same, and it is named."""
-    import _winapi
-
     held: list[int] = []
 
     def work() -> None:
         _work(repo)
         _write(repo / "locked.db", "x\n")
+        if os.name != "nt":
+            (repo / "locked.db").chmod(0)
+            return
+        import _winapi
+
         held.append(_winapi.CreateFile(str(repo / "locked.db"), 0x80000000, 0, 0, 3, 0, 0))  # GENERIC_READ, shared with nobody
 
     try:
         found = asyncio.run(_two(repo, tmp_path / "store", work))
     finally:
-        _winapi.CloseHandle(held[0])
+        if held:
+            import _winapi
+
+            _winapi.CloseHandle(held[0])
     assert tuple(sorted(found.files)) == FILES
     assert found.left_out == ("locked.db",)
 

@@ -8,7 +8,6 @@ import re
 import secrets
 import time
 import uuid
-import webbrowser
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,7 +16,7 @@ from urllib.parse import unquote
 
 from aiohttp import WSMsgType, web
 
-from bridge import looks
+from bridge import system, looks
 from bridge.adapter import Adapter
 from bridge.backlog import BacklogError, BacklogStore
 from bridge.blueprints import (
@@ -1308,7 +1307,7 @@ def _cli_main(argv: list[str] | None = None) -> int:
         url = f"http://127.0.0.1:{port}/?token={token}"
         print(url, flush=True)
         if args.open:
-            webbrowser.open(url)
+            system.open_url(url)
         try:
             await asyncio.Event().wait()
         finally:

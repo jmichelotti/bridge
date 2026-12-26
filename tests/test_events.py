@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -80,6 +81,17 @@ def test_data_dir_env_override(monkeypatch, tmp_path):
     assert data_dir() == tmp_path / "custom"
 
 
+def test_data_dir_is_the_systems_unless_it_is_overridden(monkeypatch, tmp_path):
+    from bridge import system
+
+    monkeypatch.setattr(system, "data_dir", lambda: tmp_path / "usual")
+    monkeypatch.setenv("BRIDGE_DATA_DIR", str(tmp_path / "other"))
+    assert data_dir() == tmp_path / "other"
+    monkeypatch.delenv("BRIDGE_DATA_DIR")
+    assert data_dir() == tmp_path / "usual"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows: LOCALAPPDATA")
 def test_data_dir_defaults_to_localappdata(monkeypatch, tmp_path):
     monkeypatch.delenv("BRIDGE_DATA_DIR", raising=False)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))

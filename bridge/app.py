@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import ctypes
 import faulthandler
 import logging
 import os
@@ -11,10 +10,7 @@ import shutil
 import sys
 import threading
 import traceback
-import uuid
-import webbrowser
 from collections.abc import Callable
-from ctypes import wintypes
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -23,6 +19,7 @@ from urllib.parse import urlparse
 
 import webview
 
+from bridge import system
 from bridge.adapter import Adapter
 from bridge.adapters.agy import AgyAdapter
 from bridge.adapters.claude_front import ClaudeFront
@@ -34,315 +31,19 @@ from bridge.adapters.vibe import VibeAdapter, resolve_vibe_argv
 from bridge.claude_limits import ClaudeLimitsTracker
 from bridge.codex_tracker import CodexTracker
 from bridge.codex_usage import CodexImporter
-from bridge.flash import find_window, flash_window, is_foreground, show_window
-from bridge.jobobject import assign_kill_on_close_job
 from bridge.ledger import Ledger
+from bridge.names import APP_ID, TEST_APP_ID, WINDOW_TITLE
 from bridge.one_bridge import take_place
 from bridge.opencode_limits import OpencodeLimits
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings
 from bridge.server import DESK, MAILBOX, Hooks, build_app, make_manager, serve
 from bridge.vibe_limits import VibeLimits
-from bridge.webview_guard import (
-    WebViewGuard,
-    configure_webview_env,
-    crash_log_path,
-    strip_debugging_switches,
-    webview_storage_dir,
-)
+from bridge.webview_guard import crash_log_path, webview_storage_dir
 
-WINDOW_TITLE = "Bridge"
 # How long closing waits for the chats to stop before it lets the rest of the program end. The
 # process stays until they have.
 CLOSE_PATIENCE_S = 10.0
-APP_ID = "Bridge.Desktop"
-TEST_APP_ID = "Bridge.Test"
-REPO_ROOT = Path(__file__).resolve().parent.parent
-ICON_PATH = Path(__file__).with_name("gui") / "bridge.ico"
-
-_COINIT_APARTMENTTHREADED = 0x2
-_RPC_E_CHANGED_MODE = -2147417850
-_VT_LPWSTR = 31
-
-
-class _GUID(ctypes.Structure):
-    _fields_ = [
-        ("Data1", wintypes.DWORD),
-        ("Data2", wintypes.WORD),
-        ("Data3", wintypes.WORD),
-        ("Data4", ctypes.c_ubyte * 8),
-    ]
-
-    @classmethod
-    def from_text(cls, text: str) -> _GUID:
-        return cls.from_buffer_copy(uuid.UUID(text).bytes_le)
-
-
-class _PropertyKey(ctypes.Structure):
-    _fields_ = [("fmtid", _GUID), ("pid", wintypes.DWORD)]
-
-
-class _PropVariant(ctypes.Structure):
-    _fields_ = [
-        ("vt", ctypes.c_ushort),
-        ("wReserved1", ctypes.c_ushort),
-        ("wReserved2", ctypes.c_ushort),
-        ("wReserved3", ctypes.c_ushort),
-        ("val", ctypes.c_void_p),
-        ("_pad", ctypes.c_void_p),
-    ]
-
-
-_IID_IPROPERTY_STORE = _GUID.from_text("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")
-_FMTID_APP_USER_MODEL = _GUID.from_text("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3")
-_PKEY_APP_USER_MODEL_RELAUNCH_COMMAND = _PropertyKey(_FMTID_APP_USER_MODEL, 2)
-_PKEY_APP_USER_MODEL_RELAUNCH_ICON = _PropertyKey(_FMTID_APP_USER_MODEL, 3)
-_PKEY_APP_USER_MODEL_RELAUNCH_DISPLAY_NAME = _PropertyKey(_FMTID_APP_USER_MODEL, 4)
-_PKEY_APP_USER_MODEL_ID = _PropertyKey(_FMTID_APP_USER_MODEL, 5)
-
-
-def _com_vcall(obj: ctypes.c_void_p, index: int, restype: Any, *argtypes: Any) -> Any:
-    vtable = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
-    return ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(vtable[index])
-
-
-def _set_app_id(app_id: str = APP_ID) -> None:
-    """Group Bridge under its own Windows taskbar icon rather than Python's."""
-    if os.name != "nt":
-        return
-    try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
-    except (AttributeError, OSError):
-        pass
-
-
-def _relaunch_command(
-    *,
-    repo: Path = REPO_ROOT,
-    which: Callable[[str], str | None] = shutil.which,
-) -> str | None:
-    """Build the Windows taskbar RelaunchCommand for pinning the running window."""
-    repo_resolved = Path(repo).resolve()
-    if not (repo_resolved / "pyproject.toml").is_file():
-        return None
-    uvw_path = which("uvw")
-    if not uvw_path:
-        uv_path = which("uv")
-        if uv_path:
-            candidate = Path(uv_path).with_name("uvw.exe")
-            if candidate.is_file():
-                uvw_path = str(candidate)
-    if not uvw_path:
-        return None
-    return f'"{uvw_path}" run --project "{repo_resolved}" bridge'
-
-
-def _window_hwnd(
-    window: Any,
-    *,
-    finder: Callable[[str], int] = find_window,
-) -> int:
-    """Extract the native Win32 HWND for the Bridge window, or fall back to title lookup."""
-    native = getattr(window, "native", None) if window is not None else None
-    handle = getattr(native, "Handle", None) if native is not None else None
-    if handle is not None:
-        try:
-            to_int64 = getattr(handle, "ToInt64", None)
-            val = int(to_int64()) if callable(to_int64) else int(handle)
-            if val:
-                return val
-        except (TypeError, ValueError, OSError):
-            pass
-    try:
-        return int(finder(WINDOW_TITLE))
-    except Exception:
-        return 0
-
-
-def window_placement(offscreen: bool) -> dict[str, Any]:
-    """Extra `create_window` keyword arguments for the requested placement."""
-    if offscreen:
-        return {"x": -32000, "y": -32000, "focus": False}
-    return {}
-
-
-_GWL_EXSTYLE = -20
-_WS_EX_TOOLWINDOW = 0x00000080
-_WS_EX_APPWINDOW = 0x00040000
-
-
-def _apply_tool_window_style(hwnd: int) -> bool:
-    """Make the window a tool window (no taskbar button). False on any failure."""
-    if os.name != "nt" or not hwnd:
-        return False
-    try:
-        user32 = ctypes.WinDLL("user32", use_last_error=True)
-        get_long = user32.GetWindowLongPtrW
-        get_long.argtypes = (wintypes.HWND, ctypes.c_int)
-        get_long.restype = ctypes.c_ssize_t
-        set_long = user32.SetWindowLongPtrW
-        set_long.argtypes = (wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
-        set_long.restype = ctypes.c_ssize_t
-        handle = wintypes.HWND(hwnd)
-        style = get_long(handle, _GWL_EXSTYLE)
-        new_style = (style | _WS_EX_TOOLWINDOW) & ~_WS_EX_APPWINDOW
-        ctypes.set_last_error(0)
-        set_long(handle, _GWL_EXSTYLE, new_style)
-        if ctypes.get_last_error() != 0:
-            return False
-        return bool(get_long(handle, _GWL_EXSTYLE) & _WS_EX_TOOLWINDOW)
-    except Exception:
-        return False
-
-
-def _stamp_window_taskbar_props(
-    hwnd: int,
-    *,
-    app_id: str = APP_ID,
-    relaunch_command: str | None = None,
-    display_name: str = WINDOW_TITLE,
-    icon_resource: str | None = None,
-) -> bool:
-    """Best-effort stamp window-level taskbar AppUserModel properties via COM."""
-    if os.name != "nt" or not hwnd:
-        return False
-    ole32 = None
-    should_uninit = False
-    props = ctypes.c_void_p()
-    try:
-        ole32 = ctypes.WinDLL("ole32")
-        ole32.CoInitializeEx.argtypes = (ctypes.c_void_p, wintypes.DWORD)
-        ole32.CoInitializeEx.restype = ctypes.c_long
-        ole32.CoUninitialize.argtypes = ()
-        ole32.CoUninitialize.restype = None
-
-        hr = ole32.CoInitializeEx(None, _COINIT_APARTMENTTHREADED)
-        if hr < 0 and hr != _RPC_E_CHANGED_MODE:
-            return False
-        should_uninit = hr >= 0
-
-        shell32 = ctypes.WinDLL("shell32")
-        shell32.SHGetPropertyStoreForWindow.argtypes = (
-            wintypes.HWND,
-            ctypes.POINTER(_GUID),
-            ctypes.POINTER(ctypes.c_void_p),
-        )
-        shell32.SHGetPropertyStoreForWindow.restype = ctypes.HRESULT
-        shell32.SHGetPropertyStoreForWindow(
-            wintypes.HWND(hwnd),
-            ctypes.byref(_IID_IPROPERTY_STORE),
-            ctypes.byref(props),
-        )
-        if not props.value:
-            return False
-
-        entries: list[tuple[_PropertyKey, str]] = []
-        if app_id:
-            entries.append((_PKEY_APP_USER_MODEL_ID, app_id))
-        if relaunch_command:
-            entries.append((_PKEY_APP_USER_MODEL_RELAUNCH_COMMAND, relaunch_command))
-        if display_name:
-            entries.append((_PKEY_APP_USER_MODEL_RELAUNCH_DISPLAY_NAME, display_name))
-        if icon_resource:
-            entries.append((_PKEY_APP_USER_MODEL_RELAUNCH_ICON, icon_resource))
-
-        set_val = _com_vcall(
-            props,
-            6,
-            ctypes.HRESULT,
-            ctypes.POINTER(_PropertyKey),
-            ctypes.POINTER(_PropVariant),
-        )
-        buffers = []
-        for pkey, text in entries:
-            buf = ctypes.create_unicode_buffer(text)
-            buffers.append(buf)
-            pv = _PropVariant(vt=_VT_LPWSTR, val=ctypes.addressof(buf))
-            set_val(props, ctypes.byref(pkey), ctypes.byref(pv))
-        _com_vcall(props, 7, ctypes.HRESULT)(props)
-        return True
-    except Exception:
-        return False
-    finally:
-        if props.value:
-            try:
-                _com_vcall(props, 2, wintypes.ULONG)(props)
-            except Exception:
-                pass
-        if should_uninit and ole32 is not None:
-            try:
-                ole32.CoUninitialize()
-            except Exception:
-                pass
-
-
-def _read_window_app_id(hwnd: int) -> str | None:
-    """Read back `System.AppUserModel.ID` from a window's COM property store."""
-    if os.name != "nt" or not hwnd:
-        return None
-    ole32 = None
-    should_uninit = False
-    props = ctypes.c_void_p()
-    pv = _PropVariant()
-    try:
-        ole32 = ctypes.WinDLL("ole32")
-        ole32.CoInitializeEx.argtypes = (ctypes.c_void_p, wintypes.DWORD)
-        ole32.CoInitializeEx.restype = ctypes.c_long
-        ole32.CoUninitialize.argtypes = ()
-        ole32.CoUninitialize.restype = None
-        ole32.PropVariantClear.argtypes = (ctypes.POINTER(_PropVariant),)
-        ole32.PropVariantClear.restype = ctypes.HRESULT
-
-        hr = ole32.CoInitializeEx(None, _COINIT_APARTMENTTHREADED)
-        if hr < 0 and hr != _RPC_E_CHANGED_MODE:
-            return None
-        should_uninit = hr >= 0
-
-        shell32 = ctypes.WinDLL("shell32")
-        shell32.SHGetPropertyStoreForWindow.argtypes = (
-            wintypes.HWND,
-            ctypes.POINTER(_GUID),
-            ctypes.POINTER(ctypes.c_void_p),
-        )
-        shell32.SHGetPropertyStoreForWindow.restype = ctypes.HRESULT
-        shell32.SHGetPropertyStoreForWindow(
-            wintypes.HWND(hwnd),
-            ctypes.byref(_IID_IPROPERTY_STORE),
-            ctypes.byref(props),
-        )
-        if not props.value:
-            return None
-
-        _com_vcall(
-            props,
-            5,
-            ctypes.HRESULT,
-            ctypes.POINTER(_PropertyKey),
-            ctypes.POINTER(_PropVariant),
-        )(props, ctypes.byref(_PKEY_APP_USER_MODEL_ID), ctypes.byref(pv))
-        if pv.vt != _VT_LPWSTR or not pv.val:
-            return None
-        return ctypes.wstring_at(pv.val)
-    except Exception:
-        return None
-    finally:
-        if ole32 is not None:
-            try:
-                ole32.PropVariantClear(ctypes.byref(pv))
-            except Exception:
-                pass
-        if props.value:
-            try:
-                _com_vcall(props, 2, wintypes.ULONG)(props)
-            except Exception:
-                pass
-        if should_uninit and ole32 is not None:
-            try:
-                ole32.CoUninitialize()
-            except Exception:
-                pass
-
-
 @dataclass
 class StderrRedirect:
     original: TextIO | None
@@ -352,24 +53,13 @@ class StderrRedirect:
     faulthandler_was_enabled: bool = False
 
 
-def _has_console() -> bool:
-    if sys.stderr is None:
-        return False
-    if os.name == "nt":
-        try:
-            return bool(ctypes.windll.kernel32.GetConsoleWindow())
-        except (AttributeError, OSError):
-            return True
-    return True
-
-
 def setup_stderr_log(
     data_path: Path,
     *,
     has_console: Callable[[], bool] | None = None,
 ) -> StderrRedirect | None:
     """When launched without a console, send stderr to `<data_dir>/logs/bridge_<started>.log`."""
-    check = _has_console if has_console is None else has_console
+    check = system.has_console if has_console is None else has_console
     if check():
         return None
     logs_dir = Path(data_path) / "logs"
@@ -509,13 +199,13 @@ def resolve_opencode_limits(
 class _JsApi:
     def __init__(self, data_dir: Path | None = None) -> None:
         self._window: webview.Window | None = None
-        self._guard: WebViewGuard | None = None
+        self._guard: Any = None
         self._data_dir: Path = Path(data_dir) if data_dir is not None else default_data_dir()
 
     def attach(self, window: webview.Window) -> None:
         self._window = window
 
-    def attach_guard(self, guard: WebViewGuard) -> None:
+    def attach_guard(self, guard: Any) -> None:
         self._guard = guard
 
     def pick_folder(self) -> str | None:
@@ -605,7 +295,7 @@ class _JsApi:
         parsed = urlparse(url)
         if parsed.scheme not in {"http", "https"}:
             return False
-        return bool(webbrowser.open(url))
+        return system.open_url(url)
 
     def open_file(self, uri: str) -> dict[str, Any]:
         settings = load_settings(self._data_dir)
@@ -621,10 +311,7 @@ class _JsApi:
             target = target.parent
             target.mkdir(parents=True, exist_ok=True)
         try:
-            if os.name == "nt":
-                os.startfile(str(target))
-            else:
-                webbrowser.open(target.resolve().as_uri())
+            system.open_path(target)
         except OSError as exc:
             return {"ok": False, "error": str(exc)}
         return {"ok": True, "path": str(target)}
@@ -667,9 +354,9 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
-    assign_kill_on_close_job()
+    system.hold_bridge()
     args = _parse_args(argv)
-    _set_app_id(TEST_APP_ID if args.offscreen else APP_ID)
+    system.name_app(TEST_APP_ID if args.offscreen else APP_ID)
 
     data_path = args.data_dir or default_data_dir()
     stderr_redirect = setup_stderr_log(data_path)
@@ -688,7 +375,7 @@ def main(argv: list[str] | None = None) -> int:
         if stderr_redirect is not None:
             print(f"bridge: started (data_dir={data_path})", file=sys.stderr, flush=True)
 
-        place = take_place(data_path, show=lambda pid: show_window(WINDOW_TITLE, pid))
+        place = take_place(data_path, show=lambda pid: system.show_window(WINDOW_TITLE, pid, data_path))
         if place is None:
             print("bridge: another one is open on this folder; its window is in front now", file=sys.stderr, flush=True)
             return 0
@@ -711,12 +398,7 @@ def main(argv: list[str] | None = None) -> int:
         hooks = Hooks()
         hooks.unavailable_harnesses.update(unavailable)
         if not args.browser and not args.offscreen:
-            def _on_needs_you(_session: Any) -> None:
-                hwnd = find_window(WINDOW_TITLE)
-                if not is_foreground(hwnd):
-                    flash_window(hwnd)
-
-            hooks.needs_you_hook = _on_needs_you
+            hooks.needs_you_hook = lambda _session: system.needs_you(WINDOW_TITLE)
 
         ready = threading.Event()
         startup_error: list[BaseException] = []
@@ -800,7 +482,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.browser:
             print(url, flush=True)
-            webbrowser.open(url)
+            system.open_url(url)
             try:
                 while thread.is_alive():
                     thread.join(timeout=0.5)
@@ -811,21 +493,13 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         try:
-            a11y_disabled = configure_webview_env(
-                disable_accessibility=args.disable_webview_accessibility,
-                data_dir=data_path,
-            )
+            offscreen = bool(args.offscreen)
+            said = system.prepare_engine(args.disable_webview_accessibility, data_path, offscreen)
             if stderr_redirect is not None and sys.stderr is not None:
-                print(
-                    f"bridge: webview renderer accessibility "
-                    f"{'disabled' if a11y_disabled else 'enabled'}",
-                    file=sys.stderr,
-                    flush=True,
-                )
+                print(f"bridge: {said}", file=sys.stderr, flush=True)
             storage_dir = webview_storage_dir(data_path)
             storage_dir.mkdir(parents=True, exist_ok=True)
 
-            offscreen = bool(args.offscreen) and not args.browser
             api = _JsApi(data_path)
             window = webview.create_window(
                 WINDOW_TITLE,
@@ -836,60 +510,14 @@ def main(argv: list[str] | None = None) -> int:
                 min_size=(900, 560),
                 background_color="#020305",
                 text_select=True,
-                **window_placement(offscreen),
+                **system.window_options(offscreen),
             )
             api.attach(window)
-            guard = WebViewGuard(window, url, data_path, storage_dir)
+            guard = system.watch_window(window, url, data_path, storage_dir, offscreen)
             api.attach_guard(guard)
 
-            taskbar_stamped = False
-            relaunch_cmd = _relaunch_command()
-            icon_res = f"{ICON_PATH.resolve()},0" if ICON_PATH.is_file() else None
-
-            def _stamp_window_taskbar() -> None:
-                nonlocal taskbar_stamped
-                if taskbar_stamped:
-                    return
-                hwnd = _window_hwnd(window)
-                if hwnd and _stamp_window_taskbar_props(
-                    hwnd,
-                    app_id=APP_ID,
-                    relaunch_command=relaunch_cmd,
-                    display_name=WINDOW_TITLE,
-                    icon_resource=icon_res,
-                ):
-                    taskbar_stamped = True
-
-            def _tool_window_style() -> None:
-                hwnd = _window_hwnd(window)
-                if hwnd:
-                    _apply_tool_window_style(hwnd)
-
-            if not offscreen:
-                window.events.before_show += _stamp_window_taskbar
-            window.events.before_show += guard.attach
-            if offscreen:
-                window.events.shown += _tool_window_style
-            else:
-                window.events.shown += _stamp_window_taskbar
-            window.events.shown += guard.attach
-
-            def _strip_debugging_env() -> None:
-                try:
-                    strip_debugging_switches(os.environ)
-                except Exception:
-                    pass
-
-            window.events.shown += _strip_debugging_env
-
-            start_kwargs: dict[str, Any] = {
-                "private_mode": False,
-                "storage_path": str(storage_dir),
-            }
-            if ICON_PATH.is_file():
-                start_kwargs["icon"] = str(ICON_PATH)
             try:
-                webview.start(**start_kwargs)
+                webview.start(private_mode=False, storage_path=str(storage_dir), **system.start_options(gui_dir))
             finally:
                 guard.stop()
         finally:

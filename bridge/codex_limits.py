@@ -14,6 +14,8 @@ import subprocess
 import time
 from typing import Any
 
+from bridge.system import kill_tree
+
 logger = logging.getLogger(__name__)
 
 STREAM_LIMIT = 4 * 1024 * 1024
@@ -102,17 +104,6 @@ async def _ask(proc: asyncio.subprocess.Process) -> dict[str, Any]:
     return await reply(1)
 
 
-async def kill_tree(pid: int) -> None:
-    """End a process and everything it started (Windows)."""
-    killer = await asyncio.create_subprocess_exec(
-        "taskkill", "/T", "/F", "/PID", str(pid),
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
-        creationflags=subprocess.CREATE_NO_WINDOW,
-    )
-    await killer.wait()
-
-
 async def _end(proc: asyncio.subprocess.Process) -> None:
     """Let the server leave on end of input, else end its whole process tree.
 
@@ -126,10 +117,7 @@ async def _end(proc: asyncio.subprocess.Process) -> None:
         return
     except TimeoutError:
         pass
-    if os.name == "nt":
-        await kill_tree(proc.pid)
-    else:
-        proc.kill()
+    await kill_tree(proc.pid)
     try:
         await asyncio.wait_for(proc.wait(), 5.0)
     except TimeoutError:

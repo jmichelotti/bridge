@@ -1,4 +1,3 @@
-import _winapi
 import asyncio
 import functools
 import json
@@ -9,6 +8,8 @@ import time
 from pathlib import Path
 
 import pytest
+
+from tests.places import link_folder
 
 from bridge.adapters.opencode_config import (
     ASK_PATTERNS,
@@ -404,11 +405,15 @@ def _as_printed(rules, before=(("*", "*", "allow"), ("bash", "*", "ask"), ("bash
     return [dict(zip(("permission", "pattern", "action"), rule)) for rule in (*before, *flat, after)]
 
 
+# Where upper and lower case differ, a file in capitals has to be named too.
+CAPITALS = {} if os.name == "nt" else {"*.ENV": "deny", "*.ENV.*": "deny"}
+
+
 def test_helper_config_is_a_closed_list():
     launch = _helper(instructions_path=Path("C:/data/i.md"))
     assert _rules(launch) == {
         "*": "deny",
-        "read": {"*": "allow", "*.env": "deny", "*.env.*": "deny", "*.env.example": "allow"},
+        "read": {"*": "allow", "*.env": "deny", "*.env.*": "deny", **CAPITALS, "*.env.example": "allow"},
         "grep": "allow", "glob": "allow", "list": "allow",
     }
     assert list(_rules(launch))[0] == "*"  # the last rule that fits wins
@@ -423,14 +428,15 @@ def test_helper_config_is_a_closed_list():
 def test_reading_helpers_are_launched_as_before():
     """Byte for byte: what a `folder` or `web` helper gets was tried with the real opencode."""
     after = '"mcp":{"searx":{"enabled":false}},"lsp":false,"formatter":false,"snapshot":false,"share":"disabled"}'
-    read = '"read":{"*":"allow","*.env":"deny","*.env.*":"deny","*.env.example":"allow"}'
+    capitals = "".join(f'"{pattern}":"deny",' for pattern in CAPITALS)
+    read = f'"read":{{"*":"allow","*.env":"deny","*.env.*":"deny",{capitals}"*.env.example":"allow"}}'
     assert json.dumps(_helper().content, separators=(",", ":")) == f'{{"agent":{{"plan":{{"permission":{{"*":"deny",{read},"grep":"allow","glob":"allow","list":"allow"}}}}}},{after}'
     assert json.dumps(_helper("web").content, separators=(",", ":")) == f'{{"agent":{{"plan":{{"permission":{{"*":"deny","websearch":"allow"}}}}}},{after}'
 
 
 def test_work_rules():
     launch = _helper("work", instructions_path=Path("C:/data/i.md"))
-    no_env = {"*.env": "deny", "*.env.*": "deny", "*.env.example": "allow"}
+    no_env = {"*.env": "deny", "*.env.*": "deny", **CAPITALS, "*.env.example": "allow"}
     assert _rules(launch) == {
         "*": "deny",
         "read": {"*": "allow", **no_env},
@@ -658,8 +664,8 @@ async def test_env_in_reach_and_links(tmp_path):
     far, repo = tmp_path / "far", _repo(tmp_path / "repo")
     far.mkdir()
     (far / ".env").write_text("KEY=1", encoding="utf-8")
-    _winapi.CreateJunction(str(far), str(repo / "link"))
-    _winapi.CreateJunction(str(repo), str(repo / "round"))
+    link_folder(repo / "link", far)
+    link_folder(repo / "round", repo)
     assert await env_in_reach(repo) is False
     assert await env_in_reach(repo / "link") is True
 
@@ -704,3 +710,12 @@ async def test_env_in_reach_with_a_submodule_that_was_never_fetched(tmp_path):
     assert await asyncio.wait_for(env_in_reach(copy), 10) is False
     (outer / "sub" / ".env").write_text("KEY=1", encoding="utf-8")
     assert await env_in_reach(outer) is True
+
+
+@pytest.mark.parametrize("kind", ["folder", "work"])
+def test_a_helper_may_not_read_env_files_in_capitals_either(kind):
+    """opencode tells upper and lower case apart on Linux, and so does the folder: `.ENV` is a file of its own there."""
+    read = _rules(_helper(kind))["read"]
+    assert read["*.env"] == read["*.env.*"] == "deny"
+    if os.name != "nt":
+        assert read["*.ENV"] == read["*.ENV.*"] == "deny"

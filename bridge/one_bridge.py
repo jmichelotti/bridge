@@ -6,18 +6,19 @@ Bridge again meanwhile.
 
 The Bridge that runs holds a lock in its data folder from before it reads the chats until the last
 one is closed. Whoever starts another one gets the window of the first. If that has no window,
-because it is closing or not there yet, the new one waits. Windows lets go of the lock when the
+because it is closing or not there yet, the new one waits. The system lets go of the lock when the
 process ends, however it ends.
 """
 
 from __future__ import annotations
 
-import msvcrt
 import os
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import BinaryIO
+
+from bridge import system
 
 LOCK_NAME = "running.lock"
 # Longer than starting or closing should ever take; after that a start goes on rather than never.
@@ -43,12 +44,10 @@ class Place:
     def take(self) -> bool:
         """Raises OSError if the folder cannot be written; False if somebody else has the place."""
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(self._path, os.O_RDWR | os.O_CREAT | os.O_BINARY | os.O_NOINHERIT)
+        fd = os.open(self._path, os.O_RDWR | os.O_CREAT | system.LOCK_FLAGS, 0o666)
         file = os.fdopen(fd, "r+b", buffering=0)
         file.seek(_LOCKED_BYTE)
-        try:
-            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
-        except OSError:
+        if not system.lock(file.fileno()):
             file.close()
             return False
         file.seek(0)
@@ -70,7 +69,7 @@ class Place:
             return
         try:
             file.seek(_LOCKED_BYTE)
-            msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)
+            system.unlock(file.fileno())
         except OSError:
             pass
         file.close()

@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
 import re
 import tomllib
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any
 
 import pytest
@@ -415,7 +416,7 @@ def _helper_tools(kind="folder", config=None, base=None):
 )  # fmt: skip
 def test_a_folder_helper_may_not_open_env_files(name, denied):
     """Vibe 3.1.0's own patterns know `.env` and `.env.*` only, and a match there asks instead of refusing."""
-    path = str(PureWindowsPath("C:/repo") / name)
+    path = str(PurePath("C:/repo" if os.name == "nt" else "/home/op/repo") / name)
     assert any(fnmatch.fnmatch(path, pattern) for pattern in _helper_tools()["read_file"]["denylist"]) is denied  # as Vibe matches them
 
 

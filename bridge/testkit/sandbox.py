@@ -24,28 +24,25 @@ import asyncio
 import base64
 import collections
 import contextlib
-import ctypes
 import itertools
 import json
 import os
 import shutil
-import socket
 import stat
-import struct
 import sys
 import tempfile
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
 
 import aiohttp
 
+from bridge import system
 from bridge.testkit import _page
 from bridge.testkit.cdp import CdpConnection, CdpDisconnected, CdpError
-from bridge.testkit.winjob import Desktop, JobProcess
+from bridge.testkit.job import Desktop, JobProcess, listeners
 from bridge.testkit.wire import WireLog
 
 __all__ = [
@@ -195,70 +192,10 @@ def make_scratch(
     return paths
 
 
-def _default_data_dir() -> Path:
-    # bridge.paths.data_dir() as it reads with no BRIDGE_DATA_DIR override
-    # (kept in step by tests/test_testkit_sandbox.py).
-    local = os.environ.get("LOCALAPPDATA")
-    if local:
-        return Path(local) / "Bridge"
-    return Path.home() / "AppData" / "Local" / "Bridge"
-
-
 def assert_not_real_data(data: Path) -> None:
     """Refuse the operator's real Bridge data folder (or anything inside it)."""
-    if _is_within(Path(data).resolve(), _default_data_dir().resolve()):
+    if _is_within(Path(data).resolve(), system.data_dir().resolve()):
         raise SandboxError(f"refusing to use Bridge's real data folder: {data}")
-
-
-# --- who listens on the debugging port ----------------------------------
-
-_AF_INET = 2
-_TCP_TABLE_OWNER_PID_LISTENER = 3
-_ERROR_INSUFFICIENT_BUFFER = 122
-
-
-class _TcpRowOwnerPid(ctypes.Structure):
-    _fields_ = [
-        ("dwState", wintypes.DWORD),
-        ("dwLocalAddr", wintypes.DWORD),
-        ("dwLocalPort", wintypes.DWORD),
-        ("dwRemoteAddr", wintypes.DWORD),
-        ("dwRemotePort", wintypes.DWORD),
-        ("dwOwningPid", wintypes.DWORD),
-    ]
-
-
-def _listeners(port: int) -> list[tuple[str, int]]:
-    """IPv4 listeners on ``port`` as (address, owning pid)."""
-    fn = ctypes.WinDLL("iphlpapi").GetExtendedTcpTable
-    fn.argtypes = (
-        ctypes.c_void_p,
-        ctypes.POINTER(wintypes.DWORD),
-        wintypes.BOOL,
-        wintypes.ULONG,
-        ctypes.c_int,
-        wintypes.ULONG,
-    )
-    fn.restype = wintypes.DWORD
-    size = wintypes.DWORD(0)
-    buf = None
-    for _ in range(8):
-        buf = ctypes.create_string_buffer(max(size.value, 4))
-        rc = fn(buf, ctypes.byref(size), False, _AF_INET, _TCP_TABLE_OWNER_PID_LISTENER, 0)
-        if rc == 0:
-            break
-        if rc != _ERROR_INSUFFICIENT_BUFFER:
-            raise SandboxError(f"GetExtendedTcpTable failed with {rc}")
-    else:
-        raise SandboxError("GetExtendedTcpTable kept growing")
-    count = wintypes.DWORD.from_buffer(buf).value
-    rows = (_TcpRowOwnerPid * count).from_buffer(buf, ctypes.sizeof(wintypes.DWORD))
-    found = []
-    for row in rows:
-        if socket.ntohs(row.dwLocalPort & 0xFFFF) == port:
-            addr = socket.inet_ntoa(struct.pack("<I", row.dwLocalAddr))
-            found.append((addr, int(row.dwOwningPid)))
-    return found
 
 
 def _read_port(port_file: Path) -> int | None:
@@ -719,7 +656,7 @@ class Sandbox:
         # The port file sits in this sandbox's profile; the listener must
         # belong to this job and bind loopback only.
         self._stage = "listener check"
-        while not (rows := _listeners(port)):
+        while not (rows := listeners(port)):
             self._check_alive()
             await asyncio.sleep(_POLL)
         ours = set(job.pids())

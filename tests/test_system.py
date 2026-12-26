@@ -1,0 +1,107 @@
+"""One place for what differs between Windows and Linux (ON-044)."""
+
+from __future__ import annotations
+
+import ast
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+from bridge import system
+
+BRIDGE = Path(__file__).resolve().parent.parent / "bridge"
+WINDOWS, LINUX = BRIDGE / "system_windows.py", BRIDGE / "system_linux.py"
+# The files that are Windows' own. Nothing else may use these parts of Python there.
+WINDOWS_ONLY = {"system_windows.py", "taskbar.py", "flash.py", "jobobject.py", "procjob.py", "webview_guard.py", "testkit/winjob.py"}
+WINDOWS_PARTS = {"msvcrt", "winreg", "_winapi", "wintypes", "WinDLL", "windll", "oledll", "WINFUNCTYPE", "startfile"}
+
+
+def _parameters(node: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple:
+    a = node.args
+    return (
+        type(node).__name__,
+        [x.arg for x in (*a.posonlyargs, *a.args)],
+        [x.arg for x in a.kwonlyargs],
+        len(a.defaults),
+        [d is not None for d in a.kw_defaults],
+    )
+
+
+def public(path: Path) -> dict[str, object]:
+    """What a half offers, from its source, so that each can be looked at on either system."""
+    found: dict[str, object] = {}
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and not node.name.startswith("_"):
+            found[node.name] = _parameters(node)
+        elif isinstance(node, ast.Assign | ast.AnnAssign):
+            for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                if isinstance(target, ast.Name) and target.id.isupper() and not target.id.startswith("_"):
+                    found[target.id] = "a value"
+        elif isinstance(node, ast.ClassDef | ast.ImportFrom):
+            for name in [node.name] if isinstance(node, ast.ClassDef) else [n.asname or n.name for n in node.names]:
+                if name == "ProcessJob":  # its methods are held to the same tests on both (test_procjob.py)
+                    found[name] = "a class"
+    return found
+
+
+def test_both_halves_offer_the_same():
+    windows, linux = public(WINDOWS), public(LINUX)
+    assert windows == linux
+    assert {"NAME", "data_dir", "lock", "hold_bridge", "ProcessJob", "harness_job", "watch_window", "open_url"} <= set(windows)
+    assert set(windows) <= set(vars(system))
+
+
+def test_the_rest_asks_only_the_front():
+    for path in sorted(BRIDGE.rglob("*.py")):
+        name = path.relative_to(BRIDGE).as_posix()
+        if name in WINDOWS_ONLY:
+            continue
+        used = set()
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import | ast.ImportFrom):
+                used |= {n.name.split(".")[0] for n in node.names} | {(getattr(node, "module", None) or "").split(".")[-1]}
+            elif isinstance(node, ast.Attribute):
+                used.add(node.attr)
+        assert not used & WINDOWS_PARTS, name
+
+
+def test_name():
+    assert system.NAME == ("windows" if os.name == "nt" else "linux")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows: where programs keep their data")
+def test_data_folder_on_windows(monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\op\AppData\Local")
+    assert system.data_dir() == Path(r"C:\Users\op\AppData\Local\Bridge")
+    monkeypatch.delenv("LOCALAPPDATA")
+    assert system.data_dir() == Path.home() / "AppData" / "Local" / "Bridge"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux: where programs keep their data")
+def test_data_folder_on_linux(monkeypatch):
+    monkeypatch.setenv("HOME", "/home/op")
+    monkeypatch.setenv("XDG_DATA_HOME", "/data/op")
+    assert system.data_dir() == Path("/data/op/bridge")
+    for unusable in ("", "data"):  # the standard says that a relative one does not count
+        monkeypatch.setenv("XDG_DATA_HOME", unusable)
+        assert system.data_dir() == Path("/home/op/.local/share/bridge")
+    monkeypatch.delenv("XDG_DATA_HOME")
+    assert system.data_dir() == Path("/home/op/.local/share/bridge")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux: from the menu there is a stderr, but nobody reads it")
+def test_a_terminal_is_what_counts_as_a_console(monkeypatch):
+    class Stream:
+        def __init__(self, terminal: bool) -> None:
+            self.isatty = lambda: terminal
+
+    for stream, expected in ((None, False), (Stream(False), False), (Stream(True), True)):
+        monkeypatch.setattr(sys, "stderr", stream)
+        assert system.has_console() is expected
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux: there are no short names")
+def test_a_folder_keeps_its_name(tmp_path):
+    assert system.full_name(tmp_path / "a~1") == tmp_path / "a~1"

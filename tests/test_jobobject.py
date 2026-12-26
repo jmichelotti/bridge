@@ -1,8 +1,14 @@
 import ctypes
+import os
 import subprocess
 import sys
 import time
 from ctypes import wintypes
+
+import pytest
+
+if os.name != "nt":
+    pytest.skip("Windows: job objects", allow_module_level=True)
 
 from bridge.jobobject import assign_kill_on_close_job
 

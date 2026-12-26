@@ -20,6 +20,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
+from bridge import system
 from bridge.foldershot import repository
 
 ASK_PATTERNS: dict[str, str] = {
@@ -67,7 +68,12 @@ DEBUG_CONFIG_TIMEOUT: float = 15.0
 # ---- helpers (ON-039): what a session gets that answers another chat ----
 
 # Everything is off but this. The last rule that fits wins, so "*" comes first.
-_NO_ENV = {"*.env": "deny", "*.env.*": "deny", "*.env.example": "allow"}
+_NO_ENV = {
+    "*.env": "deny", "*.env.*": "deny",
+    # opencode compares without regard to case only on Windows.
+    **({} if system.NAME == "windows" else {"*.ENV": "deny", "*.ENV.*": "deny"}),
+    "*.env.example": "allow",
+}
 HELPER_RULES: dict[str, dict[str, Any]] = {
     "folder": {
         "*": "deny",

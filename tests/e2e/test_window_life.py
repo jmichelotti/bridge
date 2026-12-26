@@ -18,7 +18,7 @@ import pytest
 from bridge.testkit import Sandbox
 from bridge.testkit import sandbox as sb
 from bridge.testkit.cdp import CdpConnection, CdpError
-from bridge.testkit.winjob import JobProcess
+from bridge.testkit.job import JobProcess
 from bridge.webview_guard import seconds_connected
 
 pytestmark = pytest.mark.e2e
@@ -95,7 +95,8 @@ def test_the_window_over_its_life(run):
             bridge = app._job.pid
             await _tell_the_engine(app, "Browser.crash")
             await _wait_for(app, "EngineIsBack", 15)
-            assert _kinds(app) == ["BrowserProcessExited", "EngineIsBack"]
+            # While nobody is connected Windows takes the graphics away again and again, which is another story.
+            assert [k for k in _kinds(app) if k != "GpuProcessExited"] == ["BrowserProcessExited", "EngineIsBack"]
             assert bridge in app.pids()  # the process the chats run in noticed nothing of it
 
     run(scenario())

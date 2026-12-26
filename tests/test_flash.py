@@ -1,6 +1,12 @@
 import os
-import tkinter as tk
 import uuid
+
+import pytest
+
+if os.name != "nt":
+    pytest.skip("Windows: the taskbar button and the window's handle", allow_module_level=True)
+
+import tkinter as tk
 
 from bridge.flash import find_window, flash_window, is_foreground, show_window
 
