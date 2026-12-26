@@ -162,6 +162,13 @@ def test_the_sum_of_two_computers() -> None:
     assert (here["id"], here["today"]["dollars"], here["month_by_harness"]["claude"]) == (None, 1.0, {"dollars": 13.75, "unknown_turns": 4, "turns": 23})
     assert there == {"id": "x", "name": "tower", "at": 5.0, "today": other["today"], "month_by_harness": other["month_by_harness"]}
     assert usage.together(one, []) == {**one, "computers": []}
+    # A plan whose use could not be read here is no zero in the sum either.
+    unread = {**one, "month_by_harness": {"opencode": {"quota_dollars": None, "unknown_turns": 0, "turns": 1, "limits": None}}}
+    known = {**other, "month_by_harness": {"opencode": {"quota_dollars": 3.0, "unknown_turns": 0, "turns": 5}}}
+    both = usage.together(unread, [known])
+    assert both["month_by_harness"]["opencode"] == {"quota_dollars": 3.0, "unknown_turns": 1, "turns": 6, "limits": None}
+    assert both["computers"][0]["month_by_harness"]["opencode"] == {"quota_dollars": None, "unknown_turns": 1, "turns": 1}
+    assert usage.together(unread, [])["month_by_harness"] == unread["month_by_harness"]  # alone it shows a dash already
     # Yesterday's figures of the other one are not in the sum, and neither are those of last month.
     old = {**other, "today": None, "month": None, "month_by_harness": {}}
     alone = usage.together(one, [old])

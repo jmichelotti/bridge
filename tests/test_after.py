@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +38,8 @@ def place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _leave(place: Path, command: list[str], *, pid: int = 0, repo: Path | None = None, **more: Any) -> None:
-    plan = {"pid": pid, "folder": str(repo or place), "command": command, "log": str(place / "logs" / "update.log"), "back": "", "git": shutil.which("git"), **more}
+    version = _git(repo, "rev-parse", "HEAD") if repo and (repo / ".git").exists() else ""
+    plan = {"pid": pid, "folder": str(repo or place), "command": command, "log": str(place / "logs" / "update.log"), "back": "", "version": version, "git": shutil.which("git"), **more}
     (place / "next.json").write_text(json.dumps(plan), encoding="utf-8")
 
 
@@ -160,7 +162,7 @@ def test_the_version_before_comes_back(place: Path, told: list[str], repo: Path,
 def test_the_operator_hears_of_it_while_the_version_before_opens(place: Path, told: list[str], repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Its window is there after seconds, and a word a minute later would be about nothing."""
     monkeypatch.setattr(after, "BACK_WITHIN_S", 1.0)
-    _git(repo, "checkout", "-q", "HEAD~1")
+    _git(repo, "checkout", "-q", "-B", "main", "HEAD~1")
     (repo / "start.py").write_text(f"import os, pathlib, time; pathlib.Path({str(tmp_path / 'pid')!r}).write_text(str(os.getpid())); time.sleep(40)", encoding="utf-8")
     _git(repo, "commit", "-q", "-am", "One that stays")
     before = _git(repo, "rev-parse", "HEAD")
@@ -181,6 +183,28 @@ def test_a_file_that_somebody_changed_meanwhile_is_not_overwritten(place: Path, 
     assert _git(repo, "rev-parse", "HEAD") == newest and "mine" in (repo / "start.py").read_text(encoding="utf-8")
     [text] = told
     assert "Bridge did not start" in text and "one before" not in text
+
+
+def _commits(repo: Path) -> None:
+    (repo / "mine.txt").write_text("mine", encoding="utf-8")
+    _git(repo, "add", "mine.txt")
+    _git(repo, "commit", "-q", "-m", "Mine")
+
+
+@pytest.mark.parametrize(
+    "work",
+    [_commits, lambda repo: _git(repo, "checkout", "-q", "-b", "work"), lambda repo: (_git(repo, "checkout", "-q", "-b", "work"), _commits(repo))],
+    ids=["a commit", "a branch", "a commit on a branch"],
+)
+def test_what_was_done_here_since_the_update_stays(place: Path, told: list[str], repo: Path, tmp_path: Path, work: Callable[[Path], object]) -> None:
+    """Bridge can go on for hours after an update before it is opened again."""
+    _leave(place, [FREE_PYTHON, "-I", "start.py"], repo=repo, back=_git(repo, "rev-parse", "HEAD~1"))
+    work(repo)
+    now = _git(repo, "for-each-ref"), _git(repo, "symbolic-ref", "HEAD")
+    assert after.main() == 1
+    assert (_git(repo, "for-each-ref"), _git(repo, "symbolic-ref", "HEAD")) == now and not (tmp_path / "opened").exists()
+    [text] = told
+    assert "Bridge did not start" in text and "two is broken" in text and "since the update" in text
 
 
 def test_without_a_plan_it_does_nothing(place: Path, told: list[str]) -> None:

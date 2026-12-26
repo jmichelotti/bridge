@@ -27,6 +27,15 @@ export function barOf(state, { later = "", asking = null } = {}) {
   return null;
 }
 
+// What a restart would cost by now, beyond what the operator has agreed to; null when nothing. `held` is what the window holds
+// (losable.js). What is typed into a message box is not lost: Bridge keeps it.
+export function restartCosts(chats, held, agreed) {
+  const working = chats.filter((chat) => chat.at_work).length;
+  const lost = held && !held.passing ? held.what : null;
+  const more = working > (agreed?.working || 0) || (lost && lost !== agreed?.lost);
+  return more ? { working, lost } : null;
+}
+
 // The line below the switch in Settings.
 export function lookLine(state, on, now = new Date()) {
   if (!on) return "";
@@ -53,7 +62,10 @@ const NOTHING = { unknown_turns: 0 };
 
 export function monthOf(harness) {
   // Another computer without any month has told nothing since the last one.
-  return (c) => c.month_by_harness[harness] || (c.id === null || Object.keys(c.month_by_harness).length > 0 ? NOTHING : null);
+  return (c) => {
+    const month = c.month_by_harness[harness]; // null when that one is not known
+    return month !== undefined ? month : c.id === null || Object.keys(c.month_by_harness).length > 0 ? NOTHING : null;
+  };
 }
 
 export function todayByComputer(summary, now = new Date()) {
@@ -116,17 +128,8 @@ export function initComputers(actions) {
     render();
   }
 
-  // What a restart would cost by now, beyond what the operator has agreed to; null when nothing.
-  function cost() {
-    const working = [...store.sessions.values()].filter((s) => ["starting", "working", "waiting"].includes(s.state)).length;
-    const held = actions.wouldLose();
-    const lost = held && !held.passing ? held.what : null; // the rest is over by itself: Bridge keeps what is typed into a message box
-    const isNew = (working > 0 && !agreed?.working) || (lost && lost !== agreed?.lost);
-    return isNew ? { working, lost } : null;
-  }
-
   async function go(what) {
-    asking = cost();
+    asking = restartCosts([...store.sessions.values()], actions.wouldLose(), agreed);
     if (asking) {
       asking.what = what;
       return render();
@@ -134,7 +137,7 @@ export function initComputers(actions) {
     try {
       if (what === "install") mine = true;
       const op = what === "install" ? "install_update" : "restart";
-      const res = await actions.ws.call(op, { ...(what === "install" ? { sha: state.sha } : {}), anyway: Boolean(agreed?.working) });
+      const res = await actions.ws.call(op, { ...(what === "install" ? { sha: state.sha } : {}), anyway: agreed?.working || 0 });
       if (res?.working) asking = { what, working: res.working, lost: null }; // one has begun in this moment
       else if (what === "restart") state = { ...state, said: "Bridge opens again in a moment." };
       render();

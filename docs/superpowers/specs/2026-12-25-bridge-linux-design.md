@@ -215,7 +215,7 @@ A second model reads this part before it is used, because it decides without the
 - It happens after the start, every 10 minutes while a window is open, and when the Usage tab is opened. The other Bridge need not be open: the command counts for itself, from its ledger and the harnesses' logs.
 - **How it is kept.** The other machine's turns go into the ledger with that machine's own number in a new column, under a key of their own, so that a repeat changes nothing and a new name makes no second machine. Every question the ledger answers today goes on meaning "this machine"; only the Usage tab and the sums below ask for all.
 - **What is shown.** The statusline's dollars and the "today" figure are the sum. The tooltip names the parts: "this computer $12.40 · <name> $3.10 (as of 14:05)". The Usage tab gets a choice, all or one of them, once there is another machine. The monthly cap counts the sum.
-- When the other machine cannot be reached, its last figures stay, with their time. Figures of an earlier month are not added to this one. An unknown cost stays unknown.
+- When the other machine cannot be reached, its last figures stay, with their time. Figures of an earlier month are not added to this one; Claude's month is one of UTC and ends hours before or after the others'. An unknown cost stays unknown.
 - A version that the other side does not understand is left alone, and Settings says which side needs the newer Bridge.
 
 ### 8. Newer versions
@@ -223,10 +223,10 @@ A second model reads this part before it is used, because it decides without the
 - **Tests on GitHub** (`.github/workflows/tests.yml`) run on every push: the unit tests on Windows and on Ubuntu 24.04, and the window tests on Ubuntu. The workflow starts a systemd user session, and a test that would be skipped for want of one counts as failed there. No secrets, no harnesses.
 - Settings gets a section "Computers", with "Tell me about newer versions" and the other machine's address. **Both are off until the operator turns them on**, so the work laptop makes no new connection.
 - When it is on, Bridge asks `origin` for its newest `main` after the start and every 6 hours, and GitHub whether that version's tests passed. Only one that passed on both systems is offered: "A newer Bridge is ready", with **Update and restart**. While the tests still run, or without network, it looks again after 15 minutes.
-- The button first fetches the packages that the newer version needs, then moves `main` forward (`--ff-only`), closes Bridge and starts it again. So without network nothing has changed yet. If chats are working, it asks first. They can be resumed afterwards.
+- The button first fetches the packages that the newer version needs, then moves `main` forward (`--ff-only`), closes Bridge and starts it again. So without network nothing has changed yet. Before it moves anything it looks once more whether somebody has begun to work in the checkout. If git stops half-way, at a file in use, what it has replaced goes back. If chats are working, or wait for something that still runs, it asks first. They can be resumed afterwards.
 - It is not offered when the checkout is on another branch, has changed files or commits of its own. Then the text says so, and nothing is touched.
 - The new Bridge is started by a small waiting program that lets the old one finish first: through a shortcut and `explorer.exe` on Windows, in an unbound scope on Linux. Python's packages cannot be replaced on Windows while they are in use.
-- When the newer one ends with an error within its first minute, that program puts the checkout back, starts the version before and shows a box with the reason.
+- When the newer one ends with an error within its first minute, that program puts the checkout back, starts the version before and shows a box with the reason. A checkout that somebody has worked in since the update is left as it is, and the box says so.
 
 ### 9. The setup check and the sign-ins
 

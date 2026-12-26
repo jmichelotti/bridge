@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from bridge import procjob, taskbar
+from bridge import procjob, shortcut_windows, taskbar
 from bridge.flash import find_window, flash_window, is_foreground
 from bridge.flash import show_window as _show_window
 from bridge.jobobject import assign_kill_on_close_job
@@ -158,9 +158,7 @@ def leave_command(argv: list[str], variables: Mapping[str, str]) -> None:
 def start_after(argv: list[str], folder: Path) -> None:
     """Start a program that is still there when Bridge has ended. Bridge's job holds everything that Bridge starts itself, so
     the desktop does it, by way of a shortcut in ``folder``, a place for such things."""
-    from bridge.shortcut_windows import write_shortcut
-
-    link = write_shortcut(
+    link = shortcut_windows.write_shortcut(
         {"path": str(folder / "start.lnk"), "target": argv[0], "arguments": subprocess.list2cmdline(argv[1:]), "working_directory": str(folder), "description": "Opens Bridge again"}
     )
     explorer = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"

@@ -175,3 +175,24 @@ def test_the_command_that_another_computer_runs(monkeypatch, tmp_path):
     before = command.stat().st_mtime_ns
     system.leave_command([str(program), "run", "--project", "/home/op/my repo"], {"CODEX_HOME": "it's $HOME", "PATH": "/a b:/usr/bin"})
     assert command.stat().st_mtime_ns == before  # written only when it changes
+
+
+_LOADS_NOTHING = """
+import pathlib, subprocess, sys
+from bridge import system, updates
+
+class No:
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] == "bridge":
+            raise AssertionError(f"{name} is loaded only now")
+
+sys.meta_path.insert(0, No())
+subprocess.Popen = lambda argv, **_: print("started", argv)
+system.start_after([sys.executable, "-c", "pass"], pathlib.Path(sys.argv[1]))
+"""
+
+
+def test_opening_the_next_bridge_loads_nothing_any_more(tmp_path):
+    """The checkout is the newer version's by then, and this Bridge would take a part of it for its own (ON-044)."""
+    done = subprocess.run([sys.executable, "-c", _LOADS_NOTHING, str(tmp_path)], capture_output=True, text=True, cwd=BRIDGE.parent)
+    assert done.returncode == 0 and done.stdout.startswith("started"), done.stderr

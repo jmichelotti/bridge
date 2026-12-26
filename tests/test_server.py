@@ -130,32 +130,41 @@ def test_bridge_is_opened_again_when_the_page_asks(tmp_path):
     async def run():
         app, manager, _ledger, hooks, _data = _setup(tmp_path)
         async with test_utils.TestClient(test_utils.TestServer(app)) as client, client.ws_connect("/ws?token=secret-token") as ws:
-            reply, _ = await _ws_call(ws, "restart", "1")  # without a window of its own
-            assert not reply["ok"] and "Close Bridge and open it again" in reply["error"]
+            try:
+                reply, _ = await _ws_call(ws, "restart", "1")  # without a window of its own
+                assert not reply["ok"] and "Close Bridge and open it again" in reply["error"]
 
-            asked = []
-            hooks.restart_hook = lambda: asked.append(threading.current_thread())
-            reply, _ = await _ws_call(ws, "restart", "2")
-            assert reply["ok"] and reply["result"] == {}
-            assert len(asked) == 1 and asked[0] is not threading.current_thread()  # it takes a moment, and the page goes on
+                asked = []
+                hooks.restart_hook = lambda: asked.append(threading.current_thread())
+                reply, _ = await _ws_call(ws, "restart", "2")
+                assert reply["ok"] and reply["result"] == {}
+                assert len(asked) == 1 and asked[0] is not threading.current_thread()  # it takes a moment, and the page goes on
 
-            session = await manager.create(tmp_path, "fake", {})
-            await session.send(session.incarnation, [{"type": "text", "text": "perm"}])
-            async with asyncio.timeout(3):
-                while session.state != "waiting":
-                    await asyncio.sleep(0.01)
-            reply, _ = await _ws_call(ws, "restart", "3")
-            assert reply["ok"] and reply["result"] == {"working": 1} and len(asked) == 1
-            reply, _ = await _ws_call(ws, "restart", "4", anyway=True)
-            assert reply["ok"] and reply["result"] == {} and len(asked) == 2
+                session = await manager.create(tmp_path, "fake", {})
+                await session.send(session.incarnation, [{"type": "text", "text": "perm"}])
+                async with asyncio.timeout(3):
+                    while session.state != "waiting":
+                        await asyncio.sleep(0.01)
+                reply, _ = await _ws_call(ws, "restart", "3")
+                assert reply["ok"] and reply["result"] == {"working": 1} and len(asked) == 1
+                another = await manager.create(tmp_path, "fake", {})
+                await another.send(another.incarnation, [{"type": "text", "text": "background"}])
+                async with asyncio.timeout(3):
+                    while not (another.state == "idle" and another.background):
+                        await asyncio.sleep(0.01)
+                reply, _ = await _ws_call(ws, "restart", "3b", anyway=1)
+                assert reply["ok"] and reply["result"] == {"working": 2} and len(asked) == 1  # one more than the operator has agreed to
+                reply, _ = await _ws_call(ws, "restart", "4", anyway=2)
+                assert reply["ok"] and reply["result"] == {} and len(asked) == 2
 
-            def cannot():
-                raise UpdateError("Nobody there.")
+                def cannot():
+                    raise UpdateError("Nobody there.")
 
-            hooks.restart_hook = cannot
-            reply, _ = await _ws_call(ws, "restart", "5", anyway=True)
-            assert not reply["ok"] and reply["error"] == "Nobody there."
-        await manager.stop_all()
+                hooks.restart_hook = cannot
+                reply, _ = await _ws_call(ws, "restart", "5", anyway=2)
+                assert not reply["ok"] and reply["error"] == "Nobody there."
+            finally:
+                await manager.stop_all()
 
     asyncio.run(run())
 
@@ -180,37 +189,39 @@ def test_a_newer_bridge_is_offered_when_the_operator_wants_to_know(tmp_path):
         own = _Updates()
         app = build_app(manager, ledger, hooks, "secret-token", tmp_path / "gui", data, updates=own)
         async with test_utils.TestClient(test_utils.TestServer(app)) as client, client.ws_connect("/ws?token=secret-token") as ws:
-            await asyncio.sleep(0.1)
-            reply, _ = await _ws_call(ws, "update_state", "1")
-            assert reply["result"] == {"state": None} and own.looks == 0
+            try:
+                await asyncio.sleep(0.1)
+                reply, _ = await _ws_call(ws, "update_state", "1")
+                assert reply["result"] == {"state": None} and own.looks == 0
 
-            ready = {"kind": "ready", "said": "A newer Bridge is ready.", "sha": "abc", "titles": ["Say hello"], "at": 5.0}
-            _, frames = await _ws_call(ws, "save_settings", "2", patch={"look_for_updates": True})
-            frames = await _recv_until(ws, lambda seen: any(f["type"] == "update_state" for f in seen), frames)
-            assert [f for f in frames if f["type"] == "update_state"] == [{"type": "update_state", "state": ready}]
-            reply, _ = await _ws_call(ws, "update_state", "3")
-            assert reply["result"] == {"state": ready}
-            await _ws_call(ws, "save_settings", "4", patch={"monthly_spend_cap": 5, "look_for_updates": True})  # as it was
-            await asyncio.sleep(0.05)
-            assert own.looks == 1
+                ready = {"kind": "ready", "said": "A newer Bridge is ready.", "sha": "abc", "titles": ["Say hello"], "at": 5.0}
+                _, frames = await _ws_call(ws, "save_settings", "2", patch={"look_for_updates": True})
+                frames = await _recv_until(ws, lambda seen: any(f["type"] == "update_state" for f in seen), frames)
+                assert [f for f in frames if f["type"] == "update_state"] == [{"type": "update_state", "state": ready}]
+                reply, _ = await _ws_call(ws, "update_state", "3")
+                assert reply["result"] == {"state": ready}
+                await _ws_call(ws, "save_settings", "4", patch={"monthly_spend_cap": 5, "look_for_updates": True})  # as it was
+                await asyncio.sleep(0.05)
+                assert own.looks == 1
 
-            session = await manager.create(tmp_path, "fake", {})
-            await session.send(session.incarnation, [{"type": "text", "text": "perm"}])
-            async with asyncio.timeout(3):
-                while session.state != "waiting":
-                    await asyncio.sleep(0.01)
-            reply, _ = await _ws_call(ws, "install_update", "5", sha="abc")
-            assert reply["result"] == {"working": 1} and own.installed == []
-            reply, frames = await _ws_call(ws, "install_update", "6", sha="abc", anyway=True)
-            assert reply["ok"] and reply["result"] == {}
-            frames = await _recv_until(ws, lambda seen: any((f.get("state") or {}).get("kind") == "installed" for f in seen if f["type"] == "update_state"), frames)
-            assert own.installed == ["abc"]  # the page restarts it: only that knows what would be lost
+                session = await manager.create(tmp_path, "fake", {})
+                await session.send(session.incarnation, [{"type": "text", "text": "perm"}])
+                async with asyncio.timeout(3):
+                    while session.state != "waiting":
+                        await asyncio.sleep(0.01)
+                reply, _ = await _ws_call(ws, "install_update", "5", sha="abc")
+                assert reply["result"] == {"working": 1} and own.installed == []
+                reply, frames = await _ws_call(ws, "install_update", "6", sha="abc", anyway=1)
+                assert reply["ok"] and reply["result"] == {}
+                frames = await _recv_until(ws, lambda seen: any((f.get("state") or {}).get("kind") == "installed" for f in seen if f["type"] == "update_state"), frames)
+                assert own.installed == ["abc"]  # the page restarts it: only that knows what would be lost
 
-            _, frames = await _ws_call(ws, "save_settings", "7", patch={"look_for_updates": False})
-            await asyncio.sleep(0.05)
-            reply, _ = await _ws_call(ws, "update_state", "8")
-            assert reply["result"]["state"]["kind"] == "installed"  # that is still so
-        await manager.stop_all()
+                _, frames = await _ws_call(ws, "save_settings", "7", patch={"look_for_updates": False})
+                await asyncio.sleep(0.05)
+                reply, _ = await _ws_call(ws, "update_state", "8")
+                assert reply["result"]["state"]["kind"] == "installed"  # that is still so
+            finally:
+                await manager.stop_all()
 
     asyncio.run(run())
 
@@ -1313,7 +1324,7 @@ SUMMARY_KEYS_TODAY = {
     "session_id", "folder", "harness", "title", "state", "incarnation", "needs_you",
     "unseen_done", "model", "effort", "git_branch", "session_dollars",
     "session_unknown_turns", "parent_session_id", "blueprint", "approval", "app_rules",
-    "deny_note", "created_at", "last_active_at", "relation", "helper", "background", "worker", "held_reports", "work_out",
+    "deny_note", "created_at", "last_active_at", "relation", "helper", "background", "worker", "held_reports", "work_out", "at_work",
 }
 USAGE_ROW_KEYS_TODAY = {
     "key", "input", "output", "cache_read", "cache_write", "thinking",
@@ -1433,6 +1444,7 @@ def test_replies_identical_without_opencode(tmp_path):
                             "worker": None,
                             "held_reports": [],
                             "work_out": False,
+                            "at_work": False,
                         }
                     ]
                 }

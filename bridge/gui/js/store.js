@@ -1217,7 +1217,8 @@ export function setUsageSummary(summary) {
       at: Number(c.at) || 0,
       today: c.today ? norm(c.today) : null,
       month_by_harness: Object.fromEntries(
-        Object.entries(c.month_by_harness || {}).map(([harness, m]) => [harness, { ...norm(m), quota_dollars: safeDollar(m?.quota_dollars) }])
+        // null: it has not told of this month yet
+        Object.entries(c.month_by_harness || {}).map(([harness, m]) => [harness, m && { ...norm(m), quota_dollars: safeDollar(m.quota_dollars) }])
       ),
     })),
     swap: summary.swap || null,

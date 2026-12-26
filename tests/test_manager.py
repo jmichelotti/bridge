@@ -620,6 +620,42 @@ def test_every_record_is_told_and_a_broken_listener_harms_no_chat(tmp_path):
     asyncio.run(run())
 
 
+def test_a_chat_is_at_work_beside_its_turn_too(tmp_path):
+    """All of that ends with Bridge, so whoever closes it has to know (ON-044)."""
+
+    async def run():
+        mgr = _make_manager(tmp_path, FakeAdapter())
+        lead, helper = [await mgr.create(tmp_path, "fake", {}) for _ in range(2)]
+        helper.helper = {"question": "q1", "kind": "web", "lead": lead.session_id, "open": True}
+
+        def at_work() -> list[str]:
+            return [s["session_id"] for s in mgr.summaries() if s["at_work"]]
+
+        assert at_work() == []
+        await lead.send(lead.incarnation, _tb("question"))
+        await _wait_for(lambda: lead.state == "waiting")
+        assert at_work() == [lead.session_id]
+        await lead.interrupt(lead.incarnation)
+        await _wait_for(lambda: lead.state == "idle")
+        assert at_work() == []
+
+        await lead.send(lead.incarnation, _tb("background"))
+        await _wait_for(lambda: lead.state == "idle" and lead.background)
+        assert at_work() == [lead.session_id]  # its turn is over, and a command goes on
+        await lead.send(lead.incarnation, _tb("background done"))
+        await _wait_for(lambda: lead.state == "idle" and not lead.background)
+        assert at_work() == []
+
+        lead.work_out = True  # handed over, and the report is not there
+        assert at_work() == [lead.session_id]
+        lead.work_out = False
+        await helper.send(helper.incarnation, _tb("long"), origin="lead")
+        assert at_work() == [lead.session_id]  # one chat, not two
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
 def test_the_deck_of_a_real_session(tmp_path):
     """The feed with a real session, manager and fake harness: a card, its answer, the end."""
     from bridge.deck import DeckFeed

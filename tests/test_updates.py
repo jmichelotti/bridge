@@ -9,7 +9,8 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from bridge import system, updates
+from bridge import programs, system, updates
 from bridge.updates import Offer, State, UpdateError, Updates, passed_on_github, slug_of
 from tests.programs import make_program
 
@@ -401,6 +402,118 @@ def test_a_checkout_that_somebody_works_in_is_not_moved(places: Places, make: Ca
     assert git(places.here, "rev-parse", "HEAD") == before
 
 
+@pytest.mark.parametrize(("make", "word"), [(_on_another_branch, "branch work"), (_with_a_changed_file, "changed"), (_with_a_commit, "commits of its own")])
+def test_nor_one_that_somebody_begins_to_work_in_meanwhile(places: Places, make: Callable[[Path], None], word: str) -> None:
+    """GitHub is asked and packages are fetched on the way, which can take minutes."""
+    sha, left = places.write("Say hello"), []
+
+    def _now() -> tuple[str, str, str]:
+        return git(places.here, "rev-parse", "HEAD"), git(places.here, "status", "--porcelain"), (places.here / "bridge.txt").read_text(encoding="utf-8")
+
+    class Meanwhile(Tests):
+        async def __call__(self, slug: str, name: str) -> bool | None:
+            make(places.here)
+            left.append(_now())
+            return await super().__call__(slug, name)
+
+    with pytest.raises(UpdateError, match=word) as refused:
+        install(places, sha, Meanwhile())
+    assert "hint" not in str(refused.value)
+    assert [_now()] == left
+
+
+def test_a_commit_of_the_very_last_moment_is_not_mixed_in(places: Places, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _nothing(self: Updates) -> str:
+        return ""
+
+    sha = places.write("Say hello")
+    _with_a_commit(places.here)
+    before = git(places.here, "rev-parse", "HEAD")
+    monkeypatch.setattr(Updates, "_in_the_way", _nothing)  # it comes just after that look
+    with pytest.raises(UpdateError):
+        install(places, sha)
+    assert git(places.here, "rev-parse", "HEAD") == before
+
+
+@contextmanager
+def _in_use(path: Path) -> Iterator[None]:
+    """git cannot replace this file."""
+    if system.NAME == "windows":
+        with path.open("rb"):
+            yield
+        return
+    path.parent.chmod(0o555)
+    try:
+        yield
+    finally:
+        path.parent.chmod(0o755)
+
+
+def test_a_file_in_use_leaves_nothing_half_done(places: Places) -> None:
+    """git replaces one file after the other. A Bridge of which one half is the newer version may not even start."""
+    desk, here = places.desk, places.here
+    (desk / "part").mkdir()
+    for name in ("a.txt", "gone.txt", "part/held.txt", "says something.txt", "z.txt"):
+        (desk / name).write_text(f"{name}, the first\n" * 9, encoding="utf-8")
+    git(desk, "add", "-A")
+    git(here, "pull", "-q", places.origin.as_posix(), places.write("With more files") and "main")
+    before = git(here, "rev-parse", "HEAD")
+
+    def _files() -> dict[str, str]:
+        return {p.relative_to(here).as_posix(): p.read_text(encoding="utf-8") for p in here.rglob("*") if p.is_file() and ".git" not in p.relative_to(here).parts}
+
+    for name in ("a.txt", "part/held.txt", "z.txt"):
+        (desk / name).write_text("the second\n", encoding="utf-8")
+    (desk / "new ü.txt").write_text("new\n", encoding="utf-8")
+    git(desk, "rm", "-q", "gone.txt")
+    git(desk, "mv", "says something.txt", "says it elsewhere.txt")
+    git(desk, "add", "-A")
+    sha = places.write("Change much")
+    (here / "notes.txt").write_text("mine\n", encoding="utf-8")
+    was = _files()
+    with _in_use(here / "part" / "held.txt"), pytest.raises(UpdateError, match="held.txt"):
+        install(places, sha)
+    assert _files() == was
+    assert git(here, "rev-parse", "HEAD") == before and git(here, "status", "--porcelain") == "?? notes.txt"
+    install(places, sha)
+    assert git(here, "rev-parse", "HEAD") == sha and git(here, "status", "--porcelain") == "?? notes.txt"
+
+
+def test_what_could_not_be_put_back_is_said(places: Places, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _run(argv: list[str], patience: float, **more: Any) -> programs.Done:
+        if "checkout-index" in argv:
+            return programs.Done(1, "", "error: unable to create file a.txt: Permission denied")
+        return await real(argv, patience, **more)
+
+    (places.desk / "part").mkdir()
+    (places.desk / "part" / "held.txt").write_text("the first\n", encoding="utf-8")
+    git(places.desk, "add", "-A")
+    places.write("With one more file")
+    git(places.here, "pull", "-q", places.origin.as_posix(), "main")
+    (places.desk / "part" / "held.txt").write_text("the second\n", encoding="utf-8")
+    git(places.desk, "add", "-A")
+    sha, real = places.write("Say hello"), programs.run
+    monkeypatch.setattr(programs, "run", _run)
+    with _in_use(places.here / "part" / "held.txt"), pytest.raises(UpdateError) as refused:
+        install(places, sha)
+    said = str(refused.value)
+    assert "held.txt" in said and "a.txt: Permission denied" in said and f'git -C "{places.here}" restore .' in said
+
+
+def test_what_somebody_saves_while_that_goes_wrong_is_not_lost(places: Places, monkeypatch: pytest.MonkeyPatch) -> None:
+    sha, real = places.write("Say hello"), updates.run_git
+
+    async def _run(folder: Path, args: list[str], **more: Any) -> tuple[int, str]:
+        if args[0] == "merge":
+            (places.here / "bridge.txt").write_text("mine\n", encoding="utf-8")
+        return await real(folder, args, **more)
+
+    monkeypatch.setattr(updates, "run_git", _run)
+    with pytest.raises(UpdateError, match="bridge.txt"):
+        install(places, sha)
+    assert (places.here / "bridge.txt").read_text(encoding="utf-8") == "mine\n"
+
+
 def test_only_the_version_that_was_shown_is_taken(places: Places) -> None:
     before = git(places.here, "rev-parse", "HEAD")
     shown = places.write("Say hello")
@@ -428,8 +541,8 @@ def test_a_file_in_the_way_is_named(places: Places) -> None:
 
 
 def test_the_next_bridge_is_asked_for(places: Places, uv: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    before = git(places.here, "rev-parse", "HEAD")
-    own, folder, started = install(places, places.write("Say hello")), places.root / "update", []
+    before, sha = git(places.here, "rev-parse", "HEAD"), places.write("Say hello")
+    own, folder, started = install(places, sha), places.root / "update", []
 
     def _starts(argv: list[str], where: Path) -> None:
         started.append((argv, where, json.loads((folder / "next.json").read_text(encoding="utf-8"))))
@@ -447,6 +560,7 @@ def test_the_next_bridge_is_asked_for(places: Places, uv: Path, monkeypatch: pyt
         "command": [os.environ["UV"], "run", "--project", str(places.here), "bridge", "--data-dir", "my data"],
         "log": str(places.root / "update.log"),
         "back": before,
+        "version": sha,
         "git": updates.shutil.which("git"),
     }
 
@@ -603,6 +717,30 @@ def test_what_has_gone_wrong_and_what_is_done(monkeypatch: pytest.MonkeyPatch) -
     _offer(own, body)
 
 
+def test_a_look_that_ends_during_the_update_says_nothing() -> None:
+    class _Slow(_Looks):
+        async def look(self) -> State:
+            state = await super().look()
+            if self.looks > 1:
+                await self.looked.wait()
+            return state
+
+    own = _Slow(READY)
+
+    async def body(offer: Offer, told: list[str | None], _switch: dict[str, bool]) -> None:
+        own.looked = asyncio.Event()
+        await _until(lambda: told == ["ready"])
+        offer.look_now()
+        await _until(lambda: own.looks == 2)
+        offer.take("abc")
+        await _until(lambda: offer.state.kind == "installing")
+        own.looked.set()
+        await asyncio.sleep(0.05)
+        assert offer.state.kind == "installing" and told == ["ready", "installing"]
+
+    _offer(own, body)
+
+
 def test_a_mistake_of_ours_leaves_no_bar_that_hangs() -> None:
     class _Broken(_Looks):
         async def install(self, sha: str) -> None:
@@ -702,21 +840,38 @@ def test_the_tests_on_github(runs: list[dict[str, Any]], passed: bool | None) ->
     ids=["unknown there", "asked too often", "a page", "a list", "rubbish in it", "no list"],
 )
 def test_an_answer_that_says_nothing(answer: web.Response) -> None:
+    """That is not "not passed yet": somebody would wait for ever for tests that have long passed."""
+
     async def _say(_request: web.Request) -> web.Response:
         return answer
 
-    assert _ask(_say) is None
+    with pytest.raises(updates._CannotTell, match=f"GitHub.*{answer.status if answer.status != 200 else 'understand'}"):
+        _ask(_say)
 
 
 def test_nobody_answers_for_github(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert asyncio.run(passed_on_github("a/b", "abc", api="http://127.0.0.1:9")) is None
+    with pytest.raises(updates._CannotTell, match="GitHub gave no answer"):
+        asyncio.run(passed_on_github("a/b", "abc", api="http://127.0.0.1:9"))
     monkeypatch.setattr(updates, "_TIMEOUT", 0.3)
 
     async def _never(_request: web.Request) -> web.Response:
         await asyncio.sleep(3)
         return web.Response()
 
-    assert _ask(_never) is None
+    with pytest.raises(updates._CannotTell, match="GitHub gave no answer"):
+        _ask(_never)
+
+
+def test_when_github_cannot_be_asked_that_is_what_is_said(places: Places) -> None:
+    async def _asks(slug: str, sha: str) -> bool | None:
+        return await passed_on_github(slug, sha, api="http://127.0.0.1:9")
+
+    sha = places.write("Say hello")
+    own = Updates(places.here, places.root / "update", _asks)
+    state = asyncio.run(own.look())
+    assert state.kind == "unknown" and "there is one, but GitHub gave no answer" in state.said
+    with pytest.raises(UpdateError, match="GitHub gave no answer"):
+        asyncio.run(own.install(sha))
 
 
 def test_the_jobs_are_those_of_the_workflow() -> None:

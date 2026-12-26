@@ -12,6 +12,7 @@ moves.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -80,7 +81,8 @@ def slug_of(url: str) -> str | None:
 
 
 async def passed_on_github(slug: str, sha: str, *, api: str = "https://api.github.com") -> bool | None:
-    """Whether the tests of this version passed on both systems. None: they are not finished, or nobody can tell."""
+    """Whether the tests of this version passed on both systems. None: they are not finished. Raises `_CannotTell` when GitHub
+    does not say."""
     url, headers = f"{api}/repos/{slug}/commits/{sha}/check-runs?per_page=100", {"Accept": "application/vnd.github+json", "User-Agent": "bridge"}
     try:
         async with (
@@ -88,11 +90,13 @@ async def passed_on_github(slug: str, sha: str, *, api: str = "https://api.githu
             http.get(url, headers=headers) as reply,
         ):
             if reply.status != 200:
-                return None
+                raise _CannotTell(f"there is one, but GitHub does not say whether its tests passed (it answered {reply.status})")
             runs = json.loads(await reply.text())["check_runs"]
         went = [_went([run for run in runs if run["name"] == job]) for job in JOBS]
-    except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
-        return None
+    except (aiohttp.ClientError, TimeoutError):
+        raise _CannotTell("there is one, but GitHub gave no answer whether its tests passed") from None
+    except (ValueError, KeyError, TypeError):
+        raise _CannotTell("there is one, but GitHub's answer about its tests is not one that Bridge understands") from None
     return False if False in went else None if None in went else True
 
 
@@ -112,7 +116,7 @@ class Updates:
     def __init__(self, repo: Path, folder: Path, tests: Callable[[str, str], Awaitable[bool | None]] = passed_on_github) -> None:
         self._repo, self._folder, self._tests = Path(repo), Path(folder), tests
         self._one_at_a_time = asyncio.Lock()  # git locks what it writes
-        self.came_from = ""  # the version that was here before `install`
+        self.came_from = self.went_to = ""  # the version that was here before `install`, and the one it has put in place
 
     async def look(self) -> State:
         async with self._one_at_a_time:
@@ -131,15 +135,38 @@ class Updates:
                     raise UpdateError(state.said)
                 if state.sha != sha:
                     raise UpdateError("Meanwhile there is an even newer Bridge. Have a look at that one first.")
-                before = await self._git("rev-parse", "HEAD")
-                if await self._git("diff", "--name-only", before, sha, "--", *_PACKAGES):
+                if await self._git("diff", "--name-only", "HEAD", sha, "--", *_PACKAGES):
                     await self._fetch_packages(sha)
+                in_the_way = await self._in_the_way()  # somebody may have begun to work here since the first look: minutes can have passed
+                if in_the_way:
+                    raise UpdateError(f"The newer Bridge was not installed, and this copy is left alone: {in_the_way}.")
+                await self._move_to(sha)
             except _CannotTell as why:
                 raise UpdateError(f"The newer Bridge could not be installed: {why}.") from None
-            code, said = await run_git(self._repo, ["merge", "--quiet", "--ff-only", sha], timeout=PACKAGES_WITHIN_S, env=_ALONE)
-            if code != 0:
-                raise UpdateError(f"The newer Bridge could not be installed: {' '.join(said.partition('Please ')[0].split()).removeprefix('error: ') or 'git did not answer'}")
-            self.came_from = before
+
+    async def _move_to(self, sha: str) -> None:
+        """git replaces one file after the other, and stops half-way at one that somebody has open. What it has replaced by then
+        goes back, for half of a newer Bridge may not start. Whatever else is in a file is somebody's work, and stays."""
+        before = await self._git("rev-parse", "HEAD")
+        added = [name for name in await self._names("--diff-filter=A", before, sha) if not os.path.lexists(self._repo / name)]
+        code, said = await run_git(self._repo, ["merge", "--quiet", "--ff-only", sha], timeout=PACKAGES_WITHIN_S, env=_ALONE)
+        if code == 0:
+            self.came_from, self.went_to = before, sha
+            return
+        others = set(await self._names(sha))  # what is here now and says something else than the newer version
+        replaced = [name for name in await self._names("--diff-filter=a", before, sha) if name not in others]
+        done = await programs.run(["git", "-C", str(self._repo), "checkout-index", "--force", "-z", "--stdin"], PACKAGES_WITHIN_S, given="\0".join(replaced))
+        for name in added:
+            with contextlib.suppress(OSError):
+                (self._repo / name).unlink()
+        why = " ".join(said.partition("Please ")[0].split()).removeprefix("error: ") or "git did not answer"
+        if done.code != 0:
+            why += f'. Not everything could be put back ({_complaint(done.complained)}). This does it, in a terminal: git -C "{self._repo}" restore .'
+        raise UpdateError(f"The newer Bridge could not be installed: {why}")
+
+    async def _names(self, *between: str) -> list[str]:
+        """The files that differ. A file that was only given another name is one that is gone and one that is new."""
+        return [name for name in (await self._git("diff", "--name-only", "--no-renames", "-z", *between)).split("\0") if name]
 
     async def _fetch_packages(self, sha: str) -> None:
         """Have uv get what the newer version needs into its own store, with the version's files in a folder of their own. The
@@ -172,6 +199,7 @@ class Updates:
                 "command": [str(windowless if windowless.is_file() else uv), "run", "--project", str(self._repo), "bridge", *args],
                 "log": str(log),
                 "back": self.came_from,
+                "version": self.went_to,
                 "git": shutil.which("git"),
             }
             self._folder.mkdir(parents=True, exist_ok=True)
@@ -195,10 +223,9 @@ class Updates:
     async def _look(self) -> State:
         address = await self._origin()
         await self._fetch()
-        ahead, behind = (await self._git("rev-list", "--left-right", "--count", f"HEAD...{_NEWEST}")).split()
-        if behind == "0":
+        if await self._git("rev-list", "--count", f"HEAD..{_NEWEST}") == "0":
             return State("none", "This is the newest version.")
-        in_the_way = await self._in_the_way(own_commits=ahead != "0")
+        in_the_way = await self._in_the_way()
         if in_the_way:
             return State("blocked", f"There is a newer Bridge, but this copy is left alone: {in_the_way}.")
         slug = slug_of(address)
@@ -226,7 +253,7 @@ class Updates:
             raise _CannotTell("this checkout has no origin")
         return address
 
-    async def _in_the_way(self, *, own_commits: bool) -> str:
+    async def _in_the_way(self) -> str:
         """Why the checkout is not moved; empty when nobody works in it."""
         code, branch = await self._run("symbolic-ref", "--quiet", "--short", "HEAD")
         reasons = []
@@ -236,7 +263,7 @@ class Updates:
             reasons.append(f"it is on the branch {branch}, not on main")
         if await self._git("status", "--porcelain", "--untracked-files=no"):
             reasons.append("files in it were changed")
-        if own_commits:
+        if await self._git("rev-list", "--count", f"{_NEWEST}..HEAD") != "0":
             reasons.append("it has commits of its own")
         return " and ".join(filter(None, [", ".join(reasons[:-1]), *reasons[-1:]]))
 

@@ -38,10 +38,11 @@ def main() -> int:
     if _opens(plan, log, STARTS_WITHIN_S):
         return 0
     why = _last_line(log)
-    if plan["back"] and _go_back(plan, log) and _opens(plan, log, BACK_WITHIN_S):
+    stays = _why_it_stays(plan) if plan["back"] else ""
+    if plan["back"] and not stays and _go_back(plan, log) and _opens(plan, log, BACK_WITHIN_S):
         tell(f"The newer Bridge did not start, so the one before is back.\n\n{why}\n\nAll that was said is in {log}")
     else:
-        tell(f"Bridge did not start.\n\n{why}\n\nAll that was said is in {log}")
+        tell("\n\n".join(filter(None, ["Bridge did not start.", why, stays, f"All that was said is in {log}"])))
     return 1
 
 
@@ -79,15 +80,31 @@ def _opens(plan: dict[str, Any], log: Path, within: float) -> bool:
         return True
 
 
+def _git(plan: dict[str, Any], said: Any, *args: str) -> subprocess.CompletedProcess[bytes] | None:
+    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+    try:
+        return subprocess.run([plan["git"], "-C", plan["folder"], *args], stdin=subprocess.DEVNULL, stdout=said, stderr=said, timeout=300, **flags)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def _why_it_stays(plan: dict[str, Any]) -> str:
+    """Why the checkout does not go back to the version before; empty when it can. Bridge may have gone on for hours after the
+    update, and commits that were made since would be on no branch any more."""
+    now = []
+    for asked in (["rev-parse", "HEAD"], ["symbolic-ref", "HEAD"]):
+        done = _git(plan, subprocess.PIPE, *asked)
+        now.append(done.stdout.decode().strip() if done is not None and done.returncode == 0 else "")
+    if now == [plan["version"], "refs/heads/main"]:
+        return ""
+    return "The version before is not back: somebody has worked in this copy of Bridge since the update, so it was left as it is."
+
+
 def _go_back(plan: dict[str, Any], log: Path) -> bool:
     """Put the checkout back to the version before. git refuses where somebody has changed a file meanwhile."""
-    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     with log.open("ab", buffering=0) as said:
-        try:
-            done = subprocess.run([plan["git"], "-C", plan["folder"], "reset", "--quiet", "--keep", plan["back"]], stdin=subprocess.DEVNULL, stdout=said, stderr=said, timeout=300, **flags)
-        except (OSError, subprocess.TimeoutExpired):
-            return False
-    return done.returncode == 0
+        done = _git(plan, said, "reset", "--quiet", "--keep", plan["back"])
+    return done is not None and done.returncode == 0
 
 
 def _last_line(log: Path) -> str:

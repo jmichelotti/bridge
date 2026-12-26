@@ -122,13 +122,22 @@ class Counter:
 
 # ---- together with another computer (bridge/share.py) ----
 
-_SUMS = ("dollars", "quota_dollars", "unknown_turns", "turns")
+SUMS = ("dollars", "quota_dollars", "unknown_turns", "turns")
+
+
+def sums(total: dict[str, Any]) -> dict[str, Any]:
+    """The part of a total that can be added to another computer's. The month of a plan whose use could not be read has turns and
+    no dollars. By itself that shows as a dash; in a sum it would pass for zero, so there its turns are of unknown cost."""
+    part = {name: total[name] for name in SUMS if name in total}
+    if "dollars" not in part and part.get("quota_dollars", 0) is None and not part["unknown_turns"]:
+        part["unknown_turns"] = part["turns"]
+    return part
 
 
 def add(here: dict[str, Any], there: dict[str, Any] | None) -> dict[str, Any]:
     """Two totals as one. Dollars that one of them does not know are not zero: its turns are among the unknown ones."""
     total = dict(here)
-    for name in _SUMS:
+    for name in SUMS:
         if there is None or name not in there:
             continue
         known = [n for n in (here.get(name), there[name]) if n is not None]
@@ -142,7 +151,7 @@ def together(counted: dict[str, Any], others: list[dict[str, Any]]) -> dict[str,
     if not others:
         return {**counted, "computers": []}
     total = dict(counted)
-    by_harness = total["month_by_harness"] = dict(counted["month_by_harness"])
+    by_harness = total["month_by_harness"] = {harness: {**month, **sums(month)} for harness, month in counted["month_by_harness"].items()}
     for other in others:
         total["today"], total["month"] = add(total["today"], other["today"]), add(total["month"], other["month"])
         for harness, month in other["month_by_harness"].items():
@@ -151,12 +160,8 @@ def together(counted: dict[str, Any], others: list[dict[str, Any]]) -> dict[str,
         "id": None,
         "name": "",
         "at": time.time(),
-        "today": _only_sums(counted["today"]),
-        "month_by_harness": {harness: _only_sums(month) for harness, month in counted["month_by_harness"].items()},
+        "today": sums(counted["today"]),
+        "month_by_harness": {harness: sums(month) for harness, month in counted["month_by_harness"].items()},
     }
     parts = [{key: other[key] for key in ("id", "name", "at", "today", "month_by_harness")} for other in others]
     return {**total, "computers": [here, *parts]}
-
-
-def _only_sums(total: dict[str, Any]) -> dict[str, Any]:
-    return {name: total[name] for name in _SUMS if name in total}

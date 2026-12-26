@@ -527,6 +527,13 @@ class Manager:
             if has_quota:
                 item["session_quota_dollars"] = totals["quota_dollars"]
             result.append(item)
+        busy = {
+            (item["helper"] or {}).get("lead") or item["session_id"]  # a helper works for the chat that asked, and is not one more
+            for item in result
+            if item["state"] in ("starting", "working", "waiting") or item["background"] or item["work_out"]
+        }
+        for item in result:
+            item["at_work"] = item["session_id"] in busy  # it does something that would end with Bridge
         result.sort(
             key=lambda item: (
                 -(

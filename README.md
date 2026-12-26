@@ -53,10 +53,12 @@ Run it again if you move the checkout, and on Linux also after a change to your 
 `git pull` in the checkout and a new start of Bridge is all it takes. Bridge can also do it by itself: turn on
 **Settings → Computers → Tell me about newer versions** on each computer where you want that. Bridge then asks the checkout's
 `origin` after each start and every six hours, and asks GitHub whether that version's tests passed on Windows and on Linux. If
-they did, a bar offers **Update and restart**. If chats are at work, it asks first; you can go on with them afterwards.
+they did, a bar offers **Update and restart**. If chats are at work, or wait for something that still runs, it asks first; you can
+go on with them afterwards.
 
-- The packages are fetched before anything is changed, so a failed update leaves the running version as it is.
-- A newer version that does not start gives way to the one before, and a box says why.
+- The packages are fetched before anything is changed, and an update that fails half-way, at a file in use say, is taken back.
+- A newer version that does not start gives way to the one before, and a box says why. If somebody has worked in the checkout
+  since the update, it is left as it is.
 - Bridge leaves a checkout alone that is on another branch than `main`, or has changed files or commits of its own. Settings
   says so.
 
@@ -276,5 +278,7 @@ other. From then on, both show the sum. The tooltips name each computer's part, 
 - The computer whose address you enter has to run Linux, take your ssh key, and have opened Bridge once.
 - Only the other one asks, every ten minutes while it is open. It gives its own figures along, so nothing has to be entered on the first.
 - When the other computer cannot be reached, its last figures stay, with their time.
-- What is swapped: time, harness, model, effort, folder, tokens and dollars of each turn of the last 31 days, and the sums of
-  this month. No prompts and no titles. Whoever can sign in to a computer by ssh can read this there.
+- Do not copy the logs of Claude Code or Codex from one computer to the other: they would be counted on both.
+- What is swapped: the computer's name and a random number for it, the sums of today and of this month, and of each turn of the
+  last 31 days its time, harness, model, effort, folder, tokens, and dollars with where they come from. No prompts and no titles.
+  Whoever can sign in to a computer by ssh can read this there.

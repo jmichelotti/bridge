@@ -434,12 +434,13 @@ def build_app(
     offer = Offer(updates, lambda: bool(load_settings(data_root)["look_for_updates"]), _push_update_state) if updates is not None else None
 
     def _at_work() -> int:
-        return sum(s["state"] in ("starting", "working", "waiting") for s in manager.summaries())
+        return sum(s["at_work"] for s in manager.summaries())
 
-    async def _open_again(anyway: bool) -> dict[str, Any]:
-        """Close Bridge and open it again. Chats that are at work are stopped by that, so the page asks first."""
+    async def _open_again(agreed: int) -> dict[str, Any]:
+        """Close Bridge and open it again. Chats that are at work are stopped by that, so the page asks first; ``agreed`` is how
+        many of them the operator has said yes to."""
         working = _at_work()
-        if working and not anyway:
+        if working > agreed:
             return {"working": working}
         if hooks.restart_hook is None:
             raise Refused("Close Bridge and open it again. It cannot do that by itself here.")
@@ -703,7 +704,7 @@ def build_app(
                 return {"settings": load_settings(data_root)}, None
 
             if op == "restart":
-                return await _open_again(bool(msg.get("anyway"))), None
+                return await _open_again(int(msg.get("anyway") or 0)), None
 
             if op == "save_settings":
                 patch = msg.get("patch")
@@ -729,7 +730,7 @@ def build_app(
                 if offer is None:
                     raise Refused("Bridge cannot do that here.")
                 working = _at_work()
-                if working and not msg.get("anyway"):
+                if working > int(msg.get("anyway") or 0):
                     return {"working": working}, None
                 try:
                     offer.take(str(msg["sha"]))

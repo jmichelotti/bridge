@@ -174,7 +174,7 @@ def test_it_opens_again_when_it_is_told_to(run):
             log = app.paths.data / "logs" / "update.log"
             await app.send("long", folder=app.paths.work)
             assert (await app.eval(_ASK % '{"op": "restart"}'))["result"] == {"working": 1}
-            assert (await app.eval(_ASK % '{"op": "restart", "anyway": true}', timeout=40)) == {"type": "reply", "id": "test", "ok": True, "result": {}}
+            assert (await app.eval(_ASK % '{"op": "restart", "anyway": 1}', timeout=40)) == {"type": "reply", "id": "test", "ok": True, "result": {}}
             try:
                 assert await asyncio.to_thread(app._job.wait_exit, 20) == 0
                 until = time.monotonic() + 90

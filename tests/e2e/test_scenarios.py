@@ -1273,9 +1273,10 @@ def test_a_newer_bridge_is_offered(app, run):
             await app.eval("import('./js/store.js').then((m) => { m.notify(); return new Promise((done) => setTimeout(done, 300)); })")
             assert await app.eval(f"window.__button === document.querySelector('{press('install')}')")
 
-            # A chat is at work: it asks first, and nothing has begun.
-            sid, _ = await app.send("perm", folder=app.paths.work)
-            await app.wait_until(f"{_state(sid)} === 'waiting'")
+            # A chat is at work, though its turn is over: it asks first, and nothing has begun.
+            sid, tid = await app.send("background", folder=app.paths.work)
+            await app.wait_turn_done(tid)
+            await app.wait_until(f"{_state(sid)} === 'idle' && document.querySelector('#sessions-list, #sidebar').innerText.toLowerCase().includes('waiting for a command')")
             await app.click(press("install"))
             await _says(app, bar, "1 chat is at work. A restart stops it, and you can go on with it afterwards.", "Restart anyway", "Not now")
             await app.click(press("not-now"))
@@ -1284,7 +1285,7 @@ def test_a_newer_bridge_is_offered(app, run):
             await app.click(press("install"))
             await app.click(press("anyway"))
             await app.wait_until("window.__asked.length === 1")
-            assert await asked("install_update") == [{"sha": "def", "anyway": True}]
+            assert await asked("install_update") == [{"sha": "def", "anyway": 1}]
 
             # It takes a while, and does not work at first.
             await told(kind="installing", sha="def", said="Getting the newer Bridge. That can take some minutes.")
@@ -1298,7 +1299,7 @@ def test_a_newer_bridge_is_offered(app, run):
             await told(kind="installing", sha="def")
             await told(kind="installed", sha="", titles=[], said="The newer Bridge is in place. It runs from the next start on.")
             await app.wait_until("window.__asked.length === 3")  # by itself, as agreed
-            assert await asked("restart") == [{"anyway": True}]
+            assert await asked("restart") == [{"anyway": 1}]
             await _says(app, bar, "Bridge opens again in a moment.")
             await app.click(f"{_pane(sid)} .pane-stop-btn")
             await app.wait_until(f"{_state(sid)} === 'stopped'")
@@ -1310,7 +1311,7 @@ def test_a_newer_bridge_is_offered(app, run):
             await told(sha="ghi")
             await app.click(press("install"))
             await app.wait_until("window.__asked.length === 4")
-            assert (await asked("install_update"))[-1] == {"sha": "ghi", "anyway": False}
+            assert (await asked("install_update"))[-1] == {"sha": "ghi", "anyway": 0}
             await app.eval(
                 """(() => { const files = new DataTransfer(); files.items.add(new File([new Uint8Array([137, 80, 78, 71])], "a.png", { type: "image/png" }));
                   document.querySelector(".pane .composer-textarea").dispatchEvent(new DragEvent("drop", { dataTransfer: files, bubbles: true, cancelable: true })); })()"""

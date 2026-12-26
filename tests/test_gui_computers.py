@@ -73,6 +73,22 @@ def test_it_asks_before_something_is_stopped_or_lost() -> None:
     assert _bar(READY, asking={"working": 0, "lost": "what is in the open dialog"})["text"] == "A restart would lose what is in the open dialog."
 
 
+def test_what_a_restart_would_cost_beyond_what_was_agreed_to() -> None:
+    def costs(at_work: list[bool], held: dict[str, Any] | None = None, agreed: dict[str, Any] | None = None) -> Any:
+        return _say(f"m.restartCosts({json.dumps([{'at_work': one, 'state': 'idle'} for one in at_work])}, {json.dumps(held)}, {json.dumps(agreed)})")
+
+    picture = {"what": "an attached file or picture", "passing": False}
+    assert costs([]) is None and costs([False, False]) is None
+    assert costs([True, False, True]) == {"working": 2, "lost": None}
+    assert costs([True], agreed={"working": 1, "lost": None}) is None
+    assert costs([True, True], agreed={"working": 1, "lost": None}) == {"working": 2, "lost": None}
+    assert costs([True], agreed={"working": 2, "lost": None}) is None
+    assert costs([], picture) == {"working": 0, "lost": "an attached file or picture"}
+    assert costs([True], picture, {"working": 1, "lost": None}) == {"working": 1, "lost": "an attached file or picture"}
+    assert costs([True], picture, {"working": 1, "lost": "an attached file or picture"}) is None
+    assert costs([], {"what": "what you are typing", "passing": True}) is None  # Bridge keeps that
+
+
 def test_what_the_last_look_said() -> None:
     now = 1798300000  # 2026-12-26 15:46:40 UTC
     look = lambda state, on=True: _say(f"m.lookLine({json.dumps(state)}, {json.dumps(on)}, new Date({now * 1000}))")  # noqa: E731
@@ -139,6 +155,14 @@ def test_figures_that_are_old_or_unknown_are_no_zero() -> None:
     unknown = {**TOWER, "today": {"dollars": None, "unknown_turns": 2, "turns": 2}, "month_by_harness": {"claude": {"dollars": None, "unknown_turns": 2, "turns": 2}}}
     said = _status({**SUMMARY, "computers": [HERE, unknown]})
     assert "tower — (as of" in said["month-claude"]["title"] and "tower — (as of" in said["today"]["title"]
+
+
+def test_a_month_that_the_other_one_has_not_told_of_yet() -> None:
+    """Claude's month began anew by UTC, and what the other one said is of the last one. The rest of it still holds."""
+    when = _say(f"m.formatWhen({NOW - 3600})")
+    said = _status({**SUMMARY, "computers": [HERE, {**TOWER, "month_by_harness": {**TOWER["month_by_harness"], "claude": None}}]})
+    assert f"tower — (as of {when})" in said["month-claude"]["title"]
+    assert f"tower $0.70 (as of {when})" in said["month-opencode"]["title"] and f"tower $0.00 (as of {when})" in said["month-codex"]["title"]
 
 
 def test_what_the_last_swap_said() -> None:

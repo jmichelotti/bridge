@@ -6,15 +6,15 @@ import copy
 import json
 import time
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from bridge import share
+from bridge import opencode_limits, share, usage
 from bridge.ledger import Ledger
-from bridge.share import NotUnderstood, Swap
+from bridge.share import NotReached, NotUnderstood, Swap
 from bridge.usage import Counter
 from tests.programs import make_program
 
@@ -153,6 +153,33 @@ def test_figures_of_yesterday_and_of_last_month_are_not_added_to_this_one(desk: 
     [next_month] = desk.others(NOW + timedelta(days=10))
     assert (next_month["today"], next_month["month"], next_month["month_by_harness"]) == (None, None, {})
     assert next_month["at"] == NOW.timestamp()
+
+
+def test_claudes_month_ends_by_utc(desk: Computer, tower: Computer) -> None:
+    """In America that is in the afternoon of the last day: Claude's month is a new one there, and nobody else's is."""
+    last = datetime(2026, 12, 31, 23, 50, tzinfo=timezone.utc).timestamp()
+    before, now = datetime.fromtimestamp(last), datetime.fromtimestamp(last + 900)
+    said = tower.says()
+    desk.takes({**said, "month": share._month(now), "today": share._today(now)}, before)
+    [other] = desk.others(now)
+    assert other["month_by_harness"] == {"claude": None, "opencode": said["month_by_harness"]["opencode"]}
+    assert (other["month"], other["today"]) == (said["month_total"], said["today_total"])
+    here = {"today": {}, "month": {}, "month_by_harness": {"claude": {"dollars": 2.0, "unknown_turns": 0, "turns": 1}}}
+    both = usage.together(here, [other])
+    assert both["month_by_harness"]["claude"] == here["month_by_harness"]["claude"]
+    assert both["computers"][1]["month_by_harness"]["claude"] is None  # not known, and not nothing
+
+
+def test_a_plan_whose_use_could_not_be_read_is_not_nothing(desk: Computer, monkeypatch: pytest.MonkeyPatch) -> None:
+    class Unread:
+        async def month(self, _since: float) -> opencode_limits.GoMonth:
+            return opencode_limits._NOT_KNOWN
+
+        def limits(self, _now: float) -> None:
+            return None
+
+    desk.counter = Counter(desk.ledger, desk.data, harnesses=lambda: {"claude", "opencode"}, claude_dir=desk.data / "no claude here", opencode=Unread())
+    assert desk.says()["month_by_harness"]["opencode"] == {"quota_dollars": None, "unknown_turns": 1, "turns": 1}
 
 
 def test_an_unknown_cost_stays_unknown(desk: Computer, tmp_path: Path) -> None:
@@ -358,6 +385,28 @@ def test_an_address_that_goes_while_it_is_asked(desk: Computer, tower: Computer,
     answers = iter(["me@tower", ""])
     assert _swap(desk, lambda: next(answers, "")).kind == "off"
     assert desk.others() == []
+
+
+def test_an_address_that_is_corrected_while_the_wrong_one_is_tried(desk: Computer, tower: Computer) -> None:
+    """The wrong one can take half a minute to fail. What it said then is not about the address that is there now."""
+    asked: list[str] = []
+    settings, said = {"address": "me@towr"}, json.dumps(tower.says())
+
+    async def run(address: str, _text: str) -> str:
+        asked.append(address)
+        if len(asked) == 1:
+            settings["address"] = then
+            raise NotReached("me@towr could not be reached.")
+        return said
+
+    then = "me@tower"
+    state = asyncio.run(Swap(desk.counter, desk.ledger, desk.data, lambda: settings["address"], run=run).now())
+    assert asked == ["me@towr", "me@tower"] and state.kind == "ok" and len(desk.others()) == 1
+
+    then, settings["address"] = "", "me@towr"
+    asked.clear()
+    state = asyncio.run(Swap(desk.counter, desk.ledger, desk.data, lambda: settings["address"], run=run).now())
+    assert asked == ["me@towr"] and state == share.State("off")
 
 
 def test_two_swaps_at_once_are_one(desk: Computer, tower: Computer, ssh: Ssh) -> None:

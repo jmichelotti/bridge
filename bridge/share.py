@@ -20,13 +20,13 @@ import socket
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from bridge import programs
 from bridge.ledger import Ledger
-from bridge.usage import Counter
+from bridge.usage import SUMS, Counter, sums
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +36,6 @@ MOST = 20_000_000  # characters that one computer may send
 PATIENCE_S = 30.0  # for the other computer
 COMMAND = "~/.local/share/bridge/usage-share"  # `system_linux.leave_command` writes it
 _ABOUT_ITSELF, _OTHERS = "computer.json", "computers.json"
-_SUMS = ("dollars", "quota_dollars", "unknown_turns", "turns")
 _TURN = ("number", "ts", "harness", "model", "effort", "folder", "input", "output", "cache_read", "cache_write", "thinking", "dollars", "dollars_source")
 _COUNTS = _TURN[6:11]
 _SOURCES = frozenset({"reported", "estimated", "subscription", "unknown"})
@@ -98,15 +97,11 @@ async def own(counter: Counter, ledger: Ledger, data_dir: Path, now: datetime | 
         "at": now.timestamp(),
         "month": _month(now),
         "today": _today(now),
-        "month_by_harness": {name: _sums(total) for name, total in counted["month_by_harness"].items()},
-        "month_total": _sums(counted["month"]),
-        "today_total": _sums(counted["today"]),
+        "month_by_harness": {name: sums(total) for name, total in counted["month_by_harness"].items()},
+        "month_total": sums(counted["month"]),
+        "today_total": sums(counted["today"]),
         "turns": turns,
     }
-
-
-def _sums(total: dict[str, Any]) -> dict[str, Any]:
-    return {name: total[name] for name in _SUMS if name in total}
 
 
 async def answer(counter: Counter, ledger: Ledger, data_dir: Path, given: str) -> dict[str, Any]:
@@ -148,7 +143,7 @@ def _is_text(value: Any, most: int) -> bool:
 
 
 def _is_total(total: Any) -> bool:
-    return isinstance(total, dict) and set(total) <= set(_SUMS) and all(map(_is_amount, total.values())) and {"unknown_turns", "turns"} <= {name for name, n in total.items() if n is not None}
+    return isinstance(total, dict) and set(total) <= set(SUMS) and all(map(_is_amount, total.values())) and {"unknown_turns", "turns"} <= {name for name, n in total.items() if n is not None}
 
 
 def _is_harness(name: Any) -> bool:
@@ -246,10 +241,17 @@ def others(data_dir: Path, now: datetime | None = None) -> list[dict[str, Any]]:
             "at": entry["at"],
             "today": entry["today_total"] if entry["today"] == _today(now) else None,
             "month": entry["month_total"] if entry["month"] == _month(now) else None,
-            "month_by_harness": entry["month_by_harness"] if entry["month"] == _month(now) else {},
+            "month_by_harness": _months(entry, now) if entry["month"] == _month(now) else {},
         }
         for number, entry in _kept(data_dir).items()
     ]
+
+
+def _months(entry: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """Claude's month is one of UTC (`usage.Counter`): it begins hours before the others' or after them. Until the other computer
+    has told of the new one, nobody knows it, which is None and not nothing."""
+    then, by_now = (f"{datetime.fromtimestamp(at, timezone.utc):%Y-%m}" for at in (entry["at"], now.timestamp()))
+    return entry["month_by_harness"] if then == by_now else {**entry["month_by_harness"], "claude": None}
 
 
 def forget(data_dir: Path) -> None:
@@ -307,24 +309,28 @@ class Swap:
             await asyncio.gather(self._going, return_exceptions=True)
 
     async def _swap(self) -> State:
-        address = self._address()
-        if not address:
-            self.state = State("off")
-            return self.state
+        """A wrong address can take half a minute to fail. If it was corrected or taken out by then, what came of it is of no
+        interest, and the one that is there now is asked."""
+        while True:
+            address = self._address()
+            state = await self._ask(address) if address else State("off")
+            if self._address() == address:
+                self.state = state
+                return state
+
+    async def _ask(self, address: str) -> State:
         try:
             figures = json.dumps(await own(self._counter, self._ledger, self._data_dir))
             theirs = read(await (self._run or run_ssh)(address, figures))
-            if self._address() != address:  # meanwhile it was changed or taken out
-                self.state = State("off")
-                return self.state
+            if self._address() != address:
+                return State("off")
             await asyncio.to_thread(take, self._ledger, self._data_dir, theirs)
             refused = theirs.get("refused")
             if refused:
                 raise NotUnderstood(f"{theirs['name']} did not take this computer's figures: {str(refused)[:300]}")
-            self.state = State("ok", f"Counted together with {theirs['name']}.", time.time())
+            return State("ok", f"Counted together with {theirs['name']}.", time.time())
         except (NotReached, NotUnderstood) as exc:
-            self.state = State("failed", str(exc), time.time())
+            return State("failed", str(exc), time.time())
         except Exception as exc:
             logger.exception("Swapping usage with another computer failed")
-            self.state = State("failed", f"The usage of the other computer could not be read: {exc}", time.time())
-        return self.state
+            return State("failed", f"The usage of the other computer could not be read: {exc}", time.time())
