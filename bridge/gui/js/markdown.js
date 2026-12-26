@@ -1,6 +1,8 @@
 // Safe DOM-based Markdown renderer.
 // Never assigns untrusted / harness text to innerHTML; all nodes use textContent.
 
+import { fileUrl, isFileUrl } from "./system.js";
+
 let fileOpenerFn = null;
 let linkErrorFn = null;
 
@@ -22,35 +24,6 @@ function isSafeHttpUrl(raw) {
   } catch (_) {
     return false;
   }
-}
-
-function isSafeFileUrl(raw) {
-  if (typeof raw !== "string" || !/^file:\/\//i.test(raw)) return false;
-  try {
-    const u = new URL(raw);
-    if (u.protocol !== "file:") return false;
-    if (u.hostname && u.hostname.toLowerCase() !== "localhost") return false;
-    const decoded = decodeURIComponent(u.pathname || "");
-    if (!decoded || decoded.startsWith("//") || decoded.startsWith("/\\") || decoded.startsWith("\\\\")) {
-      return false;
-    }
-    return /^\/?[A-Za-z]:[/\\]/.test(decoded);
-  } catch (_) {
-    return false;
-  }
-}
-
-// Codex links a file as C:/dir/a.py:12 or /C:/dir/a.py. Returns the file:/// form, else the target unchanged.
-function localPathToFileUrl(raw) {
-  const bare = raw.replace(/^<(.*)>$/, "$1");
-  const m = bare.match(/^\/?([A-Za-z]:)([\\/][^<>"|?*]*?)(?::(\d+)(?::\d+)?)?$/);
-  if (!m) return raw;
-  let path = m[2].replace(/\\/g, "/");
-  try {
-    path = decodeURIComponent(path);
-  } catch (_) {}
-  const encoded = path.split("/").map(encodeURIComponent).join("/");
-  return `file:///${m[1]}${encoded}${m[3] ? `#L${m[3]}` : ""}`;
 }
 
 function formatFileTooltip(raw) {
@@ -189,13 +162,13 @@ function renderInline(text, insideLink = false) {
         }
         if (depth === 0) {
           const label = text.slice(i + 1, closeBracket);
-          const rawUrl = localPathToFileUrl(text.slice(closeBracket + 2, j).trim());
+          const rawUrl = fileUrl(text.slice(closeBracket + 2, j).trim());
           if (isSafeHttpUrl(rawUrl)) {
             nodes.push(makeExternalLink(rawUrl, renderInline(label, true)));
             i = j + 1;
             continue;
           }
-          if (isSafeFileUrl(rawUrl)) {
+          if (isFileUrl(rawUrl)) {
             nodes.push(makeFileLink(rawUrl, renderInline(label, true)));
             i = j + 1;
             continue;
@@ -233,7 +206,7 @@ function renderInline(text, insideLink = false) {
           trailing = rawUrl.slice(-1) + trailing;
           rawUrl = rawUrl.slice(0, -1);
         }
-        if (isSafeFileUrl(rawUrl)) {
+        if (isFileUrl(rawUrl)) {
           nodes.push(makeFileLink(rawUrl, [document.createTextNode(rawUrl)]));
           if (trailing) pushText(trailing);
           i += m[0].length;

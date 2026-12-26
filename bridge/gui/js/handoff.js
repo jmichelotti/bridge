@@ -11,6 +11,7 @@ import {
 } from "./store.js";
 import { computeBlueprintLaunchDefaults } from "./blueprints.js";
 import { buildPromptFromItem } from "./backlog.js";
+import { EXAMPLE_FOLDER } from "./system.js";
 
 const BACKLOG_KIND_NOUN = {
   task: "task",
@@ -338,7 +339,7 @@ export function initHandoff(actions) {
     fInput.id = folderId;
     fInput.type = "text";
     fInput.dataset.control = "handoff-folder";
-    fInput.placeholder = "E:\\dev\\my-repo";
+    fInput.placeholder = EXAMPLE_FOLDER;
     fInput.value = initialFolder;
     const fBrowse = document.createElement("button");
     fBrowse.type = "button";

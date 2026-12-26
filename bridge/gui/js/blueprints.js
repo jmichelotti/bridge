@@ -17,6 +17,7 @@ import {
   normalizeAvatar,
   renderAvatar,
 } from "./avatar.js";
+import { EXAMPLE_FOLDER } from "./system.js";
 
 const SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const INPUT_NAME_RE = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
@@ -2839,7 +2840,7 @@ export function initBlueprints(viewEl, actions) {
     fInline.className = "form-row-inline";
     const fInput = document.createElement("input");
     fInput.type = "text";
-    fInput.placeholder = "E:\\dev\\my-repo";
+    fInput.placeholder = EXAMPLE_FOLDER;
     fInput.value = context.folder || resolveEffectiveFolder() || store.lastFolder || "";
     const fBrowse = document.createElement("button");
     fBrowse.type = "button";

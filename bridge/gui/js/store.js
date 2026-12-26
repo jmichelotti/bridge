@@ -1,5 +1,9 @@
 // Central reactive client store + event log folding + localStorage persistence.
 
+import { folderKey as normalizeFolderKey } from "./system.js";
+
+export { normalizeFolderKey };
+
 const THEME_KEY = "bridge.theme";
 const LAYOUT_KEY = "bridge.layout";
 const LAST_FOLDER_KEY = "bridge.lastFolder";
@@ -123,15 +127,6 @@ function normalizeMultiPcts(arr, count, minPct = 15) {
   const sum = nums.reduce((a, b) => a + b, 0);
   if (sum <= 0) return fallback;
   return nums.map((n) => (n / sum) * 100);
-}
-
-export function normalizeFolderKey(pathStr) {
-  if (!pathStr) return "";
-  let s = String(pathStr).trim().replace(/\//g, "\\");
-  while (s.length > 3 && s.endsWith("\\")) {
-    s = s.slice(0, -1);
-  }
-  return s.toLowerCase();
 }
 
 const MAX_SAFE_DOLLARS = 1e12;

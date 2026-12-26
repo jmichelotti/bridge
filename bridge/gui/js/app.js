@@ -53,6 +53,9 @@ import { initHandoff } from "./handoff.js";
 import { configureMarkdownLinks } from "./markdown.js";
 import { createRenderScheduler, isStreamedRecord } from "./render_scheduler.js";
 import { handleRequestCardShortcut } from "./cards.js";
+import { fitWords } from "./system.js";
+
+fitWords();
 
 registerPaneSlots({
   header: mountHeader,

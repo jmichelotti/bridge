@@ -32,8 +32,6 @@ EXECUTABLE_EXTENSIONS: frozenset[str] = frozenset(
     }
 )
 
-_DRIVE_LEADING_SLASH_RE = re.compile(r"^/([A-Za-z]:)([/\\]|$)")
-_WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:[/\\]")
 _LINE_FRAGMENT_RE = re.compile(r"^[Ll]?(\d+)(?:-[Ll]?(\d+))?$")
 
 
@@ -67,14 +65,9 @@ def parse_file_uri(uri: str) -> FileTarget:
     if raw_path.startswith("//") or raw_path.startswith("\\\\") or raw_path.startswith("/\\"):
         raise OpenerError(f"UNC network paths are not allowed: {uri}")
 
-    m_drive = _DRIVE_LEADING_SLASH_RE.match(raw_path)
-    if m_drive:
-        local_path = raw_path[1:]
-    else:
-        local_path = raw_path
-
-    if not _WINDOWS_DRIVE_RE.match(local_path):
-        raise OpenerError(f"File link must point to a local drive path: {uri}")
+    local_path = system.local_file(raw_path)
+    if local_path is None:
+        raise OpenerError(f"File link must point to a file on this computer: {uri}")
 
     path = Path(local_path)
     if path.drive.startswith("\\\\") or str(path).startswith("\\\\"):
@@ -125,7 +118,7 @@ def resolve_opener(path: Path, config: dict[str, Any]) -> str | list[str]:
 
 
 def _is_executable(path: Path) -> bool:
-    return path.suffix.lower() in EXECUTABLE_EXTENSIONS
+    return path.suffix.lower() in EXECUTABLE_EXTENSIONS or system.is_program(path)
 
 
 def build_command(
@@ -156,29 +149,16 @@ def build_command(
         raise OpenerError(f"Unsupported opener configuration: {opener!r}")
 
     preset = opener.strip().lower()
-    if preset == "vscode":
-        code_bin = which("code") or which("code.cmd")
-        if code_bin:
-            if target.line is not None:
-                return "vscode", [code_bin, "-g", f"{target.path}:{target.line}"]
-            return "vscode", [code_bin, str(target.path)]
+    if preset in ("vscode", "notepad", "explorer", "system"):
+        argv = system.opener(preset, target, which)
+        if argv is not None:
+            return preset, argv
         if _is_executable(target.path):
-            raise OpenerError(
-                f"VS Code was not found on PATH and executable file '{target.path.name}' "
-                "cannot fall back to the system opener."
-            )
-        return "system", None
-
-    if preset == "notepad":
-        notepad_bin = which("notepad.exe") or which("notepad") or "notepad.exe"
-        return "notepad", [notepad_bin, str(target.path)]
-
-    if preset == "explorer":
-        explorer_bin = which("explorer.exe") or which("explorer") or "explorer.exe"
-        return "explorer", [explorer_bin, f"/select,{target.path}"]
-
-    if preset == "system":
-        if _is_executable(target.path):
+            if preset == "vscode":
+                raise OpenerError(
+                    f"VS Code was not found on PATH and executable file '{target.path.name}' "
+                    "cannot fall back to the system opener."
+                )
             raise OpenerError(
                 f"Refusing to open executable file '{target.path.name}' with the system opener."
             )

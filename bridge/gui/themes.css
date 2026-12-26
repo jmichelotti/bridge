@@ -137,8 +137,8 @@
   --shadow:              0 12px 32px rgba(0, 0, 0, 0.65);
   --shadow-pop:          0 16px 40px rgba(0, 0, 0, 0.78);
   --font-size:           13.5px;
-  --font:                "Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --mono:                "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --font:                "Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI", system-ui, "Ubuntu", "Noto Sans", sans-serif;
+  --mono:                "Cascadia Mono", "Cascadia Code", Consolas, "Ubuntu Mono", "DejaVu Sans Mono", monospace;
 }
 
 /* ---- 2. Dark: warm charcoal studio (Claude Code dark) ---- */
@@ -264,8 +264,8 @@
   --blur:                18px;
   --shadow:              0 8px 24px rgba(0, 0, 0, 0.36);
   --shadow-pop:          0 14px 32px rgba(0, 0, 0, 0.56);
-  --font:                "Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --mono:                "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --font:                "Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI", system-ui, "Ubuntu", "Noto Sans", sans-serif;
+  --mono:                "Cascadia Mono", "Cascadia Code", Consolas, "Ubuntu Mono", "DejaVu Sans Mono", monospace;
 }
 
 /* ---- 3. Light: clean daytime workspace ---- */
@@ -391,8 +391,8 @@
   --blur:                16px;
   --shadow:              0 4px 16px rgba(20, 23, 28, 0.07);
   --shadow-pop:          0 10px 28px rgba(20, 23, 28, 0.14);
-  --font:                "Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --mono:                "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --font:                "Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI", system-ui, "Ubuntu", "Noto Sans", sans-serif;
+  --mono:                "Cascadia Mono", "Cascadia Code", Consolas, "Ubuntu Mono", "DejaVu Sans Mono", monospace;
 }
 
 /* ---- 4. Paper: warm editorial notebook ---- */
@@ -518,8 +518,8 @@
   --blur:                14px;
   --shadow:              0 4px 16px rgba(42, 37, 32, 0.08);
   --shadow-pop:          0 10px 26px rgba(42, 37, 32, 0.15);
-  --font:                "Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --mono:                "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --font:                "Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI", system-ui, "Ubuntu", "Noto Sans", sans-serif;
+  --mono:                "Cascadia Mono", "Cascadia Code", Consolas, "Ubuntu Mono", "DejaVu Sans Mono", monospace;
 }
 
 /* ---- 5. Hacker: phosphor green monochrome terminal ---- */
@@ -645,8 +645,8 @@
   --blur:                0px;
   --shadow:              none;
   --shadow-pop:          0 0 0 1px #3DFF8B;
-  --font:                "Cascadia Mono", "Cascadia Code", Consolas, monospace;
-  --mono:                "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --font:                "Cascadia Mono", "Cascadia Code", Consolas, "Ubuntu Mono", "DejaVu Sans Mono", monospace;
+  --mono:                "Cascadia Mono", "Cascadia Code", Consolas, "Ubuntu Mono", "DejaVu Sans Mono", monospace;
 }
 
 /* ---- 6. Colorblind: Okabe-Ito inspired high-contrast, zero red/green reliance ---- */
@@ -778,6 +778,6 @@
   --blur:                0px;
   --shadow:              none;
   --shadow-pop:          0 0 0 2px #56B4E9;
-  --font:                "Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --mono:                "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --font:                "Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI", system-ui, "Ubuntu", "Noto Sans", sans-serif;
+  --mono:                "Cascadia Mono", "Cascadia Code", Consolas, "Ubuntu Mono", "DejaVu Sans Mono", monospace;
 }

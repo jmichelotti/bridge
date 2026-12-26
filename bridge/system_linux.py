@@ -4,9 +4,15 @@ from __future__ import annotations
 
 import fcntl
 import os
+import re
+import shutil
+import subprocess
 import sys
+import webbrowser
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from bridge import doorbell, qt_window, scopes
 from bridge.names import APP_NAME, TEST_APP_NAME
@@ -82,18 +88,73 @@ async def kill_tree(pid: int) -> None:
 
 
 # ---- what the operator opens ----
+# All of it runs outside Bridge's scope: an editor or a browser stays when Bridge closes.
+
+_PROGRAMS = frozenset({".desktop", ".sh", ".run", ".appimage", ".jar"})
+_IN_THE_EDITOR = 'exec gtk-launch "$(xdg-mime query default text/plain)" "$1"'
+_IN_ITS_FOLDER = (
+    "busctl --user call org.freedesktop.FileManager1 /org/freedesktop/FileManager1 org.freedesktop.FileManager1"
+    ' ShowItems ass 1 "$1" "" || exec xdg-open "$2"'
+)
+
+
+def local_file(url_path: str) -> str | None:
+    """The file that the path of a ``file://`` address names; None when it names none on this PC."""
+    return url_path if re.match(r"^/(?!/)(?![A-Za-z]:[/\\]).", url_path) else None
+
+
+def is_program(path: Path) -> bool:
+    """Whether opening it would run it, though its ending does not say so."""
+    if path.suffix.lower() in _PROGRAMS:
+        return True
+    try:
+        return bool(path.stat().st_mode & 0o111)
+    except OSError:
+        return False
+
+
+def opener(preset: str, target: Any, which: Callable[[str], str | None]) -> list[str] | None:
+    """The command that shows a file (an `openers.FileTarget`) in one of the known programs. None: `open_path` does it."""
+    if preset == "vscode":
+        code = which("code")
+        if not code:
+            return None
+        return [code, "-g", f"{target.path}:{target.line}"] if target.line is not None else [code, str(target.path)]
+    if preset == "notepad":
+        return ["sh", "-c", _IN_THE_EDITOR, "sh", target.path.as_uri()]
+    if preset == "explorer":
+        return ["sh", "-c", _IN_ITS_FOLDER, "sh", target.path.as_uri(), str(target.path.parent)]
+    return None
 
 
 def open_url(url: str) -> bool:
-    raise NotImplementedError("Task 6")
+    try:
+        start_program(["xdg-open", url])
+    except OSError:
+        return False
+    return True
 
 
 def open_path(path: Path) -> None:
-    raise NotImplementedError("Task 6")
+    start_program(["xdg-open", str(path)])
 
 
 def start_program(argv: list[str]) -> None:
-    raise NotImplementedError("Task 6")
+    if shutil.which(argv[0]) is None:
+        raise FileNotFoundError(f"{argv[0]} was not found")
+    nothing = subprocess.DEVNULL
+    subprocess.Popen(scopes.outside(argv), stdin=nothing, stdout=nothing, stderr=nothing, start_new_session=True)
+
+
+class _Browser(webbrowser.BaseBrowser):
+    """What pywebview opens when a page asks for a new window goes the same way."""
+
+    def open(self, url: str, new: int = 0, autoraise: bool = True) -> bool:
+        return urlsplit(url).scheme in ("http", "https") and open_url(url)
+
+
+def _links_go_outside() -> None:
+    webbrowser.register("bridge", None, _Browser(), preferred=True)
 
 
 # ---- the window ----
@@ -132,6 +193,7 @@ def needs_you(title: str) -> None:
 def prepare_engine(disable_accessibility: bool | None, data_dir: Path, offscreen: bool) -> str:
     """Before pywebview makes its window. The text is for the log."""
     qt_window.prepare(TEST_APP_NAME if offscreen else APP_NAME, _ICON, offscreen)
+    _links_go_outside()
     return "the window is Qt's"
 
 

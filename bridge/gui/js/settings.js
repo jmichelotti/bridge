@@ -2,16 +2,14 @@
 
 import { store, formatModelLabel, setHarnessOptions, showToast } from "./store.js";
 import { needsDraftProbe } from "./header.js";
+import { EXAMPLE_COMMAND, openerLabels } from "./system.js";
 
 const OPENER_PRESETS = [
-  { value: "vscode", label: "VS Code (code -g)" },
-  { value: "notepad", label: "Notepad" },
-  { value: "explorer", label: "File Explorer" },
-  { value: "system", label: "System default" },
+  ...Object.entries(openerLabels).map(([value, label]) => ({ value, label })),
   { value: "custom", label: "Custom command…" },
 ];
 
-const PRESET_SET = new Set(["vscode", "notepad", "explorer", "system"]);
+const PRESET_SET = new Set(Object.keys(openerLabels));
 
 export function splitCommandArgs(raw) {
   const s = String(raw || "").trim();
@@ -137,7 +135,7 @@ export function initSettings(actions) {
         const cmdInput = document.createElement("input");
         cmdInput.type = "text";
         cmdInput.className = "settings-input";
-        cmdInput.placeholder = '"C:\\Tools\\ed.exe" {path}:{line}';
+        cmdInput.placeholder = EXAMPLE_COMMAND;
         cmdInput.value = entry.customCmd;
         cmdInput.setAttribute("aria-label", "Custom command");
         cmdInput.addEventListener("input", () => {

@@ -63,7 +63,7 @@ class BacklogError(ValueError):
 
 
 def normalize_folder(raw: str | Path | None) -> tuple[str | None, str]:
-    """Return (display_folder, normalized_folder_key) with Windows semantics."""
+    """Return (display_folder, normalized_folder_key), as the system tells folders apart."""
     if raw is None:
         return None, ""
     if isinstance(raw, Path):
@@ -79,9 +79,10 @@ def normalize_folder(raw: str | Path | None) -> tuple[str | None, str]:
 
     norm_key = os.path.normcase(os.path.normpath(cleaned))
 
-    # Strip trailing separators for display except Windows drive roots (e.g. "E:\")
+    # Strip trailing separators for display except Windows drive roots (e.g. "E:\") and Linux's "/"
     display = cleaned
-    while len(display) > 3 and display[-1] in ("\\", "/"):
+    root = 3 if os.sep == "\\" else 1
+    while len(display) > root and display[-1] in (os.sep, "/"):
         display = display[:-1]
     if len(display) == 3 and display[1] == ":" and display[2] == "/":
         display = display[:2] + "\\"

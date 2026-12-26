@@ -8,7 +8,9 @@ sessions. The module ends by checking that the page logged no error.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import subprocess
 import sys
 import time
@@ -212,6 +214,13 @@ def test_restart_keeps_history(run, sandbox):
 
 def _sandbox_pids() -> set[int]:
     """Pids whose command line names a ``bridge-sandbox-`` folder."""
+    if os.name != "nt":
+        found = set()
+        for line in Path("/proc").glob("[0-9]*/cmdline"):
+            with contextlib.suppress(OSError):  # it has ended
+                if b"bridge-sandbox-" in line.read_bytes():
+                    found.add(int(line.parts[2]))
+        return found
     script = (
         "$p = 'bridge-sandbox' + '-'; "
         "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and "

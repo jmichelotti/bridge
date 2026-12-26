@@ -18,6 +18,7 @@ import {
 } from "./store.js";
 import { renderAvatar, isActiveAgentState, setAvatarActive } from "./avatar.js";
 import { workerLine } from "./helpers.js";
+import { EXAMPLE_FOLDER } from "./system.js";
 
 const HARNESS_LABELS = {
   claude: "Claude Code",
@@ -733,7 +734,7 @@ export function mountDraftHeader(headerEl, getPaneIndex, ctx) {
         const input = document.createElement("input");
         input.type = "text";
         input.className = "draft-folder-input";
-        input.placeholder = "Folder path (e.g. E:\\dev\\my-repo)";
+        input.placeholder = `Folder path (e.g. ${EXAMPLE_FOLDER})`;
         input.value = folder;
         input.setAttribute("aria-label", "Target folder path");
 

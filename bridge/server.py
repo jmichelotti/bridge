@@ -1098,7 +1098,11 @@ def build_app(
         index_path = gui_root / "index.html"
         if not index_path.is_file():
             raise web.HTTPNotFound()
-        return web.FileResponse(index_path)
+        if system.NAME == "windows":
+            return web.FileResponse(index_path)
+        # The page must not ask the browser which system it is: in time the two can be on different machines.
+        page = index_path.read_bytes().replace(b'data-theme="bridge">', f'data-theme="bridge" data-system="{system.NAME}">'.encode(), 1)
+        return web.Response(body=page, content_type="text/html", charset="utf-8", headers={"Cache-Control": "no-cache"})
 
     async def handle_look(request: web.Request) -> web.StreamResponse:
         """A picture of one of the operator's own looks for the deck."""
@@ -1259,6 +1263,7 @@ def build_app(
     app.router.add_post("/upload", handle_upload)
     app.router.add_get("/look/{name}/{file}", handle_look)
     app.router.add_get("/", handle_index)
+    app.router.add_get("/index.html", handle_index)
     app.router.add_get("/{tail:.*}", handle_static)
     return app
 

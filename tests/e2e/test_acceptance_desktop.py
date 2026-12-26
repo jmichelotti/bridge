@@ -35,6 +35,7 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -45,6 +46,9 @@ from ctypes import wintypes
 from pathlib import Path
 
 import pytest
+
+if os.name != "nt":
+    pytest.skip("Windows: its desktops, focus and taskbar", allow_module_level=True)
 
 from bridge.app import APP_ID
 from bridge.taskbar import _read_window_app_id

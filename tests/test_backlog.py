@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import os
 import sqlite3
 from pathlib import Path
 
@@ -56,6 +57,16 @@ def test_schema_v1_wal_foreign_keys_and_idempotent_reopen(tmp_path: Path):
     assert fetched["folder"] == r"E:\dev\bridge"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Linux: upper and lower case are different folders")
+def test_normalize_folder_on_linux():
+    assert normalize_folder(None) == (None, "") == normalize_folder("  ")
+    assert normalize_folder("/home/op/App/") == ("/home/op/App", "/home/op/App")
+    assert normalize_folder("/home/op/app//x/../") == ("/home/op/app//x/..", "/home/op/app")
+    assert normalize_folder("/") == ("/", "/")
+    assert normalize_folder("/a/") == ("/a", "/a") and normalize_folder("/ab") == ("/ab", "/ab")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows: drives, and names without case")
 def test_normalize_folder_windows_semantics():
     assert normalize_folder(None) == (None, "")
     assert normalize_folder("   ") == (None, "")
@@ -71,13 +82,14 @@ def test_normalize_folder_windows_semantics():
 
 
 def test_crud_folder_grouping_filtering_and_counts(tmp_path: Path):
+    demo, the_same = (r"E:\dev\demoapp", "e:/dev/demoapp/") if os.name == "nt" else ("/home/op/demoapp", "/home/op//demoapp/")
     store = BacklogStore(tmp_path / "backlog.sqlite")
 
     t1 = store.create(
         title="Fix seek bar",
         body="Investigate timeline scrubber drift.",
         kind="task",
-        folder=r"E:\dev\demoapp",
+        folder=demo,
         priority="high",
         default_harness="claude",
         default_model="claude-opus-5-5",
@@ -95,7 +107,7 @@ def test_crud_folder_grouping_filtering_and_counts(tmp_path: Path):
         title="DemoApp v2 brain dump",
         body="Huge multi-day notes...",
         kind="brain_dump",
-        folder="e:/dev/demoapp/",
+        folder=the_same,
         now=110.0,
     )
     n1 = store.create(
@@ -109,7 +121,7 @@ def test_crud_folder_grouping_filtering_and_counts(tmp_path: Path):
         title="Old archived task",
         kind="task",
         status="archived",
-        folder=r"E:\dev\demoapp",
+        folder=demo,
         now=130.0,
     )
 
@@ -131,7 +143,7 @@ def test_crud_folder_grouping_filtering_and_counts(tmp_path: Path):
     assert t_archived["id"] in {i["id"] for i in all_items}
 
     # Filter by folder (case/slash insensitive)
-    demoapp_items = store.list_items(folder="E:/DEV/DEMOAPP")
+    demoapp_items = store.list_items(folder="E:/DEV/DEMOAPP" if os.name == "nt" else the_same)
     assert [i["id"] for i in demoapp_items] == [t1["id"], d1["id"]]
 
     # Filter unassigned only
@@ -164,7 +176,7 @@ def test_crud_folder_grouping_filtering_and_counts(tmp_path: Path):
     assert store.counts() == {"open_tasks": 1, "total": 3}
 
     # Moving to a new folder appends to target folder positions
-    moved = store.update(n1["id"], {"folder": r"E:\dev\demoapp"}, now=230.0)
+    moved = store.update(n1["id"], {"folder": demo}, now=230.0)
     assert moved["folder_key"] == t1["folder_key"]
     assert moved["position"] > d1["position"]
 

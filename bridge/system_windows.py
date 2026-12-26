@@ -6,9 +6,11 @@ import asyncio
 import ctypes
 import msvcrt
 import os
+import re
 import subprocess
 import sys
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -108,6 +110,31 @@ async def kill_tree(pid: int) -> None:
 
 
 # ---- what the operator opens ----
+
+
+def local_file(url_path: str) -> str | None:
+    """The file that the path of a ``file://`` address names; None when it names none on this PC."""
+    path = url_path[1:] if re.match(r"^/[A-Za-z]:(?:[/\\]|$)", url_path) else url_path
+    return path if re.match(r"^[A-Za-z]:[/\\]", path) else None
+
+
+def is_program(path: Path) -> bool:
+    """Whether opening it would run it, though its ending does not say so. Here it always does."""
+    return False
+
+
+def opener(preset: str, target: Any, which: Callable[[str], str | None]) -> list[str] | None:
+    """The command that shows a file (an `openers.FileTarget`) in one of the known programs. None: `open_path` does it."""
+    if preset == "vscode":
+        code = which("code") or which("code.cmd")
+        if not code:
+            return None
+        return [code, "-g", f"{target.path}:{target.line}"] if target.line is not None else [code, str(target.path)]
+    if preset == "notepad":
+        return [which("notepad.exe") or which("notepad") or "notepad.exe", str(target.path)]
+    if preset == "explorer":
+        return [which("explorer.exe") or which("explorer") or "explorer.exe", f"/select,{target.path}"]
+    return None
 
 
 def open_url(url: str) -> bool:

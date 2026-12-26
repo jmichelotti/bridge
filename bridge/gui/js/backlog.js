@@ -13,6 +13,7 @@ import {
   showToast,
 } from "./store.js";
 import { renderMarkdown } from "./markdown.js";
+import { EXAMPLE_FOLDER } from "./system.js";
 
 export const BACKLOG_ITEM_MIME = "application/x-bridge-backlog-item";
 export const BACKLOG_AUTOSAVE_MS = 500;
@@ -89,10 +90,7 @@ export function groupItemsByProject(items, savedFolders = []) {
 
   for (const item of Array.isArray(items) ? items : []) {
     if (!item || typeof item !== "object") continue;
-    const key =
-      typeof item.folder_key === "string" && item.folder_key
-        ? item.folder_key.toLowerCase()
-        : normalizeFolderKey(item.folder || "");
+    const key = normalizeFolderKey(item.folder_key || item.folder || "");
     if (!byKey.has(key)) byKey.set(key, []);
     byKey.get(key).push(item);
     if (key && !displayByKey.has(key) && item.folder) {
@@ -600,7 +598,7 @@ export function initBacklog(rootEl, actions) {
   const linkFolderInput = document.createElement("input");
   linkFolderInput.type = "text";
   linkFolderInput.className = "backlog-link-folder-input";
-  linkFolderInput.placeholder = "E:\\dev\\my-repo";
+  linkFolderInput.placeholder = EXAMPLE_FOLDER;
   linkFolderInput.setAttribute("aria-label", "Project folder path");
   const btnLinkFolderOk = document.createElement("button");
   btnLinkFolderOk.type = "button";

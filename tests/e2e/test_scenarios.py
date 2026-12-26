@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import subprocess
 import time
 import uuid
@@ -20,7 +21,7 @@ import aiohttp
 import pytest
 
 from bridge.testkit import SandboxError
-from tests.e2e.conftest import _reset_layout
+from tests.e2e.conftest import _RENDERED, _reset_layout
 
 pytestmark = pytest.mark.e2e
 
@@ -81,6 +82,19 @@ def test_boot_has_no_errors_and_core_ui(app, run):
         assert app.errors() == []
         for selector in (SIDEBAR, COMPOSER, HARNESS_PICKER, STATUSLINE):
             assert _positive(await app.box(selector)), selector
+
+    run(scenario())
+
+
+def test_the_page_has_the_words_and_fonts_of_its_system(app, run):
+    async def scenario():
+        assert await app.eval("document.documentElement.dataset.system ?? null") == (None if os.name == "nt" else "linux")
+        said = await app.eval("[...document.querySelectorAll('[placeholder], option, .settings-help')].map((e) => `${e.placeholder ?? ''} ${e.textContent}`)")
+        windows = [text for text in said if "\\" in text or "Notepad" in text or "File Explorer" in text]
+        assert len(windows) >= 6 if os.name == "nt" else windows == []
+        if os.name != "nt":  # Qt gives a button without a font of its own a serif one
+            fonts = await app.eval("[...new Set([...document.querySelectorAll('button, input, select')].map((e) => getComputedStyle(e).fontFamily.split(',').at(-1).trim()))]")
+            assert set(fonts) <= {"sans-serif", "monospace"}
 
     run(scenario())
 
@@ -572,9 +586,10 @@ _BOXES = """(() => window.__bridge.store.panes.map((p, i) => {
 
 
 async def _boxes(app, *expected: str) -> None:
-    """Wait until the message boxes, pane by pane, hold these texts."""
+    """Wait until the message boxes, pane by pane, hold these texts, and the page has drawn the panes there are: a closed
+    box throws its text away only when it goes."""
     try:
-        await app.wait_until(f"JSON.stringify({_BOXES}) === {json.dumps(json.dumps(list(expected), separators=(',', ':')))}")
+        await app.wait_until(f"{_RENDERED} && JSON.stringify({_BOXES}) === {json.dumps(json.dumps(list(expected), separators=(',', ':')))}")
     except SandboxError:
         assert await app.eval(_BOXES) == list(expected)
 

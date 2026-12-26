@@ -55,6 +55,32 @@ async def _recv_until(ws, pred, buffered: list[dict] | None = None, timeout: flo
     return seen
 
 
+@pytest.mark.parametrize("name", ["windows", "linux"])
+def test_index_names_the_system(tmp_path, monkeypatch, name):
+    """The page must not ask the browser: in time the two can be on different machines."""
+    from bridge import system
+
+    real = Path(__file__).resolve().parent.parent / "bridge" / "gui" / "index.html"
+
+    async def run():
+        app, manager, _ledger, _hooks, _data = _setup(tmp_path)
+        monkeypatch.setattr(system, "NAME", name)
+        (tmp_path / "gui" / "index.html").write_bytes(real.read_bytes())
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            for address in ("/", "/index.html"):
+                got = await client.get(address)
+                assert got.status == 200 and got.content_type == "text/html"
+                body = await got.read()
+                if name == "windows":
+                    assert body == real.read_bytes()
+                else:
+                    assert b'<html lang="en" data-theme="bridge" data-system="linux">' in body
+                    assert body.replace(b' data-system="linux"', b"", 1) == real.read_bytes()
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
 def test_wrong_token_gets_403(tmp_path):
     async def run():
         app, manager, _ledger, _hooks, _data = _setup(tmp_path)

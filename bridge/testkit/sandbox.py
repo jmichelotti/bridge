@@ -708,6 +708,12 @@ class Sandbox:
         if not boot.get("ok"):
             raise BootError(f"Bridge boot failed: {boot.get('error')}")
 
+        # Chromium throws clicks and keys away until it has painted the page once.
+        self._stage = "first paint"
+        while not await self._probe("performance.getEntriesByType('paint').length > 0"):
+            self._check_alive()
+            await asyncio.sleep(_POLL)
+
         await self._install_desktop_stubs()
 
     async def _register_desktop_stubs(self, cdp: CdpConnection) -> None:

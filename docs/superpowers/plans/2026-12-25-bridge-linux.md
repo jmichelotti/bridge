@@ -214,14 +214,14 @@ def test_the_entry():
 
 **Interfaces, produced:** `system.js`: `onLinux: boolean` (`document.documentElement.dataset.system === "linux"`), `folderKey(path)`, `fileUrl(target)`, `isFileUrl(url)`, `EXAMPLE_FOLDER`, `openerLabels`; `store.normalizeFolderKey` and the two functions in `markdown.js` call them. Both halves of `system`: `def opener(preset: str, target: FileTarget, which) -> list[str] | None` (None: `open_path`), `def is_program(path: Path) -> bool`, `def local_file(url_path: str) -> str | None`.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - `test_index_names_the_system`: on Linux the page has `<html lang="en" data-theme="bridge" data-system="linux">` and is otherwise the file; on Windows it is the file, byte for byte.
   - In Node, with `data-system` set and not set: `folderKey("/home/op/App") !== folderKey("/home/op/app")`, `folderKey("/home/op/app/") === "/home/op/app"`, and today's Windows cases without it. `fileUrl("/home/op/Prüf ordner/a.py:12")` is `file:///home/op/Pr%C3%BCf%20ordner/a.py#L12`; `fileUrl("/compact")` and `fileUrl("//server/x")` stay as they are; `isFileUrl` refuses `file://server/x` on both.
   - Openers on Linux, for `/home/op/Prüf 100%/a.py:12`: `vscode` → `code -g <path>:12`; `notepad` → `gtk-launch <default for text/plain> <path>`; `explorer` → `busctl … org.freedesktop.FileManager1 … ShowItems` with the file's `file://` address, and `xdg-open <folder>` when that fails; `system` → `xdg-open`. Every one of them, `open_url`, and what pywebview opens through Python's `webbrowser` go through `scopes.outside`. Refused under `system`: a file with the executable bit, and
     `.desktop .sh .run .AppImage .jar` and today's endings without it.
   - A CSS check: every `--font` and `--mono` names a Linux font before its generic family, and every button gets `font-family` from the theme.
-- [ ] **Step 2:** They fail. **Step 3: Implement.** A target counts as a file on Linux when it is a full path whose first folder is one of `home mnt media opt srv tmp usr var etc root run`, so that slash commands stay text. `backlog.normalize_folder` keeps `/` whole. New names in the font lists: `Ubuntu`, `"Noto Sans"`; `"Ubuntu Mono"`, `"DejaVu Sans Mono"`, before the generic one, so Windows shows what it shows.
-- [ ] **Step 4:** **Both:** the four test files, then all of `-m e2e`. Commit "Handle folders, files and links the Linux way (ON-044)".
+- [x] **Step 2:** They fail. **Step 3: Implement.** A target counts as a file on Linux when it is a full path whose first folder is one of `home mnt media opt srv tmp usr var etc root run`, so that slash commands stay text. `backlog.normalize_folder` keeps `/` whole. New names in the font lists: `Ubuntu`, `"Noto Sans"`; `"Ubuntu Mono"`, `"DejaVu Sans Mono"`, before the generic one, so Windows shows what it shows.
+- [x] **Step 4:** **Both:** the four test files, then all of `-m e2e`. Commit "Handle folders, files and links the Linux way (ON-044)".
 
 ### Task 7: The harnesses
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,9 @@ from ctypes import wintypes
 from pathlib import Path
 
 import pytest
+
+if os.name != "nt":
+    pytest.skip("Windows: handles and job objects", allow_module_level=True)
 
 from bridge.testkit import BootError, Sandbox, SandboxError
 from bridge.testkit import sandbox as sb

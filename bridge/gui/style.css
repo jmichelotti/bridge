@@ -16,6 +16,11 @@ html, body {
   overflow: hidden;
 }
 
+/* Qt gives a button without a font of its own a serif one. As weak as a rule can be, so that every other one wins. */
+:where([data-system="linux"]) :is(button, input, select, textarea) {
+  font-family: var(--font);
+}
+
 body {
   font-family: var(--font);
   font-size: var(--font-size, 13.5px);
