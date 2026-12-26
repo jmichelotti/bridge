@@ -10,6 +10,7 @@ from bridge.adapters.fake import FakeAdapter
 from bridge.events import Event
 from bridge.manager import Manager
 from bridge.session import Preface, Refused
+from tests.places import link_folder
 
 
 def _tb(text: str) -> list[dict]:
@@ -1375,6 +1376,34 @@ def test_a_workers_commands(tmp_path):
             assert "waiting" not in [r["data"]["state"] for r in _of(session, "state")]
 
         await _with_turn(tmp_path, body, helper={**HELPER, "kind": "work", "secrets_near": True})
+
+    asyncio.run(run())
+
+
+def test_a_worker_in_a_folder_below_the_top(tmp_path):
+    """Its commands run there, and that is where their names have to be looked for."""
+    web = tmp_path / "repo" / "web"
+    (web / "src").mkdir(parents=True)
+    (tmp_path / "repo" / ".git").mkdir()
+    (tmp_path / "repo" / ".git" / "HEAD").touch()
+    link_folder(web / "data", tmp_path)
+    link_folder(web / "src" / "deep", tmp_path)
+
+    async def run():
+        mgr = _make_manager(tmp_path, FakeAdapter())
+        session = await mgr.create(web, "fake", {}, helper={**HELPER, "kind": "work"})
+        for given, why in (
+            ({"command": "cat src/a.py"}, None),
+            ({"command": "cat data/x"}, worker_rules.OUTSIDE),
+            ({"command": "echo x > data/x"}, worker_rules.OUTSIDE),
+            ({"command": "cat deep/x", "workdir": "src"}, worker_rules.OUTSIDE),
+            ({"command": "cat a.py", "workdir": "src"}, None),
+            ({"command": "cat deep/x", "workdir": str(web / "src")}, worker_rules.OUTSIDE),
+            ({"command": "ls", "workdir": str(tmp_path / "repo")}, None),
+            ({"command": "ls", "workdir": str(tmp_path)}, worker_rules.OUTSIDE),
+        ):
+            assert session._why_not(given) == why, given
+        await mgr.stop_all()
 
     asyncio.run(run())
 

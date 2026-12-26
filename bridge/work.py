@@ -203,8 +203,8 @@ def _is_check(given: dict[str, Any], check: str, folder: Path | None) -> bool:
     return " ".join(command.split()) == " ".join(check.split())
 
 
-def check_problem(check: str, root: Path, *, secrets_near: bool = False) -> str | None:
-    """Why Bridge does not take this command as a check. None when it does."""
+def check_problem(check: str, root: Path, *, secrets_near: bool = False, workdir: str | None = None) -> str | None:
+    """Why Bridge does not take this command as a check. None when it does. The rest is as for `may_run`."""
     if "\n" in check.strip():
         return "it has more than one line"
     if len(check) > MAX_CHECK:
@@ -212,7 +212,7 @@ def check_problem(check: str, root: Path, *, secrets_near: bool = False) -> str 
     bare = re.sub(r"\d?>&\d|&>", "", re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "", check))
     if re.search(r"[;|]|(?<!&)&(?!&)", bare):
         return "with `|`, `;` or `&` its exit code would not say whether the work is right"
-    why = may_run(check, root, secrets_near=secrets_near)
+    why = may_run(check, root, secrets_near=secrets_near, workdir=workdir)
     return f"a helper may not run it ({why})" if why else None
 
 

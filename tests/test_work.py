@@ -244,6 +244,13 @@ def test_a_check_that_searches_where_a_secret_lies():
     assert worker_rules.SECRETS in check_problem("grep -rn TODO .", ROOT, secrets_near=True)
 
 
+def test_a_check_in_a_folder_below(tmp_path):
+    (tmp_path / "repo" / "web").mkdir(parents=True)
+    link_folder(tmp_path / "repo" / "web" / "data", tmp_path)
+    assert check_problem("cat data/x", tmp_path / "repo") is None  # there is nothing of that name
+    assert worker_rules.OUTSIDE in check_problem("cat data/x", tmp_path / "repo", workdir="web")
+
+
 # ---- what Bridge saw ----
 
 

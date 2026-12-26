@@ -75,6 +75,7 @@ MAY = [
     "mkdir -p src/{a,b,c}/deep",
     "cat src/{a,b}.py '{R}/{src,in}/a.py'",
     "cat 'routes/[id]/page.tsx'",
+    "cat '{R}'/{src,in}/a.py",
     'python src/a.py \'{"a": {"b": 1, "c": 2}, "d": [1, 2]}\'',
     "echo ${X:-a,b} > src/x{1..3}.txt",
     # programs that start another one
@@ -89,7 +90,7 @@ MAY = [
     "busybox ls src",
     # its own jobs
     "sleep 9 & kill -9 $!",
-    "sleep 9 & kill -TERM %1; kill -s TERM $PID; kill -l",
+    "sleep 9 & PID=$!; kill -TERM %1; kill -s TERM $PID; kill -l",
     "ps aux | grep node; ps -ef; ps",
 ]
 OUTSIDE_ = [
@@ -157,6 +158,9 @@ OUTSIDE_ = [
     "cat {src,{in,out}}/passwd",
     "cat ./{..,src}/x",
     "cat {in,../x}/a.py",
+    "cat '{R}'/{..,src}/x",
+    "cat '{R}'/{src,out}/passwd",
+    "cat src/{a.py,$HOME/x}",
     "cd ou* && ls",
     "cat 'routes/[out]/x'",
     # inside a word, or a script

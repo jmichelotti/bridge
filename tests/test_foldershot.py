@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from bridge import foldershot
-from bridge.foldershot import MAX_FILE, Changes, FolderShots, NotRecorded, delete_store, is_test, repository
+from bridge.foldershot import MAX_FILE, Changes, FolderShots, NotRecorded, delete_store, from_the_top, is_test, repository
+from tests.places import link_folder
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -329,3 +330,13 @@ def test_is_test(path: str, test: bool) -> None:
 def test_repository(repo: Path, tmp_path: Path) -> None:
     assert repository(repo) == repository(repo / "sub") == repo
     assert repository(tmp_path) == tmp_path
+
+
+def test_a_folder_seen_from_the_top(repo: Path, tmp_path: Path) -> None:
+    away = tmp_path / "away"
+    (away / "web").mkdir(parents=True)
+    link_folder(repo / "link", away)
+    assert from_the_top(repo) == (repo, "")
+    assert from_the_top(repo / "sub" / "deep") == (repo, os.path.join("sub", "deep"))
+    assert from_the_top(tmp_path) == (tmp_path, "")
+    assert from_the_top(repo / "link" / "web") == (repo / "link" / "web", "")  # that lies somewhere else

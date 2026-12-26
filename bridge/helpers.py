@@ -27,7 +27,7 @@ from typing import Any
 from bridge import work
 from bridge.adapter import ToolServer
 from bridge.adapters.opencode_config import env_in_reach
-from bridge.foldershot import NO_ENV, Changes, FolderShots, NotRecorded, delete_store, is_test, repository
+from bridge.foldershot import NO_ENV, Changes, FolderShots, NotRecorded, delete_store, from_the_top, is_test
 from bridge.gitinfo import run_git
 from bridge.helper_text import REPORT_CHARS, cost, count, read_report, span, with_full_stop
 from bridge.helper_words import HARNESS_WORDS, Wanted, asked_for
@@ -668,8 +668,8 @@ class HelperDesk:
         except Exception as exc:
             return f"Bridge could not load the models of {_harness_label(harness)}: {with_full_stop(str(exc))}"
         secrets_near = await env_in_reach(lead.folder)
-        top = repository(lead.folder)
-        problem = work.check_problem(check, top, secrets_near=secrets_near) if check else None
+        top, here = from_the_top(lead.folder)
+        problem = work.check_problem(check, top, secrets_near=secrets_near, workdir=here) if check else None
         if problem:
             return f"Bridge does not take this as `check`: {problem}. Give another command, or leave `check` out."
         if turn_id is None:
@@ -1334,7 +1334,7 @@ class HelperDesk:
             at_it = other.state == "working"  # perhaps in one long command since before, which writes nothing into its log
             if other is q.lead or other.session_id == q.helper_id or only_reads or not at_it and (other.last_active_at or 0.0) < since:
                 continue
-            if os.path.normcase(os.path.realpath(repository(other.folder))) == q.piece.top and (
+            if os.path.normcase(os.path.realpath(from_the_top(other.folder)[0])) == q.piece.top and (
                 at_it or any(r["ts"] >= since and r["kind"] in ("user_message", "turn_done", "tool_started") for r in other.log.read())
             ):
                 titles.append(other.title)

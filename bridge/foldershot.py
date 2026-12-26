@@ -68,6 +68,15 @@ def repository(folder: Path) -> Path:
     return folder
 
 
+def from_the_top(folder: Path) -> tuple[Path, str]:
+    """The top of the repository, and where this folder is from there, "" for the top itself. A folder that is only reached
+    through a link in the repository lies somewhere else, so it is its own top."""
+    top = repository(folder)
+    if not Path(os.path.realpath(folder)).is_relative_to(os.path.realpath(top)):
+        return folder, ""
+    return top, "" if folder == top else str(folder.relative_to(top))
+
+
 def delete_store(store: Path) -> None:
     """Delete a store, or a folder full of them. Git writes its objects read-only, and Windows does not delete such a file by itself."""
 

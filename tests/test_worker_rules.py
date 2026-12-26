@@ -155,7 +155,7 @@ IN_OTHER_WORDS = [
     ("git $'push'", REMOTE),
     ("trap 'git push' EXIT", REMOTE),
     ("awk 'BEGIN { system(\"git push\") }'", REMOTE),
-    ("git {push,origin}", COMMITS),
+    ("git {push,origin}", REMOTE),
     ("git commit -m \"$(cat <<'EOF'\nIt's done\nEOF\n)\"", COMMITS),
     ("git $WHAT", COMMITS),
     ("git branch -D x", COMMITS),
@@ -226,7 +226,7 @@ IN_OTHER_WORDS = [
     ("python -c \"from pathlib import Path; print(Path.home())\"", OUTSIDE),
     ("python tools/x.py --to ../y", OUTSIDE),
     ("X=git; $X push", OUTSIDE),
-    ("{git,push}", OUTSIDE),
+    ("{git,push}", REMOTE),
     ("echo \"abc", OUTSIDE),
     ("echo $(ls", OUTSIDE),
     ("case x in x) git push;; esac", OUTSIDE),
@@ -302,6 +302,33 @@ IN_OTHER_WORDS = [
     ("kill -9 ${PPID}", BEYOND),
     ("kill -9 -1", BEYOND),
     ("tasklist | xargs kill", BEYOND),
+    # only its own jobs, whatever name they go by
+    ("kill $PID", BEYOND),
+    ('PID=$(lsof -ti:3000); [ -n "$PID" ] && kill $PID', BEYOND),
+    ("for p in $(pgrep node); do kill $p; done", BEYOND),
+    ("pgrep -f vite | while read p; do kill $p; done", BEYOND),
+    ("npm start & PID=$!; PID=$(pgrep node); kill $PID", BEYOND),
+    ("npm start & A=$!; for p in $A 1234; do kill $p; done", BEYOND),
+    ("read PID < pids.txt; kill -9 $PID", BEYOND),
+    # what the shell fills in inside a script
+    ("python3 -c \"print(open('$HOME/.bashrc').read())\"", OUTSIDE),
+    ("python3 -c \"open('${HOME}/x', 'w').write('x')\"", OUTSIDE),
+    ("python3 -c \"print(open('$PWD/../x').read())\"", OUTSIDE),
+    ("python3 -c \"print(open('$(dirname $PWD)/x').read())\"", OUTSIDE),
+    ("python -c \"print(open(r'$USERPROFILE/x').read())\"", OUTSIDE),
+    ("python3 - <<EOF\nprint(open(\"$HOME/x\").read())\nEOF", OUTSIDE),
+    ("node -e \"require('fs').readFileSync('$HOME/x')\"", OUTSIDE),
+    # braces, which the shell spells out before anything else
+    ("cat .env{,.example}", SECRETS),
+    ("diff .env{,.example}", SECRETS),
+    ("cp .env{,.bak}", SECRETS),
+    ("cat .{env,gitignore}", SECRETS),
+    ("{cat,.env}", SECRETS),
+    ("cat 'my notes'/{a.txt,../../x}", OUTSIDE),
+    ("cat {.git/config,a.txt}", GIT_FOLDER),
+    ("cat {src,.git/{config,HEAD}}", GIT_FOLDER),
+    ("echo x > .git/{config,HEAD}", GIT_FOLDER),
+    ("rm src/{a,b,c,d,e,f}.py", DELETES),
 ]
 
 ON_WINDOWS = [
@@ -378,6 +405,17 @@ HARMLESS = [
     "dotenv run -- pytest -q",
     "python -m playwright test; playwright --version",
     "source .venv/Scripts/activate && pytest -q",
+    "npm start & PID=$!; sleep 2; kill $PID",
+    "npm start & export SERVER=$!; trap 'kill \"$SERVER\"' EXIT; sleep 2; kill -s TERM ${SERVER}",
+    "npm start & A=$!; npm run b & B=\"$!\"; for p in $A $B; do kill $p; done",
+    "python -c \"print(open('$PWD/src/a.py').read(), '$X/y', '$5')\"",
+    "node -e 'const n = 1; console.log(`${n}/x`, `${process.env.X}/y`)'",
+    "cp src/a.py{,.bak}; mkdir -p 'my src'/{a,b}/c; ls {src,tests}/*.py",
+    "echo '{\"a\": 1, \"b\": 2}' > x.json; awk '{print $1, $2}' a.txt; rg x -g '*.{ts,tsx}'",
+    "git diff HEAD@{1} HEAD~{2,1}; find . -name '*.py' -exec wc -l {} +; echo ${X:-{a,b}} {} {a}",
+    "[[ $X == {a,b} ]] || X={a,b}",
+    # words that only sound like a program of the system
+    "python -m batch; python -m mail --dry-run; uv run -m init",
 ]
 
 
@@ -467,6 +505,83 @@ def test_a_program_that_lies_in_the_project(tmp_path: Path) -> None:
     assert may_run("npx tsc@5 --noEmit", tmp_path) == PACKAGES
 
 
+def test_a_program_of_the_projects_own_may_have_any_everyday_name(tmp_path: Path) -> None:
+    for name in ("bin/init", "screen", "batch", "watch", "script", "mail"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).touch()
+        assert may_run(f"./{name} src", tmp_path) is None, name
+    environment = tmp_path / ".venv" / ("Scripts" if WINDOWS else "bin")
+    environment.mkdir(parents=True)
+    (environment / ("script.exe" if WINDOWS else "script")).touch()
+    assert may_run("uv run script --all", tmp_path) is None
+    assert may_run("./screen ../x", tmp_path) == OUTSIDE  # what it is given counts all the same
+    # The system's own, and what is no everyday word.
+    for command, why in {"screen -d -m ls": BEYOND, "uv run screen": BEYOND, "./other/screen": BEYOND, "script x.txt": SHELL, "mail -s x a@example.org": NETWORK}.items():
+        assert may_run(command, tmp_path) == why, command
+    (tmp_path / "ssh").touch()
+    assert may_run("./ssh box", tmp_path) == BEYOND
+
+
+def test_a_search_that_goes_through_links_by_itself(tmp_path: Path) -> None:
+    root, away = tmp_path / "repo", tmp_path / "away"
+    (root / "src" / "deep").mkdir(parents=True)
+    (root / "docs").mkdir()
+    away.mkdir()
+    follows = ["grep -Rn root .", "grep -R root", "grep --dereference-recursive root src", "grep -Rl a . | xargs sed -i 's/a/b/'", "rg -L root", "rg --follow root src", "ag -f root", "fd -L root src", "find -L . -name '*.txt'", "find . -follow -name x", "find -L src -exec sed -i 's/a/b/' {} +", "cd src && grep -R root .", "grep -R root src/*"]
+    link_folder(root / "same", root / "src")
+    for command in follows:
+        assert may_run(command, root) is None, command
+    link_folder(root / "src" / "deep" / "data", away)
+    for command in follows:
+        assert may_run(command, root) == OUTSIDE, command
+    for command in ("grep -rn root .", "rg root", "find . -name '*.txt'", "grep -R root docs", "find -L docs", "grep -n -- -R src/a.py", "find docs -name -L"):
+        assert may_run(command, root) is None, command
+
+
+def test_a_search_that_goes_through_links_in_a_very_large_folder(tmp_path: Path) -> None:
+    for one in range(60):
+        (tmp_path / f"a{one}").mkdir()
+        for two in range(100):
+            (tmp_path / f"a{one}" / f"b{two}").touch()
+    may_run("ls", tmp_path)
+    started = time.thread_time()
+    assert may_run("grep -R x .", tmp_path) is None
+    assert time.thread_time() - started < 0.5
+
+
+@pytest.mark.parametrize(
+    ("command", "why"),
+    [
+        ("grep -rl old . | xargs sed -i 's/old/new/g'", GIT_FOLDER),
+        ("grep -rlZ old | xargs -0 sed -i.bak -e 's/old/new/g'", GIT_FOLDER),
+        ("grep -rl old . | sort -u | xargs perl -pi -e 's/old/new/g'", GIT_FOLDER),
+        ("sed -i 's/old/new/g' $(grep -rl old .)", GIT_FOLDER),
+        ("for f in $(grep -rl old .); do sed -i 's/old/new/g' \"$f\"; done", GIT_FOLDER),
+        ("find . -type f -exec sed -i 's/old/new/g' {} +", GIT_FOLDER),
+        ("find . -type f -print0 | xargs -0 dos2unix", GIT_FOLDER),
+        ("rg -l --hidden old | xargs sed -i 's/old/new/g'", GIT_FOLDER),
+        ("find -L . -type f -exec sed -i 's/old/new/g' {} +", GIT_FOLDER),
+        ("find -L src -type f -exec sed -i 's/old/new/g' {} +", None),
+        ("grep -rl old src | xargs sed -i 's/old/new/g'", None),
+        ("cd src && grep -rl old . | xargs sed -i 's/old/new/g'", None),
+        ("grep -rl --exclude-dir=.git old . | xargs sed -i 's/old/new/g'", None),
+        ("grep -rl old . --include='*.py' | xargs sed -i 's/old/new/g'", None),
+        ("find . -name '*.py' | xargs sed -i 's/old/new/g'", None),
+        ("find . -type f -not -path './.git/*' -exec sed -i 's/old/new/g' {} +", None),
+        ("rg -l old | xargs sed -i 's/old/new/g'", None),
+        ("git grep -l old | xargs sed -i 's/old/new/g'", None),
+        ("git ls-files | xargs sed -i 's/old/new/g'", None),
+        ("grep -rl old . | xargs sed -n 's/old/new/gp'", None),
+        ("grep -rl old .; sed -i 's/old/new/g' src/a.py", None),
+    ],
+)
+def test_what_is_changed_everywhere_leaves_the_repository_alone(command: str, why: str | None, tmp_path: Path) -> None:
+    """`.git` holds the names of files and branches as text too. A replacement in all files breaks it."""
+    for folder in (".git", "src"):
+        (tmp_path / folder).mkdir()
+    assert may_run(command, tmp_path) == why
+
+
 def test_a_link_that_leads_out(tmp_path: Path) -> None:
     root, away = tmp_path / "Prüf ordner", tmp_path / "away"
     (root / "src").mkdir(parents=True)
@@ -532,8 +647,12 @@ def test_recorded_commands() -> None:
         "python - <<'PY'\n" + "'/" * 9000 + "\nPY",
         "a=b;" * 5000,
         "cd a;" * 4000,
+        "ls {" + "," * 19000 + "}",
+        "ls '{" + "," * 19000,
+        "ls " + "{a," * 6000,
+        "ls " + "{a,b}" * 4000,
     ],
-    ids=["names", "quotes", "script", "one word", "brackets", "nested", "backslashes", "ticks", "dots", "variables", "strings", "slashes", "commands", "places"],
+    ids=["names", "quotes", "script", "one word", "brackets", "nested", "backslashes", "ticks", "dots", "variables", "strings", "slashes", "commands", "places", "commas", "commas in quotes", "open braces", "braces"],
 )
 def test_a_long_command_is_judged_quickly(command: str, tmp_path: Path) -> None:
     for name in ("src", "tests"):

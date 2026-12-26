@@ -5,6 +5,7 @@ import copy
 import json
 import logging
 import math
+import os
 import time
 import uuid
 from collections.abc import Callable, Coroutine
@@ -16,7 +17,7 @@ from bridge.adapter import Adapter, AdapterError, AdapterSession, ToolServer
 from bridge.background import WAIT_SECONDS
 from bridge.eventlog import EventLog
 from bridge.events import Event
-from bridge.foldershot import repository
+from bridge.foldershot import from_the_top
 from bridge.requests import RequestBook, StaleAnswer, input_hash, request_payload
 from bridge.rules import Rules, decide
 from bridge.worker_rules import may_run
@@ -588,7 +589,8 @@ class Session:
             return _NO_COMMAND
         assert self.helper is not None
         try:
-            return may_run(command, repository(self.folder), secrets_near=bool(self.helper.get("secrets_near")), workdir=tool.get("workdir"))
+            top, here = from_the_top(self.folder)
+            return may_run(command, top, secrets_near=bool(self.helper.get("secrets_near")), workdir=os.path.join(here, tool.get("workdir") or ""))
         except Exception:  # without an answer the helper would wait until its time is over
             logger.exception("Judging a helper's command failed")
             return _NO_COMMAND
