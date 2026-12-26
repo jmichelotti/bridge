@@ -362,12 +362,17 @@ async def _run_with_all(argv: list[str], patience: float, env: Mapping[str, str]
             await asyncio.wait([running], timeout=0.5)  # or it was just about to start
 
 
-def _uv() -> Path:
+def find_uv() -> Path | None:
     """The uv that runs Bridge. It says so itself to what it starts."""
     found = os.environ.get("UV") or shutil.which("uv")
-    if not found:
+    return Path(found) if found else None
+
+
+def _uv() -> Path:
+    found = find_uv()
+    if found is None:
         raise _CannotTell("uv was not found")
-    return Path(found)
+    return found
 
 
 def _free_python(windowless: bool = False) -> Path:

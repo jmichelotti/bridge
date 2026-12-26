@@ -3,14 +3,12 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
-import math
 import re
 import secrets
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
 from dataclasses import asdict
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
@@ -26,7 +24,6 @@ from bridge.blueprints import (
     blueprint_to_dict,
     blueprint_to_summary,
 )
-from bridge.claude_spend import ClaudeSpendCache, claude_config_dir
 from bridge.claude_limits import ClaudeLimitsTracker
 from bridge.codex_tracker import CodexTracker
 from bridge.deck import DeckFeed
@@ -42,6 +39,7 @@ from bridge.session import Refused, Session
 from bridge.toolserver import add_tool_routes
 from bridge.unsent import Unsent, is_new_chat
 from bridge.updates import Offer, UpdateError, Updates
+from bridge.usage import Counter
 from bridge.vibe_limits import VibeLimits
 
 logger = logging.getLogger(__name__)
@@ -311,7 +309,17 @@ def build_app(
     app = web.Application(client_max_size=64 * 1024 * 1024)
     gui_root = Path(gui_dir).resolve()
     data_root = Path(data_dir).resolve()
-    claude_spend_cache = ClaudeSpendCache(ttl_seconds=60.0, store=data_root / "claude_spend.sqlite")
+    counter = Counter(
+        ledger,
+        data_root,
+        harnesses=lambda: manager.adapters,
+        open_claude_chats=lambda: [(s.session_id, s.harness_session_id) for s in manager.sessions() if s.harness == "claude"],
+        claude_dir=claude_dir,
+        codex=codex,
+        claude_limits=claude_limits,
+        vibe=vibe,
+        opencode=opencode,
+    )
     # Chats asking other models (ON-039). `serve` tells it the server's address; until then no chat gets its tools.
     mailbox = app[MAILBOX] = Mailbox(manager, data_root)
     desk = app[DESK] = HelperDesk(manager, ledger, data_root, mailbox)
@@ -340,10 +348,6 @@ def build_app(
     # the window behind each open page. A page that is loaded anew is the same window.
     box_window: dict[str, str] = {}
     windows: dict[web.WebSocketResponse, str] = {}
-
-    def _has_plan_usage() -> bool:
-        """Whether a harness here counts against a plan rather than costing money per turn."""
-        return codex is not None or not {"opencode", "vibe"}.isdisjoint(manager.adapters)
 
     def _session_summary_map() -> dict[str, dict[str, Any]]:
         return {str(s["session_id"]): s for s in manager.summaries()}
@@ -625,112 +629,11 @@ def build_app(
             if op == "usage":
                 since = float(msg.get("since", 0.0))
                 group_by = str(msg["group_by"])
-                return {"rows": ledger.totals(since, group_by, with_quota=_has_plan_usage())}, None
+                return {"rows": ledger.totals(since, group_by, with_quota=counter.has_plan_usage())}, None
 
             if op == "usage_summary":
-                now = datetime.now()
-                now_utc = datetime.now(timezone.utc)
-                today_ts = now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-                month_ts = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
-                month_utc_ts = datetime(
-                    now_utc.year, now_utc.month, 1, tzinfo=timezone.utc
-                ).timestamp()
-                settings = load_settings(data_root)
-
-                bridge_claude = ledger.range_totals(month_utc_ts, harness="claude")
-                exclude_ids = ledger.harness_session_ids(month_utc_ts, "claude")
-                bridge_claude_sids = ledger.session_ids_in_range(month_utc_ts, "claude")
-                for sess in manager._sessions.values():
-                    if (
-                        sess.harness == "claude"
-                        and sess.harness_session_id
-                        and sess.session_id in bridge_claude_sids
-                    ):
-                        exclude_ids.add(sess.harness_session_id)
-
-                resolved_claude_dir = claude_dir if claude_dir is not None else claude_config_dir()
-                ext_claude = await asyncio.to_thread(
-                    claude_spend_cache.get,
-                    resolved_claude_dir,
-                    now=now_utc,
-                    exclude_session_ids=exclude_ids,
-                )
-
-                b_dollars = bridge_claude["dollars"]
-                e_dollars = ext_claude["dollars"]
-                b_ok = isinstance(b_dollars, (int, float)) and math.isfinite(b_dollars) and b_dollars >= 0.0
-                e_ok = isinstance(e_dollars, (int, float)) and math.isfinite(e_dollars) and e_dollars >= 0.0
-                if not b_ok and not e_ok:
-                    combined_claude_dollars: float | None = None
-                else:
-                    combined_sum = (float(b_dollars) if b_ok else 0.0) + (
-                        float(e_dollars) if e_ok else 0.0
-                    )
-                    combined_claude_dollars = (
-                        combined_sum if (math.isfinite(combined_sum) and combined_sum >= 0.0) else None
-                    )
-
-                claude_month = {
-                    "dollars": combined_claude_dollars,
-                    "unknown_turns": int(bridge_claude["unknown_turns"])
-                    + int(ext_claude["unknown_turns"]),
-                    "turns": int(bridge_claude["turns"]) + int(ext_claude["turns"]),
-                    "bridge_dollars": bridge_claude["dollars"],
-                    "bridge_turns": int(bridge_claude["turns"]),
-                    "external_dollars": ext_claude["dollars"],
-                    "external_unknown_turns": int(ext_claude["unknown_turns"]),
-                    "external_turns": int(ext_claude["turns"]),
-                }
-                if claude_limits is not None:
-                    claude_month["limits"] = claude_limits.limits(time.time())
-                agy_month = ledger.range_totals(month_ts, harness="agy")
-                quota = _has_plan_usage()
-                month_by_harness: dict[str, Any] = {
-                    "claude": claude_month,
-                }
-                # Without agy on this machine, leave it out unless it has spend to show.
-                if "agy" in manager.adapters or agy_month["turns"]:
-                    month_by_harness["agy"] = agy_month
-                today = ledger.range_totals(today_ts, with_quota=quota)
-                month = ledger.range_totals(month_ts, with_quota=quota)
-                if "opencode" in manager.adapters:
-                    month_by_harness["opencode"] = ledger.range_totals(
-                        month_ts, harness="opencode", with_quota=True
-                    )
-                    if opencode is not None:
-                        used = await opencode.month(month_ts)
-                        month_by_harness["opencode"] = {
-                            "quota_dollars": used.dollars,
-                            "unknown_turns": used.unpriced,
-                            "turns": used.turns,
-                            "limits": opencode.limits(time.time()),
-                        }
-                on_plan: dict[str, CodexTracker | VibeLimits | None] = {}
-                if codex is not None:
-                    on_plan["codex"] = codex
-                if "vibe" in manager.adapters:
-                    on_plan["vibe"] = vibe
-                for name, tracker in on_plan.items():
-                    plan_month = ledger.range_totals(month_ts, harness=name, with_quota=True)
-                    month_by_harness[name] = {
-                        "quota_dollars": plan_month["quota_dollars"],
-                        "unknown_turns": plan_month["unknown_turns"],
-                        "turns": plan_month["turns"],
-                        "limits": tracker.limits(time.time()) if tracker is not None else None,
-                    }
-                    # Plan usage: an unpriced turn is not unknown money.
-                    plan_today = ledger.range_totals(today_ts, harness=name)
-                    today["unknown_turns"] -= plan_today["unknown_turns"]
-                    month["unknown_turns"] -= plan_month["unknown_turns"]
-                for total in (today, month):
-                    total["unknown_turns"] -= total.pop("unknown_go_turns", 0)  # the same, for opencode
-
-                return {
-                    "today": today,
-                    "month": month,
-                    "month_by_harness": month_by_harness,
-                    "monthly_spend_cap": settings.get("monthly_spend_cap"),
-                }, None
+                counted = await counter.summary()
+                return {**counted, "monthly_spend_cap": load_settings(data_root).get("monthly_spend_cap")}, None
 
             if op == "rename":
                 sid = str(msg["session"])

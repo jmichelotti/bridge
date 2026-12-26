@@ -34,6 +34,11 @@ _IMPORT_COLUMNS = (
     "harness_session_id",
 )
 
+# Turns of another computer (ON-044) have its number in `machine`. Whoever does not ask for them means this one.
+_HERE = "machine IS NULL"
+_TURN_COLUMNS = ("ts", "harness", "model", "effort", "folder", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "thinking_tokens", "dollars", "dollars_source")
+_TURN_FIELDS = ("ts", "harness", "model", "effort", "folder", "input", "output", "cache_read", "cache_write", "thinking", "dollars", "dollars_source")
+
 
 def _safe_dollars(raw: Any) -> float | None:
     if raw is None or isinstance(raw, bool):
@@ -156,7 +161,8 @@ class Ledger:
                     dollars REAL,
                     dollars_source TEXT NOT NULL,
                     harness_session_id TEXT,
-                    import_key TEXT
+                    import_key TEXT,
+                    machine TEXT
                 )
                 """
             )
@@ -168,6 +174,8 @@ class Ledger:
                 conn.execute("ALTER TABLE turns ADD COLUMN harness_session_id TEXT")
             if "import_key" not in cols:
                 conn.execute("ALTER TABLE turns ADD COLUMN import_key TEXT")
+            if "machine" not in cols:
+                conn.execute("ALTER TABLE turns ADD COLUMN machine TEXT")
             conn.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_turns_import_key ON turns (import_key)"
             )
@@ -361,9 +369,36 @@ class Ledger:
             conn.close()
         return changed
 
+    def own_turns(self, since: float) -> list[dict[str, Any]]:
+        """This computer's turns, for another one: nothing in them says which chat they were in."""
+        conn = self._connect()
+        try:
+            rows = conn.execute(f"SELECT id, {', '.join(_TURN_COLUMNS)} FROM turns WHERE ts >= ? AND {_HERE} ORDER BY id", (float(since),)).fetchall()
+        finally:
+            conn.close()
+        return [{"number": row[0], **dict(zip(_TURN_FIELDS, row[1:]))} for row in rows]
+
+    def take_turns(self, machine: str, rows: list[dict[str, Any]], since: float) -> int:
+        """Make another computer's turns from ``since`` on what these say: `own_turns` of its ledger. How many were added,
+        changed or went."""
+        wanted = {f"{machine}:{int(row['number'])}": tuple(row[field] for field in _TURN_FIELDS) for row in rows}
+        columns = ", ".join(_TURN_COLUMNS)
+        conn = self._connect()
+        try:
+            with conn:
+                known = {row[0]: tuple(row[1:]) for row in conn.execute(f"SELECT import_key, {columns} FROM turns WHERE machine = ? AND ts >= ?", (machine, float(since)))}
+                gone = [(key,) for key in known if wanted.get(key) != known[key]]
+                new = [(key, machine, *turn) for key, turn in wanted.items() if known.get(key) != turn]
+                conn.executemany("DELETE FROM turns WHERE import_key = ?", gone)
+                conn.executemany(f"INSERT OR REPLACE INTO turns (import_key, machine, session_id, {columns}) VALUES (?, ?, ''{', ?' * len(_TURN_COLUMNS)})", new)
+        finally:
+            conn.close()
+        return len({key for key, *_ in [*gone, *new]})
+
     def totals(
-        self, since_ts: float, group_by: str, *, with_quota: bool = False
+        self, since_ts: float, group_by: str, *, with_quota: bool = False, machine: str | None = None
     ) -> list[dict[str, Any]]:
+        """``machine``: None is this computer, "*" all of them, and else the number of another one."""
         if group_by not in _VALID_GROUPS:
             raise ValueError(f"Unsupported group_by: {group_by!r}")
 
@@ -372,6 +407,7 @@ class Ledger:
         else:
             key_expr = group_by
 
+        whose, of = (_HERE, ()) if machine is None else ("1", ()) if machine == "*" else ("machine = ?", (machine,))
         quota_cols = _QUOTA_COLS if with_quota else ""
         query = f"""
             SELECT
@@ -385,13 +421,13 @@ class Ledger:
                 SUM(CASE WHEN dollars IS NULL THEN 1 ELSE 0 END) AS unknown_turns,
                 COUNT(*) AS turns{quota_cols}
             FROM turns
-            WHERE ts >= ?
+            WHERE ts >= ? AND {whose}
             GROUP BY grp_key
             ORDER BY grp_key ASC
         """
         conn = self._connect()
         try:
-            rows = conn.execute(query, (float(since_ts),)).fetchall()
+            rows = conn.execute(query, (float(since_ts), *of)).fetchall()
         finally:
             conn.close()
 
@@ -442,7 +478,7 @@ class Ledger:
                 COALESCE(SUM(CASE WHEN dollars IS NULL THEN 1 ELSE 0 END), 0) AS unknown_turns,
                 COUNT(*) AS turns{quota_cols}
             FROM turns
-            WHERE {where}
+            WHERE {where} AND {_HERE}
         """
         conn = self._connect()
         try:
@@ -478,10 +514,10 @@ class Ledger:
         return self._totals_result(row, with_quota)
 
     def harness_session_ids(self, since_ts: float, harness: str) -> set[str]:
-        query = """
+        query = f"""
             SELECT DISTINCT harness_session_id
             FROM turns
-            WHERE ts >= ? AND harness = ? AND harness_session_id IS NOT NULL AND harness_session_id != ''
+            WHERE ts >= ? AND harness = ? AND {_HERE} AND harness_session_id IS NOT NULL AND harness_session_id != ''
         """
         conn = self._connect()
         try:
@@ -491,10 +527,10 @@ class Ledger:
         return {str(row[0]) for row in rows if row[0]}
 
     def session_ids_in_range(self, since_ts: float, harness: str) -> set[str]:
-        query = """
+        query = f"""
             SELECT DISTINCT session_id
             FROM turns
-            WHERE ts >= ? AND harness = ?
+            WHERE ts >= ? AND harness = ? AND {_HERE}
         """
         conn = self._connect()
         try:

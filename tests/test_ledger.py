@@ -629,3 +629,83 @@ def test_helper_calls(tmp_path):
         ledger.helper_opened({**CALL, "id": "h2", "colour": "red"})
     with pytest.raises(sqlite3.IntegrityError):
         ledger.helper_opened(CALL)  # one row per question
+
+
+# ---- another computer's turns (ON-044) ----
+
+THEIRS = "0123456789abcdef0123456789abcdef"
+
+
+def _here(tmp_path) -> Ledger:
+    ledger = Ledger(tmp_path / "ledger.sqlite", PRICES)
+    said = {"model": "claude-x", "input": 10, "output": 2, "cache_read": 3, "cache_write": 1, "thinking": 0, "dollars": 1.5, "dollars_source": "reported"}
+    ledger.record("s1", "E:/dev/x", "claude", "high", said, 1000.0, harness_session_id="h1")
+    ledger.record("s1", "E:/dev/x", "claude", None, {"model": "claude-x", "dollars": None}, 2000.0, harness_session_id="h1")
+    return ledger
+
+
+def _theirs(number: int, ts: float, **more) -> dict:
+    row = {"number": number, "ts": ts, "harness": "claude", "model": "claude-x", "effort": "low", "folder": "/home/op/x", "input": 100, "output": 20, "cache_read": 30, "cache_write": 4, "thinking": 5, "dollars": 7.0, "dollars_source": "reported"}
+    return {**row, **more}
+
+
+def _answers(ledger: Ledger) -> list:
+    """Everything that is asked of a ledger about this computer."""
+    return [
+        *(ledger.totals(0, group, with_quota=True) for group in ("harness", "model", "folder", "day")),
+        ledger.session_totals("s1", with_quota=True), ledger.session_totals("", with_quota=True), ledger.thread_totals("claude", "h1"),
+        ledger.range_totals(0, with_quota=True), ledger.range_totals(0, harness="claude"), ledger.harness_session_ids(0, "claude"), ledger.session_ids_in_range(0, "claude"), ledger.own_turns(0),
+    ]
+
+
+def test_own_turns_name_no_chat(tmp_path) -> None:
+    ledger = _here(tmp_path)
+    [first, second] = ledger.own_turns(500.0)
+    assert first == {"number": 1, "ts": 1000.0, "harness": "claude", "model": "claude-x", "effort": "high", "folder": "E:/dev/x", "input": 10, "output": 2, "cache_read": 3, "cache_write": 1, "thinking": 0, "dollars": 1.5, "dollars_source": "reported"}
+    assert (second["dollars"], second["dollars_source"], second["effort"], second["input"]) == (None, "unknown", None, None)
+    assert [row["number"] for row in ledger.own_turns(1500.0)] == [2]
+
+
+def test_another_computers_turns_change_no_answer_about_this_one(tmp_path) -> None:
+    ledger = _here(tmp_path)
+    before = _answers(ledger)
+    assert ledger.take_turns(THEIRS, [_theirs(1, 1000.0), _theirs(2, 1500.0, dollars=None, dollars_source="unknown", harness="codex", effort=None)], 0.0) == 2
+    assert _answers(ledger) == before
+    assert ledger.import_turns([]) == 0
+
+    both = {row["key"]: (row["turns"], row["dollars"], row["unknown_turns"], row["input"]) for row in ledger.totals(0, "harness", machine="*")}
+    assert both == {"claude": (3, 8.5, 1, 110), "codex": (1, None, 1, 100)}
+    theirs = {row["key"]: (row["turns"], row["dollars"]) for row in ledger.totals(0, "folder", machine=THEIRS)}
+    assert theirs == {"/home/op/x": (2, 7.0)}
+    assert ledger.totals(0, "harness", machine="somebody else") == []
+
+
+def test_taking_the_same_turns_again(tmp_path) -> None:
+    ledger = _here(tmp_path)
+    rows = [_theirs(1, 1000.0), _theirs(2, 1500.0), _theirs(3, 3000.0)]
+    assert ledger.take_turns(THEIRS, rows, 0.0) == 3
+    everything = ledger.totals(0, "harness", with_quota=True, machine="*")
+    assert ledger.take_turns(THEIRS, rows, 0.0) == 0
+    assert ledger.totals(0, "harness", with_quota=True, machine="*") == everything
+    # A cost that came in later, a turn that is gone over there, and a new one.
+    assert ledger.take_turns(THEIRS, [_theirs(1, 1000.0), _theirs(3, 3000.0, dollars=1.0), _theirs(4, 4000.0)], 0.0) == 3
+    [row] = ledger.totals(0, "harness", machine=THEIRS)
+    assert (row["turns"], row["dollars"]) == (3, 15.0)
+    # What is older than what they send stays: that was theirs too.
+    assert ledger.take_turns(THEIRS, [_theirs(4, 4000.0)], 3500.0) == 0
+    assert ledger.totals(0, "harness", machine=THEIRS)[0]["turns"] == 3
+    # Two others have the same numbers, and are not each other.
+    assert ledger.take_turns("another", [_theirs(1, 1000.0)], 0.0) == 1
+    assert ledger.totals(0, "harness", machine="*")[0]["turns"] == 6
+
+
+def test_a_ledger_from_before_there_were_other_computers(tmp_path) -> None:
+    ledger = _here(tmp_path)
+    before = _answers(ledger)
+    db = sqlite3.connect(tmp_path / "ledger.sqlite")
+    db.execute("ALTER TABLE turns DROP COLUMN machine")
+    db.commit()
+    db.close()
+    again = Ledger(tmp_path / "ledger.sqlite", PRICES)
+    assert _answers(again) == before
+    assert again.take_turns(THEIRS, [_theirs(1, 1000.0)], 0.0) == 1

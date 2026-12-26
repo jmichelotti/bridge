@@ -155,3 +155,23 @@ def test_a_program_that_stays_is_started(tmp_path):
     while not (said.exists() and said.read_text()) and time.monotonic() < until:
         time.sleep(0.02)
     assert said.read_text() == "here"
+
+
+def test_the_command_that_another_computer_runs(monkeypatch, tmp_path):
+    """It lies at the same place on every Linux machine, so that an address is all it takes to find it (ON-044)."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "elsewhere"))
+    program, said = tmp_path / "my uv", tmp_path / "said"
+    program.write_text(f'#!{sys.executable}\nimport json, os, sys\nopen({str(said)!r}, "w").write(json.dumps([sys.argv[1:], os.environ["CODEX_HOME"], os.environ["PATH"]]))\n', encoding="utf-8")
+    program.chmod(0o755)
+    system.leave_command([str(program), "run", "--project", "/home/op/my repo"], {"CODEX_HOME": "it's $HOME", "PATH": "/a b:/usr/bin"})
+    command = tmp_path / ".local" / "share" / "bridge" / "usage-share"
+    if os.name == "nt":
+        assert not command.exists()  # nobody signs in there for it
+        return
+    assert command.stat().st_mode & 0o777 == 0o700
+    subprocess.run([str(command)], check=True, env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
+    assert json.loads(said.read_text()) == [["run", "--project", "/home/op/my repo"], "it's $HOME", "/a b:/usr/bin"]
+    before = command.stat().st_mtime_ns
+    system.leave_command([str(program), "run", "--project", "/home/op/my repo"], {"CODEX_HOME": "it's $HOME", "PATH": "/a b:/usr/bin"})
+    assert command.stat().st_mtime_ns == before  # written only when it changes

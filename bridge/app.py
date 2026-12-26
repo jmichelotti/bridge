@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import faulthandler
+import json
 import logging
 import os
 import secrets
@@ -38,7 +39,8 @@ from bridge.opencode_limits import OpencodeLimits
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings
 from bridge.server import DESK, MAILBOX, Hooks, build_app, make_manager, serve
-from bridge.updates import Updates
+from bridge.updates import Updates, find_uv
+from bridge.usage import Counter
 from bridge.vibe_limits import VibeLimits
 from bridge.webview_guard import crash_log_path, webview_storage_dir
 
@@ -46,6 +48,9 @@ from bridge.webview_guard import crash_log_path, webview_storage_dir
 # process stays until they have.
 CLOSE_PATIENCE_S = 10.0
 REPO = Path(__file__).resolve().parent.parent
+PRICES = Path(__file__).with_name("prices.json")
+# What decides where the harnesses keep their data. A sign-in over ssh may not have them, and then it would count something else.
+_WHERE_THINGS_ARE = ("PATH", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "VIBE_HOME", "XDG_DATA_HOME", "BRIDGE_CLAUDE_CONFIG_DIR", "BRIDGE_CODEX_DIR", "BRIDGE_OPENCODE_DIR")
 
 
 @dataclass
@@ -339,6 +344,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     parser.add_argument("--data-dir", type=Path, default=None, help="Override app data directory")
     parser.add_argument("--check", action="store_true", help="Say what Bridge has on this computer and what it lacks, and open nothing")
+    parser.add_argument("--share-usage", action="store_true", help="Print what was used on this computer for another one that asks, and open nothing")
     a11y_group = parser.add_mutually_exclusive_group()
     a11y_group.add_argument(
         "--disable-webview-accessibility",
@@ -368,6 +374,38 @@ def _arguments_again(args: argparse.Namespace, data_path: Path) -> list[str]:
     return again
 
 
+def _share_usage(data_path: Path) -> int:
+    """What another computer runs here over ssh (bridge/share.py): it writes one line of JSON. No Bridge has to be open."""
+    from bridge import share
+
+    ledger = Ledger(data_path / "ledger.sqlite", PRICES)
+    codex = resolve_codex_tracker(ledger, fake=False, which=shutil.which)
+    programs = {"claude": "claude", "agy": "agy", "opencode": "opencode", "codex": "codex", "vibe": "vibe-app-server"}
+    there = {name for name, program in programs.items() if shutil.which(program)}
+    counter = Counter(ledger, data_path, harnesses=lambda: there, codex=codex, opencode=resolve_opencode_limits(fake=False, which=shutil.which))
+    given = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read(share.MOST + 1)
+
+    async def _answer() -> dict[str, Any]:
+        if codex is not None:
+            await codex.import_logs()  # Codex may have run since the last Bridge was open
+        return await share.answer(counter, ledger, data_path, given)
+
+    print(json.dumps(asyncio.run(_answer())), flush=True)
+    return 0
+
+
+def _leave_command(data_path: Path) -> None:
+    """So that another computer finds what to run. Only for the usual data: a test's Bridge is nobody's."""
+    uv = find_uv()
+    if uv is None:
+        return
+    argv = [str(uv), "run", "--no-sync", "--quiet", "--project", str(REPO), "bridge", "--share-usage", "--data-dir", str(data_path)]
+    try:
+        system.leave_command(argv, {name: os.environ[name] for name in _WHERE_THINGS_ARE if os.environ.get(name)})
+    except OSError as exc:
+        print(f"bridge: the command for another computer could not be written: {exc}", file=sys.stderr, flush=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     system.hold_bridge()
     system.forget_venv()
@@ -376,6 +414,8 @@ def main(argv: list[str] | None = None) -> int:
         from bridge import check
 
         return check.main()
+    if args.share_usage:
+        return _share_usage(args.data_dir or default_data_dir())
     system.name_app(TEST_APP_ID if args.offscreen else APP_ID)
 
     data_path = args.data_dir or default_data_dir()
@@ -404,6 +444,8 @@ def main(argv: list[str] | None = None) -> int:
         why_not = system.cannot_hold()
         if why_not is not None:
             print(f"bridge: chats cannot start here: {why_not}", file=sys.stderr, flush=True)
+        if data_path == system.data_dir() and not args.fake and not args.offscreen:
+            _leave_command(data_path)
 
         vibe_limits = resolve_vibe_limits(data_path, fake=args.fake)
         adapters, unavailable = resolve_adapters(fake=args.fake, data_dir=data_path, vibe_limits=vibe_limits)
@@ -415,7 +457,6 @@ def main(argv: list[str] | None = None) -> int:
             )
 
         gui_dir = Path(__file__).with_name("gui")
-        prices_path = Path(__file__).with_name("prices.json")
         token = secrets.token_urlsafe(32)
         updates = Updates(REPO, data_path / "update")
 
@@ -440,7 +481,7 @@ def main(argv: list[str] | None = None) -> int:
             state["loop"] = loop
 
             async def _boot() -> None:
-                ledger = Ledger(data_path / "ledger.sqlite", prices_path)
+                ledger = Ledger(data_path / "ledger.sqlite", PRICES)
                 manager = make_manager(data_path, adapters, ledger, hooks)
                 await manager.recover_after_restart()
                 app = build_app(

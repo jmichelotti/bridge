@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -585,3 +586,59 @@ def test_resolve_adapters_codex_only_when_installed():
     assert "codex" not in adapters and "codex" not in unavailable
     adapters, _ = resolve_adapters(fake=True, which=paths.get)
     assert list(adapters) == ["fake"]
+
+
+def test_another_computer_asks_for_the_usage(monkeypatch, tmp_path, capsys):
+    """`bridge --share-usage`, which it runs over ssh: one line of JSON, and no Bridge has to be open (ON-044)."""
+    import io
+    import json
+
+    import bridge.app as app_mod
+    from bridge import share
+    from bridge.ledger import Ledger
+
+    monkeypatch.setattr(app_mod.shutil, "which", lambda name: f"/usr/bin/{name}" if name in ("claude", "codex") else None)
+    monkeypatch.setattr(app_mod, "setup_stderr_log", lambda _d: pytest.fail("it writes no log"))
+    monkeypatch.setattr(app_mod, "take_place", lambda *_a, **_k: pytest.fail("it takes nobody's place"))
+    imported = []
+    monkeypatch.setattr(app_mod.CodexImporter, "scan", lambda self: imported.append(1) or 0)
+    desk, tower = tmp_path / "desk", tmp_path / "tower"
+    said = {"model": "claude-x", "input": 1, "output": 1, "dollars": 2.0, "dollars_source": "reported"}
+    Ledger(tower / "ledger.sqlite", app_mod.PRICES).record("s", "/x", "claude", None, said, datetime.now().timestamp())
+
+    def ask(data_dir: Path, given: str) -> dict:
+        monkeypatch.setattr(sys, "stdin", io.StringIO(given))
+        assert app_mod.main(["--share-usage", "--data-dir", str(data_dir)]) == 0
+        out, err = capsys.readouterr()
+        assert out.count("\n") == 1 and err == ""
+        return json.loads(out)
+
+    first = ask(tower, "")
+    assert first["month_by_harness"]["claude"]["dollars"] == 2.0 and list(first["month_by_harness"]) == ["claude", "codex"]
+    assert imported == [1] and "refused" not in first and share.others(tower) == []
+
+    ask(desk, json.dumps(first))
+    assert [other["today"]["dollars"] for other in share.others(desk)] == [2.0]
+
+    answer = ask(desk, json.dumps({**first, "version": 99}))
+    assert "newer Bridge" in answer["refused"] and answer["month_by_harness"]["claude"]["turns"] == 0
+    assert len(share.others(desk)) == 1
+
+
+def test_the_command_for_another_computer_is_left_for_the_usual_data_only(monkeypatch, tmp_path):
+    left: list[tuple[list[str], dict[str, str]]] = []
+    app_mod, run = _main_without_a_window(monkeypatch, [])
+    monkeypatch.setattr(system, "leave_command", lambda argv, variables: left.append((argv, variables)))
+    monkeypatch.setattr(system, "data_dir", lambda: tmp_path / "usual")
+    monkeypatch.delenv("BRIDGE_DATA_DIR", raising=False)
+    monkeypatch.setenv("UV", "/home/op/.local/bin/uv")
+    monkeypatch.setenv("CODEX_HOME", "/home/op/codex")
+    monkeypatch.delenv("VIBE_HOME", raising=False)
+    run(tmp_path / "usual")  # off-screen, as a test does it
+    assert left == []
+    for given in ([], ["--data-dir", str(tmp_path / "another")], ["--fake"]):
+        with pytest.raises(Exception):  # the window that ends at once
+            app_mod.main(given)
+    [(argv, variables)] = left
+    assert argv == [str(Path("/home/op/.local/bin/uv")), "run", "--no-sync", "--quiet", "--project", str(app_mod.REPO), "bridge", "--share-usage", "--data-dir", str(tmp_path / "usual")]
+    assert variables["CODEX_HOME"] == "/home/op/codex" and "PATH" in variables and "VIBE_HOME" not in variables

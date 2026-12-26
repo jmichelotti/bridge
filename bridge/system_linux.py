@@ -5,12 +5,13 @@ from __future__ import annotations
 import fcntl
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import threading
 import webbrowser
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -145,6 +146,24 @@ def start_program(argv: list[str]) -> None:
         raise FileNotFoundError(f"{argv[0]} was not found")
     nothing = subprocess.DEVNULL
     subprocess.Popen(scopes.outside(argv), stdin=nothing, stdout=nothing, stderr=nothing, start_new_session=True)
+
+
+def leave_command(argv: list[str], variables: Mapping[str, str]) -> None:
+    """Write down how another computer, which signs in over ssh, gets what this one has used: always at the same place, and
+    with the variables that Bridge itself was started with."""
+    path = Path.home() / ".local" / "share" / "bridge" / "usage-share"
+    command = shlex.join(["env", *(f"{name}={value}" for name, value in sorted(variables.items())), *argv])
+    text = f"#!/bin/sh\n# Bridge writes this file at every start. Your other computer runs it over ssh to count the usage of both.\nexec {command}\n"
+    try:
+        if path.read_text(encoding="utf-8") == text:
+            return
+    except (OSError, ValueError):
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    new.write_text(text, encoding="utf-8")
+    new.chmod(0o700)
+    os.replace(new, path)
 
 
 def start_after(argv: list[str], folder: Path) -> None:

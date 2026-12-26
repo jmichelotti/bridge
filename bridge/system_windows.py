@@ -11,7 +11,7 @@ import subprocess
 import sys
 import webbrowser
 import winreg
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -148,6 +148,11 @@ def open_path(path: Path) -> None:
 
 def start_program(argv: list[str]) -> None:
     subprocess.Popen(argv, shell=False, close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW)
+
+
+def leave_command(argv: list[str], variables: Mapping[str, str]) -> None:
+    """How another computer gets what this one has used. For now nobody signs in to a Windows computer for that: it is the
+    one that asks."""
 
 
 def start_after(argv: list[str], folder: Path) -> None:
