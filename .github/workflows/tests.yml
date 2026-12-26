@@ -33,6 +33,20 @@ jobs:
           node-version: "24"
       - run: uv sync --locked
       - run: uv run pytest -q
+      - name: The real window
+        env:
+          BRIDGE_TESTS_NEED_SCOPES: "1"  # without WebView2 this fails, instead of being skipped
+        run: uv run pytest -q -m e2e
+      - name: Keep what a failed window test left
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-that-failed-on-windows
+          path: |
+            ~/AppData/Local/Temp/bridge-sandbox-*/artefacts/
+            ~/AppData/Local/Temp/bridge-sandbox-*/data/logs/
+            ~/AppData/Local/Temp/bridge-sandbox-*/output.txt
+          if-no-files-found: ignore
 
   linux:
     runs-on: ubuntu-24.04
