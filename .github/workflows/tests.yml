@@ -28,6 +28,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
+      - uses: actions/setup-node@v7  # the tests of the page need 22 or newer
+        with:
+          node-version: "24"
       - run: uv sync --locked
       - run: uv run pytest -q
 
@@ -44,6 +47,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
+      - uses: actions/setup-node@v7  # the tests of the page need 22 or newer
+        with:
+          node-version: "24"
       - name: Install what Qt and the tests need
         run: |
           sudo apt-get update -qq

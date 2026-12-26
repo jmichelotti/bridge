@@ -92,6 +92,17 @@ Bridge at `705048e`. "Container" is Ubuntu 24.04, the base of Mint 22.3, on the 
 - **Sign-ins.** `claude auth status` answers JSON with `loggedIn`; `codex login status` tells by its exit code; `opencode auth list` lists the providers; Vibe has no such command, but its app server's `account/read` says it.
 - **Restart on Windows.** What Bridge starts ends with it, a new Bridge too. A shortcut handed to `explorer.exe` starts outside Bridge's job and lives on.
 
+### Seen while it was built (2026-12-25 and 26)
+
+- **The graphics driver.** Off-screen, Qt's graphics thread crashed on the machine at every start and took the whole process along; the container has no graphics card and never showed it. Drawn in software (`QT_QUICK_BACKEND=software`, `QT_XCB_GL_INTEGRATION=none`)
+  it started 10 times out of 10, and no driver is loaded any more. On the machine's screen a chat at work costs 36 instead of 23 % of one processor core, the deck 4 instead of 3 %, both at 60 frames a second.
+- **systemd stops in the opposite order of starting.** With `After=` on a chat's scope, every open chat lost its harness before Bridge heard anything. With `Before=` Bridge closes them itself, Claude at work within 6 s.
+- **pywebview's threads.** In one of some fifty live closings the window went and the process stayed. A thread that answers the page waits for ever if the page goes at that moment; with a page that called all the time that was one closing in six, and none in forty since.
+- **A process counts as ended a moment after it has left its scope**, and the kernel gives the time of its start in steps of a hundredth of a second. Tests that compared the two failed now and then.
+- **Codex** ends a detached command itself, when the command that started it ends in its sandbox. In a folder with a `'` in its name it tells its model `&apos;`, and the model may write into a folder of that name beside it.
+- **Vibe** without its sign-in answers `Missing MISTRAL_API_KEY environment variable for mistral provider`, which is what the chat shows until the setup check says it better.
+- **On GitHub's Windows** the Python that is there has a Tcl that does not start, so the workflow uses the one that uv brings. Even that now and then cannot read its own start file there; the tests that need a window of Tk's try again.
+
 ## Design
 
 ### 1. Where the differences live
@@ -120,11 +131,14 @@ The Windows code itself does not change: `flash.py`, `jobobject.py`, `procjob.py
   icon. From then on Bridge is in the Mint menu and can be pinned to the panel.
 - The entry carries the PATH of the terminal in which it was made, because the menu's own lacks what the shell adds. Chats find the same programs as in a terminal then.
 - Bridge makes the Qt application itself before pywebview does, with the name `bridge`, and asks pywebview for `qt` by name. An installed GTK is never picked.
+- Bridge draws its window in software. Qt has its graphics thread in Bridge's own process, where Windows has a process for that, so a graphics driver that fails would end every chat. It costs little (see "Seen while it was built").
+- The page's cache lies in the data folder. Qt's own place for it is one for all Bridges of a user.
 - Bridge answers the page's permission requests: the clipboard yes, for its own page; everything else no.
 - When a chat needs the operator and the window is not in front, `QApplication.alert` marks the button in the panel until they come.
-- Starting Bridge a second time brings the open window to the front. The running Bridge listens on a socket in `$XDG_RUNTIME_DIR`, named after its data folder and readable by the user only. It answers whether it has a window; without one the new start waits, as on
+- Starting Bridge a second time brings the open window to the front. The running Bridge listens on a socket in `$XDG_RUNTIME_DIR`, named after its data folder and readable by the user only. It answers once its window's thread has seen to it; without an answer, because it has no window or hangs, the new start waits, as on
   Windows. If the desktop does not let the window come forward, it is marked in the panel instead.
-- When the page's process dies, Bridge writes it into `logs/crashes.jsonl` and loads the page again. After three times within a minute it stops and shows a plain page with the reason and a button. The chats notice nothing, as on Windows.
+- When the page's process dies, Bridge writes it into `logs/crashes.jsonl` and loads the page again. After three times within a minute it stops and shows a box with the reason and two buttons, "Load it again" and "Close Bridge". Qt draws the box itself, because a page would need the very process that does not stay. The chats notice nothing, as on Windows.
+- pywebview answers a call of the page in a thread that waits for the page. Such a thread does not keep Bridge's process running once the window has closed.
 - Started without a terminal, Bridge writes `logs/bridge_<started>.log`, as on Windows.
 - `--offscreen` uses Qt's `offscreen` platform: no window on anybody's desktop.
 - File dialogs are the desktop's own where Qt can reach them (`xdg-desktop-portal`), else Qt's.
@@ -134,14 +148,16 @@ The Windows code itself does not change: `flash.py`, `jobobject.py`, `procjob.py
 
 - When it starts, Bridge puts itself into a scope of its own. **Every harness process is started in another one that is bound to it:** those of chats, helpers and workers, and those that only list models or read a plan's limits, because they use the same code. So when
   Bridge ends, in whatever way, systemd ends what its chats started: with SIGTERM, and after 2 s with SIGKILL.
+- At the end of the session systemd tells Bridge first (`Before=` in each chat's scope) and gives it 20 s, so that it closes its chats as on a click on the cross. A harness runs in a session of its own, so Ctrl+C in a terminal reaches Bridge alone.
+- systemd writes a scope's description into its journal, and takes the whole command line for it if there is none. Bridge gives each one a fixed text, so that no blueprint and no key gets there.
 - Bridge's own scope ends when the last process in it does. So nothing that may stay is started in it: only Qt's helpers, which leave with the window, and git.
 - Both kinds of scope have `OOMPolicy=continue`. Otherwise a lack of memory that costs one process would end Bridge and every chat.
 - `ProcessJob` keeps its methods and gets two more, on both systems. `wrap(argv)` says what to start so that it is held. On Windows that is `argv` itself, and `adopt` lets the suspended process run, as today. On Linux `systemd-run --user --scope --expand-environment=no` comes in front.
-  It becomes the harness under the same process id, so there is no moment outside the scope and nothing to wait for.
+  It becomes the harness under the same process id once it is in the scope, so the harness never runs outside. Bridge waits for that before it talks to it, which takes some milliseconds.
 - On Linux the members come from the scope's `cgroup.procs`, `close` writes to `cgroup.kill`, and `strays` and `end` do what they do on Windows. `end` holds on to a process (`pidfd`) before it checks that it belongs to the scope, so that a process id used again is never hit.
 - `program(path)` is for Claude Code, whose SDK takes only the path of a program. On Linux that is a small script in the session's runtime folder that starts the real `claude` in a scope.
 - What the operator opens from Bridge (editor, file manager, browser) starts in an unbound scope, so that closing Bridge does not close it.
-- One difference stays. Closing a chat ends its scope, so a server that the harness left running ends with the chat. On Windows it goes on until Bridge closes, except for Vibe chats and workers.
+- One difference stays. Closing a chat ends its scope, so a server that the harness left running ends with the chat. The same goes for a harness that has ended by itself. On Windows it goes on until Bridge closes, except for Vibe chats and workers.
 - **There is no way around it.** If the scope cannot be made, the chat does not open, and says why. Bridge itself starts, and the setup check explains.
 
 ### 4. The harnesses
@@ -173,13 +189,18 @@ The Windows code itself does not change: `flash.py`, `jobobject.py`, `procjob.py
 - A full path is judged by where it leads: inside the repository, or in opencode's folder in the temp folder, is fine. Anything else is outside, but for `/dev/null` and its like. A single letter after the slash is no drive.
 - **The program itself may be a link that leads out**, because `.venv/bin/python` always is one there; on Windows it is a real file, and workers use it a lot. The folder it lies in has to be inside, and it is judged by its own name and by the name of what it leads to: a link to `ssh`
   is `ssh`. A link among the arguments is still followed.
+- That Python may also be named and looked at (`[ -x .venv/bin/python ]`, `PYTHON=.venv/bin/python make`), but nothing is written to it.
+- Nothing outside the repository is ever looked at, not even to see where a link there leads: a network drive that does not answer would hold Bridge up. A repository that is reached by a third name is therefore refused.
+- Patterns and braces are spelled out as a shell does it, so that `cat */x` and `{src,out}/x` do not go through a link unseen.
+- Inside a word, `/x` counts as a path only if there is a folder `/x`: `{"url": "/api/users"}` leads nowhere.
 - `$NAME` is looked up the same way, for values that begin with `/`.
 - More programs that reach beyond the folder, on both lists because the names do no harm on Windows: `systemd-run busctl loginctl pkexec nsenter unshare chroot dbus-send gdbus gio xdotool wmctrl xclip xsel wl-copy wl-paste zenity gsettings dconf screen tmux batch` and the
-  desktop's editors, file managers and browsers; `dpkg`, `flatpak`, `zypper` count as packages.
+  desktop's editors, file managers and browsers; `dpkg`, `flatpak`, `zypper` count as packages. Programs that start another one (`flock`, `strace`, `xvfb-run`, `watch`, `script`, `busybox` and others) are judged by what they start.
+- Some holes that were found on the way were on both systems, and are closed on both: `kill` fed by another program, `kill -9 -1`, `$PPID`, the environment printed through `.copy()` or a spread, `yarn info`. `npx tsc -p x` is no longer taken for npx's own option. The 338 recorded commands keep their verdicts.
 - Its own table of cases on Linux, at least as long as the one about paths on Windows, written before the code. The cases that name no path run on both systems.
 - As on Windows: it stops accidents and is no wall.
 
-A second model reads this part before it is used, because it decides without the operator.
+A second model reads this part before it is used, because it decides without the operator. GLM 5.3 did (2026-12-25), and found seven commands; six became cases. `mktemp -d` stays allowed: an empty folder in the temp folder harms nobody.
 
 ### 7. Usage of both machines
 
@@ -258,21 +279,23 @@ It changes nothing, and never prints an address, a name or a key. The README's s
 
 ## Acceptance, live on the Linux machine
 
-| Check | |
+Tried on 2026-12-25 and 26 with Claude Code 2.1.358, Codex 0.179.0, opencode 1.19.5 and Vibe 3.1.0, on Linux Mint 22.3 with kernel 6.17 and systemd 255. "For the operator" is what only eyes at that screen can judge.
+
+| Check | Seen |
 |---|---|
-| Bridge starts from the menu and from a pinned icon; the window sits on that icon | |
-| A second click brings the window to the front | |
-| A chat with each harness: a message, a file edit with its diff, a permission card allowed and one denied, Interrupt, Stop, Resume | |
-| Codex: a write outside the folder and `git push` show a card; with its sandbox off the writing modes are refused | |
-| After Stop, after closing Bridge and after killing it, nothing of any chat is left, also not a detached command | |
-| An editor opened from Bridge stays open when Bridge closes | |
-| Copy, paste an image, drop a file, the folder and file dialogs, a file link with a line number | |
-| "Needs you" marks the panel | |
-| A web helper, a folder helper, a worker that edits and runs tests; the worker is refused a path outside, `git push` and `sudo` | |
-| Closing and opening NoMachine leaves the window alive | |
+| Bridge starts from the menu and from a pinned icon; the window sits on that icon | From the menu entry the window is there after 1.0 s, with the name that the entry gives it. The pinned icon: for the operator |
+| A second click brings the window to the front | After 0.3 s, also when it was minimized; a maximized one comes back maximized |
+| A chat with each harness: a message, a file edit with its diff, a permission card allowed and one denied, Interrupt, Stop, Resume | Claude Code (Haiku 5.5), Codex (GPT-6 Luna) and opencode (DeepSeek V4.1 Flash): all of it. opencode asks for no card inside the folder and gives no diff for a new file, as on Windows. Vibe: up to its sign-in, which is for the operator |
+| Codex: a write outside the folder and `git push` show a card; with its sandbox off the writing modes are refused | The write shows a card. The push was refused by Codex's sandbox and nothing arrived; the model did not ask to go further, so there was no card. Without user namespaces the writing modes are refused with bubblewrap's message, and nothing is written |
+| After Stop, after closing Bridge and after killing it, nothing of any chat is left, also not a detached command | Nothing: after Stop (0.1 to 0.5 s), closing (0.3 to 6 s, the longest with Claude at work), `kill -9`, `systemctl --user stop` of its scope, and Ctrl+C. The last record of the chat is "stopped" |
+| An editor opened from Bridge stays open when Bridge closes | Yes: the desktop's editor, by a click on a link to a file with a blank and an ü in its name |
+| Copy, paste an image, drop a file, the folder and file dialogs, a file link with a line number | All of it on an X server in the container. VS Code's line only in the tests |
+| "Needs you" marks the panel | Yes, while a card waits and another window is in front |
+| A web helper, a folder helper, a worker that edits and runs tests; the worker is refused a path outside, `git push` and `sudo` | Claude (Sonnet 5.6) with DeepSeek V4.1 Flash on opencode: folder 5 s, web 10 s, a repair whose check passed 12 s. Refused: `git push` and `sudo` by Bridge, `cat /etc/hostname` already by opencode's own rule. `.venv/bin/python` may run |
+| Closing and opening NoMachine leaves the window alive | For the operator |
 | The month's dollars on both machines are the sum, and match what each counts for itself | |
 | A new version pushed from one machine is offered on the other, only after its tests passed, and installs with one click | |
-| On Windows: the whole suite, `-m e2e`, and the operator's own start, unchanged; `uv sync` installs nothing new | |
+| On Windows: the whole suite, `-m e2e`, and the operator's own start, unchanged; `uv sync` installs nothing new | The suites pass. A start from this branch with another data folder shows the same as `main`, at the same speed. `uv sync` would change nothing but Bridge itself |
 
 ## Left to the builder
 

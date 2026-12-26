@@ -1082,6 +1082,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 - **Operator (verbatim, 2026-12-25, in the evening, to the design and the plan):**
   > you have my approval to do everything you need to get this built and tested and deployed, etc. I'm getting ready to go to bed so is there anything you need me to pre-approve now so you can continue to work through the night and get as much done as possible before I wake up tomorrow morning?
 - **Agent notes:**
+  - 2026-12-26: the first part is built, on the branch `linux`. On the Linux machine Bridge opens from the Mint menu and runs Claude Code, Codex and opencode, with helpers and workers; Vibe is installed and waits for the operator's sign-in (`vibe --setup`). What was
+    tried live, with versions, is in the design's acceptance table, and every push is tested on both systems (`.github/workflows/tests.yml`). The second part brings the setup check, newer versions with one click, and the usage of both machines. The note stays open until then.
   - 2026-12-25: design `docs/superpowers/specs/2026-12-25-bridge-linux-design.md` and plan `docs/superpowers/plans/2026-12-25-bridge-linux.md` written; both wait for the operator's yes. A fresh agent read the design as its builder, and what it found is in both.
   - 2026-12-25, investigated; nothing built. Private details of the two machines (what is installed, sign-ins, month figures) are in the gitignored `attachments/local-ON-044-findings.md`.
   - Bridge does not start on Linux today: `bridge/flash.py`, `bridge/one_bridge.py` and the Windows structures in `bridge/app.py` fail while they are imported. Tried in a throwaway Ubuntu 24.04 container at `705048e` (Python 3.12):

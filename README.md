@@ -21,7 +21,7 @@ per-turn token usage.
 | Claude Code | `claude` | `claude` | a file, which it renews by itself | sign in again: a shared copy can sign the other machine out |
 | Codex | `codex` | `codex login` | a file, which it renews by itself | sign in again, for the same reason |
 | OpenCode Go | `opencode` | `opencode auth login` | a key in `auth.json` | the key may be copied |
-| Mistral Vibe | `vibe-app-server` | `vibe` | the system's keyring | sign in again |
+| Mistral Vibe | `vibe-app-server` | `vibe --setup` | the system's keyring | sign in again |
 | Antigravity | `agy` | `agy` | | |
 
 ### Setup
@@ -61,6 +61,7 @@ uv run bridge --data-dir PATH   # override the app data folder
 - Codex may write only if its sandbox works. Bridge tries that when a chat opens. If it fails, the
   chat says why, and Read-only and Plan still work.
 - The button in the panel is marked when a chat needs you, instead of flashing.
+- Bridge draws its window without the graphics driver, so that one that fails cannot end your chats.
 - What you open from Bridge, such as VS Code or the browser, stays open when Bridge closes.
 
 ### Daily controls
