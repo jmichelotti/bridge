@@ -11,7 +11,7 @@ lease_acquired: 2026-12-26T13:23:00-08:00
 lease_expires: 2026-12-27T13:23:00-08:00
 integration_owner: claude-coordinator
 round_cap: 6
-current_stage: "02"
+current_stage: "04"
 retrofitted: false
 dispatch: driven
 commit_note: the thread is committed locally on the branch task-sources only; nothing is pushed or merged without the operator's word (ON-047)
@@ -54,9 +54,85 @@ stages:
     deadline: null
     dispatches:
       - {participant: codex-a, at: "2026-12-26T13:23:00-08:00", kind: initial}
+    released: [02-review-codex-a.md]
+    independence: sequential
+  - stage: "03"
+    role: synthesis
+    expected: [claude-coordinator]
+    deadline: null
+    dispatches: []
+    released: [03-synthesis-claude-coordinator.md]
+    independence: sequential
+  - stage: "04"
+    role: review
+    label: challenge of the synthesis and the rewritten documents
+    expected: [codex-a]
+    deadline: null
+    dispatches:
+      - {participant: codex-a, at: "2026-12-26T13:35:41-08:00", kind: initial}
     released: []
     independence: sequential
-objections: []
+objections:
+  - id: codex-a/O1
+    class: safety
+    raised_in: 02-review-codex-a.md
+    risk_residual: true
+    disposition: open
+  - id: codex-a/O2
+    class: safety
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O3
+    class: safety
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O4
+    class: safety
+    raised_in: 02-review-codex-a.md
+    risk_residual: true
+    disposition: open
+  - id: codex-a/O5
+    class: safety
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O6
+    class: safety
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O7
+    class: safety
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O8
+    class: safety
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O9
+    class: factual
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O10
+    class: factual
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O11
+    class: factual
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: open
+  - id: codex-a/O12
+    class: preference
+    raised_in: 02-review-codex-a.md
+    risk_residual: false
+    disposition: open
 round_extensions: []
 escalations: []
 rulings: []
