@@ -160,6 +160,30 @@ on Claude Code; `_meta.antigravity.systemPrompt.append` on `agy acp` `session/ne
   replace the pane, and either **Start & send now** or **Start & open in composer** to attach files
   or screenshots first.
 
+## Tasks from Vikunja
+
+If you keep your tasks in [Vikunja](https://vikunja.io) (tried with 2.7.0 and 2.7.1), Bridge can show the open ones in its **Backlog**, sorted
+by project folder, and start a chat from each. On two computers both show the same.
+
+1. In Vikunja, under **Settings → Bot Users**, make a bot, and share the project with your tasks with it (read and write). Projects
+   below that one come along.
+2. Create a token for the bot that may do this and no more: *projects*: read all; *tasks*: read all, read one; *labels*: read
+   all, create; *tasks labels*: create, delete. Such a token cannot change a task. Make one for each computer.
+3. In Bridge, under **Settings → Tasks from elsewhere**, enter the address and the token, and press **Connect**.
+
+- **To sort** has the tasks that no folder was chosen for yet. Drag one into a folder's section, or choose the folder in the
+  editor. In Vikunja it then has the tag `/demoapp`, and that is all Bridge writes there. You can also type `*/demoapp` into
+  the title of a new task, on the phone too.
+- **A project can belong to a folder** as a whole: write the line `folder: demoapp` into its description in Vikunja. Without
+  it, a project goes with a folder that has its name.
+- Folders that only your other computer has get a section of their own. Their tasks can be sorted here and started there.
+- Title, text, priority and "done" are changed in Vikunja. The number of a task opens it there. **Hide in Bridge** takes a
+  task out of the list here and leaves it alone there.
+- Bridge looks every five minutes while its window is open, when you open the Backlog, and after a turn in a chat that was
+  started from a task. The line in the Backlog's head says when it last looked, or what is wrong. A click looks again.
+- A prompt for a task begins with a line that you set in Settings, for instance how your chats take and finish a task. The
+  task itself follows as a quotation, so nothing in it counts as your own words.
+
 ## Where app data lives
 
 All Bridge data is stored under `%LOCALAPPDATA%\Bridge`, on Linux under `~/.local/share/bridge` (overridable via `--data-dir` or the
@@ -167,7 +191,9 @@ All Bridge data is stored under `%LOCALAPPDATA%\Bridge`, on Linux under `~/.loca
 
 - `settings.json` — preferences including `default_harness`, `hidden_commands`, `saved_folders`,
   `file_openers` (`default` + `by_extension`), `show_statusline`, `monthly_spend_cap`, optional
-  friendly `model_aliases`, `deck_look`, `look_for_updates` and `other_computer`.
+  friendly `model_aliases`, `deck_look`, `look_for_updates`, `other_computer` and `task_source`.
+- `backlog.sqlite` — the Backlog. `backlog.v1.sqlite` is a copy from before it could hold tasks from elsewhere.
+- `sources\vikunja.json` — the address of your Vikunja and Bridge's key for it, readable by you only.
 - `blueprints\*.md` — your personal Global Library of reusable Agent Blueprints (and overrides of
   built-in blueprints).
 - `looks\<name>\` — looks of your own for the Deck: `look.json` and its pictures.
