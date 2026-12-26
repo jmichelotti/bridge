@@ -7170,6 +7170,7 @@ textarea.settings-input {
   border: var(--border-w) solid var(--hairline);
   background: var(--surface);
   overflow-x: auto;
+  overflow-wrap: anywhere;
 }
 
 .backlog-preview-empty {

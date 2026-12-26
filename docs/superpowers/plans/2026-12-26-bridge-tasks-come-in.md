@@ -342,9 +342,9 @@ def test_a_quoted_code_block_does_not_end_the_quotation():
 
 **Files:** Create `tests/e2e/test_tasks.py`.
 
-- [ ] **Step 1:** With the double in a thread of its own and a sandbox: the source is connected in Settings, and the key field is empty afterwards; the tasks stand in "To sort", in their folders and in the section of the sub-project; one is dragged into a folder and has its tag at the double; one is closed at the double and is done here; the double stops and the head says so, with the page usable all the time; a task whose text holds HTML, a script tag and a word of 500 characters is shown as text and breaks no layout; the prompt in the launch sheet is quoted, and the chat started from it is linked. No new error in the page's log.
-- [ ] **Step 2:** `uv run pytest -q -m e2e tests/e2e/test_tasks.py tests/e2e/test_scenarios.py` on Linux and in the Windows copy.
-- [ ] **Step 3:** Commit "Try tasks from elsewhere in the real window (ON-047)".
+- [x] **Step 1:** With the double in a thread of its own and a sandbox: the source is connected in Settings, and the key field is empty afterwards; the tasks stand in "To sort", in their folders and in the section of the sub-project; one is dragged into a folder and has its tag at the double; one is closed at the double and is done here; the double stops and the head says so, with the page usable all the time; a task whose text holds HTML, a script tag and a word of 500 characters is shown as text and breaks no layout; the prompt in the launch sheet is quoted, and the chat started from it is linked. No new error in the page's log.
+- [x] **Step 2:** `uv run pytest -q -m e2e tests/e2e/test_tasks.py tests/e2e/test_scenarios.py` on Linux and in the Windows copy.
+- [x] **Step 3:** Commit "Try tasks from elsewhere in the real window (ON-047)".
 
 ### Task 10: The rule, the README, the review
 

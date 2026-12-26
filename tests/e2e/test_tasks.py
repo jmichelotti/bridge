@@ -271,7 +271,7 @@ def test_odd_texts(app, run, there, folders) -> None:
         await app.wait_until("document.querySelector('.backlog-body-preview').innerText.includes('onerror')")
         assert await app.eval("window.__taskhit ?? null") is None
         assert await app.eval("document.querySelectorAll('#backlog-view img, #backlog-view script, #backlog-view i, .backlog-body-preview b').length") == 0
-        wide = await app.eval("['.backlog-list-scroll', '.backlog-editor-scroll', '.backlog-topbar', '.backlog-split'].filter((s) => { const e = document.querySelector(s); return e.scrollWidth > e.clientWidth + 1; })")
+        wide = await app.eval("['.backlog-list-scroll', '.backlog-editor-scroll', '.backlog-body-preview', '.backlog-topbar', '.backlog-split'].filter((s) => { const e = document.querySelector(s); return e.scrollWidth > e.clientWidth + 1; })")
         assert wide == []
         row, pane = await app.eval(f"(() => {{ const r = [...document.querySelectorAll('{ROW}')].find((r) => r.innerText.includes('odd')).getBoundingClientRect(); const p = document.querySelector('.backlog-list-pane').getBoundingClientRect(); return [[r.left, r.right, r.height], [p.left, p.right]]; }})()")
         assert pane[0] <= row[0] and row[1] <= pane[1] and row[2] < 90
