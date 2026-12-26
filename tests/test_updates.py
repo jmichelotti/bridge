@@ -438,7 +438,7 @@ def test_the_next_bridge_is_asked_for(places: Places, uv: Path, monkeypatch: pyt
     [(argv, where, plan)] = started
     free = Path(getattr(sys, "_base_executable", sys.executable))
     assert where == folder and Path(argv[0]).parent == free.parent and argv[1:] == ["-I", str(folder / "after.py")]
-    assert (folder / "after.py").read_bytes() == Path(updates.__file__).with_name("after.py").read_bytes()
+    assert (folder / "after.py").read_text(encoding="utf-8") == Path(updates.__file__).with_name("after.py").read_text(encoding="utf-8")
     assert plan == {
         "pid": os.getpid(),
         "folder": str(places.here),

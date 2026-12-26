@@ -8,22 +8,33 @@ the number of that computer, so a new name or a second answer counts nothing twi
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import math
 import os
 import re
 import secrets
+import shutil
 import socket
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from bridge import programs
 from bridge.ledger import Ledger
 from bridge.usage import Counter
+
+logger = logging.getLogger(__name__)
 
 VERSION = 1  # of what is swapped
 DAYS = 31
 MOST = 20_000_000  # characters that one computer may send
+PATIENCE_S = 30.0  # for the other computer
+COMMAND = "~/.local/share/bridge/usage-share"  # `system_linux.leave_command` writes it
 _ABOUT_ITSELF, _OTHERS = "computer.json", "computers.json"
 _SUMS = ("dollars", "quota_dollars", "unknown_turns", "turns")
 _TURN = ("number", "ts", "harness", "model", "effort", "folder", "input", "output", "cache_read", "cache_write", "thinking", "dollars", "dollars_source")
@@ -33,6 +44,10 @@ _SOURCES = frozenset({"reported", "estimated", "subscription", "unknown"})
 
 class NotUnderstood(Exception):
     """Why the figures of another computer were left alone, in words for the operator."""
+
+
+class NotReached(Exception):
+    """Why the other computer gave no answer, in the same way."""
 
 
 def _month(now: datetime) -> str:
@@ -239,3 +254,76 @@ def others(data_dir: Path, now: datetime | None = None) -> list[dict[str, Any]]:
 def forget(data_dir: Path) -> None:
     """The operator has taken the address out: from now on this computer counts alone. The turns stay in the ledger, unseen."""
     (Path(data_dir) / _OTHERS).unlink(missing_ok=True)
+
+
+# ---- the swap ----
+
+
+@dataclass(frozen=True)
+class State:
+    kind: str  # "off": there is no address; "ok"; or "failed"
+    said: str = ""
+    at: float = 0.0
+
+
+async def run_ssh(address: str, text: str) -> str:
+    """Send this to the other computer and get its answer. It signs in with the operator's own key and never asks for anything."""
+    options = ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ClearAllForwardings=yes"]
+    try:
+        done = await programs.run([shutil.which("ssh") or "ssh", *options, "--", address, COMMAND], PATIENCE_S, given=text)
+    except TimeoutError:
+        raise NotReached(f"{address} gave no answer within {PATIENCE_S:.0f} seconds.") from None
+    except OSError:
+        raise NotReached("ssh was not found on this computer.") from None
+    if done.code == 0:
+        return done.said
+    if done.code in (126, 127):
+        raise NotReached(f"There is no Bridge on {address} that could answer. Open it there once, and it leaves what is needed.")
+    lines = [line.strip() for line in done.complained.splitlines() if line.strip()]
+    if done.code == 255:  # ssh itself
+        why = lines[-1].removeprefix("ssh: ") if lines else "no reason was given"
+        raise NotReached(f"{address} could not be reached: {why} Try it in a terminal: ssh {address}")
+    raise NotReached(f"Bridge on {address} gave no figures: {lines[-1] if lines else f'exit code {done.code}'}")
+
+
+class Swap:
+    """Asks the other computer for its figures and gives it this one's. ``address`` tells where it is, "" when there is none."""
+
+    def __init__(self, counter: Counter, ledger: Ledger, data_dir: Path, address: Callable[[], str], run: Callable[[str, str], Awaitable[str]] | None = None) -> None:
+        self._counter, self._ledger, self._data_dir, self._address, self._run = counter, ledger, Path(data_dir), address, run
+        self._going: asyncio.Task[State] | None = None
+        self.state = State("off")
+
+    async def now(self) -> State:
+        """Whoever asks while a swap is going on gets the outcome of that one."""
+        if self._going is None or self._going.done():
+            self._going = asyncio.create_task(self._swap())
+        return await asyncio.shield(self._going)
+
+    async def close(self) -> None:
+        if self._going is not None:
+            self._going.cancel()
+            await asyncio.gather(self._going, return_exceptions=True)
+
+    async def _swap(self) -> State:
+        address = self._address()
+        if not address:
+            self.state = State("off")
+            return self.state
+        try:
+            figures = json.dumps(await own(self._counter, self._ledger, self._data_dir))
+            theirs = read(await (self._run or run_ssh)(address, figures))
+            if self._address() != address:  # meanwhile it was changed or taken out
+                self.state = State("off")
+                return self.state
+            await asyncio.to_thread(take, self._ledger, self._data_dir, theirs)
+            refused = theirs.get("refused")
+            if refused:
+                raise NotUnderstood(f"{theirs['name']} did not take this computer's figures: {str(refused)[:300]}")
+            self.state = State("ok", f"Counted together with {theirs['name']}.", time.time())
+        except (NotReached, NotUnderstood) as exc:
+            self.state = State("failed", str(exc), time.time())
+        except Exception as exc:
+            logger.exception("Swapping usage with another computer failed")
+            self.state = State("failed", f"The usage of the other computer could not be read: {exc}", time.time())
+        return self.state

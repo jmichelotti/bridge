@@ -118,3 +118,45 @@ class Counter:
         if self._claude_limits is not None:
             month["limits"] = self._claude_limits.limits(time.time())
         return month
+
+
+# ---- together with another computer (bridge/share.py) ----
+
+_SUMS = ("dollars", "quota_dollars", "unknown_turns", "turns")
+
+
+def add(here: dict[str, Any], there: dict[str, Any] | None) -> dict[str, Any]:
+    """Two totals as one. Dollars that one of them does not know are not zero: its turns are among the unknown ones."""
+    total = dict(here)
+    for name in _SUMS:
+        if there is None or name not in there:
+            continue
+        known = [n for n in (here.get(name), there[name]) if n is not None]
+        total[name] = sum(known) if known else None
+    return total
+
+
+def together(counted: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any]:
+    """The summary of this computer with the figures of the others (`share.others`) added, and the parts under ``computers``: this
+    one first, whose ``id`` is None. Without another one there are no parts."""
+    if not others:
+        return {**counted, "computers": []}
+    total = dict(counted)
+    by_harness = total["month_by_harness"] = dict(counted["month_by_harness"])
+    for other in others:
+        total["today"], total["month"] = add(total["today"], other["today"]), add(total["month"], other["month"])
+        for harness, month in other["month_by_harness"].items():
+            by_harness[harness] = add(by_harness.get(harness, {}), month)
+    here = {
+        "id": None,
+        "name": "",
+        "at": time.time(),
+        "today": _only_sums(counted["today"]),
+        "month_by_harness": {harness: _only_sums(month) for harness, month in counted["month_by_harness"].items()},
+    }
+    parts = [{key: other[key] for key in ("id", "name", "at", "today", "month_by_harness")} for other in others]
+    return {**total, "computers": [here, *parts]}
+
+
+def _only_sums(total: dict[str, Any]) -> dict[str, Any]:
+    return {name: total[name] for name in _SUMS if name in total}

@@ -228,6 +228,110 @@ def test_a_bridge_that_cannot_look_for_itself_says_so(tmp_path):
     asyncio.run(run())
 
 
+def test_the_usage_of_two_computers(tmp_path, monkeypatch):
+    """This one asks the other when it has an address, and shows the sum of both (ON-044)."""
+    from bridge import share
+    from bridge.usage import Counter
+
+    tower = Ledger(tmp_path / "tower" / "ledger.sqlite", PRICES)
+    said = {"model": "claude-x", "input": 5, "output": 5, "dollars": 3.0, "dollars_source": "reported"}
+    tower.record("s", "/home/op/x", "claude", None, said, time.time())
+    tower.record("s", "/home/op/x", "codex", None, {**said, "model": "gpt-x", "dollars": 0.5, "dollars_source": "subscription"}, time.time())
+    asked: list[str] = []
+
+    async def ssh(address: str, text: str) -> str:
+        asked.append(address)
+        if address == "gone":
+            raise share.NotReached("gone could not be reached.")
+        counter = Counter(tower, tmp_path / "tower", harnesses=lambda: {"claude", "vibe"}, claude_dir=tmp_path / "nothing")
+        return json.dumps(await share.answer(counter, tower, tmp_path / "tower", text))
+
+    monkeypatch.setattr(share, "run_ssh", ssh)
+    monkeypatch.setattr(share.socket, "gethostname", lambda: "tower")
+
+    async def run():
+        app, manager, ledger, _hooks, _data = _setup(tmp_path)
+        ledger.record("a", str(tmp_path), "claude", None, {**said, "dollars": 1.0}, time.time())
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client, client.ws_connect("/ws?token=secret-token") as ws:
+            alone, _ = await _ws_call(ws, "usage_summary", "1")
+            assert (alone["result"]["computers"], alone["result"]["swap"]) == ([], {"kind": "off", "said": "", "at": 0.0})
+            assert alone["result"]["today"] == {"dollars": 1.0, "unknown_turns": 0, "turns": 1}
+            rows, _ = await _ws_call(ws, "usage", "2", since=0, group_by="harness")
+            assert [(row["key"], row["turns"]) for row in rows["result"]["rows"]] == [("claude", 1)] and "quota_dollars" not in rows["result"]["rows"][0]
+            assert asked == []
+
+            _, frames = await _ws_call(ws, "save_settings", "3", patch={"other_computer": "me@tower"})
+            await _recv_until(ws, lambda seen: any(f["type"] == "usage_changed" for f in seen), frames)
+            assert asked == ["me@tower"]
+            both = (await _ws_call(ws, "usage_summary", "4"))[0]["result"]
+            assert both["today"]["dollars"] == 4.0 and both["today"]["turns"] == 3
+            assert both["month_by_harness"]["claude"]["dollars"] == 4.0 and both["month_by_harness"]["claude"]["bridge_dollars"] == 1.0
+            assert [(c["name"], c["today"]["dollars"]) for c in both["computers"]] == [("", 1.0), ("tower", 3.0)]
+            assert both["swap"]["kind"] == "ok"
+            number = both["computers"][1]["id"]
+
+            async def turns(**more):
+                rows, _ = await _ws_call(ws, "usage", "5", since=0, group_by="harness", **more)
+                return {row["key"]: (row["turns"], row.get("quota_dollars")) for row in rows["result"]["rows"]}
+
+            assert await turns() == await turns(computer="*") == {"claude": (2, None), "codex": (1, 0.5)}
+            assert await turns(computer=None) == {"claude": (1, None)}
+            assert await turns(computer=number) == {"claude": (1, None), "codex": (1, 0.5)}
+            assert [other["name"] for other in share.others(tmp_path / "tower")] == ["tower"]  # it has this one's figures now
+
+            # Again when the page asks. It answers at once, whatever the other computer does.
+            reply, frames = await _ws_call(ws, "swap_usage", "6")
+            assert reply["result"] == {}
+            await _recv_until(ws, lambda seen: any(f["type"] == "usage_changed" for f in seen), frames)
+            assert asked == ["me@tower"] * 2
+
+            # Another address: the figures of the one before are not counted any more, and why there are none is said.
+            _, frames = await _ws_call(ws, "save_settings", "7", patch={"other_computer": "gone"})
+            await _recv_until(ws, lambda seen: any(f["type"] == "usage_changed" for f in seen), frames)
+            both = (await _ws_call(ws, "usage_summary", "8"))[0]["result"]
+            assert both["computers"] == [] and both["today"] == alone["result"]["today"] and both["swap"]["said"] == "gone could not be reached."
+            assert await turns() == {"claude": (1, None)}
+
+            _, frames = await _ws_call(ws, "save_settings", "9", patch={"other_computer": ""})
+            await _recv_until(ws, lambda seen: any(f["type"] == "usage_changed" for f in seen), frames)
+            assert (await _ws_call(ws, "usage_summary", "10"))[0]["result"]["swap"]["kind"] == "off" and asked[-1] == "gone"
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_usage_is_swapped_while_a_window_is_open(tmp_path, monkeypatch):
+    from bridge import share
+
+    monkeypatch.setattr("bridge.server.SWAP_SECONDS", 0.05)
+    asked: list[str] = []
+
+    async def ssh(address: str, _text: str) -> str:
+        asked.append(address)
+        raise share.NotReached("no")
+
+    monkeypatch.setattr(share, "run_ssh", ssh)
+
+    async def run():
+        (tmp_path / "app").mkdir()
+        (tmp_path / "app" / "settings.json").write_text('{"other_computer": "tower"}', encoding="utf-8")
+        app, manager, _ledger, _hooks, _data = _setup(tmp_path)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            await asyncio.sleep(0.2)
+            assert asked == []
+            async with client.ws_connect("/ws?token=secret-token"):
+                async with asyncio.timeout(3):
+                    while len(asked) < 3:
+                        await asyncio.sleep(0.01)
+            await asyncio.sleep(0.15)
+            before = len(asked)
+            await asyncio.sleep(0.25)
+            assert len(asked) == before
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
 def test_wrong_token_gets_403(tmp_path):
     async def run():
         app, manager, _ledger, _hooks, _data = _setup(tmp_path)
@@ -1362,6 +1466,8 @@ def test_replies_identical_without_opencode(tmp_path):
                         "agy": ledger.range_totals(month_ts, harness="agy"),
                     },
                     "monthly_spend_cap": None,
+                    "computers": [],
+                    "swap": {"kind": "off", "said": "", "at": 0.0},
                 }
                 assert summary["today"] == {"dollars": 4.75, "unknown_turns": 0, "turns": 3}
         for r in replies:

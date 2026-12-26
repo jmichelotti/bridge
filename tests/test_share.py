@@ -4,6 +4,8 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import time
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -12,8 +14,9 @@ import pytest
 
 from bridge import share
 from bridge.ledger import Ledger
-from bridge.share import NotUnderstood
+from bridge.share import NotUnderstood, Swap
 from bridge.usage import Counter
+from tests.programs import make_program
 
 PRICES = Path(__file__).resolve().parent.parent / "bridge" / "prices.json"
 NOW = datetime(2026, 12, 26, 12, 0, 0)
@@ -25,7 +28,7 @@ class Computer:
     def __init__(self, folder: Path, harnesses: set[str] = frozenset({"claude", "opencode"})) -> None:
         self.data = folder
         self.ledger = Ledger(folder / "ledger.sqlite", PRICES)
-        self._counter = Counter(self.ledger, folder, harnesses=lambda: harnesses, claude_dir=folder / "no claude here")
+        self.counter = Counter(self.ledger, folder, harnesses=lambda: harnesses, claude_dir=folder / "no claude here")
 
     def turn(self, at: datetime, dollars: float | None, harness: str = "claude", **more: Any) -> None:
         source = "unknown" if dollars is None else "subscription" if harness == "opencode" else "reported"
@@ -34,7 +37,7 @@ class Computer:
 
     def says(self, now: datetime = NOW) -> dict[str, Any]:
         """What it sends, as the other one gets it."""
-        return share.read(json.dumps(asyncio.run(share.own(self._counter, self.ledger, self.data, now))))
+        return share.read(json.dumps(asyncio.run(share.own(self.counter, self.ledger, self.data, now))))
 
     def takes(self, figures: dict[str, Any], now: datetime = NOW) -> bool:
         return share.take(self.ledger, self.data, figures, now)
@@ -242,3 +245,149 @@ def test_what_came_over_the_line() -> None:
             share.read(text)
     with pytest.raises(NotUnderstood, match="too much"):
         share.read('{"a": "' + "x" * share.MOST + '"}')
+
+
+# ---- the swap ----
+
+
+# Stands in for ssh. What it was given lies in "given.json"; what it does is in "does.json".
+_SSH = """
+import json, pathlib, sys, time
+here = pathlib.Path(__file__).parent
+calls = here / "given.json"
+known = json.loads(calls.read_text()) if calls.exists() else []
+calls.write_text(json.dumps([*known, {"args": sys.argv[1:], "input": sys.stdin.read()}]))
+does = json.loads((here / "does.json").read_text())
+time.sleep(does.get("waits", 0))
+sys.stdout.write(does.get("says", "")); sys.stderr.write(does.get("complains", ""))
+raise SystemExit(does.get("code", 0))
+"""
+
+
+class Ssh:
+    def __init__(self, folder: Path) -> None:
+        self._folder = folder
+        make_program(folder, "ssh", _SSH)
+
+    def does(self, **how: Any) -> None:
+        (self._folder / "does.json").write_text(json.dumps(how), encoding="utf-8")
+
+    def given(self) -> list[dict[str, Any]]:
+        calls = self._folder / "given.json"
+        return json.loads(calls.read_text(encoding="utf-8")) if calls.exists() else []
+
+
+@pytest.fixture()
+def ssh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Ssh:
+    monkeypatch.setenv("PATH", str(tmp_path / "programs"))
+    return Ssh(tmp_path / "programs")
+
+
+def _swap(desk: Computer, address: str | Callable[[], str] = "me@tower") -> share.State:
+    return asyncio.run(Swap(desk.counter, desk.ledger, desk.data, address if callable(address) else lambda: address).now())
+
+
+def test_one_connection_serves_both(desk: Computer, tower: Computer, ssh: Ssh, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(share.socket, "gethostname", lambda: "tower")
+    ssh.does(says=f"Welcome to the tower!\n{json.dumps(tower.says())}\n")
+    before = time.time()
+    state = _swap(desk)
+    assert (state.kind, "tower" in state.said) == ("ok", True) and before <= state.at <= time.time()
+    [call] = ssh.given()
+    assert call["args"] == ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ClearAllForwardings=yes", "--", "me@tower", "~/.local/share/bridge/usage-share"]
+    assert share.others(desk.data)[0]["id"] == tower.says()["computer"]
+    tower.takes(share.read(call["input"]))
+    assert tower.others()[0]["id"] == desk.says()["computer"]
+
+
+@pytest.mark.parametrize(
+    ("how", "words"),
+    [
+        ({"code": 255, "complains": "ssh: connect to host tower port 22: Connection refused\n"}, ["me@tower", "Connection refused", "ssh me@tower"]),
+        ({"code": 255, "complains": "Host key verification failed.\n"}, ["Host key verification failed", "ssh me@tower"]),
+        ({"code": 127, "complains": "sh: 1: usage-share: not found\n"}, ["Bridge", "Open it there once"]),
+        ({"code": 126, "complains": "Permission denied\n"}, ["Bridge", "Open it there once"]),
+        ({"code": 1, "complains": "Traceback\nValueError: no\n"}, ["ValueError: no"]),
+        ({"says": "Welcome!\n"}, ["does not understand"]),
+        ({"says": '{"version": 9, "name": "tower"}'}, ["tower has a newer Bridge"]),
+    ],
+)
+def test_what_goes_wrong_is_said_and_the_last_figures_stay(desk: Computer, tower: Computer, ssh: Ssh, how: dict[str, Any], words: list[str]) -> None:
+    desk.takes(tower.says())
+    before = desk.others()
+    ssh.does(**how)
+    state = _swap(desk)
+    assert state.kind == "failed" and all(word in state.said for word in words), state.said
+    assert desk.others() == before
+
+
+def test_no_ssh_here(desk: Computer, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+    state = _swap(desk)
+    assert state.kind == "failed" and "ssh was not found" in state.said
+
+
+def test_a_computer_that_never_answers_is_given_up(desk: Computer, ssh: Ssh, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(share, "PATIENCE_S", 1.5)
+    ssh.does(waits=60)
+    started = time.monotonic()
+    state = _swap(desk)
+    assert state.kind == "failed" and "no answer" in state.said and time.monotonic() - started < 10
+
+
+def test_without_an_address_nobody_is_asked(desk: Computer, ssh: Ssh) -> None:
+    assert _swap(desk, "").kind == "off" and ssh.given() == []
+
+
+def test_an_address_that_goes_while_it_is_asked(desk: Computer, tower: Computer, ssh: Ssh) -> None:
+    ssh.does(says=json.dumps(tower.says()))
+    answers = iter(["me@tower", ""])
+    assert _swap(desk, lambda: next(answers, "")).kind == "off"
+    assert desk.others() == []
+
+
+def test_two_swaps_at_once_are_one(desk: Computer, tower: Computer, ssh: Ssh) -> None:
+    ssh.does(says=json.dumps(tower.says()), waits=0.3)
+
+    async def run() -> list[share.State]:
+        swap = Swap(desk.counter, desk.ledger, desk.data, lambda: "me@tower")
+        both = await asyncio.gather(swap.now(), swap.now())
+        return [*both, await swap.now()]
+
+    states = asyncio.run(run())
+    assert [state.kind for state in states] == ["ok"] * 3 and states[0] == states[1]
+    assert len(ssh.given()) == 2
+
+
+def test_the_other_one_does_not_take_these_figures(desk: Computer, tower: Computer, ssh: Ssh, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(share.socket, "gethostname", lambda: "tower")
+    ssh.does(says=json.dumps({**tower.says(), "refused": "Something is odd."}))
+    state = _swap(desk)
+    assert state.kind == "failed" and "tower did not take" in state.said and "Something is odd." in state.said
+    assert len(desk.others()) == 1
+
+
+def test_a_mistake_of_ours_is_said_too(desk: Computer, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def broken(_address: str, _text: str) -> str:
+        raise RuntimeError("a mistake of ours")
+
+    swap = Swap(desk.counter, desk.ledger, desk.data, lambda: "me@tower", run=broken)
+    state = asyncio.run(swap.now())
+    assert state.kind == "failed" and "a mistake of ours" in state.said
+
+
+def test_closing_ends_the_asking(desk: Computer, ssh: Ssh) -> None:
+    ssh.does(waits=60)
+
+    async def run() -> float:
+        swap = Swap(desk.counter, desk.ledger, desk.data, lambda: "me@tower")
+        asking = asyncio.create_task(swap.now())
+        async with asyncio.timeout(20):
+            while not ssh.given():
+                await asyncio.sleep(0.05)
+        started = time.monotonic()
+        await swap.close()
+        await asyncio.gather(asking, return_exceptions=True)
+        return time.monotonic() - started
+
+    assert asyncio.run(run()) < 5

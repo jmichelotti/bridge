@@ -123,3 +123,46 @@ def test_agy_is_named_only_where_it_is_or_was(tmp_path: Path, transcripts: list[
     ledger = Ledger(tmp_path / "ledger.sqlite", PRICES)
     names = lambda *there: list(asyncio.run(Counter(ledger, tmp_path, harnesses=lambda: set(there)).summary(NOW))["month_by_harness"])  # noqa: E731
     assert names("claude") == ["claude"] and names("claude", "agy") == ["claude", "agy"]
+
+
+# ---- together with another computer ----
+
+
+@pytest.mark.parametrize(
+    ("here", "there", "both"),
+    [
+        ({"dollars": 1.5, "unknown_turns": 1, "turns": 4}, {"dollars": 2.0, "unknown_turns": 0, "turns": 3}, {"dollars": 3.5, "unknown_turns": 1, "turns": 7}),
+        ({"dollars": None, "unknown_turns": 3, "turns": 3}, {"dollars": 5.0, "unknown_turns": 0, "turns": 2}, {"dollars": 5.0, "unknown_turns": 3, "turns": 5}),
+        ({"dollars": None, "unknown_turns": 3, "turns": 3}, {"dollars": None, "unknown_turns": 1, "turns": 1}, {"dollars": None, "unknown_turns": 4, "turns": 4}),
+        ({"dollars": 1.0, "unknown_turns": 0, "turns": 1}, None, {"dollars": 1.0, "unknown_turns": 0, "turns": 1}),
+        ({"dollars": 1.0, "unknown_turns": 0, "turns": 1}, {"dollars": 1.0, "quota_dollars": 0.5, "unknown_turns": 0, "turns": 2}, {"dollars": 2.0, "quota_dollars": 0.5, "unknown_turns": 0, "turns": 3}),
+        ({"quota_dollars": 1.0, "unknown_turns": 0, "turns": 1, "limits": {"windows": []}}, {"quota_dollars": 0.5, "unknown_turns": 0, "turns": 1}, {"quota_dollars": 1.5, "unknown_turns": 0, "turns": 2, "limits": {"windows": []}}),
+    ],
+)
+def test_adding_up(here: dict[str, Any], there: dict[str, Any] | None, both: dict[str, Any]) -> None:
+    before = dict(here)
+    assert usage.add(here, there) == both
+    assert here == before
+
+
+def test_the_sum_of_two_computers() -> None:
+    one = {"today": {"dollars": 1.0, "unknown_turns": 0, "turns": 1}, "month": {"dollars": 9.0, "unknown_turns": 0, "turns": 9}, "month_by_harness": {"claude": {**CLAUDE, "limits": {"windows": ["claude"]}}, "agy": AGY}}
+    other = {
+        "id": "x", "name": "tower", "at": 5.0,
+        "today": {"dollars": 0.5, "quota_dollars": None, "unknown_turns": 1, "turns": 2}, "month": {"dollars": 1.0, "unknown_turns": 0, "turns": 1},
+        "month_by_harness": {"claude": {"dollars": 3.1, "unknown_turns": 0, "turns": 5}, "codex": {"quota_dollars": 2.0, "unknown_turns": 1, "turns": 6}},
+    }
+    both = usage.together(one, [other])
+    assert both["today"] == {"dollars": 1.5, "quota_dollars": None, "unknown_turns": 1, "turns": 3} and both["month"]["dollars"] == 10.0
+    assert list(both["month_by_harness"]) == ["claude", "agy", "codex"]
+    assert both["month_by_harness"]["claude"] == {**CLAUDE, "dollars": 16.85, "unknown_turns": 4, "turns": 28, "limits": {"windows": ["claude"]}}
+    assert both["month_by_harness"]["codex"] == {"quota_dollars": 2.0, "unknown_turns": 1, "turns": 6}
+    # Each part by itself, this computer first.
+    here, there = both["computers"]
+    assert (here["id"], here["today"]["dollars"], here["month_by_harness"]["claude"]) == (None, 1.0, {"dollars": 13.75, "unknown_turns": 4, "turns": 23})
+    assert there == {"id": "x", "name": "tower", "at": 5.0, "today": other["today"], "month_by_harness": other["month_by_harness"]}
+    assert usage.together(one, []) == {**one, "computers": []}
+    # Yesterday's figures of the other one are not in the sum, and neither are those of last month.
+    old = {**other, "today": None, "month": None, "month_by_harness": {}}
+    alone = usage.together(one, [old])
+    assert len(alone.pop("computers")) == 2 and alone == one

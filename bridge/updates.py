@@ -17,10 +17,8 @@ import logging
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
-import threading
 import time
 import zipfile
 from collections.abc import Awaitable, Callable, Mapping
@@ -30,7 +28,7 @@ from typing import Any
 
 import aiohttp
 
-from bridge import system
+from bridge import programs, system
 from bridge.gitinfo import run_git
 
 logger = logging.getLogger(__name__)
@@ -332,34 +330,14 @@ class Offer:
 
 
 async def _run_with_all(argv: list[str], patience: float, env: Mapping[str, str]) -> tuple[int, str]:
-    """A program's exit code and what it complained about. Programs that ask the network do it through others, so when it takes
-    too long, or Bridge closes, all of them are ended: one that still waits would keep Bridge from ending."""
-    given_up = threading.Event()
-    started: list[subprocess.Popen[bytes]] = []
-
-    def _run() -> tuple[int, str]:
-        if given_up.is_set():
-            return -1, ""
-        how: dict[str, Any] = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}  # to be ended together
-        nothing = subprocess.DEVNULL
-        with subprocess.Popen(argv, stdin=nothing, stdout=nothing, stderr=subprocess.PIPE, env=env, **how) as proc:
-            started.append(proc)
-            said = proc.communicate()[1]
-        return proc.returncode, said.decode("utf-8", errors="replace").strip()
-
-    running = asyncio.ensure_future(asyncio.to_thread(_run))
+    """A program's exit code and what it complained about."""
     try:
-        return await asyncio.wait_for(asyncio.shield(running), patience)
+        done = await programs.run(argv, patience, env=env)
     except TimeoutError:
         raise _CannotTell(f"no answer within {patience:.0f} seconds") from None
     except OSError as exc:
         raise _CannotTell(f"{argv[0]} could not be started: {exc.strerror or exc}") from None
-    finally:
-        given_up.set()
-        while not running.done():
-            for proc in started:
-                await system.kill_tree(proc.pid)
-            await asyncio.wait([running], timeout=0.5)  # or it was just about to start
+    return done.code, done.complained
 
 
 def find_uv() -> Path | None:

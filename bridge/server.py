@@ -15,7 +15,7 @@ from urllib.parse import unquote
 
 from aiohttp import WSMsgType, web
 
-from bridge import system, looks
+from bridge import looks, share, system, usage
 from bridge.adapter import Adapter
 from bridge.backlog import BacklogError, BacklogStore
 from bridge.blueprints import (
@@ -60,6 +60,7 @@ CODEX_IMPORT_SECONDS = 60.0
 # After a Codex turn ends in Bridge: look soon, and once more if codex had not written it yet.
 CODEX_TURN_DELAYS = (1.0, 4.0)
 LIMITS_SECONDS = 300.0
+SWAP_SECONDS = 600.0  # usage, with the other computer
 
 _SAFE_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -349,6 +350,19 @@ def build_app(
     box_window: dict[str, str] = {}
     windows: dict[web.WebSocketResponse, str] = {}
 
+    swap = share.Swap(counter, ledger, data_root, lambda: str(load_settings(data_root)["other_computer"]))
+    swaps: set[asyncio.Task[None]] = set()
+
+    async def _swap_usage() -> None:
+        await swap.now()
+        await _push_usage_changed()
+
+    def _swap_soon() -> None:
+        """In the background: the other computer may take half a minute, and a page's requests wait for each other."""
+        task = asyncio.create_task(_swap_usage())
+        swaps.add(task)
+        task.add_done_callback(swaps.discard)
+
     def _session_summary_map() -> dict[str, dict[str, Any]]:
         return {str(s["session_id"]): s for s in manager.summaries()}
 
@@ -629,11 +643,18 @@ def build_app(
             if op == "usage":
                 since = float(msg.get("since", 0.0))
                 group_by = str(msg["group_by"])
-                return {"rows": ledger.totals(since, group_by, with_quota=counter.has_plan_usage())}, None
+                others = [other["id"] for other in share.others(data_root)]
+                whose = msg.get("computer", "*")  # the number of another one, None for this one, or all of them
+                machine = whose if whose is None or whose in others else others or None
+                return {"rows": ledger.totals(since, group_by, with_quota=counter.has_plan_usage() or machine is not None, machine=machine)}, None
 
             if op == "usage_summary":
-                counted = await counter.summary()
-                return {**counted, "monthly_spend_cap": load_settings(data_root).get("monthly_spend_cap")}, None
+                both = usage.together(await counter.summary(), share.others(data_root))
+                return {**both, "swap": asdict(swap.state), "monthly_spend_cap": load_settings(data_root).get("monthly_spend_cap")}, None
+
+            if op == "swap_usage":
+                _swap_soon()
+                return {}, None
 
             if op == "rename":
                 sid = str(msg["session"])
@@ -695,6 +716,10 @@ def build_app(
                     raise Refused(str(exc)) from exc
                 if offer is not None and updated["look_for_updates"] != before["look_for_updates"]:
                     offer.look_now()
+                if updated["other_computer"] != before["other_computer"]:
+                    if before["other_computer"]:
+                        share.forget(data_root)
+                    _swap_soon()
                 return {"settings": updated}, None
 
             if op == "update_state":
@@ -1116,6 +1141,24 @@ def build_app(
             except Exception:
                 pass
 
+    async def _watch_other_computer(_app: web.Application) -> AsyncIterator[None]:
+        async def _loop() -> None:
+            await quiet_over.wait()
+            while True:
+                await window_connected.wait()
+                if not hooks.sockets:
+                    window_connected.clear()
+                    continue
+                if load_settings(data_root)["other_computer"]:
+                    await _swap_usage()
+                await asyncio.sleep(SWAP_SECONDS)
+
+        task = asyncio.create_task(_loop())
+        yield
+        task.cancel()
+        await swap.close()
+        await asyncio.gather(task, *swaps, return_exceptions=True)
+
     async def _limits_loop(name: str, tracker: ClaudeLimitsTracker | CodexTracker | VibeLimits | OpencodeLimits) -> None:
         await quiet_over.wait()
         while True:
@@ -1198,6 +1241,7 @@ def build_app(
 
     app.cleanup_ctx.append(_quiet_start)
     app.cleanup_ctx.append(_watch_options)
+    app.cleanup_ctx.append(_watch_other_computer)
     if claude_limits is not None:
         app.cleanup_ctx.append(_watch_claude_limits)
     if codex is not None:

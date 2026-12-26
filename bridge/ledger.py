@@ -396,9 +396,9 @@ class Ledger:
         return len({key for key, *_ in [*gone, *new]})
 
     def totals(
-        self, since_ts: float, group_by: str, *, with_quota: bool = False, machine: str | None = None
+        self, since_ts: float, group_by: str, *, with_quota: bool = False, machine: str | list[str] | None = None
     ) -> list[dict[str, Any]]:
-        """``machine``: None is this computer, "*" all of them, and else the number of another one."""
+        """``machine``: None is this computer, a number another one, a list this one and those, and "*" all there ever were."""
         if group_by not in _VALID_GROUPS:
             raise ValueError(f"Unsupported group_by: {group_by!r}")
 
@@ -407,7 +407,11 @@ class Ledger:
         else:
             key_expr = group_by
 
-        whose, of = (_HERE, ()) if machine is None else ("1", ()) if machine == "*" else ("machine = ?", (machine,))
+        whose, of = _HERE, ()
+        if isinstance(machine, list):
+            whose, of = f"({_HERE} OR machine IN ({', '.join('?' * len(machine))}))", tuple(machine)
+        elif machine is not None:
+            whose, of = ("1", ()) if machine == "*" else ("machine = ?", (machine,))
         quota_cols = _QUOTA_COLS if with_quota else ""
         query = f"""
             SELECT

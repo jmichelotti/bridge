@@ -678,6 +678,10 @@ def test_another_computers_turns_change_no_answer_about_this_one(tmp_path) -> No
     theirs = {row["key"]: (row["turns"], row["dollars"]) for row in ledger.totals(0, "folder", machine=THEIRS)}
     assert theirs == {"/home/op/x": (2, 7.0)}
     assert ledger.totals(0, "harness", machine="somebody else") == []
+    # This computer and these, which may be fewer than the ledger has.
+    ledger.take_turns("one that was taken out", [_theirs(1, 1000.0)], 0.0)
+    assert [row["turns"] for row in ledger.totals(0, "harness", machine=[THEIRS])] == [3, 1]
+    assert ledger.totals(0, "harness", machine=[]) == ledger.totals(0, "harness")
 
 
 def test_taking_the_same_turns_again(tmp_path) -> None:
