@@ -22,6 +22,7 @@ from typing import Any
 ENDS_WITHIN_S = 90.0  # the last Bridge, which closes its chats first
 SETTLES_S = 1.0  # what had started it ends just after it, and has files of the packages open until then
 STARTS_WITHIN_S = 60.0  # one that is still there after that is taken to work
+BACK_WITHIN_S = 10.0  # the same for the version before, which has worked: the operator is waiting for a word
 
 
 def main() -> int:
@@ -34,10 +35,10 @@ def main() -> int:
     for left in here.glob("next-*"):  # the update's own folder. On Windows it could not go while its libraries were loaded
         shutil.rmtree(left, ignore_errors=True)
     log = Path(plan["log"])
-    if _opens(plan, log):
+    if _opens(plan, log, STARTS_WITHIN_S):
         return 0
     why = _last_line(log)
-    if plan["back"] and _go_back(plan, log) and _opens(plan, log):
+    if plan["back"] and _go_back(plan, log) and _opens(plan, log, BACK_WITHIN_S):
         tell(f"The newer Bridge did not start, so the one before is back.\n\n{why}\n\nAll that was said is in {log}")
     else:
         tell(f"Bridge did not start.\n\n{why}\n\nAll that was said is in {log}")
@@ -61,8 +62,8 @@ def _take(note: Path) -> dict[str, Any] | None:
         mine.unlink(missing_ok=True)
 
 
-def _opens(plan: dict[str, Any], log: Path) -> bool:
-    """Start Bridge. False when it ends badly within the first minute; what it says is in the log."""
+def _opens(plan: dict[str, Any], log: Path, within: float) -> bool:
+    """Start Bridge. False when it ends badly within this time; what it says is in the log."""
     how: dict[str, Any] = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("ab", buffering=0) as said:
@@ -73,7 +74,7 @@ def _opens(plan: dict[str, Any], log: Path) -> bool:
             said.write(f"{plan['command'][0]} could not be started: {exc}\n".encode())
             return False
     try:
-        return bridge.wait(STARTS_WITHIN_S) == 0
+        return bridge.wait(within) == 0
     except subprocess.TimeoutExpired:
         return True
 

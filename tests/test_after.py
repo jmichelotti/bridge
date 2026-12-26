@@ -157,6 +157,22 @@ def test_the_version_before_comes_back(place: Path, told: list[str], repo: Path,
     assert "newer Bridge did not start" in text and "one before" in text and "two is broken" in text
 
 
+def test_the_operator_hears_of_it_while_the_version_before_opens(place: Path, told: list[str], repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its window is there after seconds, and a word a minute later would be about nothing."""
+    monkeypatch.setattr(after, "BACK_WITHIN_S", 1.0)
+    _git(repo, "checkout", "-q", "HEAD~1")
+    (repo / "start.py").write_text(f"import os, pathlib, time; pathlib.Path({str(tmp_path / 'pid')!r}).write_text(str(os.getpid())); time.sleep(40)", encoding="utf-8")
+    _git(repo, "commit", "-q", "-am", "One that stays")
+    before = _git(repo, "rev-parse", "HEAD")
+    (repo / "start.py").write_text("raise SystemExit('broken')", encoding="utf-8")
+    _git(repo, "commit", "-q", "-am", "One that is broken")
+    _leave(place, [FREE_PYTHON, "-I", "start.py"], repo=repo, back=before)
+    started = time.monotonic()
+    assert after.main() == 1
+    assert time.monotonic() - started < 20 and "one before is back" in told[0]
+    os.kill(int((tmp_path / "pid").read_text()), 9)
+
+
 def test_a_file_that_somebody_changed_meanwhile_is_not_overwritten(place: Path, told: list[str], repo: Path, tmp_path: Path) -> None:
     newest = _git(repo, "rev-parse", "HEAD")
     (repo / "start.py").write_text("raise SystemExit('mine is broken too')", encoding="utf-8")
