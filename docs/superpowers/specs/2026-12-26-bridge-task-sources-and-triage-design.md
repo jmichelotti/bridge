@@ -108,11 +108,14 @@ So the board that is burned down is top-level Dev, and the conversation is the p
 
 ## What was checked
 
-Read in Vikunja's source (tags 2.7.0 and 2.7.1) and in the interface description that every Vikunja serves; the operator's runs 2.7.0. Nothing was written to it. **Every line marked (T) is tried on a throwaway Vikunja before anything is built on it.**
+Read in Vikunja's source (tags 2.7.0 and 2.7.1) and in the interface description that every Vikunja serves; the operator's runs 2.7.0. Nothing was written to it. **Every line marked (T) is tried on a throwaway Vikunja before anything is built on it.** What part 1 needs was tried on
+2026-12-26 on an empty 2.7.0 and an empty 2.7.1, with the same result, and is marked (tried): `tests/test_vikunja.py` against each, and the quick add by hand.
 
-- `/api/v2` exchanges texts as Markdown with `?format=markdown`, also in lists. Underlining, colours and picture sizes are lost when such a text is written back. (T)
-- `GET /tasks?filter=done = false&expand=buckets` gives the columns of each task, 50 tasks a page with the number of pages. `GET /projects` gives each project's description and its board's first and done column. (T) `q=` searches titles and texts, also of done tasks. (T)
-- Setting or removing a tag (`POST /tasks/{id}/labels`, `DELETE /tasks/{id}/labels/{label}`) touches no assignee, reminder or column. The operator sees the tags of their bots, and the other way round. (T) On the phone, `*/demoapp` in the title of a new task sets the tag `/demoapp`: the quick add takes everything up to the next space.
+- `/api/v2` exchanges texts as Markdown with `?format=markdown`, also in lists. (Tried.) Underlining, colours and picture sizes are lost when such a text is written back. (T)
+- `GET /tasks?filter=done = false&expand=buckets` gives the columns of each task, 50 tasks a page with the number of pages. `GET /projects` gives each project's description and its board's first and done column. (Tried.) `q=` searches titles and texts, also of done tasks. (T)
+- Setting or removing a tag (`POST /tasks/{id}/labels`, `DELETE /tasks/{id}/labels/{label}`) touches no assignee, reminder or column. The operator sees the tags of their bots, and the other way round. In the quick add, `*/demoapp` in the title of a new task sets the tag `/demoapp`: it takes everything up to the next space. (All tried.)
+- Found while trying: setting a tag that the task has is refused with 400 and the code 8001, taking off one that it does not have with 403. Both happen when the other computer was quicker, and are no error. Saved filters and "Favorites" are listed among the projects, with numbers
+  below zero. The Markdown has a backslash before each `_`, also inside an address that is plain text; Bridge takes those out, or a chat would open the wrong address.
 - `PUT /tasks/bulk` with `fields` writes only the named fields. **In 2.7.0 it also deletes the task's assignees and reminders; 2.7.1 (2026-10-20) leaves them alone.** (T) `PUT` and `PATCH` on a single task write the whole task, so Bridge uses neither.
 - Setting `done` that way moves the task into its board's done column by itself. (T)
 - **No write can be made to depend on "only if unchanged".** The headers for that exist for reading only.
