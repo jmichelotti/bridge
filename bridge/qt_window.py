@@ -58,6 +58,28 @@ def _draws_with_x11() -> bool:
     return chosen.startswith("xcb") if chosen else os.environ.get("XDG_SESSION_TYPE") != "wayland"
 
 
+def _load() -> None:
+    """Everything of Qt's that the window needs."""
+    import PySide6
+    from PySide6 import QtWebEngineWidgets  # noqa: F401  # Qt wants it loaded before there is an application
+
+    if _draws_with_x11():
+        # Qt itself would end the whole process with a text that nobody sees.
+        ctypes.CDLL(str(Path(PySide6.__file__).parent / "Qt" / "plugins" / "platforms" / "libqxcb.so"))
+
+
+def problem() -> tuple[str, str] | None:
+    """Why no window can open here, and the command that helps, if there is one. It opens none."""
+    try:
+        _load()
+    except (ImportError, OSError) as exc:
+        said, _, command = str(missing_library(exc) or exc).partition(" Run: ")
+        return said, command
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return "there is no desktop in this session. Try it in a terminal on the desktop", ""
+    return None
+
+
 def prepare(name: str, icon: Path, offscreen: bool) -> None:
     """Before pywebview makes its window: the application that window will belong to."""
     _before.update({key: os.environ.get(key) for key in _OURS})
@@ -69,12 +91,7 @@ def prepare(name: str, icon: Path, offscreen: bool) -> None:
     if offscreen:
         os.environ["QT_QPA_PLATFORM"] = "offscreen"
     try:
-        import PySide6
-        from PySide6 import QtWebEngineWidgets  # noqa: F401  # Qt wants it loaded before there is an application
-
-        if _draws_with_x11():
-            # Qt itself would end the whole process with a text that nobody sees.
-            ctypes.CDLL(str(Path(PySide6.__file__).parent / "Qt" / "plugins" / "platforms" / "libqxcb.so"))
+        _load()
     except (ImportError, OSError) as exc:
         missing = missing_library(exc)
         if missing is None:

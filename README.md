@@ -31,9 +31,13 @@ git clone <repo-url> bridge
 cd bridge
 uv sync
 uv run python tools/make_shortcut.py
+uv run bridge --check
 ```
 
-- **Windows:** the last line creates `Bridge.lnk` at the repo root targeting
+The last line opens nothing. It says what Bridge has on this computer and what it lacks: the window, git, which programs are
+there, which of them are signed in, and the command for whatever is missing. It prints no account name and no key.
+
+- **Windows:** `make_shortcut.py` creates `Bridge.lnk` at the repo root targeting
   `uvw.exe run --project "<repo>" bridge` with Bridge's icon (`bridge/gui/bridge.ico`) so it
   launches with no console window and groups under its own taskbar icon. Double-click `Bridge.lnk`,
   or right-click it → **Show more options** → **Pin to taskbar**.

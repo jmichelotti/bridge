@@ -361,6 +361,11 @@ def test_defaults_are_the_operators_model_and_accept_edits(tmp_path: Path) -> No
         ({}, "def EXTRA(msg):\n    if msg.get('method') == 'session/start': msg['params']['agentConfig']['agent'] = 'other'\n    return False", ["mode"]),
         ({}, "MODELS = []\ndef runtime(): return {'config': {'models': [], 'activeModel': None}}", ["no models"]),
         ({}, "def EXTRA(msg):\n    if msg.get('method') == 'session/start': return error(msg, 'unauthorized', 'Sign in first') or True\n    return False", ["Sign in first"]),
+        (
+            {},
+            "def EXTRA(msg):\n    if msg.get('method') == 'session/start': return error(msg, 'internal', 'Missing MISTRAL_API_KEY environment variable for mistral provider') or True\n    return False",
+            ["not signed in", "vibe --setup"],
+        ),
         ({"tools": "Read,mcp__files"}, "SOURCES = [{'name': 'files', 'kind': 'server'}, {'name': 'files_two', 'kind': 'server'}]", ["apart"]),
     ],
 )

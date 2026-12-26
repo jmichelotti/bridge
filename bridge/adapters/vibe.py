@@ -397,7 +397,12 @@ class VibeAdapterSession:
         params: dict[str, Any] = {"agentConfig": agent, "model": model, "sessionOnly": True}
         if effort is not None:
             params["reasoningEffort"] = effort
-        await self._client.call("session/start", params, timeout=SETUP_TIMEOUT, on_reply=self._opened)
+        try:
+            await self._client.call("session/start", params, timeout=SETUP_TIMEOUT, on_reply=self._opened)
+        except AcpError as exc:
+            if "API_KEY" in str(exc):  # it names a variable, and most people have signed in instead
+                raise AdapterError("Vibe is not signed in on this computer. Run `vibe --setup` in a terminal, then start the chat again.") from exc
+            raise
         if not self.harness_session_id:
             raise AdapterError("Vibe did not say which session it opened.")
 

@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import webbrowser
+import winreg
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -150,6 +151,21 @@ def start_program(argv: list[str]) -> None:
 
 
 # ---- the window ----
+
+
+_WEBVIEW2 = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+
+
+def window_problem() -> tuple[str, str] | None:
+    """Why the window cannot open here, and what helps; None when it can."""
+    for root, folder in ((winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node"), (winreg.HKEY_LOCAL_MACHINE, "SOFTWARE"), (winreg.HKEY_CURRENT_USER, "SOFTWARE")):
+        try:
+            with winreg.OpenKey(root, f"{folder}\\{_WEBVIEW2}") as key:
+                if str(winreg.QueryValueEx(key, "pv")[0]) not in ("", "0", "0.0.0.0"):
+                    return None
+        except OSError:
+            continue
+    return "Microsoft's WebView2 runtime is not installed", "https://developer.microsoft.com/microsoft-edge/webview2/"
 
 
 def has_console() -> bool:

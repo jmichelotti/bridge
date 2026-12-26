@@ -163,6 +163,11 @@ def _links_go_outside() -> None:
 # ---- the window ----
 
 
+def window_problem() -> tuple[str, str] | None:
+    """Why the window cannot open here, and what helps; None when it can."""
+    return qt_window.problem()
+
+
 def has_console() -> bool:
     """From the menu there is a stderr too, but nobody reads it."""
     return sys.stderr is not None and sys.stderr.isatty()

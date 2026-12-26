@@ -334,6 +334,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="Open the window off-screen and unfocused (automated tests only)",
     )
     parser.add_argument("--data-dir", type=Path, default=None, help="Override app data directory")
+    parser.add_argument("--check", action="store_true", help="Say what Bridge has on this computer and what it lacks, and open nothing")
     a11y_group = parser.add_mutually_exclusive_group()
     a11y_group.add_argument(
         "--disable-webview-accessibility",
@@ -357,6 +358,10 @@ def main(argv: list[str] | None = None) -> int:
     system.hold_bridge()
     system.forget_venv()
     args = _parse_args(argv)
+    if args.check:
+        from bridge import check
+
+        return check.main()
     system.name_app(TEST_APP_ID if args.offscreen else APP_ID)
 
     data_path = args.data_dir or default_data_dir()
