@@ -4,11 +4,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
-import subprocess
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
+
+from bridge import system
+from bridge.held_start import start_held
 
 logger = logging.getLogger(__name__)
 
@@ -31,9 +32,6 @@ class AcpError(Exception):
 
 
 class AcpClient:
-    # For a subclass that has to do something with the process before it runs (see on_spawned).
-    extra_creationflags = 0
-
     def __init__(
         self,
         argv: list[str],
@@ -54,6 +52,7 @@ class AcpClient:
         self.on_exit: Callable[[int | None], Awaitable[None]] | None = None
 
         self._proc: asyncio.subprocess.Process | None = None
+        self._job: system.ProcessJob | None = None
         self._queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
         self._write_lock = asyncio.Lock()
         self._pending: dict[
@@ -72,36 +71,44 @@ class AcpClient:
         self._dead = False
         self._closing = False
 
+    def _new_job(self) -> system.ProcessJob | None:
+        """What holds the process and everything it ever starts. None: Bridge's own job object is enough."""
+        return system.harness_job()
+
     async def start(self) -> None:
-        creationflags = (subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0) | self.extra_creationflags
         try:
-            self._proc = await asyncio.create_subprocess_exec(
-                *self._argv,
+            self._job = self._new_job()
+        except OSError as exc:  # its text says what was not started, and why
+            self._dead = True
+            raise AcpError(str(exc)) from exc
+        try:
+            self._proc = await start_held(
+                self._job,
+                self._argv,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=str(self._cwd),
                 env=self._env,
                 limit=STREAM_LIMIT,
-                creationflags=creationflags,
             )
-        except OSError as exc:
-            self._dead = True
-            raise AcpError(f"Failed to start ACP process {self._argv!r}: {exc}") from exc
-        try:
-            self.on_spawned(self._proc)
+            if self._job is not None and self._proc.returncode is not None:
+                self._job.close()  # nothing else must keep its stderr open
+                said = (await self._proc.stderr.read()).decode("utf-8", errors="replace").strip()
+                raise OSError(f"it ended at once with code {self._proc.returncode}: {said[-2000:]}")
         except Exception as exc:
             self._dead = True
-            self._proc.kill()
-            await self._proc.wait()
+            self.end_all()
             raise AcpError(f"Failed to start ACP process {self._argv!r}: {exc}") from exc
 
         self._reader_task = asyncio.create_task(self._reader_loop())
         self._stderr_task = asyncio.create_task(self._stderr_loop())
         self._consumer_task = asyncio.create_task(self._consumer_loop())
 
-    def on_spawned(self, proc: asyncio.subprocess.Process) -> None:
-        """Called right after the process is created. An exception ends it and fails ``start``."""
+    def end_all(self) -> None:
+        """End the process and everything it started, if a job holds them."""
+        if self._job is not None:
+            self._job.close()
 
     async def _stderr_loop(self) -> None:
         proc = self._proc
@@ -348,6 +355,12 @@ class AcpClient:
         if self._closing:
             return
         self._closing = True
+        try:
+            await self._close()
+        finally:
+            self.end_all()
+
+    async def _close(self) -> None:
         self._dead = True
         self._fail_all_pending(AcpError("ACP client closed."))
 
@@ -367,10 +380,13 @@ class AcpClient:
                 try:
                     await asyncio.wait_for(proc.wait(), timeout=0.5)
                 except asyncio.TimeoutError:
-                    try:
-                        proc.kill()
-                    except ProcessLookupError:
-                        pass
+                    if self._job is not None:
+                        self._job.close()  # also what else has its pipes, which would keep wait() waiting
+                    else:
+                        try:
+                            proc.kill()
+                        except ProcessLookupError:
+                            pass
                     try:
                         await proc.wait()
                     except Exception:

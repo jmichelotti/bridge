@@ -10,7 +10,9 @@ from typing import Any
 
 import pytest
 
+from bridge import system
 from bridge.adapters.acp import AcpClient, AcpError
+from tests.processes import alive
 
 
 def _stub_argv(code: str) -> list[str]:
@@ -441,37 +443,138 @@ def test_acp_client_env_mapping_replaces(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 
-def test_acp_client_process_hook_defaults_change_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_acp_client_starts_its_process_as_it_is_without_a_job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, Any] = {}
 
-    async def fake_exec(*_argv: str, **kwargs: Any) -> Any:
-        seen.update(kwargs)
+    async def fake_exec(*argv: str, **kwargs: Any) -> Any:
+        seen.update(kwargs, argv=argv)
         raise OSError("stop here")
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(system, "harness_job", lambda: None)
     client = AcpClient(["x"], tmp_path, _noop_notify, _noop_request, _noop_malformed)
     with pytest.raises(AcpError):
         asyncio.run(client.start())
+    assert seen["argv"] == ("x",)
     assert seen["creationflags"] == (0x08000000 if os.name == "nt" else 0)
-    assert AcpClient.extra_creationflags == 0
-    assert client.on_spawned(object()) is None  # type: ignore[arg-type]
 
 
-def test_acp_client_process_hook_failure_ends_the_process(tmp_path: Path) -> None:
-    spawned: list[Any] = []
+class _Job:
+    """Stands in for a job: it adds a word in front, and takes in or refuses."""
 
-    class Client(AcpClient):
-        def on_spawned(self, proc: asyncio.subprocess.Process) -> None:
-            spawned.append(proc)
+    def __init__(self, refuses: bool = False) -> None:
+        self.refuses, self.did = refuses, []
+
+    def wrap(self, argv: list[str]) -> list[str]:
+        self.did.append("wrap")
+        return [*argv, "held"]
+
+    def adopt(self, pid: int) -> None:
+        self.pid = pid
+        self.did.append("adopt")
+        if self.refuses:
             raise OSError("no job")
 
+    def holds(self) -> bool:
+        self.did.append("holds")
+        return self.did.count("holds") > 2  # systemd needs a moment
+
+    def close(self) -> None:
+        self.did.append("close")
+
+
+@pytest.fixture
+def _not_suspended(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stand-in cannot let a suspended process run."""
+    monkeypatch.setattr(system, "START_FLAGS", 0)
+
+
+def test_acp_client_holds_its_process_in_the_job_it_is_given(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _not_suspended: None) -> None:
+    job = _Job()
+    monkeypatch.setattr(system, "harness_job", lambda: job)
+    up = asyncio.Event()
+
+    async def said(_line: str) -> None:
+        up.set()
+
     async def run() -> None:
-        client = Client(_stub_argv("import time; time.sleep(30)"), tmp_path, _noop_notify, _noop_request, _noop_malformed)
+        code = "import sys; print('{}', flush=True); sys.stdin.read(); sys.exit(0 if sys.argv[1:] == ['held'] else 3)"
+        client = AcpClient(_stub_argv(code), tmp_path, _noop_notify, _noop_request, said)
+        await client.start()
+        assert job.did == ["wrap", "adopt", "holds", "holds", "holds"]  # it has started only when the process is held
+        await asyncio.wait_for(up.wait(), 10)
+        await client.close()
+        assert client._proc.returncode == 0 and job.did[-1] == "close"
+
+    asyncio.run(run())
+
+
+def test_acp_client_that_cannot_be_held_does_not_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _not_suspended: None) -> None:
+    job = _Job(refuses=True)
+    monkeypatch.setattr(system, "harness_job", lambda: job)
+
+    async def run() -> None:
+        client = AcpClient(_stub_argv("import time; time.sleep(30)"), tmp_path, _noop_notify, _noop_request, _noop_malformed)
         with pytest.raises(AcpError, match="no job"):
             await client.start()
-        assert spawned[0].returncode is not None
+        assert not alive(job.pid) and job.did[-1] == "close"
         with pytest.raises(AcpError):
             await client.call("ping", {}, timeout=1)
         await client.close()
 
     asyncio.run(run())
+
+
+def test_acp_client_does_not_start_what_nothing_can_hold(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuses() -> None:
+        raise OSError("Bridge cannot hold what this chat starts, so it did not start it: no bus")
+
+    monkeypatch.setattr(system, "harness_job", refuses)
+    ran = tmp_path / "ran"
+    client = AcpClient(_stub_argv(f"open({str(ran)!r}, 'w')"), tmp_path, _noop_notify, _noop_request, _noop_malformed)
+    with pytest.raises(AcpError, match="^Bridge cannot hold what this chat starts, so it did not start it: no bus$"):
+        asyncio.run(client.start())
+    asyncio.run(client.close())
+    assert not ran.exists()
+
+
+@pytest.mark.scope
+def test_acp_client_ends_what_keeps_its_pipes_open(tmp_path: Path) -> None:
+    """A server that the harness started has its stderr too. Closing waits for neither of them."""
+    note = tmp_path / "pid"
+    code = f"import subprocess, sys, time; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); open({str(note)!r}, 'w').write(str(p.pid)); time.sleep(60)"
+
+    class Held(AcpClient):
+        def _new_job(self) -> system.ProcessJob:
+            return system.ProcessJob()
+
+    async def run() -> None:
+        client = Held(_stub_argv(code), tmp_path, _noop_notify, _noop_request, _noop_malformed)
+        await client.start()
+        while not (note.exists() and note.read_text()):
+            await asyncio.sleep(0.02)
+        await asyncio.wait_for(client.close(), 5)
+        await asyncio.sleep(0.2)
+        assert not alive(int(note.read_text()))
+
+    asyncio.run(run())
+
+
+def test_acp_client_says_why_its_process_ended_at_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _not_suspended: None) -> None:
+    """As when systemd refuses the scope: that is told on stderr, and the harness never ran."""
+
+    class Never(_Job):
+        def holds(self) -> bool:
+            return False
+
+    monkeypatch.setattr(system, "harness_job", Never)
+
+    async def run() -> None:
+        code = "import sys; print('Failed to connect to bus: No medium found', file=sys.stderr); sys.exit(1)"
+        client = AcpClient(_stub_argv(code), tmp_path, _noop_notify, _noop_request, _noop_malformed)
+        with pytest.raises(AcpError, match="code 1.*Failed to connect to bus: No medium found"):
+            await client.start()
+        await client.close()
+
+    asyncio.run(run())
+

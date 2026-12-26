@@ -9,12 +9,11 @@ import asyncio
 import json
 import logging
 import math
-import os
-import subprocess
 import time
 from typing import Any
 
-from bridge.system import kill_tree
+from bridge import system
+from bridge.held_start import start_held
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +116,7 @@ async def _end(proc: asyncio.subprocess.Process) -> None:
         return
     except TimeoutError:
         pass
-    await kill_tree(proc.pid)
+    await system.kill_tree(proc.pid)
     try:
         await asyncio.wait_for(proc.wait(), 5.0)
     except TimeoutError:
@@ -126,14 +125,16 @@ async def _end(proc: asyncio.subprocess.Process) -> None:
 
 async def read_live_limits(argv: list[str], *, timeout: float = 20.0) -> dict[str, Any]:
     """Run ``argv`` (``codex app-server``) once and return the normalized limits."""
+    job = None
     try:
-        proc = await asyncio.create_subprocess_exec(
-            *argv,
+        job = system.harness_job()
+        proc = await start_held(
+            job,
+            argv,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
             limit=STREAM_LIMIT,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
     except OSError as exc:
         raise CodexLimitsError(f"could not start codex: {exc}") from exc
@@ -144,7 +145,11 @@ async def read_live_limits(argv: list[str], *, timeout: float = 20.0) -> dict[st
     except (OSError, ValueError) as exc:
         raise CodexLimitsError(f"could not talk to codex: {exc}") from exc
     finally:
-        await _end(proc)
+        try:
+            await _end(proc)
+        finally:
+            if job is not None:
+                job.close()
 
     raw = result.get("rateLimits")
     limits = (

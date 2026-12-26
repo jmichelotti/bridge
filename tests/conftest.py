@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -34,3 +35,22 @@ def _no_quiet_start(monkeypatch: pytest.MonkeyPatch) -> None:
     """Unit tests do not wait for a page to load before Bridge's own loops begin."""
     monkeypatch.setattr("bridge.server.QUIET_SECONDS", 0.0)
     monkeypatch.setattr("bridge.server.QUIET_WITHOUT_PAGE", 0.0)
+
+
+@pytest.fixture(autouse=True)
+def _scopes_only_where_they_are_tested(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """On Linux every harness process gets a systemd scope, which needs a user session. Only the tests marked
+    `scope` are about that. The others start their little servers without, so that they run anywhere."""
+    if os.name == "nt":
+        return
+    from bridge import system
+
+    if request.node.get_closest_marker("scope") is None:
+        monkeypatch.setattr(system, "harness_job", lambda: None)
+        monkeypatch.setattr("bridge.adapters.held.HeldClient._new_job", lambda _self: None)
+        return
+    system.hold_bridge()
+    why = system.cannot_hold()
+    if why is not None:
+        (pytest.fail if os.environ.get("BRIDGE_TESTS_NEED_SCOPES") else pytest.skip)(f"Linux: no systemd user session here: {why}")
+

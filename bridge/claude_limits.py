@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from bridge import system
 from bridge.adapters.claude_front import load
 from bridge.codex_limits import expire_windows
 
@@ -77,22 +78,27 @@ def _blanked_env() -> dict[str, str]:
 
 async def _ask(cli_path: str, cwd: Path) -> dict[str, Any]:
     sdk = await load("claude_agent_sdk")
-    client = sdk.ClaudeSDKClient(
-        options=sdk.ClaudeAgentOptions(
-            cli_path=cli_path,
-            cwd=str(cwd),
-            # Nothing of the operator's runs for a lookup: no hooks, tools or MCP servers.
-            setting_sources=[],
-            tools=[],
-            strict_mcp_config=True,
-            env=_blanked_env(),
-        )
-    )
+    job = system.harness_job()
     try:
-        await client.connect()
-        return await client._query._send_control_request({"subtype": "get_usage"})  # type: ignore[union-attr]
+        client = sdk.ClaudeSDKClient(
+            options=sdk.ClaudeAgentOptions(
+                cli_path=cli_path if job is None else job.program(cli_path),
+                cwd=str(cwd),
+                # Nothing of the operator's runs for a lookup: no hooks, tools or MCP servers.
+                setting_sources=[],
+                tools=[],
+                strict_mcp_config=True,
+                env=_blanked_env(),
+            )
+        )
+        try:
+            await client.connect()
+            return await client._query._send_control_request({"subtype": "get_usage"})  # type: ignore[union-attr]
+        finally:
+            await client.disconnect()
     finally:
-        await client.disconnect()
+        if job is not None:
+            job.close()
 
 
 async def read_claude_limits(

@@ -42,7 +42,6 @@ from bridge.adapters.codex_options import (
     visible_models,
     writes,
 )
-from bridge.codex_limits import kill_tree
 from bridge.events import Event
 
 logger = logging.getLogger(__name__)
@@ -83,7 +82,7 @@ class CodexClient(AcpClient):
             try:
                 await asyncio.wait_for(proc.wait(), CLOSE_TIMEOUT)
             except TimeoutError:
-                await kill_tree(proc.pid)
+                await system.kill_tree(proc.pid)
         await super().close()
 
 

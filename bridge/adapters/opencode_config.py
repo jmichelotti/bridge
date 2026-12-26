@@ -11,7 +11,6 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 import tempfile
 import time
 from collections.abc import Mapping
@@ -22,6 +21,7 @@ from typing import Any
 
 from bridge import system
 from bridge.foldershot import repository
+from bridge.held_start import start_held
 
 ASK_PATTERNS: dict[str, str] = {
     "git push*": "ask",
@@ -168,35 +168,40 @@ async def read_resolved_config(
     what: str = "config",
 ) -> dict[str, Any]:
     """What ``opencode debug config`` prints, or another of its debug commands named by ``what``."""
-    creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     try:
-        proc = await asyncio.create_subprocess_exec(
-            *argv,
-            cwd=str(folder),
-            env=dict(env) if env is not None else None,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            creationflags=creationflags,
-        )
-    except OSError:
-        raise ConfigError(f"opencode debug {what} could not be started") from None
+        job = system.harness_job()
+    except OSError as exc:  # its text says what was not started, and why
+        raise ConfigError(str(exc)) from None
     try:
-        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout)
-    except asyncio.TimeoutError:
         try:
-            proc.kill()
-        except ProcessLookupError:
-            pass
-        await proc.wait()
-        raise ConfigError(f"opencode debug {what} timed out after {timeout:g} s") from None
-    except BaseException:
+            proc = await start_held(
+                job,
+                argv,
+                cwd=str(folder),
+                env=dict(env) if env is not None else None,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except OSError:
+            raise ConfigError(f"opencode debug {what} could not be started") from None
         try:
-            proc.kill()
-        except ProcessLookupError:
-            pass
-        await proc.wait()
-        raise
+            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout)
+        except BaseException as exc:
+            if job is not None:
+                job.close()  # also what else has its pipes, which would keep wait() waiting
+            else:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+            await proc.wait()
+            if isinstance(exc, asyncio.TimeoutError):
+                raise ConfigError(f"opencode debug {what} timed out after {timeout:g} s") from None
+            raise
+    finally:
+        if job is not None:
+            job.close()
     if proc.returncode != 0:
         raise ConfigError(f"opencode debug {what} failed (exit {proc.returncode})")
     text = stdout.decode("utf-8", errors="replace")

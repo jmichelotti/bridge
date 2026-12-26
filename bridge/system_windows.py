@@ -83,6 +83,9 @@ class ProcessJob(procjob.ProcessJob):
     def program(self, path: str) -> str:
         return path
 
+    def holds(self) -> bool:
+        return True
+
 
 def harness_job() -> ProcessJob | None:
     """What every harness process is held in. None: Bridge's own job object is enough here."""

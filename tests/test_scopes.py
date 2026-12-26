@@ -1,0 +1,329 @@
+"""On Linux what a chat starts ends with it, and all of it with Bridge, in systemd scopes (ON-044)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+if os.name == "nt":
+    pytest.skip("Linux: systemd scopes", allow_module_level=True)
+
+from bridge import scopes, system
+from bridge.adapters.acp import AcpClient, AcpError
+from bridge.adapters.claude import ClaudeAdapter
+from tests.processes import alive, start_held
+
+pytestmark = pytest.mark.scope
+
+PIPES = {"stdin": asyncio.subprocess.PIPE, "stdout": asyncio.subprocess.PIPE}
+
+
+def _show(unit: str, what: str) -> str:
+    return subprocess.run(["systemctl", "--user", "show", "-p", what, "--value", unit], capture_output=True, text=True).stdout.strip()
+
+
+def _gone(pids: list[int], within: float) -> bool:
+    until = time.monotonic() + within
+    while any(map(alive, pids)):
+        if time.monotonic() > until:
+            return False
+        time.sleep(0.02)
+    return True
+
+
+# Starts three that try to get away, and says who they are: one in a session of its own, one with an empty
+# environment, and one that ignores SIGTERM and whose parent ends at once.
+_ESCAPES = r"""
+import json, os, subprocess, sys, time
+sleep = [sys.executable, "-c", "import time; time.sleep(60)"]
+own_session = subprocess.Popen(sleep, start_new_session=True)
+bare = subprocess.Popen(sleep, env={})
+stubborn = "import os, signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print(os.getpid(), flush=True); time.sleep(60)"
+orphan = f"import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', {stubborn!r}], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True); print(p.stdout.readline())"
+third = int(subprocess.run([sys.executable, "-c", orphan], capture_output=True, text=True).stdout)
+print(json.dumps([own_session.pid, bare.pid, third]), flush=True)
+time.sleep(60)
+"""
+
+
+def test_what_tries_to_get_away_does_not() -> None:
+    async def run() -> None:
+        job = system.ProcessJob()
+        proc = await start_held(job, [sys.executable, "-c", _ESCAPES], **PIPES)
+        away = json.loads(await proc.stdout.readline())
+        assert all(map(alive, away)) and {proc.pid, *away} <= set(job.pids())
+        job.close()
+        assert await asyncio.to_thread(_gone, [proc.pid, *away], 1.0)
+        await proc.wait()
+
+    asyncio.run(run())
+
+
+# A Bridge in small: it holds itself, starts a stubborn child that is held and a program that is not, and says who they are.
+_BRIDGE = r"""
+import json, signal, subprocess, sys, time
+from bridge import scopes
+scopes.hold_bridge()
+job = scopes.ProcessJob()
+stubborn = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print(1, flush=True); time.sleep(60)"
+child = subprocess.Popen(job.wrap([sys.executable, "-c", stubborn]), stdout=subprocess.PIPE)
+job.adopt(child.pid)
+child.stdout.readline()
+free = subprocess.Popen(scopes.outside(["sleep", "60"]), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+while "/bridge-" in open(f"/proc/{free.pid}/cgroup").read():
+    time.sleep(0.01)
+print(json.dumps([child.pid, free.pid, job.name]), flush=True)
+time.sleep(60)
+"""
+
+
+def _a_bridge() -> tuple[subprocess.Popen, int, int, str]:
+    env = {k: v for k, v in os.environ.items() if k != scopes.SCOPE_ENV}
+    bridge = subprocess.Popen([sys.executable, "-c", _BRIDGE], stdout=subprocess.PIPE, text=True, env=env)
+    held, free, unit = json.loads(bridge.stdout.readline())
+    return bridge, held, free, unit
+
+
+def test_when_bridge_is_killed_its_chats_end() -> None:
+    bridge, held, free, _unit = _a_bridge()
+    try:
+        assert alive(held) and alive(free)
+        bridge.kill()  # nothing of Bridge's own gets to run any more
+        bridge.wait()
+        assert _gone([held], 4.0)
+        assert alive(free)  # an editor stays
+    finally:
+        bridge.kill()
+        os.kill(free, signal.SIGKILL)
+
+
+def test_two_bridges_do_not_touch_each_other() -> None:
+    one, two = _a_bridge(), _a_bridge()
+    try:
+        assert one[3] != two[3]
+        one[0].kill()
+        one[0].wait()
+        assert _gone([one[1]], 4.0)
+        time.sleep(0.5)
+        assert two[0].poll() is None and alive(two[1])
+    finally:
+        for bridge, _held, free, _unit in (one, two):
+            bridge.kill()
+            os.kill(free, signal.SIGKILL)
+
+
+async def _nothing(*_args: Any) -> dict[str, Any]:
+    return {}
+
+
+# In a process of its own, because the answer is found once, when Bridge starts.
+_NO_SESSION = r"""
+import asyncio, sys
+from pathlib import Path
+from bridge import system
+from bridge.adapters.acp import AcpClient, AcpError
+system.hold_bridge()
+print(system.cannot_hold())
+async def nothing(*_): return {}
+async def main():
+    client = AcpClient([sys.executable, "-c", f"open({sys.argv[1]!r}, 'w')"], Path("."), nothing, nothing, nothing)
+    try:
+        await client.start()
+        print("it started")
+    except AcpError as exc:
+        print(exc)
+asyncio.run(main())
+"""
+
+
+@pytest.mark.parametrize("bus", ["nowhere", "not set"])
+def test_without_a_user_session_nothing_starts(tmp_path: Path, bus: str) -> None:
+    """As when Bridge is started over plain ssh. Bridge itself goes on, and every chat says why it does not."""
+    env = {k: v for k, v in os.environ.items() if k not in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")}
+    if bus == "nowhere":
+        env |= {"XDG_RUNTIME_DIR": str(tmp_path / "none"), "DBUS_SESSION_BUS_ADDRESS": f"unix:path={tmp_path}/none/bus"}
+    done = subprocess.run([sys.executable, "-c", _NO_SESSION, str(tmp_path / "ran")], capture_output=True, text=True, env=env, timeout=30)
+    why, said = done.stdout.strip().split("\n")
+    assert why != "None" and "bus" in why.lower(), done
+    assert f"Bridge cannot hold what this chat starts, so it did not start it: {why}" in said
+    assert not (tmp_path / "ran").exists()
+
+
+def test_arguments_arrive_as_they_are(tmp_path: Path) -> None:
+    """systemd would fill in `$HOME`, `${USER}` and `%h` if it were let."""
+    folder = tmp_path / "Prüf $ordner 100%"
+    folder.mkdir()
+    words = ["$HOME", "${USER}", "%h", "%%", "$$", "a b", "ü", "'\"\\", "", "x" * 100_000]
+    code = "import json, os, sys; print(json.dumps([sys.argv[1:], os.getcwd(), sys.stdin.readline(), os.environ['LEFT_ALONE']]), flush=True); sys.exit(7)"
+
+    async def run() -> None:
+        job = system.ProcessJob()
+        proc = await start_held(job, [sys.executable, "-c", code, *words], cwd=str(folder), env={**os.environ, "LEFT_ALONE": "$HOME"}, limit=1 << 20, **PIPES)
+        proc.stdin.write(b"said\n")
+        assert json.loads(await proc.stdout.readline()) == [words, str(folder), "said\n", "$HOME"]
+        assert await proc.wait() == 7
+        job.close()
+
+    asyncio.run(run())
+
+
+def test_the_program_for_a_caller_that_takes_only_a_path(tmp_path: Path) -> None:
+    """Claude Code is started by its SDK. Its command is a link, which an update moves to the next version."""
+    for version in ("one", "two"):
+        program = tmp_path / version
+        program.write_text(f"#!/bin/sh\nsleep 60 > /dev/null 2>&1 &\necho {version} \"$@\" $! $(cat)\nexit 5\n", encoding="utf-8")
+        program.chmod(0o755)
+    link = tmp_path / "claude code"
+    link.symlink_to(tmp_path / "one")
+    job = system.ProcessJob()
+    held = job.program(str(link))
+    link.unlink()
+    link.symlink_to(tmp_path / "two")
+    done = subprocess.run([held, "--a", "b c"], input="in", capture_output=True, text=True, timeout=20)
+    said = done.stdout.split()
+    assert said[:4] == ["two", "--a", "b", "c"] and said[5:] == ["in"] and done.returncode == 5
+    left_behind = int(said[4])
+    assert alive(left_behind) and left_behind in job.pids()
+    job.close()
+    assert _gone([left_behind], 1.0)
+    assert not Path(held).exists()
+
+
+# Says in which scope it is before and after it has held itself.
+_WHERE = "from bridge import scopes; import os; w = lambda: open('/proc/self/cgroup').read().strip().rsplit('/', 1)[1]; a = w(); scopes.hold_bridge(); print(a, w(), os.getpid(), scopes.SCOPE_ENV in os.environ)"
+
+
+def test_bridge_stays_in_the_scope_that_was_made_for_it() -> None:
+    """The test kit makes one, because a process can be in one only."""
+    unit = f"bridge-test-{os.getpid()}.scope"
+    argv = ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={unit}", sys.executable, "-c", _WHERE]
+    said = subprocess.run(argv, capture_output=True, text=True, env={**os.environ, scopes.SCOPE_ENV: unit}, timeout=20).stdout.split()
+    assert said[:2] == [unit, unit] and said[3] == "False"  # what Bridge starts must not take it for its own
+
+    said = subprocess.run([sys.executable, "-c", _WHERE], capture_output=True, text=True, env={**os.environ, scopes.SCOPE_ENV: unit}, timeout=20).stdout.split()
+    assert said[1] == f"bridge-{said[2]}.scope"  # it was not in it, so it made its own
+
+
+def test_a_lack_of_memory_ends_one_process_and_not_the_rest() -> None:
+    async def run() -> None:
+        job = system.ProcessJob()
+        proc = await start_held(job, ["sleep", "60"])
+        own = Path("/proc/self/cgroup").read_text().strip().rsplit("/", 1)[1]
+        assert _show(job.name, "OOMPolicy") == _show(own, "OOMPolicy") == "continue"
+        assert own in _show(job.name, "BindsTo") and _show(job.name, "TimeoutStopUSec") == "2s"
+        job.close()
+        await proc.wait()
+
+    asyncio.run(run())
+
+
+def test_nothing_is_left_of_a_scope_whose_processes_have_ended() -> None:
+    async def run() -> str:
+        job = system.ProcessJob()
+        proc = await start_held(job, ["sleep", "0.05"])
+        await proc.wait()
+        assert job.pids() == [] and job.strays(proc.pid) == set()
+        job.close()
+        return job.name
+
+    name = asyncio.run(run())
+    until = time.monotonic() + 3
+    while _show(name, "LoadState") != "not-found":
+        assert time.monotonic() < until
+        time.sleep(0.05)
+
+
+def test_kill_tree_ends_the_whole_scope_and_a_free_process_alone() -> None:
+    async def run() -> None:
+        job = system.ProcessJob()
+        proc = await start_held(job, [sys.executable, "-c", _ESCAPES], **PIPES)
+        away = json.loads(await proc.stdout.readline())
+        await system.kill_tree(proc.pid)
+        assert await asyncio.to_thread(_gone, [proc.pid, *away], 1.0)
+        await proc.wait()
+        job.close()
+
+        own = await asyncio.create_subprocess_exec("sleep", "60")  # in Bridge's own scope, which must not go
+        await system.kill_tree(own.pid)
+        assert await asyncio.wait_for(own.wait(), 2) == -signal.SIGKILL
+        await system.kill_tree(own.pid)  # not there any more
+
+    asyncio.run(run())
+
+
+# Claude Code as far as opening a chat needs it. It notes each start, and what it leaves running.
+_CLAUDE = r"""
+import json, pathlib, subprocess, sys
+here = pathlib.Path(__file__).parent
+server = subprocess.Popen(["sleep", "60"], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+with open(here / "starts", "a") as starts:
+    print(server.pid, file=starts)
+for line in sys.stdin:
+    asked = json.loads(line)
+    if asked["type"] == "control_request":
+        answer = {"subtype": "success", "request_id": asked["request_id"], "response": {"models": [], "commands": []}}
+        print(json.dumps({"type": "control_response", "response": answer}), flush=True)
+(here / "saved").touch()  # it was let go, not killed
+"""
+
+
+def test_a_claude_chat_takes_what_it_started_along(tmp_path: Path) -> None:
+    """Its SDK starts it, under the name that `program` gives."""
+    cli = tmp_path / "claude"
+    cli.write_text(f"#!{sys.executable}\n{_CLAUDE}", encoding="utf-8")
+    cli.chmod(0o755)
+
+    async def emit(_event: Any) -> None: ...
+
+    async def run() -> None:
+        session = await ClaudeAdapter(cli_path=str(cli)).open(tmp_path, {}, None, emit)
+        server = int((tmp_path / "starts").read_text())  # started once
+        assert alive(server)
+        await session.close()
+        assert (tmp_path / "saved").exists() and await asyncio.to_thread(_gone, [server], 1.0)
+
+    asyncio.run(run())
+    assert list(scopes.runtime_dir().glob(f"bridge-{os.getpid()}-*.sh")) == []
+
+
+def test_a_client_that_leaves_a_server_running_takes_it_along(tmp_path: Path) -> None:
+    """The harness has ended by itself, and what its chat started has not."""
+    note = tmp_path / "pid"
+    code = f"import subprocess, sys; p = subprocess.Popen(['sleep', '60'], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); open({str(note)!r}, 'w').write(str(p.pid)); sys.stdin.read()"
+
+    async def run() -> None:
+        client = AcpClient([sys.executable, "-c", code], tmp_path, _nothing, _nothing, _nothing)
+        await client.start()
+        while not (note.exists() and note.read_text()):
+            await asyncio.sleep(0.02)
+        server = int(note.read_text())
+        assert alive(server)
+        await client.close()
+        assert await asyncio.to_thread(_gone, [server], 1.0)
+
+    asyncio.run(run())
+
+
+def test_a_harness_that_ends_at_once_says_its_own_reason(tmp_path: Path) -> None:
+    async def run() -> None:
+        client = AcpClient([sys.executable, "-c", "import sys; sys.exit('no licence')"], tmp_path, _nothing, _nothing, _nothing)
+        try:
+            await client.start()
+            await client.call("initialize", {}, timeout=5)
+        except AcpError as exc:
+            assert "bus" not in str(exc) and "hold" not in str(exc)
+        else:
+            raise AssertionError("it cannot have answered")
+        finally:
+            await client.close()
+
+    asyncio.run(run())

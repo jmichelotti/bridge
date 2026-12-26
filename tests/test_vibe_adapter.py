@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import subprocess
 import sys
 import time
 from collections.abc import Awaitable, Callable
@@ -22,6 +21,7 @@ from bridge.events import Event
 from bridge.manager import Manager
 from bridge.rules import Rules
 from bridge.session import Session
+from tests import processes
 
 # A stand-in for `vibe-app-server`. It logs every message to LOG, keeps saved sessions in STORE so that a second process
 # finds them, refuses unknown fields, ignores the mode on resume, and goes on with a stale turn by itself, all as Vibe does.
@@ -479,6 +479,7 @@ def unfinished(h: Harness) -> list[str]:
     return [p.name for p in (h.data / "vibe" / "unfinished").glob("*")]
 
 
+@pytest.mark.scope
 def test_a_subagent_that_was_still_working_is_settled_too(tmp_path: Path) -> None:
     """Its parent's turn had ended, so nothing Vibe saved says that anything was unfinished."""
 
@@ -501,6 +502,7 @@ def test_a_subagent_that_was_still_working_is_settled_too(tmp_path: Path) -> Non
     assert {m["pid"] for m in h.sent("session/subagents/interrupt")} == {settle["pid"]} != {real["pid"]}
 
 
+@pytest.mark.scope
 @pytest.mark.parametrize("tells", [True, False])
 def test_a_subagent_nobody_knew_of_stops_the_open_at_once_and_the_next_one_settles_it(tmp_path: Path, tells: bool) -> None:
     """Say, the session was used in a terminal in between."""
@@ -1086,7 +1088,7 @@ def test_a_turn_that_will_not_stop_ends_the_session(tmp_path: Path, monkeypatch:
     run(tmp_path, body, "def PLAY(text, tid): spend(5, 0, 1)\ndef ON_INTERRUPT(): pass")
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows job objects")
+@pytest.mark.scope
 def test_interrupt_and_close_leave_no_process_behind(tmp_path: Path) -> None:
     """Git Bash cuts the link to a command's parent while it runs, so every process here is cut off from the start."""
     script = """
@@ -1104,8 +1106,7 @@ def PLAY(text, tid):
 """
 
     def alive(path: Path) -> bool:
-        out = subprocess.run(["tasklist", "/FI", f"PID eq {path.read_text()}", "/NH", "/FO", "CSV"], capture_output=True, text=True).stdout
-        return f'"{path.read_text()}"' in out
+        return processes.alive(int(path.read_text()))
 
     async def body(h: Harness) -> None:
         first, server, command = tmp_path / "first", tmp_path / "server", tmp_path / "command"

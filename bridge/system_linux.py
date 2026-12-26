@@ -8,6 +8,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from bridge import scopes
+from bridge.scopes import ProcessJob
+
 NAME = "linux"
 
 
@@ -46,30 +49,25 @@ def unlock(fd: int) -> None:
 
 def hold_bridge() -> None:
     """Everything that Bridge starts ends with it."""
-    raise NotImplementedError("Task 3")
+    scopes.hold_bridge()
 
 
 def cannot_hold() -> str | None:
     """Why no harness can be started here; None when it can."""
-    raise NotImplementedError("Task 3")
+    return scopes.cannot_hold()
 
 
 START_FLAGS = 0
 
 
-class ProcessJob:
-    def __init__(self) -> None:
-        raise NotImplementedError("Task 3")
-
-
 def harness_job() -> ProcessJob | None:
-    """What every harness process is held in."""
-    raise NotImplementedError("Task 3")
+    """What every harness process is held in. An OSError says why it cannot be."""
+    return ProcessJob()
 
 
 async def kill_tree(pid: int) -> None:
     """End a process and everything it started."""
-    raise NotImplementedError("Task 3")
+    await scopes.kill_tree(pid)
 
 
 # ---- what the operator opens ----

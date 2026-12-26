@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 from datetime import datetime, timezone
@@ -119,6 +120,33 @@ def test_lookup_asks_only_for_usage(client, tmp_path):
     assert (options.cli_path, options.cwd) == ("claude.exe", str(tmp_path))
     # No hooks or settings of the operator's, no tools, no MCP servers.
     assert (options.setting_sources, options.tools, options.strict_mcp_config) == ([], [], True)
+
+
+@pytest.mark.parametrize("mode", ["ok", "no start", "refused", "hang"])
+def test_lookup_is_held_and_ends_with_its_job(client, tmp_path, monkeypatch, mode):
+    class Job:
+        def program(self, path):
+            return f"{path} (held)"
+
+        def close(self):
+            client.calls.append("close")
+
+    monkeypatch.setattr("bridge.system.harness_job", Job)
+    client.mode = mode
+    with contextlib.suppress(ClaudeLimitsError):
+        asyncio.run(read_claude_limits("claude.exe", tmp_path, timeout=0.2))
+    assert client.options.cli_path == "claude.exe (held)"
+    assert client.calls[-2:] == ["disconnect", "close"]
+
+
+def test_lookup_that_cannot_be_held_does_not_start(client, tmp_path, monkeypatch):
+    def refuses():
+        raise OSError("no bus")
+
+    monkeypatch.setattr("bridge.system.harness_job", refuses)
+    with pytest.raises(ClaudeLimitsError, match="no bus"):
+        asyncio.run(read_claude_limits("claude.exe", tmp_path))
+    assert client.calls == []
 
 
 @pytest.mark.parametrize("mode", ["no start", "refused", "hang"])

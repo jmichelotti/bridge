@@ -53,6 +53,16 @@ def test_both_halves_offer_the_same():
     assert set(windows) <= set(vars(system))
 
 
+def test_what_the_rest_asks_for_is_on_both():
+    offered = set(public(WINDOWS))
+    for path in sorted(BRIDGE.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "system":
+                assert node.attr in offered, f"{path.name}: system.{node.attr}"
+            elif isinstance(node, ast.ImportFrom) and node.module == "bridge.system":
+                assert {n.name for n in node.names} <= offered, path.name
+
+
 def test_the_rest_asks_only_the_front():
     for path in sorted(BRIDGE.rglob("*.py")):
         name = path.relative_to(BRIDGE).as_posix()

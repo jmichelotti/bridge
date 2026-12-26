@@ -27,6 +27,7 @@ from claude_agent_sdk import (
     ToolPermissionContext,
 )
 
+from bridge import system
 from bridge.adapter import AdapterError, Emit, ToolServer
 from bridge.adapters.claude_front import ClaudeFront
 from bridge.adapters.claude_map import (
@@ -154,8 +155,10 @@ class ClaudeAdapterSession:
         claude_dir: Path | None = None,
         title_poll_delays: tuple[float, ...] = _TITLE_POLL_DELAYS,
         tool_server: ToolServer | None = None,
+        job: system.ProcessJob | None = None,
     ) -> None:
         self._client = client
+        self._job = job
         self._tool_server = tool_server
         self._own_tools = frozenset(f"mcp__{SERVER_NAME}__{t}" for t in tool_server.tools) if tool_server else frozenset()
         self._tools_are_ours: asyncio.Task[bool] | None = None
@@ -825,6 +828,9 @@ class ClaudeAdapterSession:
             await self._client.disconnect()
         except Exception:
             pass
+        finally:
+            if self._job is not None:
+                self._job.close()
 
 
 class ClaudeAdapter(ClaudeFront):
@@ -885,6 +891,16 @@ class ClaudeAdapter(ClaudeFront):
                 "alwaysLoad": True,  # the tools stay in view instead of behind Claude Code's tool search
             }
 
+        job: system.ProcessJob | None = None
+        try:
+            job = system.harness_job()
+            if job is not None:
+                cli_path = job.program(cli_path)  # the SDK starts it
+        except OSError as exc:  # its text says what was not started, and why
+            if job is not None:
+                job.close()
+            raise AdapterError(str(exc)) from exc
+
         agent_opts = ClaudeAgentOptions(
             cwd=str(Path(folder)),
             mcp_servers=mcp_servers,
@@ -918,6 +934,7 @@ class ClaudeAdapter(ClaudeFront):
             on_activity=on_activity,
             folder=Path(folder),
             tool_server=tool_server,
+            job=job,
         )
         session_holder.append(session)
 
@@ -925,8 +942,12 @@ class ClaudeAdapter(ClaudeFront):
             saved_env = _scrubbed_env_pop()
             try:
                 await client.connect()
-            except Exception as exc:
-                raise AdapterError(f"Failed to start Claude Code: {exc}") from exc
+            except BaseException as exc:
+                if job is not None:
+                    job.close()
+                if isinstance(exc, Exception):
+                    raise AdapterError(f"Failed to start Claude Code: {exc}") from exc
+                raise
             finally:
                 _restore_env(saved_env)
 

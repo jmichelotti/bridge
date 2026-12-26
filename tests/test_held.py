@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -14,8 +12,9 @@ import pytest
 from bridge.adapters.acp import AcpError
 from bridge.adapters.held import HeldClient
 from bridge.adapters.vibe import VibeClient
+from tests.processes import alive
 
-pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows job objects")
+pytestmark = pytest.mark.scope
 
 # Answers one call, starts a process that starts another one, and ends when it is told to.
 _ROOT = r'''
@@ -30,10 +29,6 @@ for line in sys.stdin:
     if msg["method"] == "leave":
         break
 '''
-
-
-def _alive(pid: int) -> bool:
-    return f'"{pid}"' in subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"], capture_output=True, text=True).stdout
 
 
 async def _ignore(*_args: Any) -> None:
@@ -59,33 +54,36 @@ def test_held(tmp_path: Path, leaves: bool) -> None:
         leaf = await _started(client, note)
         root = client._proc.pid
         try:
-            assert _alive(leaf) and _alive(root)
+            assert alive(leaf) and alive(root)
             if leaves:  # it ends by itself first
                 await client.call("leave", {}, timeout=20)
         finally:
             await client.close()
         await asyncio.sleep(0.2)
-        assert not _alive(leaf) and not _alive(root)
+        assert not alive(leaf) and not alive(root)
         await client.close()  # again does no harm
 
     asyncio.run(run())
 
 
 def test_a_process_that_cannot_be_held_does_not_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def fails(_self: Any, _pid: int) -> None:
+    pids: list[int] = []
+
+    def fails(_self: Any, pid: int) -> None:
+        pids.append(pid)
         raise OSError("no")
 
-    monkeypatch.setattr("bridge.adapters.held.ProcessJob.adopt", fails)
+    monkeypatch.setattr("bridge.system.ProcessJob.adopt", fails)
 
     async def run() -> None:
         client = HeldClient([sys.executable, "-c", _ROOT, "x"], tmp_path, _ignore, _ignore, _ignore)
         with pytest.raises(AcpError):
             await client.start()
-        assert client._proc.returncode is not None
+        assert len(pids) == 1 and not alive(pids[0])
 
     asyncio.run(run())
 
 
 def test_vibe_is_held_the_same_way() -> None:
     assert issubclass(VibeClient, HeldClient)
-    assert {"strays", "end", "close"} <= set(vars(VibeClient)) and "on_spawned" not in vars(VibeClient)
+    assert {"strays", "end", "close"} <= set(vars(VibeClient)) and "_new_job" not in vars(VibeClient)

@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shlex
 import sys
 import time
 
@@ -15,6 +16,7 @@ from bridge.codex_limits import (
     normalize_limits,
     read_live_limits,
 )
+from tests.processes import alive
 
 LIVE = {
     "limitId": "codex",
@@ -127,19 +129,43 @@ def test_result_holds_no_account_details(server):
 
 
 def test_hung_lookup_is_killed(server, tmp_path):
-    import ctypes
-
     started = time.monotonic()
     with pytest.raises(CodexLimitsError):
         asyncio.run(read_live_limits(server("hang"), timeout=2.0))
     assert time.monotonic() - started < 10
-    pid = int((tmp_path / "methods.txt.pid").read_text())
-    handle = ctypes.windll.kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
-    if handle:
-        try:
-            assert ctypes.windll.kernel32.WaitForSingleObject(handle, 2_000) == 0
-        finally:
-            ctypes.windll.kernel32.CloseHandle(handle)
+    assert not alive(int((tmp_path / "methods.txt.pid").read_text()))
+
+
+@pytest.mark.scope
+@pytest.mark.skipif(os.name == "nt", reason="Linux: npm's codex is a script that starts the program and waits")
+@pytest.mark.parametrize("mode", ["ok", "hang"])
+def test_lookup_through_a_script_ends(server, tmp_path, mode):
+    """Killing the script alone would leave the real server, which also keeps the pipes open."""
+    script = tmp_path / "codex"
+    script.write_text(f"#!/bin/sh\nsleep 60 &\n{shlex.join(server(mode))}\n", encoding="utf-8")
+    script.chmod(0o755)
+
+    async def lookup():
+        return await asyncio.wait_for(read_live_limits([str(script)], timeout=2.0), 15)
+
+    started = time.monotonic()
+    if mode == "ok":
+        assert summary(asyncio.run(lookup()))[0][2] == 11
+    else:
+        with pytest.raises(CodexLimitsError):
+            asyncio.run(lookup())
+        assert not alive(int((tmp_path / "methods.txt.pid").read_text()))
+    assert time.monotonic() - started < 6
+
+
+def test_lookup_that_cannot_be_held_does_not_start(server, monkeypatch):
+    def refuses():
+        raise OSError("no bus")
+
+    monkeypatch.setattr("bridge.system.harness_job", refuses)
+    with pytest.raises(CodexLimitsError, match="no bus"):
+        asyncio.run(read_live_limits(server("ok")))
+    assert not server.record.exists()
 
 
 @pytest.mark.parametrize("mode", ["error", "quit"])

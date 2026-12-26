@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from tests.places import link_folder
+from tests.processes import alive
 
 from bridge.adapters.opencode_config import (
     ASK_PATTERNS,
@@ -119,25 +120,6 @@ async def test_read_resolved_config_not_object(tmp_path, out):
     assert SECRET not in str(ei.value)
 
 
-def _pid_alive(pid: int) -> bool:
-    if os.name == "nt":
-        import ctypes
-
-        k = ctypes.windll.kernel32
-        h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-        if not h:
-            return False
-        code = ctypes.c_ulong()
-        k.GetExitCodeProcess(h, ctypes.byref(code))
-        k.CloseHandle(h)
-        return code.value == 259  # STILL_ACTIVE
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return False
-    return True
-
-
 @arun
 async def test_read_resolved_config_timeout_kills_child(tmp_path):
     pidfile = tmp_path / "pid.txt"
@@ -153,8 +135,33 @@ async def test_read_resolved_config_timeout_kills_child(tmp_path):
     assert time.monotonic() - t0 < 10
     assert "timed out" in str(ei.value)
     assert SECRET not in str(ei.value)
-    pid = int(pidfile.read_text())
-    assert not _pid_alive(pid)
+    assert not alive(int(pidfile.read_text()))
+
+
+@pytest.mark.scope
+@pytest.mark.skipif(os.name == "nt", reason="Linux: npm's opencode is a script that starts the program and waits")
+@arun
+async def test_read_resolved_config_timeout_ends_what_a_script_started(tmp_path):
+    """Killing the script alone would leave the program, which also keeps the pipes open."""
+    pidfile = tmp_path / "pid.txt"
+    script = tmp_path / "opencode"
+    script.write_text(f"#!/bin/sh\nsleep 60 &\necho $! > {pidfile}\nwait\n", encoding="utf-8")
+    script.chmod(0o755)
+    with pytest.raises(ConfigError, match="timed out"):
+        await asyncio.wait_for(read_resolved_config([str(script)], tmp_path, timeout=0.5), 8)
+    assert not alive(int(pidfile.read_text()))
+
+
+@arun
+async def test_read_resolved_config_that_cannot_be_held_does_not_start(tmp_path, monkeypatch):
+    def refuses():
+        raise OSError("Bridge cannot hold what this chat starts, so it did not start it: no bus")
+
+    monkeypatch.setattr("bridge.system.harness_job", refuses)
+    ran = tmp_path / "ran"
+    with pytest.raises(ConfigError, match="^Bridge cannot hold what this chat starts, so it did not start it: no bus$"):
+        await read_resolved_config(_stub(f"open({str(ran)!r}, 'w')"), tmp_path)
+    assert not ran.exists()
 
 
 @pytest.mark.parametrize(

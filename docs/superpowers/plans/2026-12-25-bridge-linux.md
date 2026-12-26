@@ -56,14 +56,14 @@
 
 **Interfaces, produced:** `uv run python tools/linux_tests.py [pytest arguments]` copies the tree into a container, runs pytest there and ends with its exit code. `--stop` removes the container, which is otherwise kept for the next run. `files_for_linux(repo: Path) -> list[str]`: what git tracks and new files it does not ignore, as far as they exist. Pytest markers `scope` (needs a systemd user session) and `window` (needs PySide6).
 
-- [ ] **Step 1: Failing test** `test_only_what_git_knows_goes_over`: a scratch repository with a tracked file, a new one, an ignored `.env` and a deleted tracked one → `files_for_linux` gives the first two, sorted.
-- [ ] **Step 2:** `uv run pytest -q tests/test_linux_tests_tool.py` fails: no module.
-- [ ] **Step 3: Implement.** Image: `ubuntu:24.04` with `systemd systemd-sysv dbus dbus-user-session libpam-systemd git bubblewrap procps`, Node 24, `uv`, and for Qt `libxcb-cursor0 libxkbcommon-x11-0 libegl1 libgl1 libnss3 libasound2t64 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxfixes3 libxi6 libxrender1 libxext6 libx11-xcb1 libgbm1 libdrm2 libxcb-icccm4 libxcb-image0
+- [x] **Step 1: Failing test** `test_only_what_git_knows_goes_over`: a scratch repository with a tracked file, a new one, an ignored `.env` and a deleted tracked one → `files_for_linux` gives the first two, sorted.
+- [x] **Step 2:** `uv run pytest -q tests/test_linux_tests_tool.py` fails: no module.
+- [x] **Step 3: Implement.** Image: `ubuntu:24.04` with `systemd systemd-sysv dbus dbus-user-session libpam-systemd git bubblewrap procps`, Node 24, `uv`, and for Qt `libxcb-cursor0 libxkbcommon-x11-0 libegl1 libgl1 libnss3 libasound2t64 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxfixes3 libxi6 libxrender1 libxext6 libx11-xcb1 libgbm1 libdrm2 libxcb-icccm4 libxcb-image0
   libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcb-util1 libsm6 libice6 libgssapi-krb5-2 fontconfig fonts-dejavu-core`. Run it as `docker run -d --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock --memory 2g --cpus 4` with systemd as its first process, linger on for its user `ubuntu`, and a volume for uv's cache. Tests run as `ubuntu` with
   `XDG_RUNTIME_DIR=/run/user/1000`, that session's bus and `BRIDGE_TESTS_NEED_SCOPES=1`. (Tried on 2026-12-25: scopes behave there as on the operator's machine.)
-- [ ] **Step 4:** `pyproject.toml` gets the dependency `"pywebview[pyside6]>=5.3; sys_platform == 'linux'"` and the two markers; `uv lock`. On Windows `uv sync` prints no new package. In `AGENTS.md` the changes of the design's section 11, without the last one.
-- [ ] **Step 5:** `uv run python tools/linux_tests.py -q tests/test_events.py tests/test_ledger.py` passes. Write the numbers of a whole run into the commit's text as the starting point (at `705048e`: 2,039 passed, 605 failed, 12 files not loading).
-- [ ] **Step 6:** Commit "Run the tests on Linux from Windows (ON-044)".
+- [x] **Step 4:** `pyproject.toml` gets the dependency `"pywebview[pyside6]>=5.3; sys_platform == 'linux'"` and the two markers; `uv lock`. On Windows `uv sync` prints no new package. In `AGENTS.md` the changes of the design's section 11, without the last one.
+- [x] **Step 5:** `uv run python tools/linux_tests.py -q tests/test_events.py tests/test_ledger.py` passes. Write the numbers of a whole run into the commit's text as the starting point (at `705048e`: 2,039 passed, 605 failed, 12 files not loading).
+- [x] **Step 6:** Commit "Run the tests on Linux from Windows (ON-044)".
 
 ### Task 2: One place for what differs
 
@@ -98,7 +98,7 @@ def start_program(argv: list[str]) -> None
 
 `tests/places.py`: `REPO: str`, `OTHER: str`, `FILE: str`, an example repository, a second folder and a file in the first, in the form of the system the tests run on.
 
-- [ ] **Step 1: Failing tests** in `tests/test_system.py`. The first reads both files with `ast`, so it runs on either system:
+- [x] **Step 1: Failing tests** in `tests/test_system.py`. The first reads both files with `ast`, so it runs on either system:
 
 ```python
 def test_both_halves_offer_the_same(): assert public(WINDOWS) == public(LINUX)      # names, and for functions and methods their parameters in order
@@ -108,11 +108,11 @@ def test_data_folder(monkeypatch):        # Linux: XDG_DATA_HOME=/x → /x/bridg
 ```
 
   `tests/test_app.py` replaces `app_mod.system.hold_bridge`, `name_app`, `prepare_engine` and `show_window` where it replaced the old names; what it asserts about the order stays. `tests/test_one_bridge.py` runs on both as it is.
-- [ ] **Step 2:** They fail: no module.
-- [ ] **Step 3: Implement.** The Windows half calls today's functions. `watch_window` there is the block of `main()` from `guard = WebViewGuard(…)` to `window.events.shown += _strip_debugging_env`; the test kit's `_listeners` goes to `testkit/winjob.py` as `listeners`. Linux: `fcntl.flock(fd, LOCK_EX | LOCK_NB)`, which belongs to the open file as `msvcrt`'s does; `LOCK_FLAGS = os.O_CLOEXEC`. What Tasks 3 to 6 bring raises `NotImplementedError` until then. `APP_ID` stays in `app.py`.
-- [ ] **Step 4:** Go through what still fails on Linux, file by file. A test of a Windows part gets `pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows: …")`; an example path comes from `tests/places.py`; a junction made with `_winapi` is `os.symlink` there.
-- [ ] **Step 5:** **Both:** everything. On Linux only `test_worker_rules.py`, `test_work.py` (Task 10), `test_procjob.py`, `test_held.py`, `test_vibe_adapter.py` (Task 3), `test_openers.py`, `test_gui_layout.py` (Task 6), `test_codex_adapter.py` (Task 7) and `test_testkit_*.py` (Task 4) may still fail. On Windows `uv run pytest -q -m e2e` passes.
-- [ ] **Step 6:** Commit "Put what differs between Windows and Linux in one place (ON-044)".
+- [x] **Step 2:** They fail: no module.
+- [x] **Step 3: Implement.** The Windows half calls today's functions. `watch_window` there is the block of `main()` from `guard = WebViewGuard(…)` to `window.events.shown += _strip_debugging_env`; the test kit's `_listeners` goes to `testkit/winjob.py` as `listeners`. Linux: `fcntl.flock(fd, LOCK_EX | LOCK_NB)`, which belongs to the open file as `msvcrt`'s does; `LOCK_FLAGS = os.O_CLOEXEC`. What Tasks 3 to 6 bring raises `NotImplementedError` until then. `APP_ID` stays in `app.py`.
+- [x] **Step 4:** Go through what still fails on Linux, file by file. A test of a Windows part gets `pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows: …")`; an example path comes from `tests/places.py`; a junction made with `_winapi` is `os.symlink` there.
+- [x] **Step 5:** **Both:** everything. On Linux only `test_worker_rules.py`, `test_work.py` (Task 10), `test_procjob.py`, `test_held.py`, `test_vibe_adapter.py` (Task 3), `test_openers.py`, `test_gui_layout.py` (Task 6), `test_codex_adapter.py` (Task 7) and `test_testkit_*.py` (Task 4) may still fail. On Windows `uv run pytest -q -m e2e` passes.
+- [x] **Step 6:** Commit "Put what differs between Windows and Linux in one place (ON-044)".
 
 ### Task 3: What a harness starts ends with it
 
@@ -139,7 +139,7 @@ class ProcessJob:                              # raises CannotHold when Bridge h
 On Windows `system.ProcessJob` is a subclass of `procjob.ProcessJob` whose `wrap` and `program` give back what they get. `AcpClient` gets `_new_job(self) -> ProcessJob | None` (`system.harness_job()`), which `HeldClient` overrides with `system.ProcessJob()`; the hooks `extra_creationflags` and `on_spawned` go.
 `tests/processes.py`: `alive(pid: int) -> bool` and `start_held(job, argv, **pipes)`, a coroutine that starts a process the way `AcpClient` does.
 
-- [ ] **Step 1: Failing tests.** `test_procjob.py` and `test_held.py` keep every assertion, use `tests/processes.py`, lose their `skipif` and get `pytestmark = pytest.mark.scope`. New, in `test_scopes.py` (Linux, `scope`):
+- [x] **Step 1: Failing tests.** `test_procjob.py` and `test_held.py` keep every assertion, use `tests/processes.py`, lose their `skipif` and get `pytestmark = pytest.mark.scope`. New, in `test_scopes.py` (Linux, `scope`):
   - `test_what_tries_to_get_away_does_not`: children in a session of their own, with an empty environment, and one that ignores SIGTERM are all in `pids()`; 1 s after `close()` none is alive.
   - `test_when_bridge_is_killed_its_chats_end`: a script calls `hold_bridge()`, starts a held child that ignores SIGTERM and a program through `outside(…)`; after SIGKILL to the script the child is gone within 4 s and the program lives.
   - `test_two_bridges_do_not_touch_each_other`: two such scripts; one is killed; the other and its child live.
@@ -150,12 +150,12 @@ On Windows `system.ProcessJob` is a subclass of `procjob.ProcessJob` whose `wrap
   - `test_memory`: both kinds of scope show `OOMPolicy=continue`.
 
   In `test_acp.py`: without a job the process starts as before (`creationflags` as today); with one, `wrap` and `adopt` are called and a failing `adopt` ends the process. For Claude, on both systems with a fake SDK client: `ClaudeAgentOptions.cli_path` is what `program` gives, and the job is closed after `disconnect()` and when `connect()` fails, for chats and for `claude_limits`.
-- [ ] **Step 2:** They fail. **Step 3: Implement.** `hold_bridge` calls `StartTransientUnit` for its own process id through `busctl --user call` (`CollectMode=inactive-or-failed`, `OOMPolicy=continue`). `wrap`: `systemd-run --user --scope --quiet --collect --expand-environment=no --unit=<name> -p BindsTo=<own> -p After=<own> -p OOMPolicy=continue -p TimeoutStopSec=2 -- argv…`; `outside`: the same without the two bindings.
+- [x] **Step 2:** They fail. **Step 3: Implement.** `hold_bridge` calls `StartTransientUnit` for its own process id through `busctl --user call` (`CollectMode=inactive-or-failed`, `OOMPolicy=continue`). `wrap`: `systemd-run --user --scope --quiet --collect --expand-environment=no --unit=<name> -p BindsTo=<own> -p After=<own> -p OOMPolicy=continue -p TimeoutStopSec=2 -- argv…`; `outside`: the same without the two bindings.
   `program` writes a `/bin/sh` script (mode 700) into `$XDG_RUNTIME_DIR/bridge/`. The members come from `cgroup.procs`; the folder is read from `/proc/<pid>/cgroup` once that ends in the scope's name, and remembered. `end` opens a `pidfd`, checks the membership, then signals through it. `strays` and `_created` read `/proc/<pid>/stat`.
   `kill_tree` on Linux ends the scope the process is in, if that is one of Bridge's for a harness, else the process.
-- [ ] **Step 4:** `tests/conftest.py`: on Linux a test without the marker `scope` gets `system.harness_job` and `HeldClient._new_job` that give `None`. With the marker and without a user session it is skipped, or fails if `BRIDGE_TESTS_NEED_SCOPES` is set.
-- [ ] **Step 5:** `read_live_limits` and `read_resolved_config` start their process through `harness_job()` too and close it at the end.
-- [ ] **Step 6:** **Both:** `tests/test_scopes.py tests/test_procjob.py tests/test_held.py tests/test_acp.py tests/test_claude_limits.py tests/test_codex_limits.py tests/test_opencode_config.py tests/test_vibe_adapter.py`. Commit "End what a harness starts, on Linux too (ON-044)".
+- [x] **Step 4:** `tests/conftest.py`: on Linux a test without the marker `scope` gets `system.harness_job` and `HeldClient._new_job` that give `None`. With the marker and without a user session it is skipped, or fails if `BRIDGE_TESTS_NEED_SCOPES` is set.
+- [x] **Step 5:** `read_live_limits` and `read_resolved_config` start their process through `harness_job()` too and close it at the end.
+- [x] **Step 6:** **Both:** `tests/test_scopes.py tests/test_procjob.py tests/test_held.py tests/test_acp.py tests/test_claude_limits.py tests/test_codex_limits.py tests/test_opencode_config.py tests/test_vibe_adapter.py`. Commit "End what a harness starts, on Linux too (ON-044)".
 
 ### Task 4: The window, and the test kit that drives it
 
