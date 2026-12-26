@@ -239,7 +239,7 @@ class TaskSync:
 
 `external_meta` of an item: `agreed` (`{"folder": [here, there]}`), `there` (the last `Task` without `raw`), `refused` (field: sentence), `elsewhere` (the name of a folder that is not on this computer), `gone`. `outside`: `{"label", "key", "url", "stage", "tags", "made", "place", "section": {"kind": "folder" | "elsewhere" | "sort" | "place", "name"}, "fixed": [fields that cannot be changed here], "unsent": bool, "said", "gone"}`.
 
-- [ ] **Step 1: Write the failing tests**, with `Shelf`, an invented source in the test file that keeps tasks in a dict, can be made to fail, and has any `takes`:
+- [x] **Step 1: Write the failing tests**, with `Shelf`, an invented source in the test file that keeps tasks in a dict, can be made to fail, and has any `takes`:
 
 ```python
 def test_judge_everywhere():
@@ -263,8 +263,8 @@ def test_judge_everywhere():
   - `test_a_project_that_is_gone`: none of its tasks are archived, `state.kind == "lost"`, `said == "Bridge can no longer see the project Website. Its 4 tasks stay as they are here. Click to put them away."`; after `retry()` they are archived with `gone`, the state is "ok", and they come back when the project does.
   - `test_two_addresses_are_two_sources`: a folder is chosen at `Shelf("s 1")` while it is silent; then `use(Shelf("s 2"))`, which has a task of the same number: nothing is sent to it; `sort` of an item of "s 1" is refused with `This task is from another address.`; back at "s 1" the folder goes out.
   - `test_a_source_that_takes_nothing`: a folder chosen here stays here and is not overwritten by looks.
-- [ ] **Step 2:** They fail. **Step 3: Implement.** One lock around `look` and `send`. Between reading an item and writing it there is no `await`; after each `await` the item is read again. Before `set_folder` the task is read once more. **Step 4:** `uv run pytest -q tests/test_tasksync.py`.
-- [ ] **Step 5:** Commit "Put the tasks of a source into the Backlog (ON-047)".
+- [x] **Step 2:** They fail. **Step 3: Implement.** One lock around `look` and `send`. Between reading an item and writing it there is no `await`; after each `await` the item is read again. Before `set_folder` the task is read once more. **Step 4:** `uv run pytest -q tests/test_tasksync.py`.
+- [x] **Step 5:** Commit "Put the tasks of a source into the Backlog (ON-047)".
 
 ### Task 5: In the service
 
