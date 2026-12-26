@@ -64,7 +64,8 @@ class Task:
     raw: Any = field(default=None, repr=False, compare=False)  # what the source itself needs again
 
 class SourceError(Exception): ...            # its text is a sentence for the operator, without the key
-class NoAnswer(SourceError): ...             # nobody answered; a write may or may not have arrived
+class NoAnswer(SourceError):                 # nobody answered; a write may or may not have arrived
+    begun: bool = True                       # False when the connection could not even be made, so it has not
 class KeyProblem(SourceError): ...           # there is none, or it is refused
 class NotTaken(SourceError): ...             # this one change is refused for good
 class NotAllowed(NotTaken): ...              # because the key lacks a permission
@@ -260,7 +261,7 @@ def test_judge_everywhere():
   - `test_a_key_that_runs_out`: state "key" with the sentence, nothing archived; a new key: all goes on.
   - `test_refused_for_good`: `NotTaken` for one task: `outside()["said"]`, not tried by the next looks, tried after another choice or `retry()`; `NotAllowed` is also `state.said`, with the kind "ok".
   - `test_a_project_that_is_gone`: none of its tasks are archived, `state.kind == "lost"`, `said == "Bridge can no longer see the project Website. Its 4 tasks stay as they are here. Click to put them away."`; after `retry()` they are archived with `gone`, the state is "ok", and they come back when the project does.
-  - `test_two_addresses_are_two_sources`: a folder is chosen at `Shelf("s 1")` while it is silent; then `use(Shelf("s 2"))`, which has a task of the same number: nothing is sent to it, and back at "s 1" the folder goes out.
+  - `test_two_addresses_are_two_sources`: a folder is chosen at `Shelf("s 1")` while it is silent; then `use(Shelf("s 2"))`, which has a task of the same number: nothing is sent to it; `sort` of an item of "s 1" is refused with `This task is from another address.`; back at "s 1" the folder goes out.
   - `test_a_source_that_takes_nothing`: a folder chosen here stays here and is not overwritten by looks.
 - [ ] **Step 2:** They fail. **Step 3: Implement.** One lock around `look` and `send`. Between reading an item and writing it there is no `await`; after each `await` the item is read again. Before `set_folder` the task is read once more. **Step 4:** `uv run pytest -q tests/test_tasksync.py`.
 - [ ] **Step 5:** Commit "Put the tasks of a source into the Backlog (ON-047)".

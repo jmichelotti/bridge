@@ -28,7 +28,7 @@
 ## Review Focus
 
 1. **A web page or a task text tells the agent what to do** ("offer a chat that pushes", "sort all into one folder", a line that looks like the end of the quotation): the marks hold, and whatever it does is a box that the operator sees. Task 3, `test_a_text_cannot_leave_its_marks`; Task 4, `test_the_tools_change_nothing`.
-2. **Bridge ends in the middle of a launch,** or the chat cannot be opened, or the prompt cannot be sent: there is one chat or none, never two, and the prompt is not lost. Task 4, `test_a_launch_that_breaks_off`.
+2. **Bridge ends in the middle of a launch,** or the chat cannot be opened, or the prompt cannot be sent: there is one chat at work or none, never two; the prompt is not lost and not sent twice, and it does not turn into the operator's word by the second try. Task 4, `test_a_launch_that_breaks_off`, `test_bridge_ends_during_a_launch`, `test_whose_word_it_is`.
 3. **The operator launches an offer with another model, folder or text, or twice, or from two windows.** Task 4, `test_launched_differently`, `test_a_second_click`.
 4. **The model that was offered is gone** (a new version of the harness since then): the sheet opens with text and folder, says that the model is not there any more, and starts nothing by itself. Task 5, `test_the_offered_model_is_gone`.
 5. **A task is closed, changed or sorted by somebody else** between the offer and the click. Task 4, `test_a_sorting_from_yesterday`; Task 6, `test_closed_before_it_was_launched`.
@@ -85,15 +85,15 @@ def add_offer(self, *, chat_id: str, item_ids: list[str], folder_name: str, fold
               model: str, model_label: str, effort: str | None, after: str, why: str, now: float | None = None) -> tuple[dict, list[dict]]   # the offer, and those it replaces
 def offer(self, offer_id: str) -> dict
 def offers(self, *, states: Collection[str] = (), limit: int | None = None) -> list[dict]        # newest first
-def move_offer(self, offer_id: str, state: str, *, was: Collection[str], now: float | None = None, **values: Any) -> dict | None
-    # in one statement: only if it is in one of `was`; None when it is not. values: session_id, launched, copied_at, checked_at
+def change_offer(self, offer_id: str, values: dict[str, Any], *, only_if: dict[str, Collection[str]], now: float | None = None) -> dict | None
+    # in one statement, and only if each field in `only_if` has one of these values; None when not
 ```
 
-An offer: `id` (8 hex), `chat_id`, `items` (ids), the values given, `state` ("open", "starting", "started", "finished", "replaced", "withdrawn"), `session_id`, `launched` (harness, model, effort, mode, folder), `created_at`, `copied_at`, `started_at`, `finished_at`, `checked_at`. Each item from `list_items` gains `triage`: `None` or `{"list", "order", "words", "at", "changed"}`, where `changed` says that title or text differ from when it was put down.
+An offer: `id` (8 hex), `chat_id`, `items` (ids), the values given, `state` ("open", "starting", "started", "finished", "replaced", "withdrawn"), `session_id`, `launched` (harness, model, effort, mode, folder, blueprint, and the text as it was launched), `prompt_is` and `report_is` ("none", "sending", "sent", "unknown"), `created_at`, `copied_at`, `started_at`, `finished_at`, `checked_at`. Each item from `list_items` gains `triage`: `None` or `{"list", "order", "words", "at", "changed"}`, where `changed` says that title or text differ from when it was put down.
 
-Four new kinds in `events.KINDS`, which `Session.note` takes beside those of helpers: `chat_offer` `{"offer", "tasks": [{"item_id", "key", "title"}], "folder_name", "folder", "prompt", "harness", "harness_label", "model", "model_label", "effort", "after", "why"}`; `chat_offer_state` `{"offer", "state", "session_id", "at", "copied_at", "checked_at"}`; `sorting_offer` `{"sorting", "rows": [{"item_id", "key", "title", "from", "to", "here"}]}`; `sorting_offer_state` `{"sorting", "state", "left": [keys], "at"}`.
+Four new kinds in `events.KINDS`, which `Session.note` takes beside those of helpers: `chat_offer` `{"offer", "tasks": [{"item_id", "key", "title"}], "folder_name", "folder", "prompt", "harness", "harness_label", "model", "model_label", "effort", "after", "why"}`; `chat_offer_state` `{"offer", "state", "session_id", "prompt_is", "report_is", "at", "copied_at", "checked_at"}`; `sorting_offer` `{"sorting", "rows": [{"item_id", "key", "title", "from", "to", "here"}]}`; `sorting_offer_state` `{"sorting", "state", "left": [keys], "at"}`.
 
-- [ ] **Step 1: Write the failing tests:** a file of version 1 and one of version 2 go to 3, with a copy each; an item is on one list; `next` keeps the order given and puts those not named behind; a changed text sets `changed`; a second offer for one of two tasks replaces the first offer, but not one that is starting or started; `move_offer` from two connections at once: one gets the offer, the other `None`; deleting an item takes it out of its offers. The four records are written and read back; `note` still refuses any other kind.
+- [ ] **Step 1: Write the failing tests:** a file of version 1 and one of version 2 go to 3, with a copy each; an item is on one list; `next` keeps the order given and puts those not named behind; a changed text sets `changed`; a second offer for one of two tasks replaces the first offer, but not one that is starting or started; `change_offer` from two connections at once with the same `only_if`: one gets the offer, the other `None`; deleting an item takes it out of its offers. The four records are written and read back; `note` still refuses any other kind.
 - [ ] **Step 2:** They fail. **Step 3: Implement. Step 4:** `uv run pytest -q tests/test_backlog.py tests/test_events.py tests/test_session.py`. **Step 5:** Commit "Keep the lists and the offers of a triage (ON-047)".
 
 ### Task 3: The tools that look and note
@@ -133,6 +133,7 @@ Not looked at yet
   - `test_look_at_computer`: folders here with their paths and those that only the other computer has; open chats with folder, model, state, since when, and their tasks; models with efforts by harness, a harness that cannot be asked with its reason; the use of each plan with the time it starts anew; the last offers with what was offered, what was launched, the state, turns and cost ("cost unknown" where it is).
   - `test_note_tasks`: the answer is the new order in one line per list; one unknown number or a closed task: nothing at all is changed and the answer names it.
   - `test_without_a_source`: Bridge's own tasks only.
+  - `test_numbers_of_the_source_that_is_connected`: a task 198 of an address that was connected before, still shown because a chat worked on it, and a task 198 of the one that is connected now: all tools mean the second one; an offer that names the first one is refused at its launch with `Its tasks are from another address.`
   - `test_nobody_else`: `names()` is `()` for a chat without the agent, for a helper, and for an agent of a repository.
 - [ ] **Step 2:** They fail. **Step 3: Implement**, with these descriptions:
 
@@ -157,8 +158,10 @@ async def launch(self, offer_id: str, *, folder: str, harness: str, options: dic
 def copied(self, offer_id: str) -> dict
 def sort(self, session_id: str, sorting_id: str) -> dict            # {"sorted": [keys], "left": [keys]}
 def recover(self) -> None                                           # at a start of Bridge, once the saved chats are back
-# manager.create and launch_blueprint: session_id can be given to both; a chat whose parent is a triage chat gets the relation "offer", whatever was asked for
-# Session.send: the first message of a chat with the relation "offer" gets the origin "offer"
+# launch_blueprint also takes session_id, as manager.create does.
+# manager.create: a chat that is asked for with the relation "handoff" or "blueprint" and whose parent is a triage chat gets the relation "offer". One with `helper` set is left alone.
+# Session.send(...) -> bool: whether the harness took it (`_dispatch_send` says so already).
+# Session.prompted: bool, in session.json: true for a new chat with the relation "offer", false once the harness has taken a message. While it is true, a message of the operator's goes out with the origin "offer".
 ```
 
 Ops: `offer_launch {offer, folder, harness, options, blueprint_id, text, send}`, `offer_copied {offer}`, `sorting_apply {session, sorting}`. `backlog_list` gains `"offers"`: those that are open, starting, started or finished and not checked.
@@ -167,10 +170,12 @@ Ops: `offer_launch {offer, folder, harness, options, blueprint_id, text, send}`,
   - `test_offer_chat`: the record in the chat's log with everything the box needs, and `Offered (3f2a91c0). The operator sees it as a box with a launch button. Do not repeat the prompt.`; every refusal of section 12 of the design with what there is instead; no `tasks`; a prompt that is too long; a second offer writes "replaced" for the first one into the log of the chat that made it; for each task from a source its first line stands before the prompt.
   - `test_offer_sorting`: `folders: [{folder, tasks}]`: the record with the folder each task has now and the new one, and `Shown (5c1e) as a box with 14 tasks and a button. Nothing is sorted until the operator clicks it.`; an unknown folder or number, a task named twice, a task of a sub-project that would get no folder: refused with what there is.
   - `test_the_tools_change_nothing`: all five tools are called with everything they take: the double has received no write, no chat was opened, no item but its list has changed.
-  - `test_the_launch`: the offer is "starting" with the new chat's number before the chat is opened; then the chat has the relation "offer" and the triage chat as its parent, all tasks are linked and "in_progress", the offer is "started" with what was launched, the record is in the triage chat's log, and the prompt has gone out. With an agent, its starter text is not sent. With `send` false the text is kept for the chat's message box.
-  - `test_a_launch_that_breaks_off`: the harness does not start: the offer is open again and the error comes back; the prompt cannot be sent: the chat is there and has the text in its message box; Bridge ends after each of the steps (the desk is dropped and `recover()` runs on the same files): "starting" without a chat is open again, with a chat it is "started", its tasks are linked, and the text is in its message box if it was never sent.
+  - `test_the_launch`: the offer is "starting", with the new chat's number and the text as launched, before the chat is opened; then the chat has the relation "offer" and the triage chat as its parent, all tasks are linked and "in_progress", the text is in its message box, the offer is "started"; `prompt_is` goes from "none" to "sending" to "sent", and the message box is empty. With an agent, its starter text is not sent. With `send` false it stops before the sending.
+  - `test_a_launch_that_breaks_off`: the harness does not start: the offer is open again, without a chat, and the error comes back; the failed chat is in the list as today, and a second launch opens another one. The harness does not take the prompt: "started", `prompt_is` "none", the text is in the message box, the error comes back.
+  - `test_bridge_ends_during_a_launch`: the desk is dropped after each stage and `recover()` runs on the same files. "starting" and no chat, or one whose log never says "idle": open again. "starting" and a chat that was ready: "started", its tasks are linked, the text is in its message box. `prompt_is` "sending": "unknown", the text is in the message box, nothing is sent, and the box in the triage chat says `Bridge ended while it sent the prompt. Look whether it has arrived.`
   - `test_launched_differently`: other model, folder and text are taken, and kept beside what was offered. `test_a_second_click`: two launches at the same time: one chat; the other is refused with `This prompt has been launched already.` An offer that was replaced or withdrawn is refused in words too.
-  - `test_whose_word_it_is`: in a chat launched from an offer, from a plain prompt box of a triage chat, or with `send` false and the text sent from the message box, changed or not: "ask GLM 5.3 through Vibe" in the first message gives a card and not a start; the same sentence in the second message starts it. A chat handed off from any other chat is as today. A worker that the operator has set for new chats works there without a card, as in every new chat. After a restart of Bridge the same.
+  - `test_whose_word_it_is`: in a chat launched from an offer, from a plain prompt box of a triage chat, or with `send` false and the text sent from the message box, changed or not: "ask GLM 5.3 through Vibe" in the first message gives a card and not a start. The same after the harness has not taken it and it is sent again, and after a restart of Bridge before or during the sending. Once a message was taken, the same sentence in the next one starts it. A chat handed off from any other chat is as today. A worker that the operator has set for new chats works there without a card, as in every new chat.
+  - `test_a_helper_of_a_triage_chat_is_a_helper`: `ask_helper` from a triage chat, allowed on its card: the helper's chat has the relation "helper", its brief has the origin "lead", and the answer comes back as in every other chat.
   - `test_a_sorting_from_yesterday`: the click sorts what the box shows; a task whose folder is another one by now is left and named; a second click is refused with `These tasks have been sorted already.`
 - [ ] **Step 2:** They fail. **Step 3: Implement**, with these descriptions:
 
@@ -191,7 +196,7 @@ OFFER_CHAT = ("Offers the operator a prompt for a fresh chat. They see it as a b
 - [ ] **Step 1: Write the failing tests** (Node)
   - `test_offer_line`: `demoapp · Opus 5.6, high · tasks 198, 209 · after 187 (same files)`; one task is `task 198`; Bridge's own tasks by title.
   - `test_the_offered_model_is_gone`: text and folder are there, the choice falls back as for any item, and the warning is `Opus 5.6 is not offered by Claude Code here any more. Choose another one.`
-  - `test_the_states_of_a_box`: open; copied ("Copied 14:05", and it can still be launched); started ("Started 14:05", button "Open chat"); finished ("Finished 15:10", buttons "Open chat" and "Have it checked"); checked; replaced ("Replaced by a newer prompt"); withdrawn ("Its tasks are closed"); a folder that is not here: only "Copy", and `demoapp is not on this computer.`
+  - `test_the_states_of_a_box`: open; copied ("Copied 14:05", and it can still be launched); started ("Started 14:05", button "Open chat"), with the sentence above when `prompt_is` is "unknown"; finished ("Finished 15:10", buttons "Open chat" and "Have it checked"); checked, or `Bridge does not know whether the report has arrived.` with the button "Have it checked" again; replaced ("Replaced by a newer prompt"); withdrawn ("Its tasks are closed"); a folder that is not here: only "Copy", and `demoapp is not on this computer.`
 - [ ] **Step 2:** They fail. **Step 3: Implement.** The boxes update in place, from the records. "Copy" also sends `offer_copied`. **Step 4:** `uv run pytest -q tests/test_gui_offers.py tests/test_gui_layout.py`. **Step 5:** Commit "Draw what a triage offers (ON-047)".
 
 ### Task 6: When it has finished
@@ -216,6 +221,7 @@ The export takes 4 seconds now.
 ```
 
   - for a copied one the second line is `Its prompt was copied at 14:05, so Bridge does not know which chat did it. The operator asks you to check it.` and nothing follows.
+  - `test_two_clicks_and_a_break`: two clicks at once send one report; Bridge ends while it is on its way: `report_is` is "unknown" after the start, nothing is sent by itself, and a new click sends it; the harness does not take it: "none" again.
   - `test_check_while_it_works`: refused with `The triage chat is at work. Try again when it is done.`; a stopped one: `Resume the triage chat first.`; a chat that is no triage chat: refused; nothing is noted as checked.
 - [ ] **Step 2:** They fail. **Step 3: Implement** with `Session.deliver` and `helper_text.read_report`, cut at 4,000. In the chat the line reads "Report from Faster export". **Step 4:** the named files; then Windows. **Step 5:** Commit "Say when an offered chat has finished, and have it checked (ON-047)".
 
