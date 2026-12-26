@@ -14,6 +14,8 @@ concurrency:
 
 env:
   UV_PYTHON: "3.12"
+  # The one that uv brings, as on most people's machines. GitHub's own for Windows has a Tcl that does not start.
+  UV_PYTHON_PREFERENCE: only-managed
 
 jobs:
   windows:
