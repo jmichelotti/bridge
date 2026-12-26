@@ -1330,6 +1330,9 @@ def main(): _main(); time.sleep(60)
         pid = h.sent()[0]["helper"]
         assert _alive(pid)
         await h.session.close()
-        assert not _alive(pid)
+        until = time.monotonic() + 3  # Windows lists a process for a moment after it has ended
+        while _alive(pid):
+            assert time.monotonic() < until
+            await asyncio.sleep(0.05)
 
     run(tmp_path, body, script)
