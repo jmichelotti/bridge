@@ -96,7 +96,7 @@ class FolderNames:
 def name_of(folder: str | Path | None) -> str    # the last part, "" for none
 ```
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_which_folder_a_name_means(tmp_path):
@@ -124,8 +124,8 @@ def test_no_key_a_broken_file_and_an_unknown_source(tmp_path): ...   # KeyProble
                                                                      # make("jira", keys) raises SourceError("Bridge knows no task source called 'jira'.")
 ```
 
-- [ ] **Step 2:** `uv run pytest -q tests/test_tasksource.py tests/test_foldernames.py` fails with `ModuleNotFoundError`. **Step 3: Implement.** Beside: one `os.scandir` per different parent of the pinned folders, entries that have `.git`. The key's file is made with 0600 and moved into place. **Step 4:** They pass.
-- [ ] **Step 5:** Commit "Say what a task source is, and which folder a name means (ON-047)".
+- [x] **Step 2:** `uv run pytest -q tests/test_tasksource.py tests/test_foldernames.py` fails with `ModuleNotFoundError`. **Step 3: Implement.** Beside: one `os.scandir` per different parent of the pinned folders, entries that have `.git`. The key's file is made with 0600 and moved into place. **Step 4:** They pass.
+- [x] **Step 5:** Commit "Say what a task source is, and which folder a name means (ON-047)".
 
 ### Task 2: Vikunja, reading and tags
 
