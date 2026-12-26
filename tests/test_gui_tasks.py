@@ -1,0 +1,198 @@
+"""What the page says about tasks from elsewhere and about their source, in `tasks.js` and `backlog.js` (ON-047). The page
+itself is tried in the real window (tests/e2e/test_tasks.py)."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+JS = Path(__file__).resolve().parent.parent / "bridge" / "gui" / "js"
+_PAGE = """
+import { readFileSync } from "node:fs";
+globalThis.localStorage = { getItem: () => null, setItem: () => {} };
+globalThis.document = { documentElement: { dataset: { system: "linux" } } };
+globalThis.window = globalThis;
+const m = { ...(await import("%s")), ...(await import("%s")) };
+const given = JSON.parse(readFileSync(0, "utf8"));
+console.log(JSON.stringify(%s) ?? "null");
+"""
+
+
+def _say(code: str, **given: Any) -> Any:
+    """What `code` gives, with the modules in `m` and these values in `given`."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs Node")
+    script = _PAGE % ((JS / "backlog.js").as_uri(), (JS / "tasks.js").as_uri(), code)
+    done = subprocess.run([node, "--input-type=module", "-e", script], input=json.dumps(given), capture_output=True, text=True, encoding="utf-8", timeout=20, env={**os.environ, "TZ": "UTC", "LC_ALL": "en_GB.UTF-8"})
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+NOON = datetime(2026, 12, 26, 14, 5, tzinfo=UTC).timestamp()
+SOURCE = {"kind": "ok", "said": "", "at": NOON, "label": "Vikunja", "address": "https://tasks.example", "takes": ["folder"], "first_line": "Take {source} task {key}.", "places": [], "main": "1", "folders": [], "elsewhere": []}
+
+
+def _head(**more: Any) -> Any:
+    return _say("m.headLine(given.source, new Date(given.now * 1000))", source={**SOURCE, **more}, now=NOON + 60)
+
+
+def _time(ts: float) -> str:
+    return _say('new Date(given.ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })', ts=ts)
+
+
+def test_what_the_head_says() -> None:
+    at = _time(NOON)
+    assert _head() == {"text": f"Vikunja · {at}", "warn": False}
+    assert _head(kind="asking", at=None) == {"text": "Asking Vikunja…", "warn": False}
+    assert _head(kind="silent", said="Vikunja does not answer.") == {"text": f"Vikunja does not answer since {at}.", "warn": True}
+    assert _head(kind="silent", said="Vikunja does not answer.", at=None) == {"text": "Vikunja does not answer.", "warn": True}
+    refused = "Vikunja refuses the key. It may have run out: enter a new one in Settings."
+    assert _head(kind="key", said=refused) == {"text": refused, "warn": True}
+    assert _head(said="The key may not set tags.") == {"text": "The key may not set tags.", "warn": True}
+    lost = "Bridge can no longer see the project Website. Its 4 tasks stay as they are here. Click to put them away."
+    assert _head(kind="lost", said=lost) == {"text": lost, "warn": True}
+    assert _say("m.headLine(null)") is None
+
+
+def test_a_silence_of_days_has_a_date() -> None:
+    said = _head(kind="silent", said="Vikunja does not answer.", at=NOON - 3 * 86400)["text"]
+    assert said.startswith("Vikunja does not answer since ") and "23" in said
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        ("", ""),
+        ("\n\n  \nSecond line first\nmore", "Second line first"),
+        ("## **Goal**: be _quick_", "Goal: be quick"),
+        ("- [ ] one\n- two", "one"),
+        ("> a quotation", "a quotation"),
+        ("[https://example.org/a\\_b](https://example.org/a_b)", "https://example.org/a_b"),
+        ("See [the post](https://example.org/post) and `x_y`", "See the post and x_y"),
+        ("![A picture](https://example.org/x.png)\nText", "A picture"),
+        ("```py\nx = 1\n```", "x = 1"),
+        ("---\n***\n| | |\n|---|---|\n| a | b |", "a b"),
+        ("my\\_file 1\\. nor \\*this\\*", "my_file 1. nor *this*"),
+        ("snake_case_name stays", "snake_case_name stays"),
+        ("<b>bold</b> <script>alert(1)</script>", "<b>bold</b> <script>alert(1)</script>"),
+        (None, ""),
+    ],
+)
+def test_the_first_line(text: str | None, line: str) -> None:
+    assert _say("m.firstLine(given.text)", text=text) == line
+
+
+def test_odd_texts() -> None:
+    long = _say("m.firstLine(given.text)", text="word " * 40_000)
+    assert len(long) == 140 and long.endswith("…")
+    assert _say("m.firstLine(given.text).length", text="x" * 200_000) == 140
+    assert _say("m.firstLine(given.text)", text="[" * 200_000) == ""
+    items = [{"id": "1", "title": "", "body": "", "status": "backlog", "kind": "task", "outside": _outside("7")}, {"id": "2"}, None, "x"]
+    assert len(_say("m.filterBacklogItems(given.items, { query: '' })", items=items)) == 1
+
+
+@pytest.mark.parametrize(
+    ("ago", "said"),
+    [(0, "today"), (0.9, "today"), (1, "1 day"), (3.2, "3 days"), (13, "13 days"), (14, "2 weeks"), (35, "5 weeks"), (69, "9 weeks"), (70, "2 months"), (400, "13 months"), (800, "2 years"), (-1, "today")],
+)
+def test_the_age_of_a_task(ago: float, said: str) -> None:
+    assert _say("m.age(given.made, new Date(given.now * 1000))", made=NOON - ago * 86400, now=NOON) == said
+
+
+def test_no_age() -> None:
+    assert _say("m.age(0, new Date())") == ""
+
+
+def _outside(key: str, kind: str = "sort", name: str = "", **more: Any) -> dict[str, Any]:
+    return {"label": "Vikunja", "key": key, "url": f"https://tasks.example/tasks/{key}", "stage": "", "tags": [], "made": 0, "place": "Dev", "section": {"kind": kind, "name": name}, "fixed": ["title", "body", "priority", "done"], "unsent": False, "said": "", "gone": False, **more}
+
+
+def _item(number: str, folder: str | None = None, outside: dict[str, Any] | None = None, position: float = 0.0) -> dict[str, Any]:
+    return {"id": number, "title": f"Task {number}", "folder": folder, "folder_key": folder or "", "position": position, "outside": outside, "status": "backlog", "kind": "task"}
+
+
+def _sections(items: list[dict[str, Any]], source: dict[str, Any] | None = None) -> Any:
+    saved = [{"path": "/dev/demoapp"}, {"path": "/dev/tools"}]
+    code = "m.groupItemsByProject(given.items, given.saved, given.source).map((s) => [s.label, s.kind ?? null, s.items.map((i) => i.id), s.folder])"
+    return _say(code, items=items, saved=saved, source=source)
+
+
+def test_the_sections_with_tasks_from_elsewhere() -> None:
+    items = [
+        _item("a", "/dev/demoapp", _outside("1", "folder", "demoapp"), 2),
+        _item("b", "/dev/demoapp", None, 1),
+        _item("c", None, _outside("3"), 2),
+        _item("d", None, _outside("4"), 1),
+        _item("e", None, _outside("5", "elsewhere", "sample-repo")),
+        _item("f", None, _outside("6", "elsewhere", "Sample-Repo")),
+        _item("g", None, _outside("7", "elsewhere", "archive")),
+        _item("h", None, _outside("8", "place", "Website")),
+        _item("i", None),
+        _item("j", "/dev/other", _outside("9", "folder", "other")),
+    ]
+    assert _sections(items, SOURCE) == [
+        ["To sort", "sort", ["d", "c"], None],
+        ["demoapp", None, ["b", "a"], "/dev/demoapp"],
+        ["tools", None, [], "/dev/tools"],
+        ["other", None, ["j"], "/dev/other"],
+        ["archive (not on this computer)", "elsewhere", ["g"], None],
+        ["sample-repo (not on this computer)", "elsewhere", ["e", "f"], None],
+        ["Website", "place", ["h"], None],
+        ["General (Unassigned)", None, ["i"], None],
+    ]
+
+
+def test_the_sections_without_any() -> None:
+    items = [_item("a", "/dev/demoapp"), _item("b")]
+    today = [["demoapp", None, ["a"], "/dev/demoapp"], ["tools", None, [], "/dev/tools"], ["General (Unassigned)", None, ["b"], None]]
+    assert _sections(items) == today
+    # with a source there is a place to drop a task that should be sorted anew
+    assert _sections(items, SOURCE) == [["To sort", "sort", [], None], *today]
+    assert _sections(items, {**SOURCE, "main": None}) == today
+
+
+def test_a_section_has_a_key_of_its_own() -> None:
+    items = [_item("a", None, _outside("1")), _item("b", None, _outside("2", "elsewhere", "Tools")), _item("c", "/dev/x"), _item("d")]
+    assert _say("given.items.map((i) => m.sectionKey(i))", items=items) == ["outside:sort:", "outside:elsewhere:tools", "/dev/x", ""]
+    assert _say("m.groupItemsByProject(given.items, [], given.source).map((s) => s.key)", items=items, source=SOURCE) == ["outside:sort:", "/dev/x", "outside:elsewhere:tools", ""]
+
+
+@pytest.mark.parametrize(
+    ("kind", "dragged", "takes"),
+    [
+        ("sort", "outside", True), ("elsewhere", "outside", True), ("place", "outside", False), (None, "outside", True), ("general", "outside", False),
+        ("sort", "own", False), ("elsewhere", "own", False), ("place", "own", False), (None, "own", True), ("general", "own", True),
+    ],
+)  # fmt: skip
+def test_where_a_task_can_be_dropped(kind: str | None, dragged: str, takes: bool) -> None:
+    item = _item("a", "/dev/demoapp", _outside("1", "folder", "demoapp") if dragged == "outside" else None)
+    section = {"key": "there", "isGeneral": kind == "general", **({"kind": kind} if kind and kind != "general" else {})}
+    assert _say("m.takesDrop(given.section, given.item)", section=section, item=item) is takes
+    assert _say("m.takesDrop({ ...given.section, key: m.sectionKey(given.item) }, given.item)", section=section, item=item) is True  # its own: to order it
+
+
+def test_a_task_is_found_by_its_number_and_its_tags() -> None:
+    items = [_item("a", None, _outside("198", tags=["urgent"])), _item("b", None, _outside("19", stage="Doing")), _item("c")]
+    for query, found in (("198", ["a"]), ("#19", ["a", "b"]), ("urgent", ["a"]), ("doing", ["b"]), ("task c", ["c"])):
+        assert _say("m.filterBacklogItems(given.items, { query: given.query }).map((i) => i.id)", items=items, query=query) == found
+
+
+def test_the_store_keeps_what_it_was_told_of_the_source() -> None:
+    code = """(() => { const said = [];
+      s.setBacklog({ items: [], source: given.source }); said.push(s.store.taskSource?.label);
+      s.setBacklog({ items: [] }); said.push(s.store.taskSource?.label);  // one item was changed
+      s.setBacklog({ items: [], source: null }); said.push(s.store.taskSource);
+      return said; })()"""
+    page = _PAGE.replace('const given', f'const s = await import("{(JS / "store.js").as_uri()}");\nconst given')
+    script = page % ((JS / "backlog.js").as_uri(), (JS / "tasks.js").as_uri(), code)
+    node = shutil.which("node") or pytest.skip("needs Node")
+    done = subprocess.run([node, "--input-type=module", "-e", script], input=json.dumps({"source": SOURCE}), capture_output=True, text=True, encoding="utf-8", timeout=20)
+    assert json.loads(done.stdout) == ["Vikunja", "Vikunja", None], done.stderr

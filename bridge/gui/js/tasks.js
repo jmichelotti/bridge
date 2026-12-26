@@ -1,0 +1,172 @@
+// Tasks from elsewhere on the page (ON-047): what the Backlog says of them and of the source they come from. What a task
+// says of itself (`item.outside`) and of its source comes from the service, and no source is known here by its name.
+
+import { formatWhen, normalizeFolderKey } from "./store.js";
+
+const LINE_LENGTH = 140;
+const ESCAPED = 0xe000; // signs behind a backslash are kept in this range of characters while the others are taken out
+export const ELSEWHERE = "elsewhere:"; // begins the value of a folder that only another computer has
+
+// ---- the source ----
+
+/** The line beside the number of open tasks. `warn`: something does not work, or waits for the operator. */
+export function headLine(source, now = new Date()) {
+  if (!source) return null;
+  const at = source.at ? formatWhen(source.at, now) : "";
+  if (source.kind === "asking") return { text: `Asking ${source.label}…`, warn: false };
+  if (source.kind === "silent" && at) return { text: `${source.said.replace(/\.$/, "")} since ${at}.`, warn: true };
+  if (source.said) return { text: source.said, warn: true };
+  return { text: at ? `${source.label} · ${at}` : source.label, warn: false };
+}
+
+// ---- sections ----
+
+/** The section of the list that an item stands in: that of its folder, or one for tasks that have no folder here. */
+export function sectionKey(item) {
+  const folder = normalizeFolderKey(item?.folder_key || item?.folder || "");
+  const own = item?.outside?.section;
+  return folder || !own || own.kind === "folder" ? folder : `outside:${own.kind}:${own.name.toLowerCase()}`;
+}
+
+/** The sections of tasks that have no folder here, by kind. `items` has them by the key of their section. */
+export function outsideSections(items, source) {
+  const found = { sort: [], elsewhere: [], place: [] };
+  for (const [key, list] of items) {
+    if (!key.startsWith("outside:")) continue;
+    const { kind, name } = list[0].outside.section;
+    const label = kind === "sort" ? "To sort" : kind === "elsewhere" ? `${name} (not on this computer)` : name;
+    found[kind].push({ key, kind, name, folder: null, label, isPinned: false, isGeneral: false, items: list });
+  }
+  if (source?.main && found.sort.length === 0) {
+    found.sort.push({ key: "outside:sort:", kind: "sort", name: "", folder: null, label: "To sort", isPinned: false, isGeneral: false, items: [] });
+  }
+  for (const list of Object.values(found)) list.sort((a, b) => a.label.localeCompare(b.label));
+  return found;
+}
+
+/** Whether an item can be dropped into a section. Into its own it always can: that only puts it in another order. */
+export function takesDrop(section, item) {
+  if (!item || section.key === sectionKey(item)) return true;
+  if (!item.outside) return !section.kind;
+  return section.kind ? section.kind !== "place" : !section.isGeneral;
+}
+
+export const SECTION_HINTS = {
+  sort: "Tasks that no folder was chosen for yet. Drag one into a folder's section.",
+  elsewhere: "This folder is on another computer. Its tasks can be started there.",
+  place: "A project that belongs to no folder here.",
+};
+
+// ---- a task ----
+
+function withoutSigns(line) {
+  if (/^\s*(?:```|~~~)/.test(line)) return "";
+  const text = line
+    .replace(/\\([\\`*_{}[\]()#+\-.!~|>])/g, (_, sign) => String.fromCharCode(ESCAPED + sign.charCodeAt(0)))
+    .replace(/^\s*(?:>\s*)*(?:#{1,6}\s+)?(?:(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)?/, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*|__|~~|`/g, "")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/(^|[^\p{L}\p{N}])_([^_]+)_(?![\p{L}\p{N}])/gu, "$1$2");
+  return (/^\s*\|/.test(text) ? text.replace(/\|/g, " ") : text)
+    .replace(/[\ue000-\ue07f]/g, (kept) => String.fromCharCode(kept.charCodeAt(0) - ESCAPED))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** The first line of a text that says something, without the signs of Markdown. */
+export function firstLine(text) {
+  for (const line of String(text ?? "").slice(0, 20000).split(/\r?\n/)) {
+    const words = withoutSigns(line.slice(0, 1000));
+    if (/[\p{L}\p{N}]/u.test(words)) return words.length > LINE_LENGTH ? `${words.slice(0, LINE_LENGTH - 1).trimEnd()}…` : words;
+  }
+  return "";
+}
+
+const firstLines = new WeakMap();
+
+/** The first line of an item, worked out once for each that the service sent. */
+export function firstLineOf(item) {
+  if (!firstLines.has(item)) firstLines.set(item, firstLine(item.body));
+  return firstLines.get(item);
+}
+
+export function age(made, now = new Date()) {
+  if (!made) return "";
+  const days = Math.floor((now.getTime() / 1000 - made) / 86400);
+  if (days < 1) return "today";
+  const [count, unit] = days < 14 ? [days, "day"] : days < 70 ? [Math.floor(days / 7), "week"] : days < 730 ? [Math.floor(days / 30), "month"] : [Math.floor(days / 365), "year"];
+  return `${count} ${unit}${count === 1 ? "" : "s"}`;
+}
+
+/** What a search looks through, besides title and text. */
+export function searchedToo(item) {
+  const outside = item.outside;
+  return outside ? [`#${outside.key}`, outside.stage, outside.place, ...outside.tags].join("\n") : "";
+}
+
+/** Open a task in the operator's browser. */
+export function openThere(outside) {
+  const api = window.pywebview?.api;
+  if (api?.open_external) Promise.resolve(api.open_external(outside.url)).catch(() => {});
+  else window.open(outside.url, "_blank", "noopener");
+}
+
+function make(tag, className, text) {
+  const el = document.createElement(tag);
+  el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+function opener(outside, className, text) {
+  const button = make("button", className, text);
+  button.type = "button";
+  button.title = `Open it in ${outside.label}`;
+  button.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openThere(outside);
+  });
+  return button;
+}
+
+export function numberButton(outside) {
+  return opener(outside, "backlog-item-number", `#${outside.key}`);
+}
+
+/** Where it stands there, and whether something of it waits. */
+export function chipsOf(outside) {
+  const chips = [];
+  if (outside.stage) {
+    const stage = make("span", "backlog-stage-chip", outside.stage);
+    stage.title = `Its column in ${outside.label}. A chat may be at work on it.`;
+    chips.push(stage);
+  }
+  if (outside.unsent) {
+    const unsent = make("span", "backlog-unsent-chip", "Not sent yet");
+    unsent.title = outside.said || `The folder is on its way to ${outside.label}.`;
+    chips.push(unsent);
+  }
+  if (outside.gone) chips.push(make("span", "backlog-stage-chip", `No longer in ${outside.label}`));
+  return chips;
+}
+
+/** Under the title: how its text begins, and how old it is. Many titles alone say nothing. */
+export function secondLine(item) {
+  const line = make("div", "backlog-item-first");
+  line.append(make("span", "backlog-item-first-words", firstLineOf(item)), make("span", "backlog-item-age", age(item.outside.made)));
+  return line;
+}
+
+/** For the editor: where the task comes from, and where to change it. */
+export function fillStrip(el, item) {
+  const outside = item.outside;
+  el.textContent = "";
+  el.hidden = !outside;
+  if (!outside) return;
+  const old = age(outside.made);
+  const words = [outside.place, outside.stage, ...outside.tags, old === "today" ? "made today" : old && `${old} old`].filter(Boolean).join(" · ");
+  el.append(numberButton(outside), make("span", "backlog-outside-words", words), ...chipsOf({ ...outside, stage: "" }));
+  if (outside.unsent && outside.said) el.append(make("span", "backlog-outside-words", outside.said));
+  if (outside.fixed.length > 0 && !outside.gone) el.append(opener(outside, "backlog-outside-change", `Change it in ${outside.label}`));
+}

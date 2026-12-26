@@ -1159,7 +1159,7 @@ class BacklogStore:
     def export_folder_markdown(self, folder: str | Path | None) -> tuple[str, str]:
         disp, _ = normalize_folder(folder)
         if disp is None:
-            items = self.list_items(unassigned_only=True, include_archived=False)
+            items = [item for item in self.list_items(unassigned_only=True) if not item["external_key"]]
             proj_name = "General"
             subtitle = "Unassigned items"
         else:

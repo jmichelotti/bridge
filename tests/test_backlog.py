@@ -533,6 +533,15 @@ def test_a_source_that_is_off_is_out_of_sight(store: BacklogStore) -> None:
     assert len(store.list_items()) == 2 and store.counts()["open_tasks"] == 2  # a chat worked on it here
 
 
+def test_what_is_written_out_as_general(store: BacklogStore) -> None:
+    """A task that no folder was chosen for yet stands in a section of its own, so it is not among the unassigned."""
+    store.create(title="Made here")
+    _from_elsewhere(store, "7")
+    store.shown_source = "s 1"
+    _, text = store.export_folder_markdown(None)
+    assert "Made here" in text and "From there" not in text
+
+
 def test_a_task_from_elsewhere_stays_a_task(store: BacklogStore) -> None:
     item = _from_elsewhere(store, "7")
     with pytest.raises(BacklogError, match="stays a task"):

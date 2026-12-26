@@ -425,6 +425,7 @@ export async function boot() {
       setBacklog({
         items: res?.items || [],
         counts: res?.counts,
+        source: res?.source,
       });
       return res;
     },

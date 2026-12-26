@@ -163,7 +163,7 @@ def test_tasks_come_in(desk: Desk) -> None:
     item = desk.item("7")
     assert (item["kind"], item["status"], item["body"], item["priority"], item["folder"]) == ("task", "backlog", "It takes **40** s.\nNow.", "high", None)
     assert desk.sync.outside(item) == {
-        "label": "Shelf", "key": "7", "url": "https://shelf.example/tasks/7", "stage": "Doing", "tags": ["later"], "made": 5.0, "place": "Dev",
+        "label": "Shelf", "key": "7", "url": "https://shelf.example/tasks/7", "stage": "Doing", "tags": ["later"], "made": 5.0, "place": "Dev", "main": True,
         "section": {"kind": "sort", "name": ""}, "fixed": ["title", "body", "priority", "done"], "unsent": False, "said": "", "gone": False,
     }  # fmt: skip
     assert desk.sync.outside(desk.store.list_items()[-1]) is None
@@ -194,6 +194,7 @@ def test_where_a_task_stands(tmp_path: Path, task: dict[str, Any], here: tuple[s
     for desk in (has_them, has_none):
         desk.look()
     assert (has_them.stands("7"), has_none.stands("7")) == (here, elsewhere)
+    assert has_them.outside("7")["main"] is (task.get("place", "1") == "1")
     assert has_them.item("7")["folder"] == (str(tmp_path / "a" / here[1]) if here[0] == "folder" else None)
     assert shelf.sent() == []  # nobody sorted anything
 
@@ -414,6 +415,17 @@ def test_silence(desk: Desk) -> None:
     desk.look()
     desk.send()
     assert desk.shelf.sent() == [("7", "my-site")] and (desk.outside("7")["unsent"], desk.outside("7")["said"]) == (False, "")
+
+
+def test_a_look_is_always_answered(desk: Desk) -> None:
+    """The page says that it asks until it hears something, so it has to hear also that nothing is new."""
+    desk.shelf.wrong[""] = SILENT
+    desk.look()
+    before = desk.changes
+    desk.look()
+    assert desk.changes == before + 1
+    desk.send()
+    assert desk.changes == before + 2  # after a silence this is a look too
 
 
 def test_a_change_that_arrived_without_an_answer(desk: Desk) -> None:

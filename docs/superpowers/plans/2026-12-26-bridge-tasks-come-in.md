@@ -294,14 +294,14 @@ def test_judge_everywhere():
 
 **Interfaces — produces**, in `tasks.js`: `headLine(source, now) -> {text, warn} | null`; `firstLine(text) -> str` (the first line with a word in it, without Markdown signs, cut at 140 characters); `age(made, now) -> str` (`"today"`, `"3 days"`, `"5 weeks"`). `groupItemsByProject(items, savedFolders)` puts the section "To sort" first and those of the other computer and of sub-projects before "General (Unassigned)", each with `kind` as in `outside.section`; without such items its answer is as today.
 
-- [ ] **Step 1: Write the failing tests** (Node, as `tests/test_gui_computers.py`): `headLine` for each kind of state, word for word as in section 7 of the design; `firstLine` for a link, a heading, a list, an empty text; the sections and their order, for no such items too; `age`; `test_odd_texts`: the first line of 200 KB without a line break, of HTML, of an empty text; an item without a title is "(untitled)" as today.
-- [ ] **Step 2:** They fail. **Step 3: Implement:**
+- [x] **Step 1: Write the failing tests** (Node, as `tests/test_gui_computers.py`): `headLine` for each kind of state, word for word as in section 7 of the design; `firstLine` for a link, a heading, a list, an empty text; the sections and their order, for no such items too; `age`; `test_odd_texts`: the first line of 200 KB without a line break, of HTML, of an empty text; an item without a title is "(untitled)" as today.
+- [x] **Step 2:** They fail. **Step 3: Implement:**
   - Head: the line, after "71 open"; a click calls `tasks_look` with `again`; on opening the Backlog `tasks_look` without it, when `at` is older than 30 s.
   - Row: number (opens `url` in the browser), title, stage as a chip, and below it the first line and the age. A mark "Not sent yet" with the sentence as its tooltip. The tick is off, with the tooltip "Finish it in Vikunja, or have a chat do it".
   - Sections: "To sort" and those of the other computer take drops through `tasks_sort`; a sub-project's own section takes none; a refusal is shown as a toast. Rows without a folder here have no ▶, but for sub-projects and "To sort", where the sheet asks for the folder.
   - Editor: the fields in `fixed` are read-only, with one line "Change it in Vikunja" that opens the task; the type switch is off; "Done" is not in the status list; the folder list has the folders of the other computer too, with "(not on this computer)"; "Delete" reads "Hide in Bridge".
   - `.backlog-body-preview` gets the text styles of `.msg-assistant`, for every item.
-- [ ] **Step 4:** `uv run pytest -q tests/test_gui_tasks.py tests/test_gui_layout.py`. **Step 5:** Commit "Show tasks from elsewhere in the Backlog (ON-047)".
+- [x] **Step 4:** `uv run pytest -q tests/test_gui_tasks.py tests/test_gui_layout.py`. **Step 5:** Commit "Show tasks from elsewhere in the Backlog (ON-047)".
 
 ### Task 7: The section in Settings
 

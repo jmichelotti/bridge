@@ -45,12 +45,13 @@ def _now() -> str:
 
 def _markdown(html: str) -> str:
     """What the real one makes of the few signs that the tests use."""
-    parts = re.split(r"(<[^>]+>)", html)
+    parts = re.split(r"(<code>.*?</code>|<[^>]+>)", html)
     text = "".join(part if part.startswith("<") else part.replace("_", "\\_").replace("*", "\\*") for part in parts)
+    text = re.sub(r"<code>(.*?)</code>", lambda code: f"`{code[1].replace('&lt;', chr(0)).replace('&amp;', '&')}`", text)
     text = re.sub(r"\s*<br\s*/?>\s*", "  \n", text)
     text = re.sub(r"</p>\s*<p>", "\n\n", text)
     text = re.sub(r"</?strong>", "**", text)
-    return re.sub(r"<[^>]+>", "", text).strip()
+    return re.sub(r"<[^>]+>", "", text).replace(chr(0), "<").strip()
 
 
 class _No(Exception):

@@ -14,9 +14,25 @@ import {
 } from "./store.js";
 import { renderMarkdown } from "./markdown.js";
 import { EXAMPLE_FOLDER } from "./system.js";
+import {
+  ELSEWHERE,
+  SECTION_HINTS,
+  chipsOf,
+  fillStrip,
+  firstLineOf,
+  headLine,
+  numberButton,
+  openThere,
+  outsideSections,
+  searchedToo,
+  secondLine,
+  sectionKey,
+  takesDrop,
+} from "./tasks.js";
 
 export const BACKLOG_ITEM_MIME = "application/x-bridge-backlog-item";
 export const BACKLOG_AUTOSAVE_MS = 500;
+const STALE_SECONDS = 30; // so old may the last look at a source be when the Backlog is opened
 export const BACKLOG_LIST_DEFAULT_WIDTH = 360;
 export const BACKLOG_LIST_MIN_WIDTH = 240;
 export const BACKLOG_LIST_MAX_WIDTH = 620;
@@ -84,13 +100,13 @@ function compareBacklogItems(a, b) {
   return String(a?.id || "").localeCompare(String(b?.id || ""));
 }
 
-export function groupItemsByProject(items, savedFolders = []) {
+export function groupItemsByProject(items, savedFolders = [], source = null) {
   const byKey = new Map();
   const displayByKey = new Map();
 
   for (const item of Array.isArray(items) ? items : []) {
     if (!item || typeof item !== "object") continue;
-    const key = normalizeFolderKey(item.folder_key || item.folder || "");
+    const key = sectionKey(item);
     if (!byKey.has(key)) byKey.set(key, []);
     byKey.get(key).push(item);
     if (key && !displayByKey.has(key) && item.folder) {
@@ -102,7 +118,8 @@ export function groupItemsByProject(items, savedFolders = []) {
     list.sort(compareBacklogItems);
   }
 
-  const sections = [];
+  const outside = outsideSections(byKey, source);
+  const sections = [...outside.sort];
   const seenKeys = new Set();
 
   // 1. Saved folders in exact sidebar order (even when empty)
@@ -126,7 +143,7 @@ export function groupItemsByProject(items, savedFolders = []) {
   // 2. Unpinned folders that currently have items (alphabetical by label/key)
   const unpinned = [];
   for (const [key, list] of byKey.entries()) {
-    if (!key || seenKeys.has(key)) continue;
+    if (!key || seenKeys.has(key) || key.startsWith("outside:")) continue;
     seenKeys.add(key);
     const displayFolder = displayByKey.get(key) || key;
     unpinned.push({
@@ -141,7 +158,7 @@ export function groupItemsByProject(items, savedFolders = []) {
   unpinned.sort(
     (a, b) => a.label.localeCompare(b.label) || a.key.localeCompare(b.key)
   );
-  sections.push(...unpinned);
+  sections.push(...unpinned, ...outside.elsewhere, ...outside.place);
 
   // 3. General (Unassigned)
   sections.push({
@@ -246,7 +263,7 @@ export function filterBacklogItems(items, filters = {}) {
     }
 
     if (query) {
-      const hay = `${item.title || ""}\n${item.body || ""}`.toLowerCase();
+      const hay = `${item.title || ""}\n${item.body || ""}\n${searchedToo(item)}`.toLowerCase();
       if (!hay.includes(query)) return false;
     }
     return true;
@@ -542,8 +559,20 @@ export function initBacklog(rootEl, actions) {
   const topSummary = document.createElement("span");
   topSummary.className = "backlog-topbar-summary";
   topSummary.textContent = "0 open tasks";
+  const sourceLine = document.createElement("button");
+  sourceLine.type = "button";
+  sourceLine.className = "backlog-source-line";
+  sourceLine.hidden = true;
+  sourceLine.title = "Look again, and try again what could not be sent";
+  sourceLine.addEventListener("click", () => {
+    if (!store.taskSource) return;
+    askSource({ again: true });
+    store.taskSource = { ...store.taskSource, kind: "asking" };
+    syncSourceLine();
+  });
   topLeft.appendChild(heading);
   topLeft.appendChild(topSummary);
+  topLeft.appendChild(sourceLine);
 
   const topRight = document.createElement("div");
   topRight.className = "backlog-topbar-right";
@@ -798,9 +827,6 @@ export function initBacklog(rootEl, actions) {
   editorStatusSelect.className = "backlog-meta-select";
   editorStatusSelect.dataset.control = "status";
   editorStatusSelect.setAttribute("aria-label", "Item status");
-  for (const [k, label] of Object.entries(STATUS_LABELS)) {
-    addSelectOpt(editorStatusSelect, k, label, false);
-  }
 
   const editorFolderSelect = document.createElement("select");
   editorFolderSelect.className = "backlog-meta-select backlog-folder-select";
@@ -815,12 +841,17 @@ export function initBacklog(rootEl, actions) {
     addSelectOpt(editorPrioritySelect, k, label, false);
   }
 
+  const outsideStrip = document.createElement("div");
+  outsideStrip.className = "backlog-outside-strip";
+  outsideStrip.hidden = true;
+
   metaRow.appendChild(typeSeg);
   metaRow.appendChild(editorStatusSelect);
   metaRow.appendChild(editorFolderSelect);
   metaRow.appendChild(editorPrioritySelect);
 
   editorHeadEl.appendChild(titleRow);
+  editorHeadEl.appendChild(outsideStrip);
   editorHeadEl.appendChild(metaRow);
 
   // Editor Action Toolbar
@@ -1059,7 +1090,7 @@ export function initBacklog(rootEl, actions) {
   bodyTextarea.setAttribute("aria-label", "Item Markdown body");
 
   const bodyPreviewEl = document.createElement("div");
-  bodyPreviewEl.className = "backlog-body-preview md-body";
+  bodyPreviewEl.className = "backlog-body-preview md-body plan-preview";
   bodyPreviewEl.hidden = true;
 
   bodyWrapEl.appendChild(bodyTextarea);
@@ -1192,28 +1223,42 @@ export function initBacklog(rootEl, actions) {
       });
   }
 
-  async function patchItemImmediate(itemId, patch, toastMsg = "") {
-    if (!itemId || !actions?.ws?.call) return null;
-    if (itemId === activeItemId) {
+  /** Have the service change an item, and show it as it is then, also when it refuses. */
+  async function changeItem(op, params, toastMsg, failMsg) {
+    if (!params.item_id || !actions?.ws?.call) return null;
+    if (params.item_id === activeItemId) {
       await flushPendingSave();
     }
+    let changed = null;
     try {
-      const res = await actions.ws.call("backlog_update", { item_id: itemId, patch });
-      if (res && res.item) {
-        mergeItemsIntoStore([res.item]);
-        if (store.view === "backlog") {
-          lastListRenderSig = "";
-          renderList();
-          const active = findItemById(activeItemId);
-          if (active) syncEditorFromItem(active, { force: false });
-        }
-      }
+      const res = await actions.ws.call(op, params);
+      changed = res?.item || null;
+      if (changed) mergeItemsIntoStore([changed]);
       if (toastMsg) showToast(toastMsg);
-      return res?.item || null;
     } catch (err) {
-      showToast(err?.message || "Could not update backlog item", "error");
-      return null;
+      showToast(err?.message || failMsg, "error");
     }
+    if (store.view === "backlog") {
+      lastListRenderSig = "";
+      renderList();
+      const active = findItemById(activeItemId);
+      if (active) syncEditorFromItem(active, { force: false });
+    }
+    return changed;
+  }
+
+  function patchItemImmediate(itemId, patch, toastMsg = "") {
+    return changeItem("backlog_update", { item_id: itemId, patch }, toastMsg, "Could not update backlog item");
+  }
+
+  /** Into the folder of this name, here or on another computer; "" is none. Only for a task from elsewhere. */
+  function sortItem(itemId, name, toastMsg = "") {
+    return changeItem("tasks_sort", { item_id: itemId, name }, toastMsg, "Could not sort this task");
+  }
+
+  function hideOrShow(item) {
+    const hidden = item.status === "archived";
+    return patchItemImmediate(item.id, { status: hidden ? "backlog" : "archived" }, hidden ? "" : `Hidden here. It stays in ${item.outside.label}.`);
   }
 
   // -------------------------------------------------------------------------
@@ -1695,18 +1740,26 @@ export function initBacklog(rootEl, actions) {
   function syncDeleteButton() {
     const item = findItemById(activeItemId);
     const armed = Boolean(item && deleteArmedForId === item.id);
+    btnDeleteItem.hidden = Boolean(item?.outside?.gone);
     btnDeleteItem.classList.toggle("btn-danger", armed);
     btnDeleteItem.classList.toggle("btn-ghost", !armed);
     btnDeleteItem.textContent = armed ? "Confirm delete?" : "Delete";
+    if (item?.outside) btnDeleteItem.textContent = item.status === "archived" ? "Show again" : "Hide in Bridge";
   }
 
+  let previewed = null; // the item and the text that the preview shows
+
   function renderPreviewContent() {
-    bodyPreviewEl.textContent = "";
     const src = bodyTextarea.value || "";
+    const label = findItemById(activeItemId)?.outside?.label || "";
+    const now = `${activeItemId}\n${label}\n${src}`;
+    if (now === previewed) return;
+    previewed = now;
+    bodyPreviewEl.textContent = "";
     if (!src.trim()) {
       const empty = document.createElement("p");
       empty.className = "backlog-preview-empty";
-      empty.textContent = "Nothing written yet. Switch to Edit to start writing Markdown.";
+      empty.textContent = label ? `It has no text in ${label}.` : "Nothing written yet. Switch to Edit to start writing Markdown.";
       bodyPreviewEl.appendChild(empty);
       return;
     }
@@ -1724,10 +1777,28 @@ export function initBacklog(rootEl, actions) {
     }
   }
 
+  /** Give a select these choices, unless it has them: one that is open must not change under the operator's hand. */
+  function fillSelect(select, choices, value) {
+    const now = JSON.stringify(choices);
+    if (select.dataset.choices !== now) {
+      select.dataset.choices = now;
+      select.textContent = "";
+      for (const [v, label] of choices) addSelectOpt(select, v, label);
+    }
+    select.value = value;
+  }
+
+  function populateEditorStatusSelect(item, doneIsFixed) {
+    const status = item.status || "backlog";
+    // Whether it is done is said where it comes from. Here such a task stays done or open, or is hidden.
+    const choices = Object.entries(STATUS_LABELS).filter(([k]) => !doneIsFixed || k === "archived" || (k === "done") === (status === "done"));
+    fillSelect(editorStatusSelect, choices.map(([k, label]) => [k, item.outside && k === "archived" ? "Hidden" : label]), status);
+  }
+
   function populateEditorFolderSelect(item) {
-    editorFolderSelect.textContent = "";
     const curKey = item.folder_key || normalizeFolderKey(item.folder || "");
-    addSelectOpt(editorFolderSelect, "", "General (Unassigned)", !curKey);
+    const outside = item.outside;
+    const choices = [["", !outside ? "General (Unassigned)" : outside.main ? "To sort" : outside.place]];
 
     const seen = new Set([""]);
     let matchedValue = "";
@@ -1736,18 +1807,25 @@ export function initBacklog(rootEl, actions) {
       const k = normalizeFolderKey(p);
       if (!k || seen.has(k)) continue;
       seen.add(k);
-      const isSelected = k === curKey;
-      if (isSelected) matchedValue = p;
-      addSelectOpt(editorFolderSelect, p, folderName(p), isSelected);
+      if (k === curKey) matchedValue = p;
+      choices.push([p, folderName(p)]);
     }
 
     if (curKey && !seen.has(curKey) && item.folder) {
       matchedValue = item.folder;
-      addSelectOpt(editorFolderSelect, item.folder, `${folderName(item.folder)} (unpinned)`, true);
+      choices.push([item.folder, `${folderName(item.folder)} (unpinned)`]);
     }
 
-    addSelectOpt(editorFolderSelect, "__browse__", "Browse / Link folder…", false);
-    editorFolderSelect.value = matchedValue;
+    if (outside) {
+      const { kind, name } = outside.section;
+      const others = new Map((store.taskSource?.elsewhere || []).map((other) => [other.toLowerCase(), other]));
+      if (kind === "elsewhere") others.set(name.toLowerCase(), name);
+      for (const other of others.values()) choices.push([ELSEWHERE + other, `${other} (not on this computer)`]);
+      if (kind === "elsewhere") matchedValue = ELSEWHERE + name;
+    }
+
+    choices.push(["__browse__", "Browse / Link folder…"]);
+    fillSelect(editorFolderSelect, choices, matchedValue);
   }
 
   function renderParentStrip(item) {
@@ -1967,9 +2045,20 @@ export function initBacklog(rootEl, actions) {
     }
 
     typeButtons.forEach((b) => b.classList.toggle("active", b.dataset.kind === item.kind));
-    editorStatusSelect.value = item.status || "backlog";
+    const fixed = new Set(item.outside?.fixed || []);
+    populateEditorStatusSelect(item, fixed.has("done"));
     populateEditorFolderSelect(item);
     editorPrioritySelect.value = item.priority || "";
+    typeSeg.hidden = Boolean(item.outside);
+    titleInput.readOnly = fixed.has("title");
+    titleInput.title = fixed.has("title") ? item.title : ""; // a long one is cut off
+    bodyTextarea.readOnly = fixed.has("body");
+    editorPrioritySelect.disabled = fixed.has("priority");
+    saveStatusEl.hidden = fixed.has("title") && fixed.has("body");
+    modeSeg.hidden = fixed.has("body"); // nothing to edit, so it is shown as it is meant to look
+    if (fixed.has("body") && editorMode !== "preview") setEditorMode("preview");
+    btnRunItem.hidden = item.outside?.section.kind === "elsewhere";
+    fillStrip(outsideStrip, item);
 
     const isTask = item.kind === "task";
     const isDump = item.kind === "brain_dump";
@@ -2043,7 +2132,9 @@ export function initBacklog(rootEl, actions) {
       pop.appendChild(btn);
     };
 
-    addAction("▶ Run in session…", () => handleRunItem(item));
+    const outside = item.outside;
+    if (outside?.section.kind !== "elsewhere") addAction("▶ Run in session…", () => handleRunItem(item));
+    if (outside) addAction(`Open in ${outside.label}`, () => openThere(outside));
     if (item.kind === "brain_dump") {
       addAction("✨ Send to Promptify…", () => handlePromptifyItem(item));
     }
@@ -2052,12 +2143,16 @@ export function initBacklog(rootEl, actions) {
         patchItemImmediate(item.id, { kind: "task" }, "Converted to Task")
       );
     }
-    if (item.status === "done") {
+    if (outside?.fixed.includes("done")) {
+      // said where it comes from
+    } else if (item.status === "done") {
       addAction("Reopen", () => patchItemImmediate(item.id, { status: "backlog" }));
     } else {
       addAction("Mark Done", () => patchItemImmediate(item.id, { status: "done" }));
     }
-    if (item.status === "archived") {
+    if (outside) {
+      if (!outside.gone) addAction(item.status === "archived" ? "Show again" : "Hide in Bridge", () => hideOrShow(item));
+    } else if (item.status === "archived") {
       addAction("Unarchive", () => patchItemImmediate(item.id, { status: "backlog" }));
     } else {
       addAction("Archive", () => patchItemImmediate(item.id, { status: "archived" }));
@@ -2065,9 +2160,11 @@ export function initBacklog(rootEl, actions) {
     addAction("Copy .md", () => handleCopyItemMd(item));
     addAction("Export .md", () => handleExportItemMd(item));
     addAction("Open snapshot", () => handleOpenItemSnapshot(item));
-    addAction("Delete", () => deleteItemWithConfirm(item, { bypassConfirm: true }), {
-      danger: true,
-    });
+    if (!outside) {
+      addAction("Delete", () => deleteItemWithConfirm(item, { bypassConfirm: true }), {
+        danger: true,
+      });
+    }
 
     const rect = anchorBtn.getBoundingClientRect();
     pop.style.left = `${Math.max(8, Math.min((window.innerWidth || 1200) - 180, rect.right - 160))}px`;
@@ -2085,28 +2182,23 @@ export function initBacklog(rootEl, actions) {
       .forEach((el) => el.classList.remove("is-drop-target"));
   }
 
-  async function reorderItem(payload, toastMsg = "") {
-    if (!payload || !payload.item_id || !actions?.ws?.call) return null;
-    if (payload.item_id === activeItemId) {
-      await flushPendingSave();
+  function reorderItem(payload, toastMsg = "") {
+    return changeItem("backlog_reorder", payload, toastMsg, "Could not reorder backlog item");
+  }
+
+  /** Put an item into a section, there beside another one if `beside` names it (`before_id` or `after_id`). */
+  async function dropItem(draggedId, section, beside = {}) {
+    const dragged = findItemById(draggedId);
+    const moves = !dragged || sectionKey(dragged) !== section.key;
+    const toastMsg = moves ? `Moved ${dragged ? `"${dragged.title}"` : "item"} to ${section.label}` : "";
+    const placed = Object.keys(beside).length > 0;
+    if (section.kind) {
+      if (moves && !(await sortItem(draggedId, section.name, toastMsg))) return;
+      if (placed || !moves) await reorderItem({ item_id: draggedId, ...beside });
+      return;
     }
-    try {
-      const res = await actions.ws.call("backlog_reorder", payload);
-      if (res && res.item) {
-        mergeItemsIntoStore([res.item]);
-        if (store.view === "backlog") {
-          lastListRenderSig = "";
-          renderList();
-          const active = findItemById(activeItemId);
-          if (active) syncEditorFromItem(active, { force: false });
-        }
-      }
-      if (toastMsg) showToast(toastMsg);
-      return res?.item || null;
-    } catch (err) {
-      showToast(err?.message || "Could not reorder backlog item", "error");
-      return null;
-    }
+    const folder = section.isGeneral ? null : section.folder;
+    await reorderItem({ item_id: draggedId, ...beside, ...(moves || !placed ? { folder } : {}) }, toastMsg);
   }
 
   function buildItemRow(item, section) {
@@ -2141,6 +2233,8 @@ export function initBacklog(rootEl, actions) {
     row.addEventListener("dragover", (e) => {
       if (!isBacklogItemDrag(e.dataTransfer)) return;
       if (store.draggingBacklogItemId && store.draggingBacklogItemId === item.id) return;
+      const draggedItem = findItemById(store.draggingBacklogItemId);
+      if (!takesDrop(section, draggedItem)) return;
       e.preventDefault();
       e.stopPropagation();
       if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
@@ -2152,13 +2246,8 @@ export function initBacklog(rootEl, actions) {
       clearAllDropIndicators();
       row.classList.toggle("drop-before", !after);
       row.classList.toggle("drop-after", after);
-      const draggedItem = findItemById(store.draggingBacklogItemId);
       const secEl = row.closest(".backlog-project-section");
-      if (
-        secEl &&
-        draggedItem &&
-        (draggedItem.folder_key || normalizeFolderKey(draggedItem.folder || "")) !== section.key
-      ) {
+      if (secEl && draggedItem && sectionKey(draggedItem) !== section.key) {
         secEl.classList.add("is-drop-target");
       }
     });
@@ -2186,24 +2275,7 @@ export function initBacklog(rootEl, actions) {
       setDraggingBacklogItem(null);
       clearAllDropIndicators();
       if (!draggedId || draggedId === item.id) return;
-
-      const draggedItem = findItemById(draggedId);
-      const srcKey = draggedItem
-        ? draggedItem.folder_key || normalizeFolderKey(draggedItem.folder || "")
-        : null;
-      const crossProject = srcKey !== section.key;
-      const payload = {
-        item_id: draggedId,
-        ...(after ? { after_id: item.id } : { before_id: item.id }),
-      };
-      if (crossProject) {
-        payload.folder = section.isGeneral ? null : section.folder;
-      }
-      const toastMsg =
-        crossProject && draggedItem
-          ? `Moved "${draggedItem.title}" to ${section.label}`
-          : "";
-      reorderItem(payload, toastMsg);
+      dropItem(draggedId, section, after ? { after_id: item.id } : { before_id: item.id });
     });
 
     row.addEventListener("click", () => {
@@ -2226,6 +2298,10 @@ export function initBacklog(rootEl, actions) {
       cb.className = "backlog-check";
       cb.checked = item.status === "done";
       cb.setAttribute("aria-label", `Complete "${item.title}"`);
+      if (item.outside?.fixed.includes("done")) {
+        cb.disabled = true;
+        cb.title = `Finish it in ${item.outside.label}, or have a chat do it`;
+      }
       cb.addEventListener("click", (e) => e.stopPropagation());
       cb.addEventListener("change", (e) => {
         e.stopPropagation();
@@ -2234,14 +2310,19 @@ export function initBacklog(rootEl, actions) {
       mainLine.appendChild(cb);
     }
 
-    const kindPill = document.createElement("span");
-    kindPill.className = `backlog-kind-pill is-${item.kind}`;
-    kindPill.textContent = KIND_SHORT_LABELS[item.kind] || item.kind;
-    mainLine.appendChild(kindPill);
+    if (item.outside) {
+      mainLine.appendChild(numberButton(item.outside)); // it is always a task
+    } else {
+      const kindPill = document.createElement("span");
+      kindPill.className = `backlog-kind-pill is-${item.kind}`;
+      kindPill.textContent = KIND_SHORT_LABELS[item.kind] || item.kind;
+      mainLine.appendChild(kindPill);
+    }
 
     const titleSpan = document.createElement("span");
     titleSpan.className = "backlog-item-title";
     titleSpan.textContent = item.title || "(untitled)";
+    if (item.outside) titleSpan.title = item.title;
     mainLine.appendChild(titleSpan);
 
     // Hover actions
@@ -2258,7 +2339,7 @@ export function initBacklog(rootEl, actions) {
       e.stopPropagation();
       handleRunItem(item);
     });
-    actionsWrap.appendChild(runBtn);
+    if (item.outside?.section.kind !== "elsewhere") actionsWrap.appendChild(runBtn);
 
     if (item.kind === "brain_dump") {
       const pBtn = document.createElement("button");
@@ -2287,9 +2368,10 @@ export function initBacklog(rootEl, actions) {
 
     mainLine.appendChild(actionsWrap);
     row.appendChild(mainLine);
+    if (item.outside) row.appendChild(secondLine(item));
 
     // Secondary metadata badges (status, priority, child task progress, live session)
-    const metaBadges = [];
+    const metaBadges = item.outside ? chipsOf(item.outside) : [];
     if (item.status && item.status !== "backlog") {
       const st = document.createElement("span");
       st.className = `backlog-status-chip is-${item.status}`;
@@ -2358,10 +2440,12 @@ export function initBacklog(rootEl, actions) {
     secEl.className = "backlog-project-section";
     secEl.dataset.folderKey = section.key;
     if (section.isGeneral) secEl.classList.add("is-general");
+    if (section.kind) secEl.dataset.kind = section.kind;
     if (isCollapsed) secEl.classList.add("is-collapsed");
 
     secEl.addEventListener("dragover", (e) => {
       if (!isBacklogItemDrag(e.dataTransfer)) return;
+      if (!takesDrop(section, findItemById(store.draggingBacklogItemId))) return;
       e.preventDefault();
       if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
       clearAllDropIndicators();
@@ -2384,29 +2468,16 @@ export function initBacklog(rootEl, actions) {
       if (!draggedId) return;
 
       const draggedItem = findItemById(draggedId);
-      const srcKey = draggedItem
-        ? draggedItem.folder_key || normalizeFolderKey(draggedItem.folder || "")
-        : null;
-      const targetFolder = section.isGeneral ? null : section.folder;
-      const crossProject = srcKey !== section.key;
-
-      if (!crossProject) {
+      if (draggedItem && sectionKey(draggedItem) === section.key) {
         // Dropping onto own section moves item to end unless already last/only item
         if (section.items.length <= 1 || section.items[section.items.length - 1]?.id === draggedId) {
           return;
         }
-        reorderItem({ item_id: draggedId, folder: targetFolder });
-        return;
-      }
-
-      if (collapsedSections.has(token)) {
+      } else if (collapsedSections.has(token)) {
         collapsedSections.delete(token);
         saveCollapsedSections(collapsedSections);
       }
-      const toastMsg = draggedItem
-        ? `Moved "${draggedItem.title}" to ${section.label}`
-        : `Moved item to ${section.label}`;
-      reorderItem({ item_id: draggedId, folder: targetFolder }, toastMsg);
+      dropItem(draggedId, section);
     });
 
     const head = document.createElement("div");
@@ -2415,7 +2486,7 @@ export function initBacklog(rootEl, actions) {
     const toggleBtn = document.createElement("button");
     toggleBtn.type = "button";
     toggleBtn.className = "backlog-project-toggle";
-    toggleBtn.title = section.folder || "Items not linked to a project folder";
+    toggleBtn.title = SECTION_HINTS[section.kind] || section.folder || "Items not linked to a project folder";
 
     const chev = document.createElement("span");
     chev.className = "backlog-project-chev";
@@ -2456,7 +2527,7 @@ export function initBacklog(rootEl, actions) {
       headActions.appendChild(pinBtn);
     }
 
-    if (section.items.length > 0) {
+    if (section.items.length > 0 && !section.kind) {
       const expBtn = document.createElement("button");
       expBtn.type = "button";
       expBtn.className = "backlog-project-icon-btn";
@@ -2539,7 +2610,7 @@ export function initBacklog(rootEl, actions) {
     quickAdd.appendChild(qaKind);
     quickAdd.appendChild(qaInput);
     quickAdd.appendChild(qaBtn);
-    bodyEl.appendChild(quickAdd);
+    if (!section.kind) bodyEl.appendChild(quickAdd); // what is made here belongs to Bridge
 
     const itemsWrap = document.createElement("div");
     itemsWrap.className = "backlog-project-items";
@@ -2548,6 +2619,8 @@ export function initBacklog(rootEl, actions) {
       emptyHint.className = "backlog-section-empty";
       emptyHint.textContent = filters.query
         ? "No matching items."
+        : section.kind
+        ? "Nothing to sort."
         : "No items here yet — type above and press Enter.";
       itemsWrap.appendChild(emptyHint);
     } else {
@@ -2569,10 +2642,10 @@ export function initBacklog(rootEl, actions) {
     const itSig = filteredItems
       .map(
         (it) =>
-          `${it.id}:${it.folder_key}:${it.kind}:${it.status}:${it.priority || ""}:${it.position}:${it.title}:${it.children_count}:${it.children_done_count}:${(it.sessions || []).map((s) => `${s.session_id}:${s.role}:${s.exists ? 1 : 0}`).join(",")}`
+          `${it.id}:${it.folder_key}:${it.kind}:${it.status}:${it.priority || ""}:${it.position}:${it.title}:${it.children_count}:${it.children_done_count}:${(it.sessions || []).map((s) => `${s.session_id}:${s.role}:${s.exists ? 1 : 0}`).join(",")}${it.outside ? JSON.stringify(it.outside) + firstLineOf(it) : ""}`
       )
       .join(";");
-    return `${store.selectedBacklogId || ""}||${filters.query}||${filters.kind}||${filters.status}||${sfSig}||${colSig}||${sessSig}||${itSig}`;
+    return `${store.selectedBacklogId || ""}||${filters.query}||${filters.kind}||${filters.status}||${sfSig}||${colSig}||${sessSig}||${itSig}||${store.taskSource?.main || ""}`;
   }
 
   function renderList() {
@@ -2584,7 +2657,7 @@ export function initBacklog(rootEl, actions) {
     }
     lastListRenderSig = sig;
 
-    const sections = groupItemsByProject(filtered, savedFolders);
+    const sections = groupItemsByProject(filtered, savedFolders, store.taskSource);
     listScrollEl.textContent = "";
 
     // When a search query is active, hide empty sections so hits stand out cleanly
@@ -2776,7 +2849,12 @@ export function initBacklog(rootEl, actions) {
       openLinkFolderFlow(activeItemId);
       return;
     }
-    patchItemImmediate(activeItemId, { folder: editorFolderSelect.value || null });
+    const chosen = editorFolderSelect.value;
+    if (findItemById(activeItemId)?.outside && (!chosen || chosen.startsWith(ELSEWHERE))) {
+      sortItem(activeItemId, chosen.slice(ELSEWHERE.length));
+      return;
+    }
+    patchItemImmediate(activeItemId, { folder: chosen || null });
   });
 
   editorPrioritySelect.addEventListener("change", () => {
@@ -2825,7 +2903,8 @@ export function initBacklog(rootEl, actions) {
 
   btnDeleteItem.addEventListener("click", () => {
     const item = findItemById(activeItemId);
-    if (item) deleteItemWithConfirm(item);
+    if (item?.outside) hideOrShow(item);
+    else if (item) deleteItemWithConfirm(item);
   });
 
   // Extract panel controls
@@ -2909,8 +2988,23 @@ export function initBacklog(rootEl, actions) {
   // Render lifecycle
   // -------------------------------------------------------------------------
 
+  /** Ask the source again. What it says comes as a change of the Backlog. */
+  function askSource(params = {}) {
+    if (actions?.ws?.call) actions.ws.call("tasks_look", params).catch((err) => showToast(err?.message || "Could not look", "error"));
+  }
+
+  function syncSourceLine() {
+    const said = headLine(store.taskSource);
+    sourceLine.hidden = !said;
+    if (!said) return;
+    sourceLine.textContent = said.text;
+    sourceLine.classList.toggle("is-warn", said.warn);
+  }
+
   function render() {
     const isVisible = store.view === "backlog";
+    const at = store.taskSource?.at;
+    if (isVisible && !wasVisible && store.taskSource && !(at && Date.now() / 1000 - at < STALE_SECONDS)) askSource();
     if (wasVisible && !isVisible) {
       flushPendingSave();
       closeRowMenu();
@@ -2922,6 +3016,7 @@ export function initBacklog(rootEl, actions) {
     const openTasks = Number(store.backlogCounts?.open_tasks || 0);
     const total = Number(store.backlogCounts?.total || 0);
     topSummary.textContent = `${openTasks} open ${openTasks === 1 ? "task" : "tasks"} · ${total} ${total === 1 ? "item" : "items"}`;
+    syncSourceLine();
 
     renderList();
 

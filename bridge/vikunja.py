@@ -26,7 +26,8 @@ _REFUSED = "Vikunja refuses the key. It may have run out: enter a new one in Set
 _PRIORITIES = (None, "low", "medium", "high", "urgent", "urgent")  # Vikunja has one more on top, "Do now"
 _IS_THERE = 8001  # its number for "This label already exists on the task."
 _FOLDER_LINE = re.compile(r"^\s*folder:(.*)$", re.IGNORECASE | re.MULTILINE)
-_WEB_ADDRESS = re.compile(r"https?://[^\s<>]+")
+# Code, a web address, and a sign that is written in a longer way in the Markdown of Vikunja.
+_AS_WRITTEN = re.compile(r"(?P<code>(?<![\\`])(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`))|(?P<address>https?://[^\s<>]+)|(?P<before>^[ \t]*)?&(?P<sign>[lg])t;", re.DOTALL | re.MULTILINE)
 
 
 def check_address(address: str) -> str:
@@ -143,7 +144,7 @@ class Vikunja:
             url=f"{self.address}/tasks/{raw['id']}",
             place=str(raw["project_id"]),
             title=raw["title"].strip(),
-            text=_WEB_ADDRESS.sub(lambda found: found[0].replace("\\_", "_"), raw["description"]),
+            text=_AS_WRITTEN.sub(_to_read, raw["description"]),
             done=raw["done"],
             priority=_PRIORITIES[raw["priority"]],
             folder=_folder_of(tag),
@@ -248,6 +249,17 @@ def _in_order(labels: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
 
 def _folder_of(label: str) -> str:
     return label[1:].strip() if label.startswith("/") else ""
+
+
+def _to_read(found: re.Match[str]) -> str:
+    """For somebody who reads it, in Bridge or in a prompt: "a < b" instead of "a &lt; b", and an address that can be opened."""
+    if found["code"]:
+        return found[0]
+    if found["address"]:
+        return found[0].replace("\\_", "_")
+    if found["before"] is not None and found["sign"] == "g":
+        return found["before"] + "\\>"  # at the start of a line it would be a quotation
+    return (found["before"] or "") + ("<" if found["sign"] == "l" else ">")
 
 
 def _folder_line(description: str) -> str:

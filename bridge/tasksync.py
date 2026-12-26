@@ -138,17 +138,18 @@ class TaskSync:
         if source is None:
             return
         self._written = False
+        if before.kind not in ("ok", "lost"):
+            what = self._look_at_all  # after a silence everything can have changed, and a look sends as well
         try:
-            # After a silence everything can have changed, and a look sends as well.
-            await (what if before.kind in ("ok", "lost") else self._look_at_all)(source)
+            await what(source)
         except SourceError as problem:
             if self._source is source:
                 self.state = State("silent" if isinstance(problem, NoAnswer) else "key", str(problem), self.state.at)
         if self._source is source:
             if self.state.kind == "ok":
                 self.state = replace(self.state, said=self._forbidden)
-            if self._written or self.state != before:
-                self._changed()
+            if self._written or self.state != before or what == self._look_at_all:
+                self._changed()  # after a look also when nothing is new: the page waits for an answer
 
     async def _look_at_all(self, source: TaskSource) -> None:
         await asyncio.to_thread(self._names.scan)
@@ -382,6 +383,7 @@ class TaskSync:
             "tags": meta["there"]["tags"],
             "made": meta["there"]["made"],
             "place": meta["place"],
+            "main": meta["main"],
             "section": section,
             "fixed": [name for name, there in _FIELDS.items() if source is None or there not in source.takes],
             "unsent": unsent,

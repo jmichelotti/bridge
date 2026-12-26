@@ -195,10 +195,19 @@ def test_priorities(there: There, there_is: int, here: str | None) -> None:
     assert [t.priority for t in there.run(there.vikunja.open_tasks())] == [here]
 
 
-def test_an_address_in_a_text_can_be_opened(there: There) -> None:
-    """Vikunja's Markdown has a backslash before each `_`, also where a chat would take it for a part of the address."""
-    there.owner.task(there.owner.project("Dev"), title="x", description="<p>See https://example.org/a_b_c and my_file</p>")
-    assert there.run(there.vikunja.open_tasks())[0].text == "See https://example.org/a_b_c and my\\_file"
+@pytest.mark.parametrize(
+    ("typed", "text"),
+    [
+        ("<p>See https://example.org/a_b_c and my_file</p>", "See https://example.org/a_b_c and my\\_file"),  # an address that a chat can open
+        ("<p>a &lt; b and c &gt; d</p>", "a < b and c > d"),
+        ("<p>&gt; no quotation</p><p>x</p>", "\\> no quotation\n\nx"),
+        ("<p><code>x &lt; &amp;lt; a_b</code> &lt; 2</p>", "`x < &lt; a_b` < 2"),  # what is code stays as it is
+    ],
+)
+def test_a_text_can_be_read(there: There, typed: str, text: str) -> None:
+    """Vikunja's Markdown has a backslash before each `_` and writes `<` as `&lt;`, for a program and not for a reader."""
+    there.owner.task(there.owner.project("Dev"), title="x", description=typed)
+    assert there.run(there.vikunja.open_tasks())[0].text == text
 
 
 def test_a_folder_tag_touches_nothing_else(there: There) -> None:

@@ -5985,6 +5985,31 @@ details.thinking-block summary:hover {
   font-variant-numeric: tabular-nums;
 }
 
+/* What the last look at the source of tasks said. A click looks again. */
+.backlog-source-line {
+  min-width: 0;
+  padding: 2px 8px;
+  border-radius: var(--radius-s);
+  border: var(--border-w) solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.backlog-source-line:hover {
+  border-color: var(--hairline);
+  color: var(--text);
+}
+
+.backlog-source-line.is-warn {
+  color: var(--warn);
+  border-color: var(--warn);
+  background: var(--warn-soft);
+}
+
 .backlog-topbar-right {
   display: flex;
   align-items: center;
@@ -6514,6 +6539,86 @@ details.thinking-block summary:hover {
   color: var(--accent);
 }
 
+/* ---- A task from elsewhere (ON-047) ---- */
+.backlog-item-number {
+  flex-shrink: 0;
+  padding: 0 3px;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--md-link);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.backlog-item-number:hover {
+  background: var(--accent-soft);
+  color: var(--md-link-hover);
+  text-decoration: underline;
+}
+
+.backlog-item-first {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-left: 16px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.backlog-item-first-words {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.backlog-item-age {
+  flex-shrink: 0;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--faint);
+}
+
+.backlog-outside-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.backlog-outside-words {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.backlog-outside-change {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--md-link);
+  font-family: var(--font);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.backlog-outside-change:hover {
+  color: var(--md-link-hover);
+}
+
+.backlog-check:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+
 .backlog-item-meta {
   display: flex;
   align-items: center;
@@ -6524,6 +6629,8 @@ details.thinking-block summary:hover {
 
 .backlog-status-chip,
 .backlog-priority-chip,
+.backlog-stage-chip,
+.backlog-unsent-chip,
 .backlog-child-count-chip {
   font-family: var(--mono);
   font-size: 9.5px;
@@ -6534,6 +6641,16 @@ details.thinking-block summary:hover {
   background: var(--surface);
   color: var(--muted);
   white-space: nowrap;
+}
+
+.backlog-stage-chip {
+  color: var(--working);
+}
+
+.backlog-unsent-chip {
+  color: var(--warn);
+  border-color: var(--warn);
+  background: var(--warn-soft);
 }
 
 .backlog-status-chip.is-ready {
