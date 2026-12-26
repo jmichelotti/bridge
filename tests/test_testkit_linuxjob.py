@@ -18,7 +18,7 @@ if os.name == "nt":
     pytest.skip("Linux: systemd scopes", allow_module_level=True)
 
 from bridge.testkit.job import Desktop, JobError, JobProcess, debugging_port, listeners
-from tests.processes import alive
+from tests.processes import alive, gone
 
 pytestmark = pytest.mark.scope
 
@@ -75,7 +75,7 @@ def test_spawn_lists_and_ends_the_tree(folder: Path, code: str) -> None:
         assert job.pid == main and job.alive() and job.wait_exit(0) is None
         assert {main, other} <= set(job.pids())
         job.terminate()
-        assert _until(lambda: job.pids() == [] and not job.alive()) and not alive(other)  # it leaves the scope a moment before it counts as ended
+        assert _until(lambda: job.pids() == [] and not job.alive()) and gone(other)  # it leaves the scope a moment before it counts as ended
         assert job.wait_exit(1) == -signal.SIGKILL
     finally:
         job.close()

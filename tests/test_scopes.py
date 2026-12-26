@@ -20,7 +20,7 @@ if os.name == "nt":
 from bridge import held_start, scopes, system
 from bridge.adapters.acp import AcpClient, AcpError
 from bridge.adapters.claude import ClaudeAdapter
-from tests.processes import alive, start_held
+from tests.processes import alive, gone, start_held
 
 pytestmark = pytest.mark.scope
 
@@ -29,15 +29,6 @@ PIPES = {"stdin": asyncio.subprocess.PIPE, "stdout": asyncio.subprocess.PIPE}
 
 def _show(unit: str, what: str) -> str:
     return subprocess.run(["systemctl", "--user", "show", "-p", what, "--value", unit], capture_output=True, text=True).stdout.strip()
-
-
-def _gone(pids: list[int], within: float) -> bool:
-    until = time.monotonic() + within
-    while any(map(alive, pids)):
-        if time.monotonic() > until:
-            return False
-        time.sleep(0.02)
-    return True
 
 
 # Starts three that try to get away, and says who they are: one in a session of its own, one with an empty
@@ -62,7 +53,7 @@ def test_what_tries_to_get_away_does_not() -> None:
         away = json.loads(await proc.stdout.readline())
         assert all(map(alive, away)) and {proc.pid, *away} <= set(job.pids())
         job.close()
-        assert await asyncio.to_thread(_gone, [proc.pid, *away], 1.0)
+        assert await asyncio.to_thread(gone, proc.pid, *away, within=1)
         await proc.wait()
 
     asyncio.run(run())
@@ -99,7 +90,7 @@ def test_when_bridge_is_killed_its_chats_end() -> None:
         assert alive(held) and alive(free)
         bridge.kill()  # nothing of Bridge's own gets to run any more
         bridge.wait()
-        assert _gone([held], 4.0)
+        assert gone(held, within=4)
         assert alive(free)  # an editor stays
     finally:
         bridge.kill()
@@ -185,7 +176,7 @@ def test_two_bridges_do_not_touch_each_other() -> None:
         assert one[3] != two[3]
         one[0].kill()
         one[0].wait()
-        assert _gone([one[1]], 4.0)
+        assert gone(one[1], within=4)
         time.sleep(0.5)
         assert two[0].poll() is None and alive(two[1])
     finally:
@@ -267,7 +258,7 @@ def test_the_program_for_a_caller_that_takes_only_a_path(tmp_path: Path) -> None
     left_behind = int(said[4])
     assert alive(left_behind) and left_behind in job.pids()
     job.close()
-    assert _gone([left_behind], 1.0)
+    assert gone(left_behind, within=1)
     assert not Path(held).exists()
 
 
@@ -298,7 +289,7 @@ def test_a_bridge_that_a_chat_starts_ends_with_the_chat() -> None:
         try:
             assert chat.pid in job.pids() and inner not in job.pids()
             job.close()
-            assert await asyncio.to_thread(_gone, [chat.pid, inner, held], 5.0)
+            assert await asyncio.to_thread(gone, chat.pid, inner, held, within=5)
             assert alive(free)
             await chat.wait()
         finally:
@@ -342,7 +333,7 @@ def test_kill_tree_ends_the_whole_scope_and_a_free_process_alone() -> None:
         proc = await start_held(job, [sys.executable, "-c", _ESCAPES], **PIPES)
         away = json.loads(await proc.stdout.readline())
         await system.kill_tree(proc.pid)
-        assert await asyncio.to_thread(_gone, [proc.pid, *away], 1.0)
+        assert await asyncio.to_thread(gone, proc.pid, *away, within=1)
         await proc.wait()
         job.close()
 
@@ -384,7 +375,7 @@ def test_a_claude_chat_takes_what_it_started_along(tmp_path: Path) -> None:
         server = int((tmp_path / "starts").read_text())  # started once
         assert alive(server) and (tmp_path / "session").read_text() == "True"
         await session.close()
-        assert (tmp_path / "saved").exists() and await asyncio.to_thread(_gone, [server], 1.0)
+        assert (tmp_path / "saved").exists() and await asyncio.to_thread(gone, server, within=1)
 
     asyncio.run(run())
     assert list(scopes.runtime_dir().glob(f"bridge-{os.getpid()}-*.sh")) == []
@@ -403,7 +394,7 @@ def test_a_client_that_leaves_a_server_running_takes_it_along(tmp_path: Path) ->
         server = int(note.read_text())
         assert alive(server)
         await client.close()
-        assert await asyncio.to_thread(_gone, [server], 1.0)
+        assert await asyncio.to_thread(gone, server, within=1)
 
     asyncio.run(run())
 

@@ -14,7 +14,7 @@ import pytest
 
 from bridge import system
 from bridge.adapters.acp import AcpClient, AcpError
-from tests.processes import alive
+from tests.processes import alive, gone
 
 
 def _stub_argv(code: str) -> list[str]:
@@ -519,7 +519,7 @@ def test_acp_client_that_cannot_be_held_does_not_run(tmp_path: Path, monkeypatch
         client = AcpClient(_stub_argv("import time; time.sleep(30)"), tmp_path, _noop_notify, _noop_request, _noop_malformed)
         with pytest.raises(AcpError, match="no job"):
             await client.start()
-        assert not alive(job.pid) and job.did[-1] == "close"
+        assert gone(job.pid) and job.did[-1] == "close"
         with pytest.raises(AcpError):
             await client.call("ping", {}, timeout=1)
         await client.close()
@@ -557,7 +557,7 @@ def test_acp_client_ends_what_keeps_its_pipes_open(tmp_path: Path) -> None:
             await asyncio.sleep(0.02)
         await asyncio.wait_for(client.close(), 5)
         await asyncio.sleep(0.2)
-        assert not alive(int(note.read_text()))
+        assert gone(int(note.read_text()))
 
     asyncio.run(run())
 

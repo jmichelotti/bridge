@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from tests.places import link_folder
-from tests.processes import alive
+from tests.processes import gone
 
 from bridge.adapters.opencode_config import (
     ASK_PATTERNS,
@@ -135,7 +135,7 @@ async def test_read_resolved_config_timeout_kills_child(tmp_path):
     assert time.monotonic() - t0 < 10
     assert "timed out" in str(ei.value)
     assert SECRET not in str(ei.value)
-    assert not alive(int(pidfile.read_text()))
+    assert gone(int(pidfile.read_text()))
 
 
 @pytest.mark.scope
@@ -149,7 +149,7 @@ async def test_read_resolved_config_timeout_ends_what_a_script_started(tmp_path)
     script.chmod(0o755)
     with pytest.raises(ConfigError, match="timed out"):
         await asyncio.wait_for(read_resolved_config([str(script)], tmp_path, timeout=0.5), 8)
-    assert not alive(int(pidfile.read_text()))
+    assert gone(int(pidfile.read_text()))
 
 
 @arun

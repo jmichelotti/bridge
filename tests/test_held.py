@@ -12,7 +12,7 @@ import pytest
 from bridge.adapters.acp import AcpError
 from bridge.adapters.held import HeldClient
 from bridge.adapters.vibe import VibeClient
-from tests.processes import alive
+from tests.processes import alive, gone
 
 pytestmark = pytest.mark.scope
 
@@ -60,7 +60,7 @@ def test_held(tmp_path: Path, leaves: bool) -> None:
         finally:
             await client.close()
         await asyncio.sleep(0.2)
-        assert not alive(leaf) and not alive(root)
+        assert gone(leaf, root)
         await client.close()  # again does no harm
 
     asyncio.run(run())
@@ -79,7 +79,7 @@ def test_a_process_that_cannot_be_held_does_not_run(tmp_path: Path, monkeypatch:
         client = HeldClient([sys.executable, "-c", _ROOT, "x"], tmp_path, _ignore, _ignore, _ignore)
         with pytest.raises(AcpError):
             await client.start()
-        assert len(pids) == 1 and not alive(pids[0])
+        assert len(pids) == 1 and gone(*pids)
 
     asyncio.run(run())
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,16 @@ def alive(pid: int) -> bool:
         return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"  # ended, and nobody has asked how
     except OSError:
         return False
+
+
+def gone(*pids: int, within: float = 3.0) -> bool:
+    """Whether they have all ended. A busy machine lists a process for a moment after it was killed."""
+    until = time.monotonic() + within
+    while any(map(alive, pids)):
+        if time.monotonic() > until:
+            return False
+        time.sleep(0.02)
+    return True
 
 
 async def start_held(job: system.ProcessJob, argv: list[str], **pipes: Any) -> asyncio.subprocess.Process:

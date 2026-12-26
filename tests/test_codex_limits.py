@@ -16,7 +16,7 @@ from bridge.codex_limits import (
     normalize_limits,
     read_live_limits,
 )
-from tests.processes import alive
+from tests.processes import gone
 
 LIVE = {
     "limitId": "codex",
@@ -133,7 +133,7 @@ def test_hung_lookup_is_killed(server, tmp_path):
     with pytest.raises(CodexLimitsError):
         asyncio.run(read_live_limits(server("hang"), timeout=2.0))
     assert time.monotonic() - started < 10
-    assert not alive(int((tmp_path / "methods.txt.pid").read_text()))
+    assert gone(int((tmp_path / "methods.txt.pid").read_text()))
 
 
 @pytest.mark.scope
@@ -154,7 +154,7 @@ def test_lookup_through_a_script_ends(server, tmp_path, mode):
     else:
         with pytest.raises(CodexLimitsError):
             asyncio.run(lookup())
-        assert not alive(int((tmp_path / "methods.txt.pid").read_text()))
+        assert gone(int((tmp_path / "methods.txt.pid").read_text()))
     assert time.monotonic() - started < 6
 
 
