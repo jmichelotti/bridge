@@ -123,4 +123,4 @@ What is swapped: `{"version": 1, "computer": <a random id made once>, "name": <h
 
 ### Task 9: Finish
 
-- [ ] **Step 1:** Every suite on both systems, `-m e2e` on both, both GitHub jobs. **Step 2:** README, and the last rule of section 11 in `AGENTS.md`. **Step 3:** A fresh reviewer; what it finds is fixed, each with a test. **Step 4:** ON-044 in the operator notes, and the report.
+- [x] **Step 1:** Every suite on both systems, `-m e2e` on both, both GitHub jobs. **Step 2:** README, and the last rule of section 11 in `AGENTS.md`. **Step 3:** A fresh reviewer; what it finds is fixed, each with a test. **Step 4:** ON-044 in the operator notes, and the report.

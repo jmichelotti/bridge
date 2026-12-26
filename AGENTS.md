@@ -8,7 +8,8 @@ reads it through `CLAUDE.md`; agy and others read it directly).
 
 - Linux (ON-044): design `docs/superpowers/specs/2026-12-25-bridge-linux-design.md`, plan of the first part
   `docs/superpowers/plans/2026-12-25-bridge-linux.md`, of the second (setup check, newer versions, usage of two
-  computers) `docs/superpowers/plans/2026-12-26-bridge-two-computers.md`.
+  computers) `docs/superpowers/plans/2026-12-26-bridge-two-computers.md`. What was decided on the way, and which small
+  points were left: `docs/superpowers/plans/2026-12-26-bridge-linux-decisions.md`.
 - Approved Stage 1 design: `docs/superpowers/specs/2026-12-11-bridge-design.md`. Read it in full
   before any work. It records what was tested against the real harnesses, with versions.
 - Completed Stage 1 plan: `docs/superpowers/plans/2026-12-11-bridge-first-version.md`
