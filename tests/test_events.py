@@ -119,6 +119,7 @@ def test_load_settings_missing_and_corrupt_return_defaults(tmp_path):
         "new_chat_worker": None,
         "look_for_updates": False,
         "other_computer": "",
+        "task_source": {"on": False, "kind": "vikunja", "place": "", "first_line": "Take {source} task {key}."},
     }
     (tmp_path / "settings.json").write_text("{not json", encoding="utf-8")
     assert load_settings(tmp_path) == defaults

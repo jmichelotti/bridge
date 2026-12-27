@@ -8,8 +8,10 @@ from pathlib import Path
 from typing import Any
 
 from bridge import system
+from bridge.tasksource import SOURCES
 
 VALID_OPENER_PRESETS = frozenset({"vscode", "notepad", "explorer", "system"})
+FIRST_LINE = "Take {source} task {key}."  # of a prompt for a task from elsewhere
 _ADDRESS = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._@:\[\]-]{0,254}")  # what ssh gets, so it can never be read as an option of ssh's
 
 
@@ -33,6 +35,9 @@ def _default_settings() -> dict[str, Any]:
         "new_chat_worker": None,  # who does the coding work in new Claude chats: {"harness", "model", "effort", "reviewer": {"model", "effort"} | None} (ON-039)
         "look_for_updates": False,  # ask `origin` and GitHub for a newer Bridge (bridge/updates.py)
         "other_computer": "",  # the ssh address of the one that usage is swapped with (bridge/share.py)
+        # Where tasks come from besides Bridge (ON-047). `place` is the project new tasks land in, "" for the only one at the
+        # top. The address and the key lie in a file of their own (bridge/tasksource.py).
+        "task_source": {"on": False, "kind": "vikunja", "place": "", "first_line": FIRST_LINE},
     }
 
 
@@ -192,6 +197,30 @@ def _normalize_address(value: Any, *, strict: bool) -> str | None:
     return None
 
 
+def _normalize_task_source(value: Any, base: dict[str, Any], *, strict: bool) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        if strict:
+            raise ValueError("task_source must be an object.")
+        return dict(base)
+    merged = dict(base)
+    for name, wanted in (("on", bool), ("kind", str), ("place", str), ("first_line", str)):
+        given = value.get(name, base[name])
+        if isinstance(given, wanted):
+            merged[name] = given.strip() if isinstance(given, str) else given
+        elif strict:
+            raise ValueError(f"task_source.{name} must be a {'boolean' if wanted is bool else 'string'}.")
+    if merged["kind"] not in SOURCES:
+        if strict:
+            raise ValueError(f"Bridge knows no task source called {merged['kind']!r}.")
+        merged.update(kind=base["kind"], on=False)
+    if len(merged["first_line"]) > 500:
+        if strict:
+            raise ValueError("The first line of a prompt can have 500 characters at most.")
+        merged["first_line"] = base["first_line"]
+    merged["first_line"] = merged["first_line"] or FIRST_LINE
+    return merged
+
+
 def _named_model(value: Any, *keys: str) -> dict[str, Any] | None:
     """These names and an effort, or None when one of them is missing or something is no text."""
     given = value if isinstance(value, dict) else {}
@@ -295,6 +324,8 @@ def _merge_settings(
             address = _normalize_address(value, strict=strict)
             if address is not None:
                 merged["other_computer"] = address
+        elif key == "task_source":
+            merged["task_source"] = _normalize_task_source(value, merged["task_source"], strict=strict)
         else:
             merged[key] = value
     return merged

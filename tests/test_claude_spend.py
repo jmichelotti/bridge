@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from bridge import claude_spend
 from bridge.claude_spend import (
     ClaudeSpendCache,
     compute_claude_month_spend,
@@ -522,6 +523,26 @@ def test_what_was_read_is_kept_for_the_next_start(tmp_path: Path, parsed, monkey
     monkeypatch.setattr("bridge.claude_spend.CLAUDE_PRICES", (("sonnet", {"in": 1.0, "out": 1.0, "read": 1.0}),))
     assert _spent(ClaudeSpendCache(store=store), tmp_path) == (2.0, 3, 1)
     assert ClaudeSpendCache(store=store).get(tmp_path / "elsewhere", now=MONTH)["turns"] == 0
+
+
+def test_closing_does_not_wait_for_the_rest(tmp_path: Path, monkeypatch) -> None:
+    """A process ends only when its threads have, and reading some gigabytes for the first time takes half a minute."""
+    store = tmp_path / "data" / "claude_spend.sqlite"
+    for n, name in enumerate("abc"):
+        _write(tmp_path, name, _line(n))
+    closing, read, read_on = ClaudeSpendCache(store=store), [], claude_spend._read_on
+
+    def reading(path: Path, *more):
+        read.append(path.stem)
+        closing.stop()
+        return read_on(path, *more)
+
+    monkeypatch.setattr(claude_spend, "_read_on", reading)
+    with pytest.raises(claude_spend.Stopped):
+        closing.get(tmp_path / "claude", now=MONTH)
+    assert len(read) == 1
+    assert _spent(ClaudeSpendCache(store=store), tmp_path) == (30.0, 3, 0)
+    assert sorted(read) == ["a", "b", "c"]  # each once: the next start goes on where this one has stopped
 
 
 @pytest.mark.parametrize("harm", [b"", b"no database at all" * 100])

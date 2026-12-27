@@ -219,14 +219,14 @@ export function initHandoff(actions) {
       context.folder ||
         backlogItem?.folder ||
         sourceSummary?.folder ||
-        store.lastFolder ||
+        (backlogItem?.outside ? "" : store.lastFolder) || // a task to sort is asked for its folder, and gets its tag
         ""
     ).trim();
     const initialPrompt =
       context.promptText !== undefined
         ? String(context.promptText)
         : backlogItem
-        ? buildPromptFromItem(backlogItem)
+        ? buildPromptFromItem(backlogItem, store.taskSource)
         : "";
 
     const computeModalTitle = (targetFolderStr) => {
@@ -288,9 +288,16 @@ export function initHandoff(actions) {
     if (backlogItem) {
       const itemPill = document.createElement("div");
       itemPill.className = "bp-launch-parent-pill handoff-backlog-pill";
-      const kindLbl = BACKLOG_KIND_LABEL[backlogItem.kind] || "Item";
-      itemPill.textContent = `Backlog ${kindLbl} · ${backlogItem.title || backlogItem.id}`;
+      const outside = backlogItem.outside;
+      const kindLbl = outside ? `${outside.label} #${outside.key}` : `Backlog ${BACKLOG_KIND_LABEL[backlogItem.kind] || "Item"}`;
+      itemPill.textContent = `${kindLbl} · ${backlogItem.title || backlogItem.id}`;
       grid.appendChild(itemPill);
+      if (outside?.stage) {
+        const taken = document.createElement("div");
+        taken.className = "settings-help is-warn";
+        taken.textContent = `This task is in the column “${outside.stage}”. A chat may be at work on it.`;
+        grid.appendChild(taken);
+      }
     } else if (sourceSessionId) {
       const linkPill = document.createElement("div");
       linkPill.className = "bp-launch-parent-pill";
@@ -383,7 +390,7 @@ export function initHandoff(actions) {
       linkFolderCb.dataset.control = "handoff-link-folder";
       linkFolderCb.checked = true;
       const linkLblSpan = document.createElement("span");
-      linkLblSpan.textContent = "Link / move item to this folder";
+      linkLblSpan.textContent = backlogItem.outside ? `Sort the task into this folder, also in ${backlogItem.outside.label}` : "Link / move item to this folder";
       linkFolderRow.appendChild(linkFolderCb);
       linkFolderRow.appendChild(linkLblSpan);
       folderRow.appendChild(linkFolderRow);

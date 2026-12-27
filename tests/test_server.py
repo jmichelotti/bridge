@@ -4,12 +4,13 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import aiohttp
 import pytest
 from aiohttp import test_utils
 
-from bridge import helpers
+from bridge import claude_spend, helpers
 from bridge.adapters.fake import FakeAdapter
 from bridge.events import Event
 from bridge.gitinfo import GitBranchCache
@@ -2510,3 +2511,38 @@ def test_a_report_reaches_its_chat_through_the_server(tmp_path):
         await manager.stop_all()
 
     asyncio.run(run())
+
+
+def test_closing_does_not_wait_until_claudes_logs_are_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The thread that reads them would hold the process, which has no window any more."""
+    logs = tmp_path / "claude" / "projects" / "p"
+    logs.mkdir(parents=True)
+    for n in range(60):
+        (logs / f"{n}.jsonl").write_text("{}\n", encoding="utf-8")
+    monkeypatch.setenv("BRIDGE_CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    read, read_on = [], claude_spend._read_on
+
+    def slowly(path: Path, *more: Any) -> Any:
+        read.append(path)
+        time.sleep(0.05)
+        return read_on(path, *more)
+
+    monkeypatch.setattr(claude_spend, "_read_on", slowly)
+
+    async def run() -> int:
+        app, manager, *_ = _setup(tmp_path)
+        client = test_utils.TestClient(test_utils.TestServer(app))
+        await client.start_server()
+        ws = await client.ws_connect("/ws?token=secret-token")
+        await ws.send_json({"id": "u", "op": "usage_summary"})
+        while not read:
+            await asyncio.sleep(0.01)
+        ws._response.connection.transport.abort()  # the window goes first
+        await client.close()
+        await manager.stop_all()
+        so_far = len(read)
+        await asyncio.sleep(0.3)
+        assert len(read) <= so_far + 1
+        return so_far
+
+    assert asyncio.run(run()) < 30

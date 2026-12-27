@@ -422,7 +422,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         from bridge import check
 
-        return check.main()
+        return check.main(args.data_dir)
     if args.share_usage:
         return _share_usage(args.data_dir or default_data_dir())
     system.name_app(TEST_APP_ID if args.offscreen else APP_ID)

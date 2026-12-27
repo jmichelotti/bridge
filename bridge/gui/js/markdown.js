@@ -101,19 +101,23 @@ function makeFileLink(href, labelNodes) {
   return a;
 }
 
+const LONGEST_URL = 4096;
+
 function renderInline(text, insideLink = false) {
   const nodes = [];
+  let plain = ""; // the text since the last node; sign by sign in the page, a paragraph of 160 KB took 14 s
+  const unclosed = new Set(); // * and _, once no closing one follows any more
   let i = 0;
   const len = text.length;
 
   function pushText(str) {
-    if (!str) return;
-    const last = nodes[nodes.length - 1];
-    if (last && last.nodeType === Node.TEXT_NODE) {
-      last.nodeValue += str;
-    } else {
-      nodes.push(document.createTextNode(str));
-    }
+    plain += str;
+  }
+
+  function pushNode(node) {
+    if (plain) nodes.push(document.createTextNode(plain));
+    plain = "";
+    if (node) nodes.push(node);
   }
 
   while (i < len) {
@@ -139,7 +143,7 @@ function renderInline(text, insideLink = false) {
           content = content.slice(1, -1);
         }
         code.textContent = content;
-        nodes.push(code);
+        pushNode(code);
         i = end + ticks;
         continue;
       }
@@ -155,7 +159,7 @@ function renderInline(text, insideLink = false) {
         // Find matching ')' allowing balanced parentheses inside URL
         let depth = 1;
         let j = closeBracket + 2;
-        while (j < len && depth > 0) {
+        while (j < len && j < closeBracket + LONGEST_URL && depth > 0) {
           if (text[j] === "(") depth++;
           else if (text[j] === ")") depth--;
           if (depth > 0) j++;
@@ -164,12 +168,12 @@ function renderInline(text, insideLink = false) {
           const label = text.slice(i + 1, closeBracket);
           const rawUrl = fileUrl(text.slice(closeBracket + 2, j).trim());
           if (isSafeHttpUrl(rawUrl)) {
-            nodes.push(makeExternalLink(rawUrl, renderInline(label, true)));
+            pushNode(makeExternalLink(rawUrl, renderInline(label, true)));
             i = j + 1;
             continue;
           }
           if (isFileUrl(rawUrl)) {
-            nodes.push(makeFileLink(rawUrl, renderInline(label, true)));
+            pushNode(makeFileLink(rawUrl, renderInline(label, true)));
             i = j + 1;
             continue;
           }
@@ -188,7 +192,7 @@ function renderInline(text, insideLink = false) {
           rawUrl = rawUrl.slice(0, -1);
         }
         if (isSafeHttpUrl(rawUrl)) {
-          nodes.push(makeExternalLink(rawUrl, [document.createTextNode(rawUrl)]));
+          pushNode(makeExternalLink(rawUrl, [document.createTextNode(rawUrl)]));
           if (trailing) pushText(trailing);
           i += m[0].length;
           continue;
@@ -207,7 +211,7 @@ function renderInline(text, insideLink = false) {
           rawUrl = rawUrl.slice(0, -1);
         }
         if (isFileUrl(rawUrl)) {
-          nodes.push(makeFileLink(rawUrl, [document.createTextNode(rawUrl)]));
+          pushNode(makeFileLink(rawUrl, [document.createTextNode(rawUrl)]));
           if (trailing) pushText(trailing);
           i += m[0].length;
           continue;
@@ -223,7 +227,7 @@ function renderInline(text, insideLink = false) {
         const em = document.createElement("em");
         for (const n of renderInline(text.slice(i + 3, end), insideLink)) em.appendChild(n);
         strong.appendChild(em);
-        nodes.push(strong);
+        pushNode(strong);
         i = end + 3;
         continue;
       }
@@ -236,7 +240,7 @@ function renderInline(text, insideLink = false) {
       if (end !== -1 && end > i + 2) {
         const strong = document.createElement("strong");
         for (const n of renderInline(text.slice(i + 2, end), insideLink)) strong.appendChild(n);
-        nodes.push(strong);
+        pushNode(strong);
         i = end + 2;
         continue;
       }
@@ -248,14 +252,14 @@ function renderInline(text, insideLink = false) {
       if (end !== -1 && end > i + 2) {
         const del = document.createElement("del");
         for (const n of renderInline(text.slice(i + 2, end), insideLink)) del.appendChild(n);
-        nodes.push(del);
+        pushNode(del);
         i = end + 2;
         continue;
       }
     }
 
     // Italic *...* or _..._ (avoid mid-word underscores like foo_bar_baz)
-    if (ch === "*" || (ch === "_" && (i === 0 || !/[A-Za-z0-9]/.test(text[i - 1])))) {
+    if ((ch === "*" || (ch === "_" && (i === 0 || !/[A-Za-z0-9]/.test(text[i - 1])))) && text[i + 1] !== " " && !unclosed.has(ch)) {
       let end = -1;
       for (let j = i + 1; j < len; j++) {
         if (text[j] === ch && text[j - 1] !== " " && text[j + 1] !== ch) {
@@ -264,10 +268,11 @@ function renderInline(text, insideLink = false) {
           break;
         }
       }
-      if (end !== -1 && end > i + 1 && text[i + 1] !== " ") {
+      if (end === -1) unclosed.add(ch);
+      if (end > i + 1) {
         const em = document.createElement("em");
         for (const n of renderInline(text.slice(i + 1, end), insideLink)) em.appendChild(n);
-        nodes.push(em);
+        pushNode(em);
         i = end + 1;
         continue;
       }
@@ -277,6 +282,7 @@ function renderInline(text, insideLink = false) {
     i++;
   }
 
+  pushNode(null);
   return nodes;
 }
 

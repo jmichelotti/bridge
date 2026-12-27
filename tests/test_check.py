@@ -15,7 +15,10 @@ import pytest
 from bridge import app as app_mod
 from bridge import check, system
 from bridge.check import TRIED, Line, as_text, look
+from bridge.paths import save_settings
+from bridge.tasksource import Keys
 from bridge.vibe_limits import VibeLimitsError
+from tests.vikunja_double import Double
 
 SIGNED_IN = {"loggedIn": True, "email": "somebody@example.org", "orgName": "Somebody's Organization", "authMethod": "claude.ai"}
 OPENCODE = "\x1b[0m\n┌  Credentials \x1b[90m~/.local/share/opencode/auth.json\n│\n●  OpenCode Go \x1b[90mapi\n│\n└  1 credentials\n"
@@ -182,6 +185,31 @@ def test_the_program_that_is_asked(tmp_path: Path) -> None:
     ask = check.ask_program
     assert asyncio.run(ask([sys.executable, "-c", "print('said'); import sys; sys.exit(3)"])) == (3, "said\n")
     assert asyncio.run(ask([str(tmp_path / "none")])) == (-1, "")
+
+
+def test_how_the_source_of_tasks_is(tmp_path: Path) -> None:
+    """Asked for with the double of `tests/vikunja_double.py`; without a source there is no line."""
+
+    async def said(data: Path) -> list[Line]:
+        lines = await look(ask=Computer().ask, ask_vibe=Computer().ask_vibe, which=lambda _name: None, home=tmp_path, environ={}, data=data)
+        return [line for line in lines if line.what == "Vikunja"]
+
+    async def run() -> None:
+        double = Double()
+        dev = double.project("Dev")
+        await double.start()
+        assert await said(tmp_path) == [] and double.calls == []
+        save_settings(tmp_path, {"task_source": {"on": True}})
+        assert await said(tmp_path) == [Line("note", "Vikunja", "There is no key for Vikunja. Enter it in Settings")]
+        Keys(tmp_path / "sources").save("vikunja", double.url, double.key)
+        double.task(dev, title="x")
+        assert await said(tmp_path) == [Line("ok", "Vikunja", "answers, 1 open task")]
+        double.task(dev, title="y")
+        assert await said(tmp_path) == [Line("ok", "Vikunja", "answers, 2 open tasks")]
+        await double.stop()
+        assert await said(tmp_path) == [Line("note", "Vikunja", "does not answer")]
+
+    asyncio.run(run())
 
 
 def test_a_program_that_does_not_end(monkeypatch: pytest.MonkeyPatch) -> None:

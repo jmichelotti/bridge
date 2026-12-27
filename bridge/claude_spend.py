@@ -350,10 +350,15 @@ def _from_json(text: str) -> list[_Answer]:
     return [(None if key is None else tuple(key), sid, outside, adds) for key, sid, outside, adds in json.loads(text)]
 
 
+class Stopped(Exception):
+    """Bridge closes, and nobody waits for the rest."""
+
+
 class _MonthSpend:
     """The transcripts of one month, as far as they were read."""
 
     def __init__(self, store: _Store | None = None) -> None:
+        self.stopped = threading.Event()
         self._store = store
         self._about: str | None = None
         self._files: dict[str, _Transcript] = {}
@@ -374,6 +379,10 @@ class _MonthSpend:
         changed: dict[str, _Transcript] = {}
         stems: list[tuple[str, _Transcript]] = []
         for path in projects_dir.rglob("*.jsonl"):
+            if self.stopped.is_set():
+                if self._store is not None and changed:
+                    self._store.save(about, changed, ())  # the next start goes on from there
+                raise Stopped
             name = str(path)
             known = self._files.get(name)
             try:
@@ -424,6 +433,10 @@ class ClaudeSpendCache:
         self._cache_key: tuple[str, str, frozenset[str]] | None = None
         self._cached_at: float = 0.0
         self._cached_val: dict[str, Any] | None = None
+
+    def stop(self) -> None:
+        """Bridge closes. A process ends only when its threads have, and reading everything for the first time can take half a minute."""
+        self._month.stopped.set()
 
     def get(
         self,

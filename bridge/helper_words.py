@@ -251,9 +251,11 @@ def _known_names(wanted: Wanted) -> set[str]:
 
 
 def _own_text(message: str) -> str:
-    """The message without code blocks, inline code, quoted lines and quotations."""
-    text = re.sub(r"```.*?(```|\Z)", "\n", message, flags=re.S)
-    text = re.sub(r"(?m)^\s*>.*$", "", re.sub(r"`[^`\n]*`", " ", text))
+    """The message without quoted lines, code blocks, inline code and quotations. The quoted lines go first: a code block
+    that ends in one of them does not end the quotation."""
+    text = re.sub(r"(?m)^[^\S\n]*>.*$", "", message)
+    text = re.sub(r"```.*?(```|\Z)", "\n", text, flags=re.S)
+    text = re.sub(r"`[^`\n]*`", " ", text)
     text = re.sub(r"[\"“][^\"“”\n]{0,400}[\"”]|‘[^‘’\n]{0,400}’", " ", text).replace("’", "'")
     return re.sub(r"(?<![\w'])'(?=\w)[^'\n]{2,300}(?<=\w)'(?!\w)", " ", text)
 

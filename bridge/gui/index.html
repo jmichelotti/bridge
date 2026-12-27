@@ -226,6 +226,37 @@
           </div>
         </section>
 
+        <section class="settings-section" id="set-tasks">
+          <div class="settings-section-title">Tasks from elsewhere</div>
+          <label class="settings-check-row" for="set-tasks-on" id="set-tasks-on-row" hidden>
+            <input id="set-tasks-on" type="checkbox">
+            <span>Show them in the Backlog</span>
+          </label>
+          <span class="settings-help" id="set-tasks-said" role="status"></span>
+          <div class="settings-connect">
+            <div class="form-row">
+              <label for="set-tasks-address">Address</label>
+              <input id="set-tasks-address" class="settings-input" type="text" placeholder="https://tasks.example" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="form-row">
+              <label for="set-tasks-key">Key</label>
+              <input id="set-tasks-key" class="settings-input" type="password" autocomplete="off" spellcheck="false">
+            </div>
+            <button id="set-tasks-connect" class="btn" type="button">Connect</button>
+          </div>
+          <span class="settings-help" id="set-tasks-help"></span>
+          <div class="form-row" id="set-tasks-place-row" hidden>
+            <label for="set-tasks-place">Main project</label>
+            <select id="set-tasks-place"></select>
+            <span class="settings-help">New tasks land there. What has no folder yet stands under "To sort".</span>
+          </div>
+          <div class="form-row">
+            <label for="set-tasks-first-line">First line of a prompt</label>
+            <textarea id="set-tasks-first-line" class="settings-input" rows="2" maxlength="500" spellcheck="false"></textarea>
+            <span class="settings-help">{source}, {key} and {url} stand for where the task is from, its number and its address. The task itself follows as a quotation.</span>
+          </div>
+        </section>
+
         <section class="settings-section" id="set-computers">
           <div class="settings-section-title">Computers</div>
           <label class="settings-check-row" for="set-look-for-updates">

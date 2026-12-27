@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: a task from elsewhere is there only once (ON-047)
 
 VALID_KINDS = frozenset({"task", "brain_dump", "note"})
 VALID_STATUSES = frozenset({"backlog", "ready", "in_progress", "done", "archived"})
@@ -56,6 +56,8 @@ _POSITION_STEP = 1000.0
 _MIN_POSITION_GAP = 1e-6
 _SLUG_BAD_RE = re.compile(r"[^a-z0-9]+")
 _UNSET: Any = object()
+# What came from a source that is not the one in use is out of sight, unless a chat has worked on it here.
+_IN_SIGHT = "(external_source IS NULL OR external_source IS ? OR EXISTS (SELECT 1 FROM item_sessions WHERE item_id = items.id))"
 
 
 class BacklogError(ValueError):
@@ -200,6 +202,7 @@ class BacklogStore:
     """SQLite-backed store for Bridge's per-project Backlog & Tasklist."""
 
     def __init__(self, path: Path) -> None:
+        self.shown_source: str | None = None  # the source whose tasks are listed (bridge/tasksource.py)
         self._path = Path(path)
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
@@ -218,6 +221,9 @@ class BacklogStore:
         conn = self._connect()
         try:
             conn.execute("PRAGMA journal_mode = WAL")
+            before = int(conn.execute("PRAGMA user_version").fetchone()[0])
+            if 0 < before < SCHEMA_VERSION:
+                self._keep_a_copy(conn, before)
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS items (
@@ -274,22 +280,40 @@ class BacklogStore:
                 "CREATE INDEX IF NOT EXISTS idx_item_sessions_session "
                 "ON item_sessions (session_id)"
             )
-            current_ver = int(conn.execute("PRAGMA user_version").fetchone()[0])
-            if current_ver < SCHEMA_VERSION:
+            if before < 2:
+                # Nothing in Bridge has written a key twice, but the file has to open whatever is in it.
+                conn.execute(
+                    "UPDATE items SET external_key = NULL WHERE external_key IS NOT NULL AND rowid NOT IN "
+                    "(SELECT MIN(rowid) FROM items WHERE external_key IS NOT NULL GROUP BY external_source, external_key)"
+                )
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_items_outside "
+                "ON items (external_source, external_key) WHERE external_key IS NOT NULL"
+            )
+            if before < SCHEMA_VERSION:
                 conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             conn.commit()
         finally:
             conn.close()
 
-    def _next_position(self, conn: sqlite3.Connection, folder_key: str) -> float:
-        row = conn.execute(
-            "SELECT MAX(position) AS max_pos FROM items WHERE folder_key = ?",
+    def _keep_a_copy(self, conn: sqlite3.Connection, version: int) -> None:
+        """The file as it is, once, before it is changed: backlog.v1.sqlite."""
+        copy = self._path.with_suffix(f".v{version}{self._path.suffix}")
+        if copy.exists():
+            return
+        new = copy.with_suffix(".new")
+        new.unlink(missing_ok=True)
+        conn.execute("VACUUM INTO ?", (str(new),))
+        os.replace(new, copy)
+
+    def _next_position(self, conn: sqlite3.Connection, folder_key: str, *, on_top: bool = False) -> float:
+        first, last = conn.execute(
+            "SELECT MIN(position), MAX(position) FROM items WHERE folder_key = ?",
             (folder_key,),
         ).fetchone()
-        max_pos = row["max_pos"] if row is not None else None
-        if max_pos is None:
+        if last is None:
             return _POSITION_STEP
-        return float(max_pos) + _POSITION_STEP
+        return float(first) - _POSITION_STEP if on_top else float(last) + _POSITION_STEP
 
     def _assert_parent_valid(
         self,
@@ -468,6 +492,7 @@ class BacklogStore:
         external_key: str | None = None,
         external_url: str | None = None,
         external_meta: dict[str, Any] | None = None,
+        on_top: bool = False,
         now: float | None = None,
     ) -> dict[str, Any]:
         v_title = _validate_title(title)
@@ -495,7 +520,7 @@ class BacklogStore:
         conn = self._connect()
         try:
             v_parent = self._assert_parent_valid(conn, parent_id)
-            pos = self._next_position(conn, v_folder_key)
+            pos = self._next_position(conn, v_folder_key, on_top=on_top)
             conn.execute(
                 """
                 INSERT INTO items (
@@ -543,6 +568,59 @@ class BacklogStore:
                     completed_at,
                 ),
             )
+            conn.commit()
+            return self._get_in_conn(conn, item_id)
+        finally:
+            conn.close()
+
+    def folders(self) -> list[str]:
+        """Every folder that an item stands in, the one that was used last first."""
+        conn = self._connect()
+        try:
+            return [row[0] for row in conn.execute("SELECT folder FROM items WHERE folder_key != '' GROUP BY folder_key ORDER BY MAX(updated_at) DESC")]
+        finally:
+            conn.close()
+
+    def outside(self, source: str) -> list[dict[str, Any]]:
+        """Every task that came from this source, also those that were put away."""
+        conn = self._connect()
+        try:
+            return self._hydrate_rows(conn, conn.execute("SELECT * FROM items WHERE external_source = ?", (source,)).fetchall())
+        finally:
+            conn.close()
+
+    def add_outside(
+        self,
+        source: str,
+        key: str,
+        url: str,
+        *,
+        title: str,
+        body: str,
+        priority: str | None,
+        folder: str | Path | None,
+        meta: dict[str, Any],
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        """A task that came from a source, on top of its section. `meta` is what Bridge remembers of it there."""
+        try:
+            return self.create(
+                title=title, body=body, priority=priority, folder=folder, external_source=source, external_key=key, external_url=url, external_meta=meta, on_top=True, now=now
+            )
+        except sqlite3.IntegrityError as exc:
+            raise BacklogError(f"This task is in the Backlog already: {key!r}") from exc
+
+    def set_outside(self, item_id: str, *, patch: dict[str, Any] | None = None, meta: dict[str, Any], now: float | None = None) -> dict[str, Any]:
+        """What the source says now. What Bridge remembers of it (`meta`) is no change of the item, so its time stays."""
+        ts = float(now) if now is not None else time.time()
+        conn = self._connect()
+        try:
+            cur = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+            if cur is None:
+                raise BacklogError(f"Backlog item not found: {item_id!r}")
+            updates = {"updated_at": ts, **self._columns(conn, cur, patch, ts, on_top=True)} if patch else {}
+            updates["external_meta_json"] = _validate_external_meta(meta)
+            conn.execute(f"UPDATE items SET {', '.join(f'{col} = ?' for col in updates)} WHERE id = ?", [*updates.values(), item_id])
             conn.commit()
             return self._get_in_conn(conn, item_id)
         finally:
@@ -601,8 +679,8 @@ class BacklogStore:
         status: str | None = None,
         include_archived: bool = False,
     ) -> list[dict[str, Any]]:
-        clauses: list[str] = []
-        params: list[Any] = []
+        clauses: list[str] = [_IN_SIGHT]
+        params: list[Any] = [self.shown_source]
 
         if unassigned_only:
             clauses.append("folder_key = ''")
@@ -623,10 +701,9 @@ class BacklogStore:
         elif not include_archived:
             clauses.append("status != 'archived'")
 
-        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         sql = f"""
             SELECT * FROM items
-            {where_sql}
+            WHERE {' AND '.join(clauses)}
             ORDER BY folder_key ASC, position ASC, created_at ASC, id ASC
         """
         conn = self._connect()
@@ -640,12 +717,14 @@ class BacklogStore:
         conn = self._connect()
         try:
             row = conn.execute(
-                """
+                f"""
                 SELECT
                     SUM(CASE WHEN kind = 'task' AND status IN ('backlog', 'ready', 'in_progress') THEN 1 ELSE 0 END) AS open_tasks,
                     SUM(CASE WHEN status != 'archived' THEN 1 ELSE 0 END) AS total
                 FROM items
-                """
+                WHERE {_IN_SIGHT}
+                """,
+                (self.shown_source,),
             ).fetchone()
             return {
                 "open_tasks": int(row["open_tasks"] or 0),
@@ -678,57 +757,7 @@ class BacklogStore:
             if cur is None:
                 raise BacklogError(f"Backlog item not found: {iid!r}")
 
-            updates: dict[str, Any] = {"updated_at": ts}
-
-            if "title" in patch:
-                updates["title"] = _validate_title(patch["title"])
-            if "body" in patch:
-                updates["body"] = _validate_body(patch["body"])
-            if "kind" in patch:
-                updates["kind"] = _validate_enum(patch["kind"], VALID_KINDS, "kind")
-            if "status" in patch:
-                new_status = _validate_enum(patch["status"], VALID_STATUSES, "status")
-                updates["status"] = new_status
-                if new_status == "done":
-                    updates["completed_at"] = (
-                        cur["completed_at"] if cur["completed_at"] is not None else ts
-                    )
-                elif new_status in ACTIVE_STATUSES:
-                    updates["completed_at"] = None
-            if "folder" in patch:
-                new_folder, new_key = normalize_folder(patch["folder"])
-                updates["folder"] = new_folder
-                updates["folder_key"] = new_key
-                if new_key != str(cur["folder_key"] or ""):
-                    updates["position"] = self._next_position(conn, new_key)
-            if "priority" in patch:
-                updates["priority"] = _validate_priority(patch["priority"])
-            if "parent_id" in patch:
-                updates["parent_id"] = self._assert_parent_valid(
-                    conn, patch["parent_id"], self_id=iid
-                )
-            for key in _DEFAULT_KEYS:
-                if key in patch:
-                    updates[key] = _validate_optional_str(patch[key], key)
-            if "start_at" in patch:
-                updates["start_at"] = _validate_timestamp(patch["start_at"], "start_at")
-            if "due_at" in patch:
-                updates["due_at"] = _validate_timestamp(patch["due_at"], "due_at")
-            if "external_source" in patch:
-                updates["external_source"] = _validate_optional_str(
-                    patch["external_source"], "external_source"
-                )
-            if "external_key" in patch:
-                updates["external_key"] = _validate_optional_str(
-                    patch["external_key"], "external_key"
-                )
-            if "external_url" in patch:
-                updates["external_url"] = _validate_optional_str(
-                    patch["external_url"], "external_url"
-                )
-            if "external_meta" in patch:
-                updates["external_meta_json"] = _validate_external_meta(patch["external_meta"])
-
+            updates = {"updated_at": ts, **self._columns(conn, cur, patch, ts)}
             set_sql = ", ".join(f"{col} = ?" for col in updates)
             conn.execute(
                 f"UPDATE items SET {set_sql} WHERE id = ?",
@@ -738,6 +767,61 @@ class BacklogStore:
             return self._get_in_conn(conn, iid)
         finally:
             conn.close()
+
+    def _columns(self, conn: sqlite3.Connection, cur: sqlite3.Row, patch: dict[str, Any], ts: float, *, on_top: bool = False) -> dict[str, Any]:
+        """The columns of an item that a patch changes. `on_top`: where in another folder the item goes."""
+        updates: dict[str, Any] = {}
+        if "title" in patch:
+            updates["title"] = _validate_title(patch["title"])
+        if "body" in patch:
+            updates["body"] = _validate_body(patch["body"])
+        if "kind" in patch:
+            updates["kind"] = _validate_enum(patch["kind"], VALID_KINDS, "kind")
+            if cur["external_key"] and updates["kind"] != "task":
+                raise BacklogError("A task from elsewhere stays a task.")
+        if "status" in patch:
+            new_status = _validate_enum(patch["status"], VALID_STATUSES, "status")
+            updates["status"] = new_status
+            if new_status == "done":
+                updates["completed_at"] = (
+                    cur["completed_at"] if cur["completed_at"] is not None else ts
+                )
+            elif new_status in ACTIVE_STATUSES:
+                updates["completed_at"] = None
+        if "folder" in patch:
+            new_folder, new_key = normalize_folder(patch["folder"])
+            updates["folder"] = new_folder
+            updates["folder_key"] = new_key
+            if new_key != str(cur["folder_key"] or ""):
+                updates["position"] = self._next_position(conn, new_key, on_top=on_top)
+        if "priority" in patch:
+            updates["priority"] = _validate_priority(patch["priority"])
+        if "parent_id" in patch:
+            updates["parent_id"] = self._assert_parent_valid(
+                conn, patch["parent_id"], self_id=cur["id"]
+            )
+        for key in _DEFAULT_KEYS:
+            if key in patch:
+                updates[key] = _validate_optional_str(patch[key], key)
+        if "start_at" in patch:
+            updates["start_at"] = _validate_timestamp(patch["start_at"], "start_at")
+        if "due_at" in patch:
+            updates["due_at"] = _validate_timestamp(patch["due_at"], "due_at")
+        if "external_source" in patch:
+            updates["external_source"] = _validate_optional_str(
+                patch["external_source"], "external_source"
+            )
+        if "external_key" in patch:
+            updates["external_key"] = _validate_optional_str(
+                patch["external_key"], "external_key"
+            )
+        if "external_url" in patch:
+            updates["external_url"] = _validate_optional_str(
+                patch["external_url"], "external_url"
+            )
+        if "external_meta" in patch:
+            updates["external_meta_json"] = _validate_external_meta(patch["external_meta"])
+        return updates
 
     def delete(self, item_id: str) -> None:
         if not isinstance(item_id, str) or not item_id.strip():
@@ -1075,7 +1159,7 @@ class BacklogStore:
     def export_folder_markdown(self, folder: str | Path | None) -> tuple[str, str]:
         disp, _ = normalize_folder(folder)
         if disp is None:
-            items = self.list_items(unassigned_only=True, include_archived=False)
+            items = [item for item in self.list_items(unassigned_only=True) if not item["external_key"]]
             proj_name = "General"
             subtitle = "Unassigned items"
         else:
