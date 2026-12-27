@@ -26,6 +26,7 @@ VALID_SOURCES = frozenset({"builtin", "library", "repo"})
 VALID_AVATAR_KINDS = frozenset({"icon", "emoji", "image"})
 VALID_INPUT_TYPES = frozenset({"text", "textarea", "select"})
 VALID_OUTPUT_KINDS = frozenset({"", "prompt", "report"})
+BRIDGE_TOOLS = frozenset({"triage"})  # tools of Bridge's own that an agent can ask for (ON-047)
 
 _YAML_BOOL_KEYWORDS = frozenset({"true", "false", "null", "~", "yes", "no", "on", "off"})
 
@@ -81,6 +82,7 @@ class Blueprint:
     inputs: tuple[BlueprintInput, ...] = ()
     starter_prompt: str = ""
     overrides_builtin: bool = False
+    bridge_tools: tuple[str, ...] = ()
 
     @property
     def display_title(self) -> str:
@@ -641,6 +643,17 @@ def _as_bool(val: Any, field_name: str) -> bool:
     raise BlueprintError(f"Blueprint field {field_name!r} must be a boolean.")
 
 
+def _parse_bridge_tools(raw: Any, source: str) -> tuple[str, ...]:
+    """Which of Bridge's own tools an agent gets. One that lies in a repository gets none, whatever it asks for."""
+    if source == "repo":
+        return ()
+    names = _parse_tools(raw)
+    unknown = [name for name in names if name not in BRIDGE_TOOLS]
+    if unknown:
+        raise BlueprintError(f"Unknown bridge.bridge_tools {', '.join(unknown)!r}; there is only {', '.join(sorted(BRIDGE_TOOLS))!r}.")
+    return names
+
+
 def _parse_tools(raw: Any) -> tuple[str, ...]:
     if raw is None or raw == "":
         return ()
@@ -814,6 +827,7 @@ def parse_blueprint_md(
         inputs=inputs,
         starter_prompt=starter_prompt,
         overrides_builtin=False,
+        bridge_tools=_parse_bridge_tools(bridge_cfg.get("bridge_tools"), source),
     )
 
 
@@ -878,6 +892,7 @@ def serialize_blueprint_md(bp: Blueprint) -> str:
             bp.output_kind,
             bp.inputs,
             bp.starter_prompt,
+            bp.bridge_tools,
         ]
     )
 
@@ -904,6 +919,8 @@ def serialize_blueprint_md(bp: Blueprint) -> str:
             lines.append("  read_only: true")
         if bp.output_kind:
             lines.append(f"  output_kind: {_format_yaml_scalar(bp.output_kind)}")
+        if bp.bridge_tools:
+            lines.append(f"  bridge_tools: {', '.join(bp.bridge_tools)}")
         if bp.inputs:
             lines.append("  inputs:")
             for inp in bp.inputs:
@@ -1005,6 +1022,7 @@ def blueprint_to_summary(bp: Blueprint) -> dict[str, Any]:
         ],
         "starter_prompt": bp.starter_prompt,
         "overrides_builtin": bp.overrides_builtin,
+        "bridge_tools": list(bp.bridge_tools),
     }
 
 
@@ -1028,6 +1046,7 @@ def session_blueprint_summary(bp: Blueprint) -> dict[str, Any]:
             "color": bp.avatar.color,
         },
         "output_kind": bp.output_kind,
+        "bridge_tools": list(bp.bridge_tools),
     }
 
 
@@ -1062,6 +1081,7 @@ def blueprint_from_dict(data: dict[str, Any], *, source: str = "library") -> Blu
         inputs=_parse_inputs(data.get("inputs")),
         starter_prompt=_as_str(data.get("starter_prompt")).replace("\r\n", "\n").rstrip("\n"),
         overrides_builtin=bool(data.get("overrides_builtin", False)),
+        bridge_tools=_parse_bridge_tools(data.get("bridge_tools"), source),
     )
 
 

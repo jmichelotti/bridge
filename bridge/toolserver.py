@@ -33,9 +33,22 @@ class ToolBackend(Protocol):
     def listed(self, chat_id: str) -> None:
         """A tool list was asked for with the right key."""
 
-    def tools(self) -> list[dict[str, Any]]: ...
+    def tools(self, chat_id: str) -> list[dict[str, Any]]:
+        """Those of this chat: not every chat has the same ones."""
 
     async def call(self, chat_id: str, name: str, args: dict[str, Any], meta: dict[str, Any], say: Say) -> tuple[str, bool]:
+        """The text for the model, and whether it is an error."""
+
+
+class MoreTools(Protocol):
+    """A second desk behind the same server, whose tools only some chats have (ON-047)."""
+
+    def names(self, session: Any) -> tuple[str, ...]:
+        """The names of the tools this chat has here; none for most."""
+
+    def tools(self, session: Any) -> list[dict[str, Any]]: ...
+
+    async def call(self, session: Any, name: str, args: dict[str, Any]) -> tuple[str, bool]:
         """The text for the model, and whether it is an error."""
 
 
@@ -150,7 +163,7 @@ def add_tool_routes(app: web.Application, backend: ToolBackend) -> None:
             }
         elif method == "tools/list":
             backend.listed(chat)
-            result = {"tools": backend.tools()}
+            result = {"tools": backend.tools(chat)}
         elif method == "ping":
             result = {}
         else:

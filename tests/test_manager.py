@@ -1,10 +1,14 @@
 import asyncio
 import contextlib
+import re
 from pathlib import Path
+
+import pytest
 
 from bridge.adapters.fake import FakeAdapter
 from bridge.events import Event
 from bridge.manager import Manager
+from bridge.session import Refused
 
 
 def _tb(text: str) -> list[dict]:
@@ -586,6 +590,34 @@ def test_a_blueprints_first_message_is_not_the_operators(tmp_path):
         [message] = [r for r in session.log.read() if r["kind"] == "user_message"]
         assert message["data"]["origin"] == "blueprint"
         assert mgr.summaries()[0]["relation"] == "blueprint"
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_an_agent_that_needs_the_tools(tmp_path):
+    """Bridge's own tools go only to a harness that takes them, and not beside a limited list of tools (ON-047)."""
+    agent = "---\nname: b1\ndescription: d\nbridge:\n  harness: fake\n  bridge_tools: triage\n---\nBe brief.\n"
+    refused = pytest.raises(Refused, match=re.escape("This agent needs Bridge's own tools. Only Claude Code gets them, and only without a limited tool list."))
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        without = _make_manager(tmp_path / "without", FakeAdapter())
+        without.blueprints.save(agent)
+        with refused:
+            await without.launch_blueprint("library:b1", repo)
+
+        mgr = _make_manager(tmp_path / "with", FakeAdapter(asks_helpers=True))
+        mgr.blueprints.save(agent)
+        mgr.blueprints.save(agent.replace("name: b1", "name: b2").replace("description: d", "description: d\ntools: Read"))
+        for name, options in (("b1", {"tools": "Read, Grep"}), ("b2", {})):
+            with refused:
+                await mgr.launch_blueprint(f"library:{name}", repo, options=options)
+        assert without.summaries() == [] == mgr.summaries()
+
+        session, _sent = await mgr.launch_blueprint("library:b2", repo, options={"tools": ""})
+        assert session.blueprint["bridge_tools"] == ["triage"] and "tools" not in session.options
         await mgr.stop_all()
 
     asyncio.run(run())

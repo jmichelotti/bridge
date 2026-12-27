@@ -18,6 +18,7 @@ from bridge.blueprints import (
     parse_blueprint_md,
     render_starter_prompt,
     serialize_blueprint_md,
+    session_blueprint_summary,
 )
 
 BUNDLED_DIR = Path(__file__).resolve().parent.parent / "bridge" / "blueprints"
@@ -439,3 +440,29 @@ Body with --- inside markdown is fine.
         with pytest.raises(BlueprintError):
             parse_blueprint_md(malformed, source="library")
 
+
+
+def test_bridge_tools_of_an_agent() -> None:
+    """Tools of Bridge's own (ON-047). Only an agent that is built in or in the operator's library gets them."""
+    text = "---\nname: helmsman\ndescription: Steers\nbridge:\n  bridge_tools: triage\n---\n\nSteer.\n"
+    for source in ("builtin", "library"):
+        bp = parse_blueprint_md(text, source=source)
+        assert bp.bridge_tools == ("triage",) == parse_blueprint_md(serialize_blueprint_md(bp), source=source).bridge_tools
+        assert "  bridge_tools: triage\n" in serialize_blueprint_md(bp)
+        assert blueprint_to_dict(bp)["bridge_tools"] == ["triage"] == session_blueprint_summary(bp)["bridge_tools"]
+        assert blueprint_from_dict(blueprint_to_dict(bp)).bridge_tools == ("triage",)
+    in_a_list = text.replace("bridge_tools: triage", "bridge_tools:\n    - triage")
+    assert parse_blueprint_md(in_a_list, source="library").bridge_tools == ("triage",)
+
+    repo = parse_blueprint_md(text, source="repo")
+    assert repo.bridge_tools == () and session_blueprint_summary(repo)["bridge_tools"] == [] and "bridge_tools" not in serialize_blueprint_md(repo)
+    assert blueprint_from_dict({"name": "helmsman", "bridge_tools": ["triage"]}, source="repo").bridge_tools == ()
+
+    without = parse_blueprint_md("---\nname: helmsman\n---\n\nSteer.\n", source="library")
+    assert without.bridge_tools == () and "bridge_tools" not in serialize_blueprint_md(without)
+    for wrong in ("everything", "triage, everything"):
+        with pytest.raises(BlueprintError, match="everything"):
+            parse_blueprint_md(text.replace("triage", wrong), source="library")
+        with pytest.raises(BlueprintError, match="everything"):
+            blueprint_from_dict({"name": "helmsman", "bridge_tools": wrong})
+        assert parse_blueprint_md(text.replace("triage", wrong), source="repo").bridge_tools == ()

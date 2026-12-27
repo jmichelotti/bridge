@@ -74,13 +74,13 @@ class MoreTools(Protocol):
 #   in the file under "bridge:" as `bridge_tools: triage`; in session_blueprint_summary as a list
 ```
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `test_a_second_desk`: with a stand-in `MoreTools` that gives `("two",)` to one chat: that chat's `server_for(...).tools` and `tools(chat)` end with it and `call` reaches it; another chat has the four of today, in today's order and with today's text (compared with a copy of today's JSON, `tests/fixtures/helpers/tools.json`), and a call of `two` there answers `There is no tool 'two' here.`. Without any harness for helpers, the first chat gets a server with only `two`, the other none.
   - `test_a_chat_with_tools_of_its_own_hands_out_no_work`: with a harness whose helpers work and a worker set for new chats: `tools(chat)` of a chat with a second desk has `ask_helper`, `helper_result` and its own; a call of `give_work` answers that there is no such tool; `worker_for_new(session)` is `None`; no reminder of a worker is put in front of its messages. All other chats are as before.
   - `test_bridge_tools_of_an_agent`: read from a built-in and a library file; from a repository's file it is `()`; an unknown word raises `BlueprintError`; it survives `serialize_blueprint_md`, `blueprint_from_dict` and the page's own writer and reader (Node, beside `test_avatar_and_blueprints_js_helpers_and_cross_language_roundtrip`).
   - `test_an_agent_that_needs_the_tools`: `launch_blueprint` on a harness without `asks_helpers`, or with limited `tools`, raises `Refused("This agent needs Bridge's own tools. Only Claude Code gets them, and only without a limited tool list.")`.
-- [ ] **Step 2:** They fail. **Step 3: Implement.** In the agent editor: a line "Has Bridge's triage tools" where it is set. The fake harness gets a message `tool <name> <json>`, which calls that tool on the chat's tool server and shows the answer. **Step 4:** `uv run pytest -q tests/test_toolserver.py tests/test_helpers.py tests/test_blueprints.py tests/test_manager.py tests/test_claude_tool_server.py`.
-- [ ] **Step 5:** Commit "Give some chats tools of their own (ON-047)".
+- [x] **Step 2:** They fail. **Step 3: Implement.** In the agent editor: a line "Has Bridge's triage tools" where it is set. The fake harness gets a message `tool <name> <json>`, which calls that tool on the chat's tool server and shows the answer. **Step 4:** `uv run pytest -q tests/test_toolserver.py tests/test_helpers.py tests/test_blueprints.py tests/test_manager.py tests/test_claude_tool_server.py`.
+- [x] **Step 5:** Commit "Give some chats tools of their own (ON-047)".
 
 ### Task 2: Lists, offers and their records
 

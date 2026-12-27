@@ -2,10 +2,12 @@ import asyncio
 from pathlib import Path
 
 import pytest
+from aiohttp import test_utils, web
 
-from bridge.adapter import AdapterError, Capabilities
+from bridge.adapter import AdapterError, Capabilities, ToolServer
 from bridge.adapters.fake import FakeAdapter
 from bridge.events import Event
+from bridge.toolserver import add_tool_routes
 
 
 def _text_block(text: str) -> list[dict]:
@@ -164,3 +166,52 @@ def test_capabilities_configurable():
     assert caps.app_rules is False
     assert caps.deny_note is False
     assert caps.images is True
+
+
+def test_a_tool_of_bridges_by_its_name(tmp_path):
+    """"tool <name> <json>" calls it as a model would, and shows the answer (ON-047)."""
+
+    class Backend:
+        calls: list[tuple] = []
+
+        def check(self, chat_id, key):
+            return (chat_id, key) == ("c1", "k1")
+
+        def listed(self, chat_id):
+            pass
+
+        def tools(self, chat_id):
+            return []
+
+        async def call(self, chat_id, name, args, meta, say):
+            self.calls.append((chat_id, name, args))
+            return (f"{name} says yes.", False) if name == "two" else (f"There is no tool {name!r} here.", True)
+
+    async def run():
+        app = web.Application()
+        add_tool_routes(app, Backend())
+        events: list[Event] = []
+
+        async def emit(ev: Event) -> None:
+            events.append(ev)
+
+        async def told(text: str) -> list[Event]:
+            events.clear()
+            await session.send(_text_block(text), "t1")
+            for _ in range(400):
+                if events and events[-1].kind == "turn_done":
+                    return list(events)
+                await asyncio.sleep(0.005)
+            raise AssertionError(events)
+
+        async with test_utils.TestServer(app) as server:
+            tools = ToolServer(str(server.make_url("/tools/c1")), "k1", ("two",), lambda: True)
+            session = await FakeAdapter().open(tmp_path, {}, None, emit, tool_server=tools)
+            started, done, said, *_rest = await told('tool two {"to": [1, 2], "of": "a {b}"}')
+            assert (started.kind, started.data["name"], started.data["input"]) == ("tool_started", "mcp__bridge__two", {"to": [1, 2], "of": "a {b}"})
+            assert (done.data["status"], done.data["output"], said.data["text"]) == ("done", "two says yes.", "two says yes.")
+            assert (await told("tool three"))[1].data["output"] == "There is no tool 'three' here."
+            assert Backend.calls == [("c1", "two", {"to": [1, 2], "of": "a {b}"}), ("c1", "three", {})]
+            await session.close()
+
+    asyncio.run(run())

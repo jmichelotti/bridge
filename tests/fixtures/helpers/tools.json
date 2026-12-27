@@ -1,0 +1,140 @@
+[
+ {
+  "name": "ask_helper",
+  "description": "Ask another AI model a question and wait for its answer. Use it when the operator asks for another model's opinion, review or research in plain words, such as \"ask GLM 5.3 medium what it thinks about X through Vibe\". You may suggest it yourself; Bridge then asks the operator. The helper sees only `task` and what `look_in` allows: `folder` reads the files of this chat's folder, `web` searches the web and sees no files. It cannot change anything. Write a complete brief: what to find out and why, which files (by path), what the answer should contain. To have changes reviewed, set `diff` to a git range, such as `HEAD` for everything not committed yet or `main...HEAD`; Bridge adds the diff, so do not copy it. Name the files if you know them: through Vibe a helper can only list folders and read files; through opencode it can also search, but not by content in a folder that holds a `.env` file. Check what a decision rests on. For a casual question pass the answer on and say that it is unchecked.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "task": {
+     "type": "string",
+     "description": "The whole brief. The helper sees nothing of this chat."
+    },
+    "look_in": {
+     "type": "string",
+     "enum": [
+      "folder",
+      "web"
+     ],
+     "description": "`folder`: read the files here. `web`: search the web."
+    },
+    "model": {
+     "type": "string",
+     "description": "The model, as the operator named it."
+    },
+    "diff": {
+     "type": "string",
+     "description": "A git range whose diff the helper gets, such as HEAD or main...HEAD. Only with `folder`."
+    },
+    "harness": {
+     "type": "string",
+     "description": "What it runs through, such as Vibe or opencode. Only if the operator named one."
+    },
+    "effort": {
+     "type": "string",
+     "description": "Only if the operator named one. If the model does not have that effort, tell the operator which there are; do not choose one."
+    }
+   },
+   "required": [
+    "task",
+    "look_in",
+    "model"
+   ]
+  },
+  "annotations": {
+   "readOnlyHint": true
+  }
+ },
+ {
+  "name": "helper_result",
+  "description": "Go on waiting for a helper that was still working, or get an earlier answer again, word for word. Bridge keeps every helper's answer of this chat, also after the conversation was compacted.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "helper": {
+     "type": "string",
+     "description": "Its number. Leave it out if there is only one."
+    },
+    "changes": {
+     "type": "string",
+     "enum": [
+      "code",
+      "tests"
+     ],
+     "description": "For a piece of work: the exact changes to the code or to the tests, instead of the report."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": true
+  }
+ },
+ {
+  "name": "give_work",
+  "description": "Hand a piece of coding work to another AI model. Use it when the operator asks for another model to do the work in plain words, such as \"use DeepSeek V4.1 Flash through opencode for this\", and for the work they have set a model for in this chat. The helper works in this chat's folder: it reads and edits files there and runs commands such as tests. It cannot stage, commit, push, install packages or use the web; that stays with you.\nHanding over has to be cheap, or it saves nothing:\n1. Do not read the code first. Name the plan, the files or the error, and pass on what the operator said. The helper reads the code itself.\n2. It sees only `task`: the goal, where to look, what must stay as it is, which tests to write. Put the command that proves the work into `check`. Bridge sends the helper back while that fails, before you hear of it.\n3. The call returns at once. Say in one sentence what is under way and end your turn. The report comes as a message. Until then change nothing in this folder.\n4. The report brings the changes along, and says whether `check` passed. Judge them in one look. Do not read the code around them without a reason, do not run the tests again, and do not do the work over. What is wrong goes back in one go, with `helper` set to its number, and so does the next piece of the same job; it still knows everything.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "task": {
+     "type": "string",
+     "description": "The whole brief. The helper sees nothing of this chat."
+    },
+    "check": {
+     "type": "string",
+     "description": "The command that proves the work, such as `uv run pytest -q tests/test_x.py`. One line of at most 500 characters, without `|`, `;` or `&`."
+    },
+    "model": {
+     "type": "string",
+     "description": "The model, as the operator named it. Leave it out to use the one set for this chat, or with `helper`."
+    },
+    "harness": {
+     "type": "string",
+     "description": "What it runs through, such as opencode. Only if the operator named one."
+    },
+    "effort": {
+     "type": "string",
+     "description": "Only if the operator named one. If the model does not have that effort, tell the operator which there are; do not choose one."
+    },
+    "helper": {
+     "type": "string",
+     "description": "The number of a helper that has worked in this chat, to have it go on."
+    },
+    "reviewer": {
+     "type": "string",
+     "description": "A second model, through opencode, that reviews the changes before you hear of them. Only if the operator asked for a review. One that is set for this chat reviews anyway."
+    }
+   },
+   "required": [
+    "task"
+   ]
+  }
+ },
+ {
+  "name": "use_for_this_chat",
+  "description": "Sets the model that does the coding work for the rest of this chat, when the operator asks for that in plain words, such as \"use DeepSeek V4.1 Flash through opencode to do all the work in this session\". `off` ends it. Bridge reminds you of it with every message.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "harness": {
+     "type": "string",
+     "description": "What it runs through, such as opencode. Only if the operator named one."
+    },
+    "effort": {
+     "type": "string",
+     "description": "Only if the operator named one. If the model does not have that effort, tell the operator which there are; do not choose one."
+    },
+    "reviewer": {
+     "type": "string",
+     "description": "A second model, through opencode, that reviews the changes before you hear of them. Only if the operator asked for a review. One that is set for this chat reviews anyway."
+    },
+    "model": {
+     "type": "string",
+     "description": "The model, as the operator named it."
+    },
+    "off": {
+     "type": "boolean",
+     "description": "true: nobody is set any more."
+    }
+   }
+  }
+ }
+]

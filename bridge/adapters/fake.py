@@ -223,6 +223,8 @@ class FakeAdapterSession:
             await self._run_review(text, turn_id)
         elif self._tool_server is not None and (text.startswith(("ask fake", "helper ")) or _HANDS_OVER.match(text)):
             await self._run_ask(self._tool_server, text, turn_id)
+        elif self._tool_server is not None and text.startswith("tool "):
+            await self._run_tool(self._tool_server, text, turn_id)
         elif text == "perm":
             await self._run_perm(turn_id, outside_sandbox=False, command="git push origin main", tool_name="Bash")
         elif text == "sandbox":
@@ -283,6 +285,17 @@ class FakeAdapterSession:
             await self._emit(Event("text", {"text": "The helper has answered.", "message_id": f"m-{uuid.uuid4().hex[:8]}"}, turn_id=turn_id))
             await self._emit(self._usage_event(turn_id))
         await self._emit(Event("turn_done", {"ended": "normal" if answer is not None else "interrupted"}, turn_id=turn_id))
+
+    async def _run_tool(self, server: ToolServer, text: str, turn_id: str) -> None:
+        """One of Bridge's own tools, as a model would call it (ON-047): "tool <name> <json>"."""
+        _tool, name, *given = text.split(None, 2)
+        args, tool_id = json.loads(given[0]) if given else {}, f"tool-{uuid.uuid4().hex[:8]}"
+        await self._emit(Event("tool_started", {"tool_id": tool_id, "name": f"mcp__bridge__{name}", "title": name, "shape": "other", "input": args}, turn_id=turn_id))
+        answer = await self._call_tool(server, name, args, tool_id)
+        await self._emit(Event("tool_updated", {"tool_id": tool_id, "status": "done", "output": answer}, turn_id=turn_id))
+        await self._emit(Event("text", {"text": answer, "message_id": f"m-{uuid.uuid4().hex[:8]}"}, turn_id=turn_id))
+        await self._emit(self._usage_event(turn_id))
+        await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
 
     async def _run_work(self, text: str, turn_id: str) -> None:
         """A helper at work (ON-039): it adds a line to `worked.txt`, runs what stands in backticks in its brief, and then the check it is told to run.
