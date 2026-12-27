@@ -76,7 +76,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-045](#on-045--the-window-is-broken-after-connecting-from-the-phone) | 2026-12-25 | `open` | The window is broken after connecting from the phone |
 | [ON-046](#on-046--a-chat-on-windows-gets-bridges-own-python) | 2026-12-26 | `done` | A chat on Windows gets Bridge's own Python |
 | [ON-047](#on-047--tasks-from-vikunja-and-other-sources-in-the-backlog) | 2026-12-26 | `open` | Tasks from Vikunja, and later from other sources, in the backlog |
-| [ON-048](#on-048--leave-projects-out-of-the-backlog-and-put-its-sections-in-an-order-of-ones-own) | 2026-12-26 | `open` | Leave projects such as Archive out of the Backlog, and put its sections in an order of one's own |
+| [ON-048](#on-048--leave-projects-out-of-the-backlog-and-put-its-sections-in-an-order-of-ones-own) | 2026-12-26 | `done` | Leave projects such as Archive out of the Backlog, and put its sections in an order of one's own |
 
 ---
 
@@ -1275,7 +1275,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 ### ON-048 — Leave projects out of the Backlog, and put its sections in an order of one's own
 
 - **Captured:** 2026-12-26
-- **Status:** `open`
+- **Status:** `done`
 - **Operator (verbatim, after the first start with tasks from Vikunja, ON-047):**
   > ok I restarted Bridge and changed the settings. I don't want to see Archive at all in the Backlog, I don't care that the bot can read it, it shouldn't show in Bridge. Also I want to be able to drag and drop to reorder the projects so I can have Dev on top. Add that to the prompt and give me the fully updated promt so I can use it to start a fresh session and then are we good to end here or anything else needed?
 - **Operator (verbatim, 2026-12-26, from the prompt for this work, in full in ON-047):**
@@ -1287,3 +1287,6 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     pinned folders. Chosen as the main project, its tasks without a folder stand under "To sort" at the top.
   - Goes before part 2 of ON-047, in the same fresh session, as a change of its own. As put into its prompt: a project that is left out in Settings is not in the list, the counts, the search or a triage; it does not count as one at the top either, so the main project is found by itself again; the source goes on
     reading it. The sections are dragged by their heads, "To sort" too; the order is kept on this computer and leaves the sidebar alone.
+  - 2026-12-26, late: built on `backlog-order`, one commit for each point: `3895443` (projects that are left out), `8bdaf9a` (the order of the sections), `958f3a2` (the small points left from part 1). Tried on both computers: all unit and window tests, the contract tests against a throwaway Vikunja 2.7.1, and on Linux
+    also by hand: leaving a project out in the real window with that Vikunja, and dragging a section with a real mouse on an invisible screen. What was decided on the way stands in `docs/superpowers/plans/2026-12-26-bridge-tasks-come-in-decisions.md` under "Decided with ON-048".
+  - To have it: restart Bridge once `main` holds it, then take the tick off Archive in Settings, under Tasks. Dev is the main project by itself from then on.
