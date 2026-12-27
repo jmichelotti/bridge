@@ -166,6 +166,11 @@ def _efforts(options: list[dict[str, Any]], model: str) -> list[str]:
     return [str(c["value"]) for c in choices or [] if c.get("value")]
 
 
+def models_of(options: list[dict[str, Any]]) -> list[tuple[str, str, list[str]]]:
+    """The models of a harness: the value of each, its name without the provider, and its efforts."""
+    return [(str(c["value"]), _short(str(c.get("label") or c["value"])), _efforts(options, str(c["value"]))) for c in _choices(options, "model")]
+
+
 def _harness_named(name: str, among: Iterable[str]) -> str | None:
     plain = _plain(name)
     for harness in among:

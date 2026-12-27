@@ -205,6 +205,7 @@ class Session:
         self.created_at: float | None = _valid_ts(created_at)
         self.last_active_at: float | None = _valid_ts(last_active_at)
         self.unseen_done = False
+        self.state_since: float | None = None  # when it came to stand as it does, since this start of Bridge
         # The model that gets this chat's coding work: {"harness", "harness_label", "model", "model_label", "effort", "by": "words" | "card" | "setting",
         # "reviewer": {"model", "model_label", "effort"} | None}.
         self.worker: dict[str, Any] | None = copy.deepcopy(worker) if isinstance(worker, dict) else None
@@ -371,9 +372,10 @@ class Session:
         if new_state == prev and not force_log:
             return
         self.state = new_state
-        self._append(
+        record = self._append(
             Event("state", {"state": new_state, "incarnation": self.incarnation})
         )
+        self.state_since = _valid_ts(record.get("ts"))
         if new_state not in {"working", "starting"}:
             self._emit_activity(None)
         if new_state in {"starting", "stopped", "failed"}:

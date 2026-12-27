@@ -2263,6 +2263,47 @@ def test_a_chat_asks_another_model_over_http(tmp_path):
     asyncio.run(run())
 
 
+def test_a_triage_chat_has_its_tools_over_http(tmp_path):
+    """An agent that asks for them gets Bridge's tools for a triage, and no other chat does (ON-047)."""
+
+    async def run():
+        repo, data_dir = tmp_path / "repo", tmp_path / "app"
+        repo.mkdir()
+        hooks, ledger = Hooks(), Ledger(data_dir / "ledger.sqlite", PRICES)
+        manager = make_manager(data_dir, {"fake": FakeAdapter(asks_helpers=True)}, ledger, hooks)
+        app = build_app(manager, ledger, hooks, "secret-token", tmp_path, data_dir)
+        runner, port = await serve(app, hooks)
+        manager.blueprints.save("---\nname: sorter\ndescription: d\nbridge:\n  harness: fake\n  bridge_tools: triage\n---\nSort.\n")
+
+        async def said(chat, text):
+            await chat.send(chat.incarnation, [{"type": "text", "text": text}])
+            while chat.state != "idle":
+                await asyncio.sleep(0.005)
+            return [r["data"]["text"] for r in chat.log.read() if r["kind"] == "text"][-1]
+
+        try:
+            async with aiohttp.ClientSession() as http, http.ws_connect(f"http://127.0.0.1:{port}/ws?token=secret-token") as ws:
+                chat, _sent = await manager.launch_blueprint("library:sorter", repo)
+                reply, _ = await _ws_call(ws, "backlog_create", "1", title="A new icon", folder=str(repo))
+                number = f"b-{reply['result']['item']['id']}"
+                assert f'* {number}  "A new icon" | repo | today' in await said(chat, "tool look_at_tasks")
+                told = asyncio.create_task(_recv_until(ws, lambda frames: any(f.get("type") == "backlog_changed" for f in frames)))
+                assert await said(chat, f'tool note_tasks {{"next": ["{number}"]}}') == f"Do next: {number}"
+                await asyncio.wait_for(told, 5)  # the page hears of it
+                reply, _ = await _ws_call(ws, "backlog_list", "2")
+                assert reply["result"]["items"][0]["triage"]["list"] == "next"
+                computer = await said(chat, "tool look_at_computer")
+                assert "fake: fake-1 (low, medium, high), fake-2 (low, medium, high)" in computer and "Claude Code: not known" in computer
+
+                other = await manager.create(repo, "fake", {})
+                assert await said(other, "tool look_at_tasks") == "echo: tool look_at_tasks"  # it has no server at all
+        finally:
+            await manager.stop_all()
+            await runner.cleanup()
+
+    asyncio.run(run())
+
+
 def test_work_goes_out_and_comes_back_over_http(tmp_path):
     """A chat hands work over through Bridge's tool server, ends its turn, and hears of it by a message. Leaving Auto ends the work (ON-039)."""
 

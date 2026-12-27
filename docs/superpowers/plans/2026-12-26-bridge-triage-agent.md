@@ -121,7 +121,7 @@ TOOLS = ("look_at_tasks", "look_at_computer", "note_tasks", "offer_sorting", "of
 
 A task's number in all of them: that of its source (`198`), or `b-<id>` for one of Bridge's own.
 
-- [ ] **Step 1: Write the failing tests** for what each tool says, word for word:
+- [x] **Step 1: Write the failing tests** for what each tool says, word for word:
 
 ```python
 LIST = '''2 open tasks in Dev and 1 of Bridge's own. * is new, or changed since it was put down. Not listed: Website 4.
@@ -144,7 +144,7 @@ Not looked at yet
   - `test_without_a_source`: Bridge's own tasks only.
   - `test_numbers_of_the_source_that_is_connected`: a task 198 of an address that was connected before, still shown because a chat worked on it, and a task 198 of the one that is connected now: all tools mean the second one; an offer that names the first one is refused at its launch with `Its tasks are from another address.`
   - `test_nobody_else`: `names()` is `()` for a chat without the agent, for a helper, and for an agent of a repository.
-- [ ] **Step 2:** They fail. **Step 3: Implement**, with these descriptions:
+- [x] **Step 2:** They fail. **Step 3: Implement**, with these descriptions:
 
 ```python
 LOOK_AT_TASKS = ("The operator's open tasks, one line each, with what the last triage put down and which offered chats have finished. Without arguments: those of the main project and Bridge's own. "
@@ -153,7 +153,7 @@ LOOK_AT_COMPUTER = "What Bridge knows of this computer: project folders, open ch
 NOTE_TASKS = "Puts tasks on the lists the operator sees in the Backlog. A task is on one list. Tasks you do not name stay as they are. Only Bridge has these lists; nothing is written at the task source."
 ```
 
-- [ ] **Step 4:** `uv run pytest -q tests/test_triage.py tests/test_server.py`. **Step 5:** Commit "Let a triage look at tasks and keep its lists (ON-047)".
+- [x] **Step 4:** `uv run pytest -q tests/test_triage.py tests/test_server.py`. **Step 5:** Commit "Let a triage look at tasks and keep its lists (ON-047)".
 
 ### Task 4: Offers, and what a click does
 

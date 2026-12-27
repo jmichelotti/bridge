@@ -480,24 +480,22 @@ class Manager:
     def get(self, session_id: str) -> Session:
         return self._sessions[session_id]
 
+    def totals(self, session: Session) -> dict[str, Any]:
+        """The turns of a chat and what they cost. Where it counts against a plan, `quota_dollars` says how much of that."""
+        if self._ledger is None:
+            return {"dollars": None, "unknown_turns": 0, "turns": 0}
+        if session.harness == "codex":
+            # Codex's rows come from its own logs, so they carry its session id, not Bridge's.
+            return self._ledger.thread_totals("codex", session.harness_session_id or "")
+        on_plan = session.harness == "vibe" or (session.harness == "opencode" and "opencode" in self._adapters)
+        return self._ledger.session_totals(session.session_id, with_quota=on_plan)
+
     def summaries(self) -> list[dict[str, Any]]:
         result: list[dict[str, Any]] = []
         for s in self._sessions.values():
             adapter = self._adapters.get(s.harness)
             caps = adapter.capabilities() if adapter is not None else None
-            has_quota = False
-            if self._ledger is not None:
-                has_quota = s.harness in ("codex", "vibe") or (s.harness == "opencode" and adapter is not None)
-                if s.harness == "codex":
-                    # Codex's rows come from its own logs, so they carry its session id, not Bridge's.
-                    totals = self._ledger.thread_totals("codex", s.harness_session_id or "")
-                else:
-                    totals = self._ledger.session_totals(s.session_id, with_quota=has_quota)
-                session_dollars = totals["dollars"]
-                session_unknown = totals["unknown_turns"]
-            else:
-                session_dollars = None
-                session_unknown = 0
+            totals = self.totals(s)
             item = {
                 "session_id": s.session_id,
                 "folder": str(s.folder),
@@ -510,8 +508,8 @@ class Manager:
                 "model": s.options.get("model", ""),
                 "effort": s.options.get("effort", ""),
                 "git_branch": self._git_cache.peek(s.folder),
-                "session_dollars": session_dollars,
-                "session_unknown_turns": session_unknown,
+                "session_dollars": totals["dollars"],
+                "session_unknown_turns": totals["unknown_turns"],
                 "parent_session_id": s.parent_session_id,
                 "relation": s.relation,
                 "helper": copy.deepcopy(s.helper),
@@ -526,7 +524,7 @@ class Manager:
                 "created_at": s.created_at,
                 "last_active_at": s.last_active_at,
             }
-            if has_quota:
+            if "quota_dollars" in totals:
                 item["session_quota_dollars"] = totals["quota_dollars"]
             result.append(item)
         busy = {

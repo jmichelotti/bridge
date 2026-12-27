@@ -1,6 +1,7 @@
 """What a helper wrote, and small phrases about what it did (ON-039)."""
 from __future__ import annotations
 
+import secrets
 from typing import Any
 
 REPORT_CHARS = 6000
@@ -31,16 +32,24 @@ def _pieces(records: list[dict[str, Any]], notes: frozenset[str] = frozenset()) 
     return everything, after
 
 
-def read_report(records: list[dict[str, Any]]) -> tuple[str, bool]:
+def read_report(records: list[dict[str, Any]], limit: int = REPORT_CHARS) -> tuple[str, bool]:
     """What the helper itself wrote after its last step, or all it wrote if nothing came after that; and whether it was cut."""
     everything, after = _pieces(records)
     text = _joined(after if any(p.strip() for _m, p in after) else everything)
-    return text[:REPORT_CHARS], len(text) > REPORT_CHARS
+    return text[:limit], len(text) > limit
 
 
 def last_words(records: list[dict[str, Any]]) -> str:
     """What it wrote after its last step. "" when it stopped in the middle. Ticking off its own list is no step."""
     return _joined(_pieces(records, frozenset({"todowrite"}))[1])
+
+
+def mark(*texts: str) -> str:
+    """A number for the marks around texts from elsewhere. It is drawn anew until it stands in none of them, so no text can end its own quotation."""
+    while True:
+        number = secrets.token_hex(3)
+        if not any(number in text.casefold() for text in texts):
+            return number
 
 
 def span(seconds: float) -> str:
