@@ -8,27 +8,37 @@ a pinned one, in this order.
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 
 class FolderNames:
     def __init__(self, pinned: Callable[[], Iterable[str]], used: Callable[[], Iterable[str]]) -> None:
         self._pinned, self._used = pinned, used
-        self._beside: dict[Path, list[Path]] = {}  # the repositories in each folder that holds a pinned one
+        self._beside: dict[Path, list[Path]] = {}  # the repositories in each folder that holds a pinned one, as the last scan found them
+        self._held: dict[str, Path] | None = None
 
     def scan(self) -> None:
-        """Look beside the pinned folders again. Only this waits for a disk, so it can be called in a thread."""
+        """Look beside the pinned folders again. Only this waits for a disk, and a drive that cannot be reached can take a
+        minute, so it is called in a thread."""
         self._beside = {parent: _repositories(parent) for parent in {Path(p).parent for p in self._pinned()}}
+
+    @contextmanager
+    def held(self) -> Iterator[None]:
+        """Work out the folders once for all the names that are looked up meanwhile."""
+        self._held = self.here()
+        try:
+            yield
+        finally:
+            self._held = None
 
     def here(self) -> dict[str, Path]:
         """Each name as it is written, and its folder. Of names that differ only in case, the first counts."""
+        if self._held is not None:
+            return self._held
         pinned = [Path(p) for p in self._pinned()]
-        beside: list[Path] = []
-        for parent in dict.fromkeys(folder.parent for folder in pinned):
-            if parent not in self._beside:  # pinned since the last scan
-                self._beside[parent] = _repositories(parent)
-            beside += self._beside[parent]
+        beside = [folder for parent in dict.fromkeys(folder.parent for folder in pinned) for folder in self._beside.get(parent, ())]
         found: dict[str, tuple[str, Path]] = {}
         for folder in (*pinned, *(Path(p) for p in self._used()), *beside):
             if folder.name:

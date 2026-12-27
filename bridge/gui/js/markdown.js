@@ -481,9 +481,13 @@ function buildReadyPromptCard(promptText, langTag, opts) {
   return card;
 }
 
+const DEEPEST = 20; // so far quotations and lists are nested; a page that goes on for thousands of levels cannot be shown
+
 export function renderMarkdown(source, opts = {}) {
   const frag = document.createDocumentFragment();
   if (!source) return frag;
+  const inside = { ...opts, depth: (opts?.depth || 0) + 1 };
+  const nests = inside.depth <= DEEPEST;
 
   const lines = String(source).replace(/\r\n?/g, "\n").split("\n");
   let idx = 0;
@@ -648,21 +652,21 @@ export function renderMarkdown(source, opts = {}) {
     }
 
     // Blockquote
-    if (/^\s*>\s?/.test(line)) {
+    if (nests && /^\s*>\s?/.test(line)) {
       const qLines = [];
       while (idx < lines.length && /^\s*>\s?/.test(lines[idx])) {
         qLines.push(lines[idx].replace(/^\s*>\s?/, ""));
         idx++;
       }
       const bq = document.createElement("blockquote");
-      bq.appendChild(renderMarkdown(qLines.join("\n"), opts));
+      bq.appendChild(renderMarkdown(qLines.join("\n"), inside));
       frag.appendChild(bq);
       continue;
     }
 
     // List (unordered or ordered)
     const listMatch = line.match(/^(\s*)(?:([-*+])|(\d+)\.)\s+(.*)$/);
-    if (listMatch) {
+    if (nests && listMatch) {
       const ordered = Boolean(listMatch[3]);
       const baseIndent = listMatch[1].length;
       const listEl = document.createElement(ordered ? "ol" : "ul");
@@ -693,7 +697,7 @@ export function renderMarkdown(source, opts = {}) {
           }
           const lastLi = listEl.lastElementChild;
           if (lastLi) {
-            lastLi.appendChild(renderMarkdown(subLines.join("\n"), opts));
+            lastLi.appendChild(renderMarkdown(subLines.join("\n"), inside));
           }
           continue;
         }

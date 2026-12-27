@@ -15,7 +15,9 @@ export function headLine(source, now = new Date()) {
   if (!source) return null;
   const at = source.at ? formatWhen(source.at, now) : "";
   if (source.kind === "asking") return { text: `Asking ${source.label}…`, warn: false };
-  if (source.kind === "silent" && at) return { text: `${source.said.replace(/\.$/, "")} since ${at}.`, warn: true };
+  const since = source.said.replace(/\.$/, at ? ` since ${at}.` : ".");
+  if (source.kind === "silent") return { text: since, warn: true };
+  if (source.kind === "failed") return { text: `${since} Its log says why.`, warn: true };
   if (source.said) return { text: source.said, warn: true };
   return { text: at ? `${source.label} · ${at}` : source.label, warn: false };
 }

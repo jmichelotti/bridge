@@ -13,7 +13,7 @@ import pytest
 
 from bridge.backlog import BacklogStore
 from bridge.foldernames import FolderNames
-from bridge.tasksource import KeyProblem, NoAnswer, NotAllowed, NotTaken, Place, SourceError, Task
+from bridge.tasksource import KeyProblem, NoAnswer, NotAllowed, NotNow, NotTaken, Place, SourceError, Task
 from bridge.tasksync import TaskSync, judge
 
 SILENT = NoAnswer("Shelf does not answer.")
@@ -747,6 +747,97 @@ def test_two_addresses_are_two_sources(desk: Desk) -> None:
     desk.use(one)
     desk.look()
     assert one.sent() == [("7", "demoapp")]
+
+
+def test_one_task_that_the_source_cannot_give(desk: Desk) -> None:
+    """It answers for this one with an error of its own, again and again. All others go on (they used to wait too)."""
+    for key in ("7", "8", "9"):
+        desk.shelf.put(key)
+    desk.look()
+    for key in ("7", "8"):
+        desk.shelf.change(key, done=True)
+    ask, tell = desk.shelf.task, desk.shelf.set_folder
+
+    async def task(key: str) -> Task | None:
+        if key == "7":
+            raise NotNow("Shelf does not answer.")
+        return await ask(key)
+
+    async def set_folder(task: Task, name: str) -> Task:
+        if task.key == "9":
+            raise NotNow("Shelf does not answer.")
+        return await tell(task, name)
+
+    desk.shelf.task, desk.shelf.set_folder = task, set_folder
+    desk.look()
+    assert (desk.sync.state.kind, desk.item("7")["status"], desk.item("8")["status"]) == ("ok", "backlog", "done")
+    for key in ("10", "11"):
+        desk.shelf.put(key)
+    desk.look()
+    for key in ("9", "10", "11"):
+        desk.sort(key, "demoapp")
+    desk.send()
+    assert desk.shelf.sent() == [("10", "demoapp"), ("11", "demoapp")] and desk.outside("9")["unsent"] is True
+    assert (desk.sync.state.kind, desk.sync.state.said) == ("silent", "Shelf does not answer.")
+    desk.shelf.task, desk.shelf.set_folder = ask, tell
+    desk.look()
+    assert desk.sync.state.kind == "ok" and desk.outside("9")["unsent"] is False and desk.item("7")["status"] == "done"
+
+
+def test_a_failure_that_nobody_expected_is_said(desk: Desk) -> None:
+    """The Backlog must not go on as if it were up to date."""
+    desk.shelf.put("7")
+    desk.look()
+    at, changes = desk.sync.state.at, desk.changes
+    desk.sort("7", "demoapp")
+    desk.shelf.wrong["open_tasks"] = RuntimeError("something new")
+
+    async def a_while() -> None:
+        async def window() -> None: ...
+
+        running = asyncio.create_task(desk.sync.run(window))
+        await asyncio.sleep(0.2)
+        running.cancel()
+
+    asyncio.run(a_while())
+    assert (desk.sync.state.kind, desk.sync.state.at) == ("failed", at) and "take over" in desk.sync.state.said and desk.changes > changes
+    assert desk.outside("7")["said"] == desk.sync.state.said
+    desk.shelf.wrong.clear()
+    desk.look()
+    assert desk.sync.state.kind == "ok" and desk.sync.state.said == "" and desk.shelf.sent() == [("7", "demoapp")]
+
+
+def test_a_refusal_by_a_source_that_was_replaced_meanwhile(desk: Desk) -> None:
+    """The operator enters a new key while the old one is refused. The new one has not been asked yet."""
+    desk.shelf.put("7")
+    desk.look()
+    desk.sort("7", "demoapp")
+    new = Shelf()
+    new.tasks = desk.shelf.tasks
+
+    async def refuse(task: Task, name: str) -> Task:
+        desk.sync.use(new, {})
+        raise NotAllowed("The key may not set tags.")
+
+    desk.shelf.set_folder = refuse
+    desk.send()
+    assert desk.outside("7")["said"] == ""
+    desk.look()
+    assert new.sent() == [("7", "demoapp")] and desk.sync.state.said == ""
+
+
+def test_the_folders_are_worked_out_once_in_a_look(tmp_path: Path) -> None:
+    """It was once for each task of a sub-project."""
+    asked: list[int] = []
+    desk = Desk(tmp_path)
+    desk.sync = TaskSync(desk.store, FolderNames(lambda: asked.append(1) or desk.pinned, list), lambda: None)
+    desk.use(desk.shelf)
+    for n in range(30):
+        desk.shelf.put(str(n), place="4")
+    desk.look()
+    asked.clear()
+    desk.look()
+    assert len(asked) <= 2  # to look beside them, and to know their names
 
 
 def test_another_source_while_one_is_asked(desk: Desk) -> None:

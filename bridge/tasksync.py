@@ -17,7 +17,7 @@ from typing import Any
 
 from bridge.backlog import ACTIVE_STATUSES, BacklogError, BacklogStore
 from bridge.foldernames import FolderNames, name_of
-from bridge.tasksource import NoAnswer, NotAllowed, NotTaken, Place, SourceError, Task, TaskSource
+from bridge.tasksource import NoAnswer, NotAllowed, NotNow, NotTaken, Place, SourceError, Task, TaskSource
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ def judge(here: str, there: str, agreed: tuple[str, str], *, goes_back: bool) ->
 
 @dataclass(frozen=True)
 class State:
-    kind: str  # "off", "asking", "ok", "silent", "key" (the operator has to do something) or "lost" (a project is)
+    kind: str  # "off", "asking", "ok", "silent", "key" (the operator has to do something), "lost" (a project is) or "failed" (Bridge has)
     said: str = ""  # a sentence for the operator
     at: float | None = None  # when the last good look was
 
@@ -122,6 +122,8 @@ class TaskSync:
             await what
         except Exception:
             logger.exception("Keeping the Backlog and the task source alike failed")
+            self.state = State("failed", "Bridge has not been able to take over the tasks.", self.state.at)
+            self._changed()
 
     async def settle(self) -> None:
         """Bridge closes. A request that is on its way may still end, but not for long."""
@@ -169,7 +171,8 @@ class TaskSync:
             # Not among the open ones: ask what became of it. When its whole project is gone, that says nothing of the task.
             place = item["external_meta"]["there"]["place"]
             if item["external_key"] not in found and item["status"] in ACTIVE_STATUSES and place in places and place not in out:
-                found[item["external_key"]] = await source.task(item["external_key"])
+                with contextlib.suppress(NotNow):  # then nothing is known of this one, and it stays as it is
+                    found[item["external_key"]] = await source.task(item["external_key"])
         if self._source is not source:
             return
         self._leave_out(places, self._out)
@@ -177,17 +180,18 @@ class TaskSync:
         self.places = tuple(place for place in self.all_places if place.key not in self._out)
         self.main = self._find_main()
         items = {item["external_key"]: item for item in self._store.outside(source.id)}
-        for key, task in found.items():
-            item = items.get(key)
-            if self._written:  # each one that is written waits for the disk, so the others get their turn
-                await asyncio.sleep(0)
-                if self._source is not source:
-                    return
-                item = self._again(item) if item is not None else None
-            if task is not None and (task.place in self._out or not _archived(task.place, places)):
-                self._take(task, item)
-            elif item is not None:
-                self._put_away(item)
+        with self._names.held():
+            for key, task in found.items():
+                item = items.get(key)
+                if self._written:  # each one that is written waits for the disk, so the others get their turn
+                    await asyncio.sleep(0)
+                    if self._source is not source:
+                        return
+                    item = self._again(item) if item is not None else None
+                if task is not None and (task.place in self._out or not _archived(task.place, places)):
+                    self._take(task, item)
+                elif item is not None:
+                    self._put_away(item)
         others = [item for item in items.values() if item["external_key"] not in found]
         for item in others:
             self._note_where(item, item["external_meta"]["there"]["place"])
@@ -199,40 +203,50 @@ class TaskSync:
     async def _look_at(self, source: TaskSource, keys: Collection[str]) -> None:
         for known in self._store.outside(source.id):
             if known["external_key"] in keys and known["status"] != "archived":
-                task = await source.task(known["external_key"])
-                item = self._again(known)
-                if self._source is source and task is not None and item is not None:  # whether it is gone, a full look tells
-                    self._take(task, item)
+                with contextlib.suppress(NotNow):
+                    task = await source.task(known["external_key"])
+                    item = self._again(known)
+                    if self._source is source and task is not None and item is not None:  # whether it is gone, a full look tells
+                        self._take(task, item)
 
     async def _send(self, source: TaskSource) -> None:
+        failed: NotNow | None = None
         for known in self._store.outside(source.id):
             if not self._unsent(known) or "refused" in known["external_meta"]:
                 continue
-            task = await source.task(known["external_key"])
-            item = self._again(known)
-            if self._source is not source:
-                return
-            if task is None or item is None:
-                continue
-            self._take(task, item)  # if it was sorted there meanwhile, that counts
-            item = self._store.get(item["id"])
-            if not self._unsent(item):
-                continue
-            name = _stands_in(item)
             try:
-                task = await source.set_folder(task, name)
-            except NotTaken as no:
-                item = self._again(known)
-                if item is not None and _stands_in(item) == name:
-                    self._write(item, {**item["external_meta"], "refused": {"folder": str(no)}})
-                if isinstance(no, NotAllowed):
-                    self._forbidden = str(no)
-                continue
-            item = self._again(known)
+                await self._send_one(source, known)
+            except NotNow as problem:  # with this one; the others need not wait for it
+                failed = problem
             if self._source is not source:
                 return
-            if item is not None:
-                self._take(task, item, sent=name)
+        if failed is not None:
+            raise failed
+
+    async def _send_one(self, source: TaskSource, known: dict[str, Any]) -> None:
+        task = await source.task(known["external_key"])
+        item = self._again(known)
+        if self._source is not source or task is None or item is None:
+            return
+        self._take(task, item)  # if it was sorted there meanwhile, that counts
+        item = self._store.get(item["id"])
+        if not self._unsent(item):
+            return
+        name = _stands_in(item)
+        try:
+            task = await source.set_folder(task, name)
+        except NotTaken as no:
+            if self._source is not source:  # said by one that is not asked any more
+                return
+            item = self._again(known)
+            if item is not None and _stands_in(item) == name:
+                self._write(item, {**item["external_meta"], "refused": {"folder": str(no)}})
+            if isinstance(no, NotAllowed):
+                self._forbidden = str(no)
+            return
+        item = self._again(known)
+        if self._source is source and item is not None:
+            self._take(task, item, sent=name)
 
     # ---- one task ----
 
@@ -423,7 +437,7 @@ class TaskSync:
             else:
                 section = {"kind": "sort", "name": ""} if meta["main"] else {"kind": "place", "name": meta["place"]}
         unsent = source is not None and self._unsent(item)
-        waits_for = self.state.said if self.state.kind in ("silent", "key") else ""
+        waits_for = self.state.said if self.state.kind in ("silent", "key", "failed") else ""
         return {
             "label": source.label if source else item["external_source"].split(" ")[0].capitalize(),
             "key": item["external_key"],

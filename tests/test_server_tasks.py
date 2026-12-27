@@ -332,6 +332,66 @@ def test_a_click_tries_again_what_was_refused(tmp_path: Path) -> None:
     asyncio.run(run())
 
 
+def test_a_drop_beside_a_task_that_has_gone(tmp_path: Path) -> None:
+    """The page's list can be a moment old. The task goes into the folder all the same, and that is what is said."""
+
+    async def run() -> None:
+        async with _connected(tmp_path) as (room, page, double, made):
+            demoapp, tools = room.folder("demoapp"), room.folder("tools")
+            look, pages = await page.item("Look into this"), await page.item("Export forgets the last page")
+            own = (await page.ok("backlog_create", title="Made here", folder=demoapp))["item"]
+            moved = (await page.ok("backlog_reorder", item_id=look["id"], folder=demoapp, before_id=pages["id"]))["item"]  # that one is not there
+            assert moved["folder"] == demoapp
+            await page.until(lambda b: [label["title"] for label in double.raw(made["look"])["labels"] or []] == ["/demoapp"])
+            moved = (await page.ok("backlog_reorder", item_id=own["id"], folder=tools, after_id="deleted long ago"))["item"]
+            assert moved["folder"] == tools
+            before = [i["id"] for i in (await page.backlog())["items"]]
+            assert "not found" in await page.refused("backlog_reorder", item_id=own["id"], before_id=look["id"])  # in its own section it stays where it is
+            assert [i["id"] for i in (await page.backlog())["items"]] == before
+
+    asyncio.run(run())
+
+
+def test_writing_while_the_source_is_silent_asks_nobody(tmp_path: Path) -> None:
+    """Every half a second that the operator writes in an item is a save."""
+
+    async def run() -> None:
+        async with _connected(tmp_path) as (room, page, double, _made):
+            demoapp = room.folder("demoapp")
+            own = (await page.ok("backlog_create", title="Made here"))["item"]
+            look = await page.item("Look into this")
+            double.fail("*", 500, 10_000)
+            await page.ok("tasks_look")
+            await page.until(lambda b: b["source"]["kind"] == "silent")
+            await asyncio.sleep(0.1)
+            double.calls.clear()
+            for n in range(5):
+                await page.ok("backlog_update", item_id=own["id"], patch={"body": f"word {n}"})
+            await page.ok("backlog_update", item_id=look["id"], patch={"status": "ready"})
+            await page.ok("backlog_reorder", item_id=own["id"], folder=demoapp)
+            chat = (await page.ok("create", folder=demoapp, harness="fake", options={}))["session_id"]
+            await page.ok("backlog_link_session", item_id=own["id"], session_id=chat)
+            await asyncio.sleep(0.1)
+            assert double.calls == []
+            await page.ok("backlog_reorder", item_id=look["id"], folder=demoapp)  # this one has something to send
+            await page.until(lambda b: double.calls != [])
+
+    asyncio.run(run())
+
+
+def test_a_folder_that_is_pinned_is_known_at_once(tmp_path: Path) -> None:
+    async def run() -> None:
+        async with _connected(tmp_path) as (_room, page, _double, _made):
+            notes = await page.item("Sort the notes")
+            assert notes["outside"]["section"] == {"kind": "elsewhere", "name": "sample-repo"}
+            (tmp_path / "work" / "sample-repo" / ".git").mkdir(parents=True)
+            await page.ok("save_settings", patch={"saved_folders": [{"path": str(tmp_path / "work" / "demoapp")}]})  # the other lies beside it
+            listed = await page.until(lambda b: next(i for i in b["items"] if i["id"] == notes["id"])["folder"] is not None)
+            assert next(i for i in listed["items"] if i["id"] == notes["id"])["folder"] == str(tmp_path / "work" / "sample-repo")
+
+    asyncio.run(run())
+
+
 def test_a_source_that_does_not_answer_holds_up_nobody(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(vikunja, "TIMEOUT", 0.6)
 

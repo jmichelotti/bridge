@@ -453,6 +453,7 @@ def test_odd_texts(app, run, there, folders) -> None:
         double.task(dev, title=f"<i>odd</i> {LONG}", markdown=HOSTILE)
         double.task(dev, title=" ", markdown="")
         double.task(dev, title="One paragraph", markdown=PARAGRAPH)
+        double.task(dev, title="Quoted and quoted", markdown="> " * 20_000 + "the end")
         await _open_backlog(app)
         await app.click(HEAD)
         await app.wait_until(f"document.querySelectorAll('{ROW}').length >= 7 && !!{_row('(untitled)')}")
@@ -469,6 +470,9 @@ def test_odd_texts(app, run, there, folders) -> None:
         await app.eval(f"{_row('One paragraph')}.click()")
         await app.wait_until(f"document.querySelector('.backlog-body-preview').textContent.length > {len(PARAGRAPH) - 100}")
         assert time.monotonic() - began < 5  # it was 20
+        await app.eval(f"{_row('Quoted and quoted')}.click()")
+        await app.wait_until("document.querySelector('.backlog-body-preview').textContent.endsWith('the end')")
+        assert await app.eval("document.querySelectorAll('.backlog-body-preview blockquote').length") <= 20
 
     run(scenario())
 

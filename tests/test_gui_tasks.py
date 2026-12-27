@@ -62,6 +62,9 @@ def test_what_the_head_says() -> None:
     assert _head(said="The key may not set tags.") == {"text": "The key may not set tags.", "warn": True}
     lost = "Bridge can no longer see the project Website. Its 4 tasks stay as they are here. Click to put them away."
     assert _head(kind="lost", said=lost) == {"text": lost, "warn": True}
+    failed = "Bridge has not been able to take over the tasks."
+    assert _head(kind="failed", said=failed) == {"text": f"Bridge has not been able to take over the tasks since {at}. Its log says why.", "warn": True}
+    assert _head(kind="failed", said=failed, at=None) == {"text": f"{failed} Its log says why.", "warn": True}
     assert _say("m.headLine(null)") is None
 
 

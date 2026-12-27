@@ -57,14 +57,28 @@ What the [plan](2026-12-26-bridge-tasks-come-in.md) and its [design](../specs/20
 - The wording in `AGENTS.md` was taken from the design for part 1, on the operator's yes to it — costs an edit.
 - The reading of Claude's logs for the usage figures stops when Bridge closes (a commit of its own, ON-044) — it is no part of this work, but it kept a closed Bridge alive for 20 seconds on the Windows PC and made a window test fail there in two of three full runs — costs nothing: the next start goes on where it stopped.
 
+## Fixed since (ON-048)
+
+These were left for later here, and are fixed with a test each:
+
+- A drop beside a task that had gone meanwhile was refused, and had moved the task all the same. Now it goes into that folder, at the end.
+- While the source was silent or refused the key, every save of any item asked it in full again, twice a second while the operator wrote. Now only a save of something that has to be sent does.
+- The first list after a start waited for the disk, and a drive that cannot be reached held up the whole service. Only the look itself waits for it now, in a thread. Bridge also looks as soon as a folder is pinned.
+- The folders of this computer were worked out anew for each task of a sub-project. With 90 such tasks a look held up everything else for 71 ms, and now for 10.
+- An unexpected failure in a look was only logged. Now the head says so, and since when.
+- A refusal by a source that was replaced meanwhile was noted at the task under the new one.
+- When Vikunja answered one task with an error 500 again and again, those behind it waited too. Now only that one does: nothing is concluded for it, and the others are read and sent.
+- A text with thousands of nested quotations could not be shown (5,000 of them are 10 KB, and stopped the page's drawing). The page nests 20 deep now and shows the rest as it is written.
+
+## Decided with ON-048
+
+- What lies in a project that is left out is out of sight also when a chat has worked on it — the operator wants it "not at all" — costs a chat whose task is not in the Backlog. Only with the whole source turned off do tasks with a chat show, as before.
+- Bridge asks and sends nothing for such tasks, and keeps what it knew of them — they come back as they were — costs a task that is finished there and moved back out: it shows again only when it is opened again or its project is.
+- The order of the sections lies in `settings.json` and not in the page — the page has a new address at each start and forgets what it keeps itself — costs a setting.
+- Once the operator has moved a section, another order of the sidebar no longer changes the Backlog — they asked for two orders — costs a drag.
+- While a section is dragged only the heads show — with 40 tasks in a section the others are out of reach otherwise — costs a list that jumps for that moment.
+- On Linux the page hears less of a drag than on Windows, so a row or section takes what is dragged as soon as it comes in — before, a drop could be lost, a task's too — costs nothing.
+
 ## Left for later
 
-- A drop that is refused because the list was a moment old has moved the task all the same, and the next look tags it.
-- While the source is silent or refuses the key, every save of any item asks it in full again.
-- The first list after a start waits for the disk: an unreachable drive among the pinned folders holds up the whole service once.
-- The folders of this computer are worked out anew for each task of a sub-project: 0.1 seconds per look for 70 such tasks.
-- An unexpected failure in a look is only logged; the head keeps the old time.
-- A refusal by a source that was replaced meanwhile is noted at the task under the new one, until the next click.
-- When Vikunja answers one task with an error 500 again and again, those behind it wait too.
-- A text with thousands of nested quotations cannot be shown.
-- The page of Vikunja shows a number of its own for a task in each project (#2), Bridge the one that is in its address (#198), as `vk.py` does.
+- The page of Vikunja shows a number of its own for a task in each project (#2), Bridge the one that is in its address (#198). That stays: `vk.py`, the prompts and the address go by it.

@@ -16,7 +16,7 @@ from urllib.parse import quote, urlsplit
 
 import aiohttp
 
-from bridge.tasksource import KeyProblem, Keys, NoAnswer, NotAllowed, NotTaken, Place, SourceError, Task
+from bridge.tasksource import KeyProblem, Keys, NoAnswer, NotAllowed, NotNow, NotTaken, Place, SourceError, Task
 
 # For the section in Settings, in the words of Vikunja's own page.
 HELP = (
@@ -232,7 +232,7 @@ class Vikunja:
             sentence = f"Vikunja says: {detail or 'no'}"
             sentence = sentence if len(sentence) <= 200 else sentence[:200] + "…"
             raise SourceError(sentence) if method == "GET" else NotTaken(sentence)
-        raise NoAnswer(_SILENT)
+        raise NotNow(_SILENT) if status >= 500 else NoAnswer(_SILENT)
 
     async def _send(self, method: str, path: str, query: dict[str, str] | None = None, body: Any = None) -> tuple[int, Any]:
         """A request with the key: the status, and what was said."""
