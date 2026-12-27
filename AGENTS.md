@@ -50,8 +50,10 @@ reads it through `CLAUDE.md`; agy and others read it directly).
 - Tasks from elsewhere and the Triage agent (ON-047): design
   `docs/superpowers/specs/2026-12-26-bridge-task-sources-and-triage-design.md`, in three parts with a plan each:
   `docs/superpowers/plans/2026-12-26-bridge-tasks-come-in.md`, `2026-12-26-bridge-triage-agent.md`, and
-  `2026-12-26-bridge-changes-go-back.md`, which the operator has not approved yet. `bridge/vikunja.py` is the only file that
-  knows Vikunja, `bridge/tasksource.py` says what a source is, and `bridge/tasksync.py` keeps it and the Backlog alike.
+  `2026-12-26-bridge-changes-go-back.md`, which the operator has not approved yet. What was decided on the way in the first
+  part, and which small points were left: `2026-12-26-bridge-tasks-come-in-decisions.md`. `bridge/vikunja.py` is the only
+  file that knows Vikunja, `bridge/tasksource.py` says what a source is, and `bridge/tasksync.py` keeps it and the Backlog
+  alike.
 - Future stages (Stage 3 live `agy-workers` / round-table view, Stage 4 cross-harness subagents,
   terminal session resume, rich usage charts, and plan-to-session linking) are outlined under
   "Later" / "Seams Left Clean" in the design docs; write a new spec and plan before implementing a
