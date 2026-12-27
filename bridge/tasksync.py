@@ -292,9 +292,13 @@ class TaskSync:
 
     def _folder_there(self, task: Task) -> str:
         """The folder that its tag names, or else the one of its project: by the line in its description, or by its name."""
-        place = next((p for p in self.places if p.key == task.place), None)
-        if task.folder or place is None or place.key == self.main:
-            return task.folder
+        return task.folder or self._folder_of(task.place)
+
+    def _folder_of(self, key: str) -> str:
+        """Where a project puts its tasks: "" for the main one, and for one that belongs to no folder."""
+        place = next((p for p in self.places if p.key == key), None)
+        if place is None or place.key == self.main:
+            return ""
         return place.folder or name_of(self._names.find_loose(place.title))
 
     def _main_of(self, places: dict[str, Place]) -> str | None:
@@ -316,16 +320,17 @@ class TaskSync:
     # ---- what the operator does ----
 
     def sort(self, item_id: str, name: str, folder: str | None = None) -> dict[str, Any]:
-        """Into the folder of this name, here or on another computer; "" is none. `folder` says which one it is, where
-        that is known. It is sent by the next `send`."""
+        """Into the folder of this name, here or on another computer; "" is none, and then a task of a sub-project goes back
+        to where that puts it. `folder` says which one it is, where that is known. It is sent by the next `send`."""
         item = self._store.get(item_id)
         meta = {key: value for key, value in (item["external_meta"] or {}).items() if key not in ("refused", "elsewhere")}
         if not item["external_key"]:
             raise ValueError("This task is not from elsewhere.")
         if not self.knows(item):
             raise ValueError("This task is from another address.")
-        if not name and not meta["main"]:
-            raise ValueError(f"This task lies in the project {meta['place']}.")
+        stands = _stands_in(item)
+        if not name and not meta["main"] and stands.casefold() == self._folder_of(meta["there"]["place"]).casefold():
+            raise ValueError(f"Its project {meta['place']} belongs to this folder." if stands else f"This task lies in the project {meta['place']}.")
         here = folder or self._names.find(name)
         if name and here is None:
             known = next((n for n in self.folder_names()[1] if n.casefold() == name.casefold()), None)

@@ -54,8 +54,15 @@ class RealOwner:
     def ask(self, method: str, path: str, body: Any = None, key: str | None = None) -> Any:
         headers = {"Content-Type": "application/json", "Authorization": f"Bearer {key or self._token}"}
         request = urllib.request.Request(f"{self.url}/api/v2{path}", None if body is None else json.dumps(body).encode(), headers, method=method)
-        with urllib.request.urlopen(request, timeout=10) as answer:
-            said = answer.read()
+        for left in (2, 1, 0):
+            try:
+                with urllib.request.urlopen(request, timeout=10) as answer:
+                    said = answer.read()
+                break
+            except urllib.error.HTTPError as no:  # "database is locked": 2.7.0 is still writing down the change before this one
+                if no.code != 500 or not left:
+                    raise
+                time.sleep(0.2)
         return json.loads(said) if said else None
 
     def project(self, title: str, parent: str | None = None, description: str = "", shared: bool = True) -> str:
@@ -189,7 +196,7 @@ def test_the_folder_of_a_project(there: There, description: str, folder: str) ->
     assert [p.folder for p in there.run(there.vikunja.places()) if p.key == dev] == [folder]
 
 
-@pytest.mark.parametrize(("there_is", "here"), [(0, None), (1, "low"), (2, "medium"), (3, "high"), (4, "urgent"), (5, "urgent")])
+@pytest.mark.parametrize(("there_is", "here"), [(0, None), (1, "low"), (2, "medium"), (3, "high"), (4, "urgent"), (5, "urgent"), (9, "urgent"), (2**40, "urgent"), (-1, None)])
 def test_priorities(there: There, there_is: int, here: str | None) -> None:
     there.owner.task(there.owner.project("Dev"), title="x", priority=there_is)
     assert [t.priority for t in there.run(there.vikunja.open_tasks())] == [here]
@@ -208,6 +215,33 @@ def test_a_text_can_be_read(there: There, typed: str, text: str) -> None:
     """Vikunja's Markdown has a backslash before each `_` and writes `<` as `&lt;`, for a program and not for a reader."""
     there.owner.task(there.owner.project("Dev"), title="x", description=typed)
     assert there.run(there.vikunja.open_tasks())[0].text == text
+
+
+def test_whether_vikunja_is_there(there: There) -> None:
+    there.run(there.vikunja.greet())
+    for path in ("/projects/1/4", "/login"):  # what a browser shows, and where Vikunja answers with its page
+        with pytest.raises(SourceError, match=r"^There is no Vikunja at this address\. ") as no:
+            there.run(Vikunja(there.keys, there.owner.url + path).greet())
+        assert not isinstance(no.value, NoAnswer)
+
+
+def test_a_greeting_has_no_key(there: There, double: Double) -> None:
+    there.run(there.vikunja.greet())
+    assert double.calls == ["GET /info"] and double.key not in str(double.heard)
+    double.fail("GET /info", 302)
+    with pytest.raises(SourceError, match="leads to another one"):
+        there.run(there.vikunja.greet())
+    for how in ("rubbish", 404, "another shape"):
+        double.fail("GET /info", how)
+        with pytest.raises(SourceError, match="There is no Vikunja at this address"):
+            there.run(there.vikunja.greet())
+    for how in ("drop", 502):
+        double.fail("GET /info", how, 2)
+        with pytest.raises(NoAnswer):
+            there.run(there.vikunja.greet())
+        double._failing.clear()
+    with pytest.raises(NoAnswer):
+        there.run(Vikunja(there.keys, "https://no address.example").greet())
 
 
 def test_a_folder_tag_touches_nothing_else(there: There) -> None:

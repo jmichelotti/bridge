@@ -29,6 +29,8 @@ MOST = 1000  # open tasks, projects or labels
 _PAGE = 50  # what Vikunja gives at most
 _SILENT = "Vikunja does not answer."
 _REFUSED = "Vikunja refuses the key. It may have run out: enter a new one in Settings."
+_ELSEWHERE = "This address leads to another one. Enter that one in Settings."
+_NOT_HERE = "There is no Vikunja at this address. Enter it without what stands behind its name, such as https://tasks.example."
 _PRIORITIES = (None, "low", "medium", "high", "urgent", "urgent")  # Vikunja has one more on top, "Do now"
 _IS_THERE = 8001  # its number for "This label already exists on the task."
 _FOLDER_LINE = re.compile(r"^\s*folder:(.*)$", re.IGNORECASE | re.MULTILINE)
@@ -66,6 +68,19 @@ class Vikunja:
         self._boards: dict[int, tuple[int, set[int]]] = {}  # of each project: its board, and the columns that say nothing
 
     # ---- what a source offers ----
+
+    async def greet(self) -> None:
+        status, said = await self._ask("GET", "/info", headers={})
+        if 300 <= status < 400:
+            raise SourceError(_ELSEWHERE)
+        if status >= 500:
+            raise NoAnswer(_SILENT)
+        try:
+            is_vikunja = "version" in json.loads(said)
+        except (TypeError, ValueError):  # a page, such as the one Vikunja shows a browser
+            is_vikunja = False
+        if status != 200 or not is_vikunja:
+            raise SourceError(_NOT_HERE)
 
     async def places(self) -> list[Place]:
         listed = await self._all("/projects", "projects", is_archived="true", format="markdown")
@@ -152,7 +167,7 @@ class Vikunja:
             title=raw["title"].strip(),
             text=_AS_WRITTEN.sub(_to_read, raw["description"]),
             done=raw["done"],
-            priority=_PRIORITIES[raw["priority"]],
+            priority=_PRIORITIES[max(0, min(raw["priority"], 5))],  # its page sets 0 to 5, and it takes any number
             folder=_folder_of(tag),
             tags=tuple(names),
             stage=self._stage(raw),
@@ -206,7 +221,7 @@ class Vikunja:
         if status < 300:
             return said
         if status < 400:
-            raise SourceError("This address leads to another one. Enter that one in Settings.")
+            raise SourceError(_ELSEWHERE)
         if status == 401:
             # It says so of a key that has run out and of one that lacks this permission. So ask it for something else.
             other = "/tasks" if doing == "read projects" else "/projects"
@@ -220,21 +235,24 @@ class Vikunja:
         raise NoAnswer(_SILENT)
 
     async def _send(self, method: str, path: str, query: dict[str, str] | None = None, body: Any = None) -> tuple[int, Any]:
-        headers = {"Authorization": f"Bearer {self._keys.key_for('vikunja', self.address)}", "User-Agent": "bridge"}
+        """A request with the key: the status, and what was said."""
+        headers = {"Authorization": f"Bearer {self._keys.key_for('vikunja', self.address)}"}
+        status, said = await self._ask(method, path, headers, query, body)
+        with _as_vikunja_says_it():
+            return status, json.loads(said) if said and not 300 <= status < 400 else None
+
+    async def _ask(self, method: str, path: str, headers: dict[str, str], query: dict[str, str] | None = None, body: Any = None) -> tuple[int, bytes]:
         if self._http is None:
-            self._http = aiohttp.ClientSession()
+            self._http = aiohttp.ClientSession(headers={"User-Agent": "bridge"})
         begun = True
         try:
             async with self._http.request(
                 method, f"{self.address}/api/v2{path}", params=query, json=body, headers=headers, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=TIMEOUT)
             ) as reply:
-                if 300 <= reply.status < 400:
-                    return reply.status, None
-                said = await reply.read()
-                return reply.status, json.loads(said) if said else None
+                return reply.status, await reply.read()
         except aiohttp.ClientConnectorError:
             begun = False
-        except (aiohttp.ClientError, TimeoutError, ValueError):
+        except (aiohttp.ClientError, TimeoutError, ValueError):  # the last one for an address that is none
             pass
         raise NoAnswer(_SILENT, begun=begun)  # not from where it was caught: an exception of aiohttp's can hold the key
 

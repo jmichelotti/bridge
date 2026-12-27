@@ -339,6 +339,7 @@ export function initSettings(actions, computers, tasks) {
 
     btnSave.disabled = true;
     try {
+      if (!(await tasks.ready())) return;
       await actions.saveSettings({
         show_statusline: Boolean(chkStatusline.checked),
         monthly_spend_cap: monthlyCap,

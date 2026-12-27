@@ -306,13 +306,36 @@ def test_a_sorting_that_makes_no_sense(desk: Desk) -> None:
     desk.look()
     with pytest.raises(ValueError, match=r"^Bridge knows no folder called 'x'\.$"):
         desk.sort("7", "x")
-    with pytest.raises(ValueError, match=r"^This task lies in the project Website\.$"):
+    with pytest.raises(ValueError, match=r"^Its project Website belongs to this folder\.$"):
         desk.sort("7", "")
+    desk.shelf.put("8", place="4")
+    desk.look()
+    with pytest.raises(ValueError, match=r"^This task lies in the project Blog\.$"):
+        desk.sort("8", "")
     own = desk.store.create(title="Made here")
     with pytest.raises(ValueError, match=r"^This task is not from elsewhere\.$"):
         desk.sync.sort(own["id"], "demoapp")
     desk.send()
     assert desk.shelf.sent() == [] and desk.stands("7") == ("folder", "my-site")
+
+
+@pytest.mark.parametrize(("place", "home"), [("2", ("folder", "my-site")), ("3", ("folder", "film-lab")), ("4", ("place", "Blog"))])
+@pytest.mark.parametrize("wrong", ["demoapp", "tools"])
+@pytest.mark.parametrize("sent", [True, False])
+def test_out_of_a_wrong_folder_again(desk: Desk, place: str, home: tuple[str, str], wrong: str, sent: bool) -> None:
+    """A task of a sub-project that was sorted into the wrong folder goes back to where its project puts it."""
+    desk.shelf.put("7", place=place)
+    desk.shelf.put("8", folder="tools")  # so that this folder is known
+    desk.look()
+    assert desk.stands("7") == home
+    desk.sort("7", wrong)
+    if sent:
+        desk.send()
+    desk.sort("7", "")
+    desk.send()
+    assert desk.shelf.tasks["7"].folder == "" and desk.outside("7")["unsent"] is False
+    desk.look()
+    assert desk.stands("7") == home
 
 
 def test_both_sides_sorted(desk: Desk) -> None:

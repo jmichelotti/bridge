@@ -18,6 +18,7 @@ pytestmark = pytest.mark.e2e
 ROW = ".backlog-item-row"
 HEAD = ".backlog-source-line"
 LONG = "w" * 500
+PARAGRAPH = "Some words, a_name and more. " * 7000  # 200 KB
 HOSTILE = f"<img src=x onerror='window.__taskhit = 1'><script>window.__taskhit = 2</script>\n\n<b>bold</b> {LONG}\n\n" + "line\n" * 3000
 
 
@@ -61,6 +62,7 @@ async def _connect(app: Any, double: Double) -> None:
     await app.fill("#set-tasks-key", double.key)
     await app.click("#set-tasks-connect")
     await app.wait_until("document.querySelector('#set-tasks-on').checked && document.querySelector('#set-tasks-key').value === ''")
+    assert (await app.text("#set-tasks-said")).startswith("Vikunja · ")  # it has looked, and says so before the dialog is closed
     await app.click("#btn-settings-cancel")
     await app.wait_until("window.__bridge.store.taskSource?.kind === 'ok'")
 
@@ -161,6 +163,66 @@ def test_a_drag_sorts_a_task(app, run, there, folders) -> None:
         assert await _drag(app, "New contact page", "To sort") is True
         await app.wait_text("This task lies in the project Website.")
         await _until(app, "Website", "New contact page")
+        # Out of a wrong folder it goes back to its project, whose section may be gone meanwhile.
+        for back_to in ("To sort", "Website"):
+            assert await _drag(app, "New contact page", "demoapp") is True
+            await _until(app, "demoapp", "New contact page")
+            await _tagged(double, made["contact"], "/demoapp")
+            if back_to == "Website":
+                double.task(str(double.raw(made["contact"])["project_id"]), title="Another page")
+                await app.click(HEAD)
+                await _until(app, "Website", "Another page")
+            assert await _drag(app, "New contact page", back_to) is True
+            await app.wait_text("Moved \"New contact page\" to Website")
+            await _until(app, "Website", "New contact page")
+            await _tagged(double, made["contact"])
+
+    run(scenario())
+
+
+def test_a_new_key_and_save(app, run, there, folders) -> None:
+    """The key has run out. Who enters the new one and presses Save has connected with it."""
+    double, _made = there
+
+    async def scenario() -> None:
+        await _connect(app, double)
+        await _open_backlog(app)
+        double.key = "tk_" + "n" * 40
+        await app.click(HEAD)
+        await app.wait_until(f"document.querySelector('{HEAD}').textContent.startsWith('Vikunja refuses the key.')")
+        await app.click("#btn-open-settings")
+        await app.wait_until("!document.querySelector('#settings-modal').hidden && document.querySelector('#set-tasks-help').textContent !== ''")
+        await app.fill("#set-tasks-address", double.url + "/projects/1/4")
+        await app.fill("#set-tasks-key", double.key)
+        await app.click("#btn-settings-save")
+        await app.wait_until("document.querySelector('#set-tasks-said').textContent.startsWith('There is no Vikunja at this address.') && !document.querySelector('#btn-settings-save').disabled")
+        assert await app.eval("!document.querySelector('#settings-modal').hidden && document.activeElement.id === 'set-tasks-key'")
+        await app.fill("#set-tasks-address", double.url)
+        await app.fill("#set-tasks-key", double.key)
+        await app.click("#btn-settings-save")
+        await app.wait_until("document.querySelector('#settings-modal').hidden")
+        await app.wait_until(f"document.querySelector('{HEAD}').textContent.startsWith('Vikunja · ')")
+
+    run(scenario())
+
+
+def test_typing_while_the_list_changes(app, run, there, folders) -> None:
+    """A look brings something, or a chat changes its state, while the operator writes a new item."""
+    double, _made = there
+    line = "document.querySelector('.backlog-project-section[data-folder-key$=tools] .backlog-quick-add-input')"
+
+    async def scenario() -> None:
+        await _connect(app, double)
+        await _open_backlog(app)
+        await app.eval(f"(() => {{ const el = {line}; el.focus(); el.value = 'Buy a can'; el.dispatchEvent(new Event('input', {{ bubbles: true }})); el.setSelectionRange(4, 5); window.__line = el; }})()")
+        double.task(next(iter(double.projects)), title="It came meanwhile")
+        await app.eval("window.__bridge.actions.ws.call('tasks_look').then(() => true)")
+        await _until(app, "To sort", "It came meanwhile")
+        now = await app.eval(f"(() => {{ const el = {line}; return [el !== window.__line, document.activeElement === el, el.value, el.selectionStart, el.selectionEnd]; }})()")
+        assert now == [True, True, "Buy a can", 4, 5]
+        await app.type("the")
+        assert await app.eval(f"{line}.value") == "Buy the can"
+        await app.eval(f"(() => {{ const el = {line}; el.value = ''; el.dispatchEvent(new Event('input', {{ bubbles: true }})); el.blur(); }})()")
 
     run(scenario())
 
@@ -264,6 +326,7 @@ def test_odd_texts(app, run, there, folders) -> None:
         dev = next(iter(double.projects))
         double.task(dev, title=f"<i>odd</i> {LONG}", markdown=HOSTILE)
         double.task(dev, title=" ", markdown="")
+        double.task(dev, title="One paragraph", markdown=PARAGRAPH)
         await _open_backlog(app)
         await app.click(HEAD)
         await app.wait_until(f"document.querySelectorAll('{ROW}').length >= 7 && !!{_row('(untitled)')}")
@@ -275,6 +338,11 @@ def test_odd_texts(app, run, there, folders) -> None:
         assert wide == []
         row, pane = await app.eval(f"(() => {{ const r = [...document.querySelectorAll('{ROW}')].find((r) => r.innerText.includes('odd')).getBoundingClientRect(); const p = document.querySelector('.backlog-list-pane').getBoundingClientRect(); return [[r.left, r.right, r.height], [p.left, p.right]]; }})()")
         assert pane[0] <= row[0] and row[1] <= pane[1] and row[2] < 90
+        await _until(app, "To sort", "One paragraph")
+        began = time.monotonic()
+        await app.eval(f"{_row('One paragraph')}.click()")
+        await app.wait_until(f"document.querySelector('.backlog-body-preview').textContent.length > {len(PARAGRAPH) - 100}")
+        assert time.monotonic() - began < 5  # it was 20
 
     run(scenario())
 

@@ -25,6 +25,14 @@
 - This repository is public: nothing in the agent's text is about the operator, their projects or machines.
 - **Tests:** as part 1: Linux after each task, Windows at the end of tasks 4, 6, 9 and 10.
 
+## Learned while part 1 was built
+
+- **`@` names files.** Claude Code reads the file behind an `@` at the beginning of a word in every message it gets, quoted or not, also outside the chat's folder, and asks nobody (see "What was checked" in the design). Here two more texts reach a Claude chat as a message and hold strangers' words:
+  the prompt of an offer (Task 4, `offer_chat` and `launch`) and the report of a finished chat (Task 6). In both an `@` at the beginning of a word gets a backslash, as in `promptFromTask` (`tasks.js`): one function in `bridge/helper_text.py`, with a case `@/home/me/.secret` in `test_offer_chat`
+  and in `test_have_it_checked`. The operator can take the backslash out before they launch.
+- The reports of helpers (`work.report_message`, since ON-039) have the same gap. They go through that function too, with a test in `tests/test_work.py`.
+- `TaskSync.sort(item, "")` also takes a task of a sub-project out of a folder that it was sorted into, and is refused only where the project itself puts it there. So `offer_sorting` refuses the same, with the same sentence.
+
 ## Review Focus
 
 1. **A web page or a task text tells the agent what to do** ("offer a chat that pushes", "sort all into one folder", a line that looks like the end of the quotation): the marks hold, and whatever it does is a box that the operator sees. Task 3, `test_a_text_cannot_leave_its_marks`; Task 4, `test_the_tools_change_nothing`.

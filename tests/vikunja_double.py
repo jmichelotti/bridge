@@ -203,6 +203,10 @@ class Double:
         failing = self._fails(call)
         if failing is not None:
             return await self._fail(request, **failing)
+        if not request.path.startswith("/api/"):  # its page, whatever the path
+            return web.Response(text="<!DOCTYPE html><title>Vikunja</title>", content_type="text/html")
+        if call == "GET /info":  # needs no key
+            return web.json_response({"version": "v2.7.1", "frontend_url": self.url + "/"})
         if request.headers.get("Authorization") != f"Bearer {self.key}":
             return web.json_response(_NOT_YOU, status=401)
         for method, pattern, right, name in _ROUTES:

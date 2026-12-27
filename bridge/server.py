@@ -476,6 +476,7 @@ def build_app(
         trial: TaskSource | None = None
         try:
             trial = make(kind, Entered(address, key))
+            await trial.greet()
             await trial.places()
             await trial.folder_names()
             for task in (await trial.open_tasks())[:1]:
@@ -489,7 +490,7 @@ def build_app(
         task_keys.save(kind, trial.address, key.strip())
         save_settings(data_root, {"task_source": {"on": True, "kind": kind, **({} if same else {"place": ""})}})
         _use_task_source()
-        task_sync.poke("look")
+        await task_sync.look()  # so the answer has the projects, and says how it stands
         return {"source": _task_source()}
 
     def _refuse_what_is_fixed(item: dict[str, Any], patch: dict[str, Any]) -> None:

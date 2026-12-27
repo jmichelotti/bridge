@@ -72,6 +72,9 @@ class TaskSource(Protocol):
     address: str  # its key goes nowhere else
     takes: frozenset[str]  # what it takes back, such as "folder"; everything else is read-only in Bridge
 
+    async def greet(self) -> None:
+        """An error when such a source is not at this address. Asked without the key, before the key goes there for the first time."""
+
     async def places(self) -> list[Place]: ...
 
     async def folder_names(self) -> list[str]:

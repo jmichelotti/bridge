@@ -132,10 +132,14 @@ def test_connect(tmp_path: Path) -> None:
             assert await page.refused("tasks_connect", kind="vikunja", address=double.url, key=" ") == "Enter the key too."
             assert (await page.refused("tasks_connect", kind="vikunja", address=double.url, key="tk_wrong")).startswith("Vikunja refuses the key.")
             assert await page.refused("tasks_connect", kind="vikunja", address="http://127.0.0.1:9", key="x") == "Vikunja does not answer."
+            double.heard.clear()
+            copied = await page.refused("tasks_connect", kind="vikunja", address=double.url + "/projects/1/4", key=double.key)  # as the browser shows it
+            assert copied.startswith("There is no Vikunja at this address.") and double.key not in str(double.heard)
             assert not (room.data / "sources").exists() and load_settings(room.data)["task_source"]["on"] is False and (await page.backlog())["source"] is None
 
             answer = await page.ok("tasks_connect", kind="vikunja", address=double.url + "/", key=f" {double.key}\n")
             assert answer["source"]["label"] == "Vikunja" and answer["source"]["address"] == double.url
+            assert answer["source"]["kind"] == "ok" and len(answer["source"]["places"]) == 2  # it has looked already
             listed = await page.until(lambda b: len(b["items"]) == 5 and b["source"]["kind"] == "ok")
             assert any(f.get("type") == "backlog_changed" for f in page.frames)
             source = listed["source"]
@@ -220,10 +224,13 @@ def test_sorting_reaches_the_source(tmp_path: Path) -> None:
                 await page.ok(op, item_id=contact["id"], **where)  # it is in none
             await page.ok("tasks_sort", item_id=contact["id"], name="tools")
             await tagged("contact", "/tools")
-            for op in ("backlog_reorder", "backlog_update"):
-                where = {"folder": None} if op == "backlog_reorder" else {"patch": {"folder": None}}
-                assert await page.refused(op, item_id=contact["id"], **where) == "This task lies in the project Website."
-            assert (await page.item("New contact page"))["folder"] == tools
+            for op in ("backlog_reorder", "backlog_update", "tasks_sort"):  # each takes it out of that folder again
+                where = {"backlog_reorder": {"folder": None}, "backlog_update": {"patch": {"folder": None}}, "tasks_sort": {"name": ""}}[op]
+                back = (await page.ok(op, item_id=contact["id"], **where))["item"]
+                assert back["folder"] is None and back["outside"]["section"] == {"kind": "place", "name": "Website"}
+                await tagged("contact")
+                await page.ok("tasks_sort", item_id=contact["id"], name="tools")
+                await tagged("contact", "/tools")
 
     asyncio.run(run())
 

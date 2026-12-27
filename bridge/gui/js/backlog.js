@@ -28,6 +28,7 @@ import {
   searchedToo,
   secondLine,
   sectionKey,
+  standsIn,
   takesDrop,
 } from "./tasks.js";
 
@@ -1236,7 +1237,7 @@ export function initBacklog(rootEl, actions) {
       const res = await actions.ws.call(op, params);
       changed = res?.item || null;
       if (changed) mergeItemsIntoStore([changed]);
-      if (toastMsg) showToast(toastMsg);
+      if (toastMsg) showToast(typeof toastMsg === "function" ? toastMsg(changed) : toastMsg);
     } catch (err) {
       showToast(err?.message || failMsg, "error");
     }
@@ -2192,10 +2193,12 @@ export function initBacklog(rootEl, actions) {
   async function dropItem(draggedId, section, beside = {}) {
     const dragged = findItemById(draggedId);
     const moves = !dragged || sectionKey(dragged) !== section.key;
-    const toastMsg = moves ? `Moved ${dragged ? `"${dragged.title}"` : "item"} to ${section.label}` : "";
+    const moved = (to) => `Moved ${dragged ? `"${dragged.title}"` : "item"} to ${to}`;
+    const toastMsg = moves ? moved(section.label) : "";
     const placed = Object.keys(beside).length > 0;
     if (section.kind) {
-      if (moves && !(await sortItem(draggedId, section.name, toastMsg))) return;
+      const name = section.kind === "elsewhere" ? section.name : "";
+      if (moves && !(await sortItem(draggedId, name, (item) => moved(standsIn(item))))) return; // a sub-project takes its tasks back
       if (placed || !moves) await reorderItem({ item_id: draggedId, ...beside });
       return;
     }
@@ -2660,6 +2663,10 @@ export function initBacklog(rootEl, actions) {
     lastListRenderSig = sig;
 
     const sections = groupItemsByProject(filtered, savedFolders, store.taskSource);
+    const line = document.activeElement;
+    const typing = line?.classList.contains("backlog-quick-add-input") && listScrollEl.contains(line)
+      ? { section: line.closest(".backlog-project-section").dataset.folderKey, from: line.selectionStart, to: line.selectionEnd }
+      : null;
     listScrollEl.textContent = "";
 
     // When a search query is active, hide empty sections so hits stand out cleanly
@@ -2669,6 +2676,11 @@ export function initBacklog(rootEl, actions) {
       if (activeSearch && sec.items.length === 0) continue;
       listScrollEl.appendChild(buildProjectSection(sec));
       renderedCount++;
+    }
+    if (typing) {
+      const same = [...listScrollEl.children].find((el) => el.dataset.folderKey === typing.section)?.querySelector(".backlog-quick-add-input");
+      same?.focus({ preventScroll: true });
+      same?.setSelectionRange(typing.from, typing.to);
     }
 
     if (renderedCount === 0) {

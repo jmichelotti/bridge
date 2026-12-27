@@ -7861,3 +7861,45 @@ if (got !== JSON.stringify(["from before", "mine"])) throw new Error(got);
     script = script.replace("import(STORE)", f"import({json.dumps((GUI_DIR / 'js' / 'store.js').as_uri())})")
     proc = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=15)
     assert proc.returncode == 0, f"node history check failed:\n{proc.stdout}\n{proc.stderr}"
+
+
+def test_on047_a_long_paragraph_is_drawn_at_once():
+    """A text from elsewhere can be one paragraph of 200 KB. Written sign by sign it froze the window for 20 seconds."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    script = """
+const written = { signs: 0, nodes: 0 };
+class Text { nodeType = 3; constructor(v) { written.nodes++; this.nodeValue = v; } set nodeValue(v) { written.signs += v.length; this.v = v; } get nodeValue() { return this.v; } get textContent() { return this.v; } }
+class El {
+  nodeType = 1; children = []; dataset = {}; style = {}; className = "";
+  constructor(tag) { this.tagName = tag; }
+  set textContent(v) { this.children = v ? [new Text(v)] : []; }
+  get textContent() { return this.children.map((c) => c.textContent).join(""); }
+  appendChild(c) { this.children.push(...(c.tagName === "frag" ? c.children : [c])); return c; }
+  append(...cs) { cs.forEach((c) => this.appendChild(c)); }
+  setAttribute() {} addEventListener() {}
+}
+globalThis.Node = { TEXT_NODE: 3 };
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+globalThis.document = { documentElement: { dataset: {} }, createElement: (t) => new El(t), createDocumentFragment: () => new El("frag"), createTextNode: (v) => new Text(v) };
+const { renderMarkdown } = await import(MARKDOWN);
+const words = "Some words, a_name and more. ".repeat(7000);
+const drawn = renderMarkdown(words);
+if (drawn.textContent.trim() !== words.trim()) throw new Error("it is another text now");
+if (written.nodes > 2 || written.signs > 2 * words.length) throw new Error(JSON.stringify(written));
+const mixed = renderMarkdown("one **two** \\\\* three `four` [five");
+const parts = mixed.children[0].children.map((c) => (c.nodeType === 3 ? c.nodeValue : `<${c.tagName}>${c.textContent}`));
+if (JSON.stringify(parts) !== JSON.stringify(["one ", "<strong>two", " * three ", "<code>four", " [five"])) throw new Error(JSON.stringify(parts));
+for (const open of ["_a b ", "a * b ", "[a](b "]) {  // signs that nothing closes: each one looked through all the rest
+  const began = performance.now(), text = open.repeat(200000 / open.length);
+  if (renderMarkdown(text).textContent.trim() !== text.trim()) throw new Error(`${open}: it is another text now`);
+  if (performance.now() - began > 5000) throw new Error(`${open}: ${performance.now() - began} ms`);
+}
+const signs = (md) => renderMarkdown(md).children[0].children.map((c) => (c.nodeType === 3 ? c.nodeValue : `<${c.tagName}>${c.textContent}`));
+for (const [md, want] of [["_a_ and _b", ["<em>a", " and _b"]], ["* a *b* c", ["* a ", "<em>b", " c"]], ["x *a b* and * c", ["x ", "<em>a b", " and * c"]], ["[a](b [c](https://example.org/(d)) e", ["[a](b ", "<a>c", " e"]]]) {
+  if (JSON.stringify(signs("t " + md)) !== JSON.stringify([`t ${want[0].startsWith("<") ? "" : want[0]}`, ...want.slice(want[0].startsWith("<") ? 0 : 1)])) throw new Error(JSON.stringify([md, signs("t " + md)]));
+}
+""".replace("MARKDOWN", json.dumps((GUI_DIR / "js" / "markdown.js").as_uri()))
+    done = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert done.returncode == 0, done.stderr

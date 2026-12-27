@@ -172,8 +172,8 @@ by project folder, and start a chat from each. On two computers both show the sa
 3. In Bridge, under **Settings → Tasks from elsewhere**, enter the address and the token, and press **Connect**.
 
 - **To sort** has the tasks that no folder was chosen for yet. Drag one into a folder's section, or choose the folder in the
-  editor. In Vikunja it then has the tag `/demoapp`, and that is all Bridge writes there. You can also type `*/demoapp` into
-  the title of a new task, on the phone too.
+  editor. In Vikunja it then has the tag `/demoapp`, and that is all Bridge writes there. Dragged back, it loses the tag. You
+  can also type `*/demoapp` into the title of a new task, on the phone too.
 - **A project can belong to a folder** as a whole: write the line `folder: demoapp` into its description in Vikunja. Without
   it, a project goes with a folder that has its name.
 - Folders that only your other computer has get a section of their own. Their tasks can be sorted here and started there.
