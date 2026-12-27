@@ -16,6 +16,21 @@ html, body {
   overflow: hidden;
 }
 
+/* The pace of what moves for as long as a state lasts: a ring that turns, a glow that comes and goes, a beacon. */
+:root {
+  --turn: linear;
+  --pulse: ease-in-out;
+  --beacon: ease-out;
+}
+
+/* On Linux the window is drawn without the graphics card, so each picture costs the processor (ON-044). There these
+   move in steps, eight to a turn, and what is as wide as a pane stands still ("Linux", below "Reduced motion"). */
+[data-system="linux"] {
+  --turn: steps(8);
+  --pulse: steps(4);
+  --beacon: steps(4);
+}
+
 /* Qt gives a button without a font of its own a serif one. As weak as a rule can be, so that every other one wins. */
 :where([data-system="linux"]) :is(button, input, select, textarea) {
   font-family: var(--font);
@@ -214,7 +229,7 @@ html[data-sidebar-collapsed="true"] #sidebar-splitter {
   font-size: 9.5px;
   font-weight: 900;
   line-height: 1;
-  animation: beacon-ring 1.85s ease-out infinite;
+  animation: beacon-ring 1.85s var(--beacon) infinite;
 }
 
 .sidebar-reopen-working {
@@ -223,7 +238,7 @@ html[data-sidebar-collapsed="true"] #sidebar-splitter {
   border-radius: 50%;
   border: 2px solid var(--working-soft);
   border-top-color: var(--working);
-  animation: spin 0.9s linear infinite;
+  animation: spin 0.9s var(--turn) infinite;
 }
 
 body.sidebar-resizing {
@@ -599,7 +614,7 @@ body.sidebar-resizing {
   font-size: 10px;
   font-weight: 900;
   line-height: 1;
-  animation: beacon-ring 1.85s ease-out infinite;
+  animation: beacon-ring 1.85s var(--beacon) infinite;
 }
 
 .folder-rollup-working {
@@ -608,7 +623,7 @@ body.sidebar-resizing {
   border-radius: 50%;
   border: 2px solid var(--working-soft);
   border-top-color: var(--working);
-  animation: spin 0.9s linear infinite;
+  animation: spin 0.9s var(--turn) infinite;
 }
 
 .folder-hidden-count {
@@ -1036,7 +1051,7 @@ body.sidebar-resizing {
   border-width: var(--pane-alert-w);
   border-color: var(--needs);
   background: var(--needs-soft);
-  animation: row-needs-pulse 1.85s ease-in-out infinite;
+  animation: row-needs-pulse 1.85s var(--pulse) infinite;
 }
 
 .session-row[data-state="waiting"]::before {
@@ -1054,7 +1069,7 @@ body.sidebar-resizing {
   font-size: 10px;
   font-weight: 900;
   line-height: 1;
-  animation: beacon-ring 1.85s ease-out infinite;
+  animation: beacon-ring 1.85s var(--beacon) infinite;
 }
 
 .session-row[data-state="waiting"] .state-badge {
@@ -1092,7 +1107,7 @@ body.sidebar-resizing {
   background: transparent;
   width: 11px;
   height: 11px;
-  animation: spin 0.9s linear infinite;
+  animation: spin 0.9s var(--turn) infinite;
 }
 
 .session-row[data-state="working"] .state-badge,
@@ -1642,7 +1657,7 @@ select option {
   border-color: var(--needs);
   background: var(--needs-soft);
   color: var(--text);
-  animation: row-needs-pulse 1.85s ease-in-out infinite;
+  animation: row-needs-pulse 1.85s var(--pulse) infinite;
 }
 
 .ws-zoom-tab-label {
@@ -1666,7 +1681,7 @@ select option {
   background: transparent;
   border: 2px solid var(--working-soft);
   border-top-color: var(--working);
-  animation: spin 0.9s linear infinite;
+  animation: spin 0.9s var(--turn) infinite;
 }
 
 .ws-zoom-tab[data-state="waiting"] .ws-zoom-dot {
@@ -1676,7 +1691,7 @@ select option {
   color: var(--needs-contrast);
   font-size: 9px;
   font-weight: 900;
-  animation: beacon-ring 1.85s ease-out infinite;
+  animation: beacon-ring 1.85s var(--beacon) infinite;
 }
 
 .ws-zoom-tab[data-state="idle"] .ws-zoom-dot {
@@ -1786,7 +1801,7 @@ select option {
 .pane[data-state="waiting"] {
   border-width: var(--pane-alert-w);
   border-color: var(--needs);
-  animation: pane-needs-pulse 1.85s ease-in-out infinite;
+  animation: pane-needs-pulse 1.85s var(--pulse) infinite;
 }
 
 .pane[data-state="waiting"]::before {
@@ -2111,7 +2126,7 @@ button.pane-alert-pill:hover {
   border-radius: 50%;
   border: 1.8px solid color-mix(in srgb, var(--working) 28%, transparent);
   border-top-color: var(--working);
-  animation: spin 0.9s linear infinite;
+  animation: spin 0.9s var(--turn) infinite;
   flex-shrink: 0;
 }
 
@@ -2946,7 +2961,7 @@ details.thinking-block summary:hover {
 .tool-dot.done { background: var(--ok); }
 .tool-dot.running {
   background: var(--working);
-  animation: pulse-dot 1.2s ease-in-out infinite;
+  animation: pulse-dot 1.2s var(--pulse) infinite;
 }
 .tool-dot.failed { background: var(--danger); }
 
@@ -3025,7 +3040,7 @@ details.thinking-block summary:hover {
   border-radius: 50%;
   border: 2px solid var(--working-soft);
   border-top-color: var(--working);
-  animation: spin 0.9s linear infinite;
+  animation: spin 0.9s var(--turn) infinite;
   flex-shrink: 0;
 }
 
@@ -4509,7 +4524,7 @@ details.thinking-block summary:hover {
   border-color: color-mix(in srgb, var(--bp-ink) 24%, transparent);
   border-top-color: var(--bp-ink);
   border-right-color: color-mix(in srgb, var(--bp-ink) 58%, transparent);
-  animation: bp-orbit-spin 1.35s linear infinite;
+  animation: bp-orbit-spin 1.35s var(--turn) infinite;
 }
 
 .bp-avatar.is-active .bp-avatar-ring::before {
@@ -4543,7 +4558,7 @@ details.thinking-block summary:hover {
 
 .bp-avatar.is-active .bp-avatar-core {
   border-color: var(--bp-ink);
-  animation: bp-core-breathe 2.1s ease-in-out infinite;
+  animation: bp-core-breathe 2.1s var(--pulse) infinite;
 }
 
 @keyframes bp-orbit-spin {
@@ -5813,7 +5828,7 @@ details.thinking-block summary:hover {
 .agent-banner.is-running .agent-banner-dot {
   background: var(--bp-ink);
   box-shadow: 0 0 6px var(--bp-ink);
-  animation: pulse-dot 1.15s ease-in-out infinite;
+  animation: pulse-dot 1.15s var(--pulse) infinite;
 }
 
 .agent-banner.is-waiting .agent-banner-dot {
@@ -7273,6 +7288,25 @@ details.thinking-block summary:hover {
     animation: none !important;
     background: var(--working);
   }
+}
+
+/* ---- Linux: what is as wide as a pane stands still, and looks as it does at its brightest (ON-044) ---- */
+[data-system="linux"] .pane[data-state="working"]::before,
+[data-system="linux"] .pane[data-state="starting"]::before,
+[data-system="linux"] .chat-activity-scan {
+  background: var(--working);
+  animation: none;
+}
+
+[data-system="linux"] .agent-banner.is-running .agent-banner-scan {
+  background: var(--bp-ink);
+  animation: none;
+}
+
+[data-system="linux"] .pane[data-state="waiting"] {
+  border-color: var(--needs-bright);
+  box-shadow: var(--shadow), 0 0 0 3px var(--needs-soft), 0 0 22px var(--needs-glow);
+  animation: none;
 }
 
 /* ---- Helpers (ON-039): the card in the chat that asked, Bridge's own card, rows under the lead ---- */

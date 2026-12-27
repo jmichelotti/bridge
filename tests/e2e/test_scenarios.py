@@ -232,7 +232,7 @@ def test_reduced_motion_keeps_working_spinners_calm(app, run):
                 f"{json.dumps(live)}.every(s => document.querySelector(s))", timeout=5.0
             )
             samples = []
-            for _ in range(6):
+            for _ in range(10):  # on Linux a ring turns in steps, eight to a turn
                 samples.append(
                     await app.eval(
                         f"{json.dumps(live)}.map(s => "
@@ -245,6 +245,65 @@ def test_reduced_motion_keeps_working_spinners_calm(app, run):
             assert await app.wait_turn_done(tid) == "normal"
         finally:
             await app.cdp.call("Emulation.setEmulatedMedia", {"features": []})
+
+    run(scenario())
+
+
+# Builds an element for every rule of the page that moves something without end, and reads how it moves there. So a
+# rule that is added later is looked at too. Rules inside @media are for people who want less motion.
+_ENDLESS = """(() => {
+  const found = {};
+  const host = document.body.appendChild(document.createElement("div"));
+  for (const sheet of document.styleSheets) for (const rule of sheet.cssRules) {
+    if (!(rule instanceof CSSStyleRule) || !/animation[^;]*infinite/.test(rule.cssText)) continue;
+    for (const selector of rule.selectorText.split(",").map((s) => s.trim())) {
+      const [path, pseudo] = selector.split("::");
+      let at = host;
+      for (const part of path.split(/\\s+/)) {
+        at = at.appendChild(document.createElement("div"));
+        for (const [, name] of part.matchAll(/\\.([\\w-]+)/g)) at.classList.add(name);
+        for (const [, name, value] of part.matchAll(/\\[([\\w-]+)="([^"]*)"\\]/g)) at.setAttribute(name, value);
+      }
+      found[selector] = at.getAnimations({ subtree: true })
+        .filter((a) => a.effect.pseudoElement === (pseudo ? "::" + pseudo : null) && a.effect.getTiming().iterations === Infinity)
+        .map((a) => {
+          const paces = a.effect.getKeyframes().slice(0, -1).map((k) => /^steps\\((\\d+)/.exec(k.easing));
+          if (paces.includes(null)) return "smooth";
+          return paces.reduce((n, pace) => n + Number(pace[1]), 0) / (a.effect.getTiming().duration / 1000);
+        });
+    }
+  }
+  host.remove();
+  return found;
+})()"""
+
+
+def test_what_moves_without_end_takes_few_pictures_on_linux(app, run):
+    """Bridge's window is drawn there without the graphics card, so each picture costs the processor: smooth
+    animations took more than a whole core while one chat worked, and three while it waited (ON-044)."""
+
+    async def scenario():
+        system = await app.eval("document.documentElement.dataset.system ?? null")
+        try:
+            await app.eval("delete document.documentElement.dataset.system")
+            windows = await app.eval(_ENDLESS)
+            await app.eval("document.documentElement.dataset.system = 'linux'")
+            linux = await app.eval(_ENDLESS)
+        finally:
+            await app.eval(
+                f"(s => {{ if (s) document.documentElement.dataset.system = s; else delete document.documentElement.dataset.system; }})({json.dumps(system)})"
+            )
+        assert {".chat-activity-spinner", '.pane[data-state="waiting"]', ".agent-banner.is-running .agent-banner-scan"} <= set(windows)
+        assert {selector: paces for selector, paces in windows.items() if paces != ["smooth"]} == {}  # as it always was
+        assert {selector: paces for selector, paces in linux.items() if any(pace == "smooth" or pace > 9 for pace in paces)} == {}
+        # Only what is as wide as a pane stands still. A ring that did would read as a chat that hangs (ON-029).
+        assert {selector for selector, paces in linux.items() if not paces} == {
+            '.pane[data-state="working"]::before',
+            '.pane[data-state="starting"]::before',
+            '.pane[data-state="waiting"]',
+            ".chat-activity-scan",
+            ".agent-banner.is-running .agent-banner-scan",
+        }
 
     run(scenario())
 
