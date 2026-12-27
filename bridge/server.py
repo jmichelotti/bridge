@@ -1257,6 +1257,9 @@ def build_app(
             raise web.HTTPNotFound()
         return web.FileResponse(candidate)
 
+    async def _stop_counting(_app: web.Application) -> None:
+        counter.close()
+
     async def _close_desk(_app: web.Application) -> None:
         await desk.close()
 
@@ -1437,6 +1440,7 @@ def build_app(
         app.cleanup_ctx.append(_watch_opencode_limits)
     if offer is not None:
         app.cleanup_ctx.append(_watch_updates)
+    app.on_shutdown.append(_stop_counting)
     app.on_shutdown.append(_close_desk)
     app.on_shutdown.append(_close_sockets)
     add_tool_routes(app, desk)

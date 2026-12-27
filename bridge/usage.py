@@ -46,6 +46,9 @@ class Counter:
         self._codex, self._claude_limits, self._vibe, self._opencode = codex, claude_limits, vibe, opencode
         self._spend = ClaudeSpendCache(ttl_seconds=60.0, store=Path(data_dir) / "claude_spend.sqlite")
 
+    def close(self) -> None:
+        self._spend.stop()
+
     def has_plan_usage(self) -> bool:
         """Whether a harness here counts against a plan rather than costing money per turn."""
         return self._codex is not None or "opencode" in self._harnesses() or "vibe" in self._harnesses()
