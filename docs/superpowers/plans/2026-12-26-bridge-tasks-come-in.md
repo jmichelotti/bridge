@@ -254,7 +254,7 @@ def test_judge_everywhere():
   - `test_tasks_come_in`: number, address, title, text, priority, on top; the second look changes nothing and writes nothing.
   - `test_where_a_task_stands`: a table of (folder tag, the project's folder, the project, folders here) and the section, each for a computer that has the folders and for one that has none: a tag in another case; a tag for a folder that is not here (`elsewhere`); a tag `demoapp` without the slash (it stays a tag); the project's line; the project's name found loosely here; the tag wins over the project; the main project has no folder even if one here has its name; a sub-project without a folder ("place", its title); two projects at the top and none chosen: there is no main one. A folder that is pinned later: the next look finds it.
   - `test_what_is_taken`: each field changed there is taken here, "Ready" and "In progress" stay, done and open again, and the order in the section.
-  - `test_sorting`: into a folder, into another one, by name into one that only the other computer has, to none: one `set_folder` each with the right name; changed there in between: the source's stays and nothing is sent; `ValueError("Bridge knows no folder called 'x'.")`; a task of a sub-project to none: `ValueError("This task lies in the project Website.")`.
+  - `test_sorting`: into a folder, into another one, by name into one that only the other computer has, to none: one `set_folder` each with the right name; changed there in between: the source's stays and nothing is sent; `ValueError("Bridge knows no folder called 'x'.")`; a task of a sub-project to none: `ValueError("This task lies in the project Website.")` (Changed by the review: only when it stands where its project puts it; out of another folder it goes back there, `test_out_of_a_wrong_folder_again`.)
   - `test_not_among_the_open_ones`: done there is done here; not visible, or its project archived: archived with `gone`; visible again comes back to "Backlog"; one that the operator has hidden stays hidden.
   - `test_half_an_answer_counts_for_nothing`: the second page fails: no item has changed, `state.kind == "silent"`, `at` is the last good look.
   - `test_silence`: a folder chosen while nobody answers, then another one: `outside()["unsent"]` is true, and when the source is back exactly one `set_folder` with the last one goes out.
@@ -348,16 +348,16 @@ def test_a_quoted_code_block_does_not_end_the_quotation():
 
 ### Task 10: The rule, the README, the review
 
-- [ ] **Step 1:** `AGENTS.md`: from "The rule for AGENTS.md" what holds for part 1, and a line under "Where things are" (only with the operator's yes to that text). `README.md`: "Tasks from Vikunja": the bot, the share, the key's permissions, Settings, the tag `/folder`, the line `folder:`.
-- [ ] **Step 2:** The whole suite on both systems, `-m e2e` too, once.
-- [ ] **Step 3:** One fresh reviewer over the branch, with the design, this plan and the Review Focus. Findings are fixed test-first.
-- [ ] **Step 4:** Commit "Write down what Bridge may do at a task source (ON-047)". Tick the plan.
+- [x] **Step 1:** `AGENTS.md`: from "The rule for AGENTS.md" what holds for part 1, and a line under "Where things are" (only with the operator's yes to that text). `README.md`: "Tasks from Vikunja": the bot, the share, the key's permissions, Settings, the tag `/folder`, the line `folder:`.
+- [x] **Step 2:** The whole suite on both systems, `-m e2e` too, once.
+- [x] **Step 3:** One fresh reviewer over the branch, with the design, this plan and the Review Focus. Findings are fixed test-first.
+- [x] **Step 4:** Commit "Write down what Bridge may do at a task source (ON-047)". Tick the plan.
 
 ### Task 11 (Gate): Live
 
 Each step only with the operator's yes to it. The results go into the table in the design's "How it is tried".
 
-- [ ] **Step 1:** Linux, a copy of Bridge from the branch with a data folder of its own, against the throwaway Vikunja: the rows of part 1.
-- [ ] **Step 2:** Windows: a clone in a folder of its own with a data folder of its own, filled from a `git bundle`; the throwaway Vikunja through `ssh -R`. The same rows, and both computers at once. The operator's Bridge there is not touched. Removed afterwards.
+- [x] **Step 1:** Linux, a copy of Bridge from the branch with a data folder of its own, against the throwaway Vikunja: the rows of part 1.
+- [x] **Step 2:** Windows: a clone in a folder of its own with a data folder of its own, filled from a `git bundle`; the throwaway Vikunja through `ssh -R`. The same rows, and both computers at once. The operator's Bridge there is not touched. Removed afterwards.
 - [ ] **Step 3:** The operator's Vikunja, in that copy, with the key they have made (which cannot change a task; the file for it, with the address filled in, is opened for them to paste it into): the number of tasks against `vk.py list`, the section of each against `docs/notes/local-vikunja.md`; then one test task that `vk.py create` has made is sorted into a folder and back.
 - [ ] **Step 4:** A report to the operator, who tries it and says whether part 1 is merged.
