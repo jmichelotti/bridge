@@ -1202,6 +1202,39 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > I want bot-bridge to have access to all the projects including Archive in case it ever needs to Archive a task after I tell it to. I'm good to have you add the lines in the project descriptions in Vikunja. Good work on improving the drawing compute usage on linux and the other bug and we can keep Deck as 2D for now. I'm good to have you merge and push and then will I need to restart Bridge to pick up these Vikunja changes you have made? And is there anything left here that you need to give me in a prompt to feed to a fresh session or are we just good to end here now?
 - **Operator (verbatim, 2026-12-26, before the start of part 2, with ten pictures):**
   > I'm also thinking about taking some inspiration for this agent from a paste I recently saw about strategies to make a good agent but some of it isn't as applicable like the interview stuff since we already know mostly of what we want this agent to do but I will attach the images here. But there are some things I do like for example because I don't want to agent to close any tasks without asking me why first and I like the idea of the extra verification as well so I'm thinking you could potentially save these images somewhere for the next session to use and maybe update the prompt or whatever you think is best based on these
+- **Operator (verbatim, 2026-12-26, the prompt for ON-048 and for part 2):**
+  > Two small changes to Bridge's Backlog first (ON-048), then the Triage agent: part 2 of ON-047. Part 1 (tasks from Vikunja in the Backlog) is merged and running. The design and plan of part 2 are approved.
+  >
+  > Read first:
+  > - AGENTS.md, and ON-047 and ON-048 in docs/notes/operator-notes.md
+  > - docs/superpowers/specs/2026-12-26-bridge-task-sources-and-triage-design.md, part 2 (sections 9 to 15)
+  > - docs/superpowers/plans/2026-12-26-bridge-triage-agent.md, above all "Learned while part 1 was built"
+  > - docs/superpowers/plans/2026-12-26-bridge-tasks-come-in-decisions.md
+  > - docs/notes/local-vikunja.md: my projects and how I triage. It's private, so keep its details out of tracked files.
+  > - docs/notes/attachments/local-ON-047-agent-slides/: ten slides that gave me ideas for this agent. What we take from them is already in the design (section 10) and the plan. They're somebody else's work, so never commit them.
+  >
+  > First, on a branch of its own, each as its own commit:
+  > 1. I can leave out projects in Settings, and then they don't show in Bridge at all: not in the list, the counts, the search or a triage. I want that for Archive. bot-bridge keeps its access to it. A project that is left out doesn't count as one at the top either, so with Archive left out, Dev is the main project by itself.
+  > 2. I can drag and drop the sections of the Backlog (To sort, projects, folders) into my own order, for example with Dev on top. The order is kept on this computer, also after a restart, and leaves the sidebar's order alone.
+  > 3. Fix the points under "Left for later" in the decisions file, where a fix is worth it.
+  > When these are tested on both computers, stop, show me what changed and ask me whether to merge and push them. Then go on with part 2.
+  >
+  > Then build part 2 by the plan: test-first, in a worktree of its own, with one fresh reviewer over the whole branch at the end. Fix what it finds, and try everything on both computers.
+  >
+  > What matters most to me in this agent:
+  > - It never closes, merges or archives a task without telling me why first and getting my yes for that very task.
+  > - A second agent that only judges checks its prompts and its proposals to close before I see them.
+  > - When I correct it, it suggests a rule, writes it down after my yes, and follows it from then on.
+  > Try all three with real Claude chats on the invented tasks, as Task 11, step 1 of the plan says.
+  >
+  > Already approved: the design and the plan of part 2 with the additions from the slides, the rule for AGENTS.md from the design, a throwaway Vikunja in Docker on this computer, a test copy of Bridge on Thunderhead in a folder of its own, and a few Claude chats on invented tasks. Remove both test setups afterwards.
+  >
+  > Limits:
+  > - My Vikunja tasks are real. Only read them, and only through vk.py. Never use bot-bridge's key yourself.
+  > - Don't merge or push until I say so.
+  > - Part 3 (changes going back to Vikunja) isn't approved.
+  >
+  > When part 2 is ready, stop and tell me what you built, the test results as they were, what you decided on the way and what is left. After that we do my first real triage together in katana-fleet (Task 11, step 2 of the plan).
 - **Agent notes:**
   - 2026-12-26, after the operator's second message: read ten of their past triage sessions (private, on their PC) before answering. Such a session reads every open task, settles with the operator what to close or merge, hands out prompts for fresh sessions by copy and
     paste, checks what comes back and hands out the next ones. Proposed to the operator: an agent for this in Bridge, whose knowledge of projects and machines stays in their own private repositories. What it proposes for a task (folder, model, effort, prompt, what it
@@ -1241,6 +1274,10 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 - **Status:** `open`
 - **Operator (verbatim, after the first start with tasks from Vikunja, ON-047):**
   > ok I restarted Bridge and changed the settings. I don't want to see Archive at all in the Backlog, I don't care that the bot can read it, it shouldn't show in Bridge. Also I want to be able to drag and drop to reorder the projects so I can have Dev on top. Add that to the prompt and give me the fully updated promt so I can use it to start a fresh session and then are we good to end here or anything else needed?
+- **Operator (verbatim, 2026-12-26, from the prompt for this work, in full in ON-047):**
+  > 1. I can leave out projects in Settings, and then they don't show in Bridge at all: not in the list, the counts, the search or a triage. I want that for Archive. bot-bridge keeps its access to it. A project that is left out doesn't count as one at the top either, so with Archive left out, Dev is the main project by itself.
+  > 2. I can drag and drop the sections of the Backlog (To sort, projects, folders) into my own order, for example with Dev on top. The order is kept on this computer, also after a restart, and leaves the sidebar's order alone.
+  > 3. Fix the points under "Left for later" in the decisions file, where a fix is worth it.
 - **Agent notes:**
   - As it is today: "To sort" on top, then the pinned folders in the order of the sidebar, then other folders and projects by name (`groupItemsByProject` in `bridge/gui/js/backlog.js`). When this was written no main project was chosen, because the source sees two at the top, so "Dev" was a section of its own below the
     pinned folders. Chosen as the main project, its tasks without a folder stand under "To sort" at the top.
