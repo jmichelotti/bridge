@@ -380,6 +380,7 @@ the 239 requests did. The others cost a click each. The reviewer of the first st
 
 - "Yours" is decided when a message is sent, not guessed later: every message records where it came from. What you typed, or launched as a hand-off or from the backlog, counts once it has gone out; a message
   still waiting in the queue does not. A blueprint's starter text, a report, or a hand-over from another model never does, and neither does a message from before this feature. A hand-off text or backlog item counts even if a model helped to write it, because you sent it.
+  Since 2026-12-26 there is one exception: the first message of a chat that you launch from a triage chat does not count, because that agent has read texts of strangers before it wrote it ([ON-047, section 15](2026-12-26-bridge-task-sources-and-triage-design.md)).
 - **A yes to questions is not a yes to work.** In the later step a sentence counts for work only if it also gives the model something to do, and a card says which of the two it covers.
 - **What this cannot do** is tell your request from a text you paste that reads like one. It lets the lead ask a model you did name one question. The hand-over shows the sentence, and Stop ends it.
 
