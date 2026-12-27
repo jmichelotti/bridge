@@ -1271,6 +1271,14 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     Vikunja, the key of `bot-bridge`, part 3, and their first real triage.
   - Taken into the design and the plan of part 2 (design, section 10): nothing is closed without the reason first and a yes to that very task; a second agent judges prompts and proposals to close before the operator sees them, and the box says what it said; examples and lessons in `TRIAGE.md`. Not taken: the interview, a
     schedule, marks, holding back what the judge does not like. The round table has not seen these additions.
+  - 2026-12-26, in the night: **part 2, the Triage agent, is built** on `triage-agent`, test-first and by its plan, and goes into `main` on this computer as the operator allowed (above). Not pushed. Commits `8a0ca6f` to `0a016fc` are the plan's Tasks 1 to 9, the later ones the rule for `AGENTS.md` and what came of the
+    review and the trials. A fresh reader went over the whole branch: one grave fault (an `@` in the title of an offered chat cut off the triage chat for good), six that mattered and small ones, fixed but for what stands under "Left for later". gpt-6.3-astra at medium went over the agent's text
+    (`round-table/2026-12-26-triage-agent-text/`).
+  - Tried with real Claude chats on twelve invented tasks and a throwaway Vikunja, on Linux (Opus 5.6) and on Windows (Sonnet 5.6), and what the operator put first held on both: a reason and a yes before each closing, a second agent that judges before they see a prompt or such a proposal, and a correction that
+    becomes a rule after their yes and that the next chat follows. Results and costs: the acceptance table in the design. What was decided on the way, with its cost if it is wrong: `docs/superpowers/plans/2026-12-26-bridge-triage-agent-decisions.md`.
+  - Waits for the operator: whether `main` is pushed; two rulings on the agent's text from the round table (O6: may the box name the judge's verdict when a part was changed afterwards, as long as it says so; and whether a rule of their own may allow comments once and for all); their first triage (Task 11, steps 2 to 4). To have
+    the agent: restart Bridge, then "Triage" in the Backlog.
+  - A side effect of the trial on Windows: Claude Code keeps the last five backups of its `.claude.json`, and the trial's chats pushed four of that day out. The file itself was not touched.
 
 ### ON-048 — Leave projects out of the Backlog, and put its sections in an order of one's own
 
@@ -1290,3 +1298,4 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - 2026-12-26, late: built on `backlog-order`, one commit for each point: `3895443` (projects that are left out), `8bdaf9a` (the order of the sections), `958f3a2` (the small points left from part 1). Tried on both computers: all unit and window tests, the contract tests against a throwaway Vikunja 2.7.1, and on Linux
     also by hand: leaving a project out in the real window with that Vikunja, and dragging a section with a real mouse on an invisible screen. What was decided on the way stands in `docs/superpowers/plans/2026-12-26-bridge-tasks-come-in-decisions.md` under "Decided with ON-048".
   - To have it: restart Bridge once `main` holds it, then take the tick off Archive in Settings, under Tasks. Dev is the main project by itself from then on.
+  - 2026-12-26, in the night: the reviewer of part 2 found two small points here, fixed in `0320e8c`. A task in a project below one that is left out was noted down as if it lay in the upper one, so a finished one could show again when only the lower one was left out afterwards. And after a turn of a chat Bridge asked the source for tasks that are left out.

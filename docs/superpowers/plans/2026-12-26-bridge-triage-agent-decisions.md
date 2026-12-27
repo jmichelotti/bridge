@@ -52,7 +52,7 @@ What the [plan](2026-12-26-bridge-triage-agent.md) and its [design](../specs/202
 
 ## After the review and the first trial
 
-A fresh reader looked at the whole branch, gpt-6.3-astra at the agent's text ([round table](../../../round-table/2026-12-26-triage-agent-text/00-thread.md)), and real Claude chats went through twelve invented tasks. What came of it that was a decision (the round table ends with one point for the operator to rule on, O6):
+A fresh reader looked at the whole branch, gpt-6.3-astra at the agent's text ([round table](../../../round-table/2026-12-26-triage-agent-text/00-thread.md)), and real Claude chats went through twelve invented tasks, on Linux and then, with the text as it is now, on Windows. What came of it that was a decision (the round table ends with one point for the operator to rule on, O6):
 
 - The agent's first section stands above everything else, a condition or a changed answer is no yes, and a task is read again right before it is closed. "The other way round" had once been enough to archive the other task — costs a question more.
 - An operator's rule may still allow comments once and for all, and nothing else — the approved text has it so, and gpt-6.3-astra would take it out — costs a sentence.
@@ -64,6 +64,7 @@ A fresh reader looked at the whole branch, gpt-6.3-astra at the agent's text ([r
 - "Changed" beside a task means changed since the agent has read it, not since it was put down — costs a dictionary in memory; after a restart of Bridge the second holds.
 - A finished offer goes back to "Started" only when a task of it is open again and something has happened in its chat since, and nothing newer was offered for its tasks — costs a "Finished" that comes twice.
 - One part of a chat that cannot be drawn shows as a line, and what comes after it is drawn — an `@` in a chat's title had cut off a triage chat for good — costs nothing.
+- For the trial on Windows the chats had a home folder of their own, with a task script and a key that know only the invented tasks. So that Claude Code still found its sign-in, the test copy of Bridge there differed from the branch in one line: a chat kept `CLAUDE_CONFIG_DIR` (below) — the operator's own tasks were out of reach that way — costs a line that was tried and is not here.
 
 ## Left for later
 
@@ -72,3 +73,8 @@ A fresh reader looked at the whole branch, gpt-6.3-astra at the agent's text ([r
 - A prompt that Claude has taken, whose turn failed, and that the operator sends again from the history counts as their own word.
 - Offers are never deleted from the Backlog's database.
 - An agent of one's own that is called `triage` and has no triage tools hides the button.
+
+Found on the way, and there before:
+
+- A chat with Claude Code does not get `CLAUDE_CONFIG_DIR`: Bridge takes away every variable whose name begins with `CLAUDE` before it starts one. The limits and the costs in the sidebar do follow it. Where somebody has moved Claude's folder that way, their chats would come up signed out.
+- With four panes in a small window little is left of each chat, and the bar of an agent can stand over the buttons of a card that asks for permission (seen on Windows). Scrolling a little shows them, and Alt+1 answers the card without them (tried).
