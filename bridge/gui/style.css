@@ -2735,6 +2735,78 @@ details.thinking-block summary:hover {
   font-size: 12px;
 }
 
+/* What a triage offers (offers.js): what the chat would run with, who has looked at the prompt, and how the offer stands */
+.offer-about {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 14px;
+  border-bottom: var(--border-w) solid var(--hairline);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.offer-about[hidden],
+.offer-line-text[hidden] {
+  display: none;
+}
+
+.offer-facts {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--md-heading);
+}
+
+.offer-why { color: var(--text); }
+.offer-checked,
+.offer-note { color: var(--text-soft); }
+.offer-state { font-weight: 700; color: var(--accent); }
+.offer-card[data-state="finished"] .offer-state { color: var(--ok); }
+
+.offer-card[data-state="replaced"],
+.offer-card[data-state="withdrawn"] {
+  border-color: var(--hairline-strong);
+  box-shadow: none;
+}
+
+.offer-card[data-state="replaced"] .md-prompt-body,
+.offer-card[data-state="withdrawn"] .md-prompt-body { opacity: 0.6; }
+
+.offer-card[data-state="replaced"] .offer-state,
+.offer-card[data-state="withdrawn"] .offer-state { color: var(--text-soft); }
+
+.sorting-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  max-height: 440px;
+  overflow-y: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.sorting-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 170px) minmax(0, 1fr);
+  gap: 2px 14px;
+  flex-shrink: 0;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.sorting-folder {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--md-heading);
+}
+
+.sorting-card .offer-about {
+  border-bottom: 0;
+  border-top: var(--border-w) solid var(--hairline);
+}
+
 /* Handoff modal */
 .handoff-modal {
   width: min(680px, calc(100vw - 32px));

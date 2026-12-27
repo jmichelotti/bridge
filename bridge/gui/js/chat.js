@@ -12,6 +12,7 @@ import { renderMarkdown } from "./markdown.js";
 import { renderDiff, diffStats } from "./diff.js";
 import { renderRequestCard } from "./cards.js";
 import { buildHelperCard, helperSignature, leadMessageParts, reportLines, waitingLabel } from "./helpers.js";
+import { buildOfferCard, buildSortingCard, offerSignature } from "./offers.js";
 import {
   renderAvatar,
   isActiveAgentState,
@@ -25,6 +26,7 @@ const SETTLE_MS = 1000; // how long a record must be unchanged before its layout
 // Records whose layout may be skipped while out of view. Request cards are left out: they are
 // scrolled to and few.
 const SETTLING_KINDS = new Set(["user_message", "text", "thinking", "tool_started"]);
+const CARDS = { helper_call: buildHelperCard, chat_offer: buildOfferCard, sorting_offer: buildSortingCard }; // each of them brings itself up to date
 
 function truncateTelemetry(str, maxLen = 44) {
   const clean = String(str || "").replace(/\s+/g, " ").trim();
@@ -1275,7 +1277,7 @@ export function mountChat(chatEl, sessionId, ctx) {
       ? `${activity.kind || ""}:${activity.tool_use_id || ""}:${activity.tool_name || ""}:${activity.elapsed_seconds ?? ""}:${activity.status || ""}:${activity.description || ""}:${activity.last_tool_name || ""}:${activity.receivedAt || 0}`
       : "";
 
-    const helperSig = helperSignature(sessionId);
+    const helperSig = `${helperSignature(sessionId)}/${offerSignature(sessionId)}`;
 
     const canMeasure = chatEl.isConnected && chatEl.clientHeight > 0;
 
@@ -1354,7 +1356,7 @@ export function mountChat(chatEl, sessionId, ctx) {
       const existing = rendered.get(key);
       const updatedSeq = rec._updatedSeq ?? rec.seq ?? idx;
 
-      if (existing && rec.kind === "helper_call") {
+      if (existing && CARDS[rec.kind]) {
         existing.updatedSeq = updatedSeq;
         existing.update(rec);
         return;
@@ -1405,12 +1407,12 @@ export function mountChat(chatEl, sessionId, ctx) {
 
       if (rec.kind === "user_message") {
         el = buildUserMessageEl(rec, summary, log);
-      } else if (rec.kind === "helper_call") {
+      } else if (CARDS[rec.kind]) {
         const index = Array.from(log.helpersById.values()).indexOf(rec);
-        const card = buildHelperCard(rec, sessionId, ctx, index);
+        const card = CARDS[rec.kind](rec, sessionId, ctx, index);
         el = card.el;
         extra = { update: card.update, dispose: card.dispose };
-        // The card says everything the tool step would.
+        // The card of a helper says everything the tool step would.
         const step = toolContainers.get(rec.data?.tool_id)?.parentNode;
         if (step) step.hidden = true;
       } else if (rec.kind === "text") {

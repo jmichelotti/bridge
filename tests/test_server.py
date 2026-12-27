@@ -2305,7 +2305,8 @@ def test_a_triage_chat_has_its_tools_over_http(tmp_path):
                 told = f'{{"tasks": ["{number}"], "folder": "tools", "prompt": "Draw it.", "model": "fake-2", "effort": "low"}}'
                 offers = [(await said(chat, f"tool offer_chat {told}")).split("(")[1].split(")")[0] for _ in range(2)]
                 listed = (await _ws_call(ws, "backlog_list", "3"))[0]["result"]
-                assert [(o["id"], o["state"], o["model"]) for o in listed["offers"]] == [(offers[1], "open", "fake-2")] and listed["items"][0]["folder"] == str(repo)
+                [shown] = listed["offers"]
+                assert (shown["offer"], shown["state"]["state"], shown["model"], shown["tasks"][0]["title"]) == (offers[1], "open", "fake-2", "A new icon") and listed["items"][0]["folder"] == str(repo)
                 reply, _ = await _ws_call(ws, "sorting_apply", "4", session=chat.session_id, sorting=sorting)
                 assert reply["result"] == {"sorted": [number], "left": []}
                 assert (await _ws_call(ws, "backlog_list", "5"))[0]["result"]["items"][0]["folder"] == str(tmp_path / "tools")
@@ -2320,8 +2321,8 @@ def test_a_triage_chat_has_its_tools_over_http(tmp_path):
                 box = {"type": "unsent", "key": new.session_id, "text": "Draw it."}
                 await _recv_until(ws, lambda seen: box in seen, frames)  # every window hears what lies in its message box
                 assert (await _ws_call(ws, "unsent", "9"))[0]["result"]["texts"] == {new.session_id: "Draw it."}
-                offer = (await _ws_call(ws, "backlog_list", "10"))[0]["result"]["offers"][0]
-                assert (offer["state"], offer["session_id"], offer["copied_at"] is not None) == ("started", new.session_id, True)
+                stands = (await _ws_call(ws, "backlog_list", "10"))[0]["result"]["offers"][0]["state"]
+                assert (stands["state"], stands["session_id"], stands["copied_at"] is not None) == ("started", new.session_id, True)
                 reply, _ = await _ws_call(ws, "offer_launch", "11", offer="gone", **sheet, text="x", send=True)
                 assert reply["error"] == "There is no offer 'gone'."
         finally:

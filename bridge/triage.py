@@ -192,7 +192,7 @@ class TriageDesk:
             "model": text,
             "effort": {**text, "description": "Leave it out for a model that has none."},
             "harness": {**text, "description": "What it runs through, such as Claude Code or opencode. Needed when more than one has the model."},
-            "after": {**text, "description": "What it has to wait for, such as: 187, same files. Leave it out when it can start now."},
+            "after": {**text, "description": "What it has to wait for, such as: 187 (same files). Leave it out when it can start now."},
             "why": {**text, "description": "Why this model and effort, in one sentence."},
             "checked": {**text, "description": "What the second pair of eyes said of this prompt, in one sentence."},
         }
@@ -665,22 +665,19 @@ class TriageDesk:
         chat = self._chat(offer["chat_id"]) if offer is not None else None
         if offer is None or chat is None:
             return
-        since = {"started": offer["started_at"], "finished": offer["finished_at"]}.get(offer["state"])
-        chat.note(
-            "chat_offer_state",
-            {
-                "offer": offer["id"],
-                **{name: offer[name] for name in ("state", "session_id", "prompt_is", "report_is")},
-                "at": since if since is not None else _now(),
-                **{name: offer[name] for name in ("copied_at", "checked_at")},
-            },
-        )
+        chat.note("chat_offer_state", _stands(offer))
 
     # ---- what the operator does with an offer ----
 
     def shown_offers(self) -> list[dict[str, Any]]:
-        """Those that still have something to do or to see at their tasks in the Backlog."""
-        return [offer for offer in self._store.offers(states=("open", "starting", "started", "finished")) if offer["checked_at"] is None]
+        """Those that still have something to do or to see at their tasks in the Backlog, as their boxes in the chat know them: what was
+        offered, and under `state` how it stands."""
+        offers = [offer for offer in self._store.offers(states=("open", "starting", "started", "finished")) if offer["checked_at"] is None]
+        items = {item["id"]: item for item in self._store.list_items(kind="task", include_archived=True)}
+        return [
+            {"offer": offer["id"], "chat": offer["chat_id"], "tasks": [_task(items[i]) for i in offer["items"] if i in items], **{name: offer[name] for name in _OFFERED}, "state": _stands(offer)}
+            for offer in offers
+        ]
 
     def copied(self, offer_id: str) -> dict[str, Any]:
         """The operator has copied its prompt, so a chat that Bridge does not know may do the task."""
@@ -815,6 +812,20 @@ _PROMPT = {"none": ", its prompt was not sent", "sending": ", its prompt is on i
 def _task(item: dict[str, Any]) -> dict[str, Any]:
     """A task as the box of an offer names it. One of Bridge's own has no number there."""
     return {"item_id": item["id"], "key": item["external_key"] or "", "title": item["title"]}
+
+
+_OFFERED = ("folder_name", "folder", "prompt", "harness", "harness_label", "model", "model_label", "effort", "after", "why", "checked")
+
+
+def _stands(offer: dict[str, Any]) -> dict[str, Any]:
+    """How an offer stands: the record from which its box is drawn. `at` is since when."""
+    since = {"started": offer["started_at"], "finished": offer["finished_at"]}.get(offer["state"])
+    return {
+        "offer": offer["id"],
+        **{name: offer[name] for name in ("state", "session_id", "prompt_is", "report_is")},
+        "at": since if since is not None else _now(),
+        **{name: offer[name] for name in ("copied_at", "checked_at")},
+    }
 
 
 def last_message(chat: Session) -> str:

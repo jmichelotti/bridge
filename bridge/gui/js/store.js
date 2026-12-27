@@ -588,6 +588,7 @@ export function createEmptyLog() {
     toolsById: new Map(),
     requestsById: new Map(),
     helpersById: new Map(),
+    offersById: new Map(), // the boxes of a triage: offered chats and offered sortings
     askFirst: new Set(), // "harness:model" the operator took the permission back for, with ":work" behind it for work alone
     queued: null,
     options: [],
@@ -781,6 +782,16 @@ export function applyRecord(session, record) {
     const entry = log.helpersById.get(String(data.question || ""));
     if (entry) {
       entry[kind === "helper_report" ? "_report" : "_review"] = data;
+      entry._updatedSeq = record.seq ?? entry._updatedSeq + 1;
+    }
+  } else if (kind === "chat_offer" || kind === "sorting_offer") {
+    const entry = { ...record, data: { ...data }, _state: null, _updatedSeq: record.seq ?? 0 };
+    log.offersById.set(String(data.offer || data.sorting || ""), entry);
+    log.records.push(entry);
+  } else if (kind === "chat_offer_state" || kind === "sorting_offer_state") {
+    const entry = log.offersById.get(String(data.offer || data.sorting || ""));
+    if (entry) {
+      entry._state = data;
       entry._updatedSeq = record.seq ?? entry._updatedSeq + 1;
     }
   } else if (kind === "helper_rule") {

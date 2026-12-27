@@ -1017,7 +1017,7 @@ def build_app(
 
             if op == "offer_launch":  # of a triage; it writes each stage down by itself
                 try:
-                    return await triage.launch(
+                    launched = await triage.launch(
                         str(msg["offer"]),
                         folder=str(msg.get("folder") or ""),
                         harness=str(msg["harness"]),
@@ -1025,9 +1025,11 @@ def build_app(
                         blueprint_id=str(msg["blueprint_id"]) if msg.get("blueprint_id") else None,
                         text=str(msg["text"]),
                         send=bool(msg.get("send", True)),
-                    ), None
+                    )
                 except BacklogError as exc:
                     raise Refused(str(exc)) from exc
+                await asyncio.sleep(0)  # what lies in the message box of the new chat reaches the windows before this answer does
+                return launched, None
 
             if op == "offer_copied":
                 try:

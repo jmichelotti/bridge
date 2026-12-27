@@ -1,0 +1,213 @@
+// What a triage offers (ON-047): a chat, in the prompt box with its folder, model and effort, and a sorting. The agent only
+// offers; what happens next is a click here. How an offer stands comes from the service, as records in the triage chat's log.
+//
+// What stands in these boxes was written by an agent that has read texts of strangers, so all of it is put in as text.
+
+import { store, defaultOptionsForHarness, formatWhen, showToast } from "./store.js";
+import { buildReadyPromptCard } from "./markdown.js";
+
+function make(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+/** One line of a box, hidden as long as it has nothing to say. */
+function line(className, text = "") {
+  const el = make("div", `offer-line-text ${className}`);
+  say(el, text);
+  return el;
+}
+
+function say(el, text) {
+  if (el.textContent !== text) el.textContent = text;
+  el.hidden = !text;
+}
+
+/** A button that waits for what it has begun. What goes wrong is said at the bottom of the window. */
+function button(className, label, onClick) {
+  const btn = make("button", className, label);
+  btn.type = "button";
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    try {
+      await onClick();
+    } catch (err) {
+      showToast(err?.message || "That did not work", "error");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  return btn;
+}
+
+const nameOf = (task) => (task.key ? String(task.key) : `“${task.title}”`);
+
+/** "demoapp · Opus 5.6, high · tasks 198, 209 · after 187 (same files)" */
+export function offerLine(offer) {
+  const model = [offer.model_label, offer.effort, offer.harness !== "claude" && `through ${offer.harness_label}`].filter(Boolean).join(", ");
+  const tasks = (offer.tasks || []).map(nameOf);
+  const after = String(offer.after || "").replace(/^after\s+/i, "");
+  return [offer.folder_name, model, tasks.length > 0 && `${tasks.length === 1 ? "task" : "tasks"} ${tasks.join(", ")}`, after && `after ${after}`].filter(Boolean).join(" · ");
+}
+
+/** What the launch sheet is filled with. When what was offered is not there any more, the choice falls back as for any
+ * other prompt, and `warning` says so: nothing starts with another model without the operator having seen it. */
+export function sheetFor(offer, harnesses) {
+  const sheet = { folder: offer.folder || "", harness: offer.harness, options: {}, text: offer.prompt, warning: "" };
+  if (!harnesses?.[offer.harness]) {
+    sheet.harness = harnesses?.[store.defaultHarness] ? store.defaultHarness : Object.keys(harnesses || {})[0] || "";
+    sheet.options = defaultOptionsForHarness(sheet.harness);
+    sheet.warning = `${offer.harness_label} is not on this computer any more. Choose another one.`;
+    return sheet;
+  }
+  const wanted = { model: offer.model, ...(offer.effort ? { effort: offer.effort } : {}) };
+  sheet.options = defaultOptionsForHarness(offer.harness, wanted);
+  if (sheet.options.model !== offer.model) {
+    sheet.options = defaultOptionsForHarness(offer.harness);
+    sheet.warning = `${offer.model_label} is not offered by ${offer.harness_label} here any more. Choose another one.`;
+  } else if (offer.effort && sheet.options.effort !== offer.effort) {
+    sheet.warning = `${offer.model_label} has no effort “${offer.effort}” here any more. Choose another one.`;
+  }
+  return sheet;
+}
+
+/** How a box looks: what it says, and which buttons it has. `state` is the newest record about the offer, null for none. */
+function boxState(offer, state) {
+  const copied = state?.copied_at ? `Copied ${formatWhen(state.copied_at)}` : "";
+  const box = { said: copied, note: "", launch: false, busy: false, open: null, check: false };
+  const opens = () => {
+    if (state.session_id && store.sessions.has(state.session_id)) box.open = state.session_id;
+    else if (state.session_id) box.note = "Its chat was deleted.";
+  };
+  switch (state?.state || "open") {
+    case "open":
+      box.launch = Boolean(offer.folder);
+      if (!offer.folder) box.note = `${offer.folder_name} is not on this computer.`;
+      break;
+    case "starting":
+      Object.assign(box, { said: "Launching…", launch: true, busy: true });
+      break;
+    case "started":
+      box.said = [`Started ${formatWhen(state.at)}`, copied].filter(Boolean).join(" · ");
+      if (state.prompt_is === "unknown") box.note = "Bridge ended while it sent the prompt. Look whether it has arrived.";
+      if (state.prompt_is === "none") box.note = "Its prompt has not been sent. It waits in the message box of that chat.";
+      opens();
+      break;
+    case "finished":
+      box.said = [`Finished ${formatWhen(state.at)}`, state.checked_at ? `Given to this chat to check ${formatWhen(state.checked_at)}` : copied].filter(Boolean).join(" · ");
+      box.check = !state.checked_at;
+      box.busy = state.report_is === "sending";
+      if (state.report_is === "unknown") box.note = "Bridge does not know whether the report has arrived.";
+      opens();
+      break;
+    case "replaced":
+      box.said = "Replaced by a newer prompt";
+      break;
+    default:
+      box.said = "Its tasks are closed";
+  }
+  return box;
+}
+
+/** The box of an offered chat, in the triage chat at the place where it was offered. */
+export function buildOfferCard(rec, sessionId, ctx) {
+  const offer = rec.data;
+  const about = make("div", "offer-about");
+  const said = line("offer-state");
+  const note = line("offer-note");
+  about.append(
+    line("offer-facts", offerLine(offer)),
+    line("offer-why", offer.why || ""),
+    line("offer-checked", offer.checked ? `Checked: ${offer.checked}` : "Nobody else has checked this prompt."),
+    said,
+    note
+  );
+
+  let now = null;
+  const el = buildReadyPromptCard(offer.prompt, "bridge-prompt", {
+    about,
+    onCopied: () => ctx.ws.call("offer_copied", { offer: offer.offer }).catch(() => {}),
+    launch: { label: "Launch fresh session…", title: "Open the launch sheet with folder, model and effort filled in", onClick: () => ctx.openHandoffModal({ offer, sourceSessionId: sessionId }) },
+  });
+  el.classList.add("offer-card");
+  el.querySelector(".md-prompt-body").classList.add("msg-assistant"); // a prompt box in an answer has the styles for Markdown from there
+  const launch = el.querySelector(".md-prompt-launch-btn");
+  const open = button("btn md-prompt-launch-btn", "Open chat", () => {
+    const pane = store.panes.findIndex((p) => p.session === now.open);
+    if (pane !== -1) ctx.focusPane(pane);
+    else ctx.openSessionInNewPane(now.open);
+  });
+  const check = button("btn btn-primary md-prompt-launch-btn", "Have it checked", () => ctx.ws.call("offer_check", { offer: offer.offer, session: sessionId }));
+  check.title = "Have this chat look at the result, and go on with the order";
+  el.querySelector(".md-prompt-actions").append(open, check);
+
+  function update(next = rec) {
+    now = boxState(offer, next._state);
+    el.dataset.state = next._state?.state || "open";
+    say(said, now.said);
+    say(note, now.note);
+    launch.hidden = !now.launch;
+    launch.disabled = now.busy;
+    open.hidden = !now.open;
+    check.hidden = !now.check;
+    check.disabled = now.busy;
+  }
+
+  update();
+  return { el, update };
+}
+
+/** Which of the chats that were launched from here are there, as one string: the chat draws its boxes again when it changes. */
+export function offerSignature(sessionId) {
+  const offers = store.logs.get(sessionId)?.offersById;
+  return offers ? Array.from(offers.values(), (rec) => (store.sessions.has(rec._state?.session_id) ? 1 : 0)).join("") : "";
+}
+
+/** The box of an offered sorting: every folder with the tasks that would go there, and one button for all of it. */
+export function buildSortingCard(rec, sessionId, ctx) {
+  const { sorting, rows } = rec.data;
+  const el = make("div", "md-prompt-card sorting-card");
+  const head = make("div", "md-prompt-head");
+  const badge = make("div", "md-prompt-badge-wrap");
+  const dot = make("span", "md-prompt-dot");
+  dot.setAttribute("aria-hidden", "true");
+  badge.append(dot, make("span", "md-prompt-badge", `Sort ${rows.length} ${rows.length === 1 ? "task" : "tasks"} into folders`));
+  const actions = make("div", "md-prompt-actions");
+  const sort = button("btn btn-primary md-prompt-launch-btn", "Sort them", () => ctx.ws.call("sorting_apply", { session: sessionId, sorting }));
+  actions.append(sort);
+  head.append(badge, actions);
+  el.append(head);
+
+  const body = make("div", "sorting-rows");
+  const folders = new Map();
+  for (const row of rows) folders.set(row.to, [...(folders.get(row.to) || []), row]);
+  for (const [folder, tasks] of folders) {
+    const row = make("div", "sorting-row");
+    row.append(make("span", "sorting-folder", folder ? `${folder}${tasks[0].here ? "" : " (not on this computer)"}` : "no folder"));
+    row.append(make("span", "sorting-tasks", tasks.map((t) => `${t.key ? `${t.key} ` : ""}${t.title}${t.from ? ` (now in ${t.from})` : ""}`).join(" · ")));
+    body.append(row);
+  }
+  el.append(body);
+  const about = make("div", "offer-about");
+  const said = line("offer-state");
+  const note = line("offer-note");
+  about.append(said, note);
+  el.append(about);
+
+  function update(next = rec) {
+    const state = next._state;
+    const left = (state?.left || []).map((key) => {
+      const row = rows.find((r) => (r.key || `b-${r.item_id}`) === key);
+      return row ? nameOf(row).replace(/^“|”$/g, "") : key;
+    });
+    say(said, state ? `Sorted ${formatWhen(state.at)}` : "");
+    say(note, left.length > 0 ? `Left as they are, because somebody else has sorted or closed them since: ${left.join(", ")}` : "");
+    about.hidden = !state;
+    sort.hidden = Boolean(state);
+  }
+
+  update();
+  return { el, update };
+}

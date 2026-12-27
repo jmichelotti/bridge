@@ -204,12 +204,12 @@ OFFER_CHAT = ("Offers the operator a prompt for a fresh chat. They see it as a b
 
 **Interfaces — produces:** `buildReadyPromptCard(text, tag, opts)` is exported and takes `opts.about` (an element under its head) and `opts.launch` (`{label, title, disabled, onClick}`); `offers.js`: `offerLine(offer) -> str`, `sheetFor(offer, harnesses) -> {folder, harness, options, text, warning}`, `buildOfferCard(rec, sessionId, ctx) -> {el, update}`, `buildSortingCard(rec, sessionId, ctx) -> {el, update}`; `openHandoffModal({offer, ...})` sends `offer_launch` instead of its other ways.
 
-- [ ] **Step 1: Write the failing tests** (Node)
+- [x] **Step 1: Write the failing tests** (Node)
   - `test_offer_line`: `demoapp · Opus 5.6, high · tasks 198, 209 · after 187 (same files)`; one task is `task 198`; Bridge's own tasks by title.
   - `test_who_has_checked_it`: under `why` the box says `Checked: stands on its own, and the files are there.`; without `checked` it says `Nobody else has checked this prompt.` Both are text, never HTML.
   - `test_the_offered_model_is_gone`: text and folder are there, the choice falls back as for any item, and the warning is `Opus 5.6 is not offered by Claude Code here any more. Choose another one.`
   - `test_the_states_of_a_box`: open; copied ("Copied 14:05", and it can still be launched); started ("Started 14:05", button "Open chat"), with the sentence above when `prompt_is` is "unknown"; finished ("Finished 15:10", buttons "Open chat" and "Have it checked"); checked, or `Bridge does not know whether the report has arrived.` with the button "Have it checked" again; replaced ("Replaced by a newer prompt"); withdrawn ("Its tasks are closed"); a folder that is not here: only "Copy", and `demoapp is not on this computer.`
-- [ ] **Step 2:** They fail. **Step 3: Implement.** The boxes update in place, from the records. "Copy" also sends `offer_copied`. **Step 4:** `uv run pytest -q tests/test_gui_offers.py tests/test_gui_layout.py`. **Step 5:** Commit "Draw what a triage offers (ON-047)".
+- [x] **Step 2:** They fail. **Step 3: Implement.** The boxes update in place, from the records. "Copy" also sends `offer_copied`. **Step 4:** `uv run pytest -q tests/test_gui_offers.py tests/test_gui_layout.py`. **Step 5:** Commit "Draw what a triage offers (ON-047)".
 
 ### Task 6: When it has finished
 
