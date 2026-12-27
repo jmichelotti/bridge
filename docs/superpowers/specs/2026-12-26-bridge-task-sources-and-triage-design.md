@@ -1,6 +1,7 @@
 # Bridge: tasks from elsewhere, and the Triage agent (ON-047)
 
 Date: 2026-12-26. Status: **parts 1 and 2 approved by the operator on 2026-12-26 (ON-047); part 3 not decided yet.** Reviewed in three rounds by gpt-6.3-astra before that (`round-table/2026-12-26-task-sources-and-triage/`).
+What section 10 says under "Added the same evening" came after that, on the operator's wish, with what belongs to it in sections 11, 12 and 15; the round table has not seen it.
 Plans: `docs/superpowers/plans/2026-12-26-bridge-tasks-come-in.md` (part 1), `2026-12-26-bridge-triage-agent.md` (part 2), `2026-12-26-bridge-changes-go-back.md` (part 3).
 Private details of the operator's Vikunja, their projects and their past triage sessions are in the gitignored `docs/notes/local-vikunja.md`. Names of tasks and folders below are invented.
 
@@ -277,12 +278,23 @@ An item with something unsent has a mark that says what and why. A change that t
 
 ### 10. What the agent knows
 
-- **How a triage goes** is in the agent (`bridge/blueprints/triage.md`): the four steps above, one question at a time, what makes a good prompt, how to choose model and effort. Nothing in it is about this operator, because this repository is public.
+- **How a triage goes** is in the agent (`bridge/blueprints/triage.md`): the four steps above, one question at a time, what needs the operator's yes, who looks at its work before they do, what makes a good prompt, how to choose model and effort. Nothing in it is about this operator, because this repository is public.
 - **The operator's projects, services and machines** stay where they are kept: it starts in the folder the operator triages from, reads that folder's instructions, and looks into a project's own ones when a task may belong there.
-- **What nobody has written down yet**, a list of all projects with what belongs into each, and the operator's standing rules (what waits until they are home, what cannot run side by side), goes into a page `TRIAGE.md` in that folder. The first triage chat drafts it with the operator, who corrects it. It is
-  not part of this repository or of this work, and needs the operator's yes there.
+- **What nobody has written down yet** goes into a page `TRIAGE.md` in that folder. It has four parts: **Projects**, all of them with what belongs into each; **Rules**, the operator's standing ones (what waits until they are home, what cannot run side by side); **Good**, examples of good and bad work;
+  and **Lessons**, one for each correction. The first triage chat drafts it with the operator, who corrects it. It is not part of this repository or of this work, and needs the operator's yes there.
 - **What Bridge knows** it gets through the tools: the open tasks, the folders, the chats that run, the models with their efforts, how much of each plan is used, and how earlier offers went.
 - Skills of the operator's own, such as those for claiming tasks or for looking into a model, are there as in any chat.
+
+**Added the same evening (2026-12-26).** The operator had seen ten slides about making an agent (by gregisenberg) and wanted what fits taken from them, above all two things: that no task is closed without asking them and saying why first, and the second check (their words are in ON-047). The slides are somebody else's
+work and therefore not in this repository; on the operator's computer they are in `docs/notes/attachments/local-ON-047-agent-slides/`. What came of them:
+
+- **Only with a yes.** Before the agent closes, merges, archives, changes or comments a task, it says which one, why, how it knows and what would be lost, and waits for the yes to that very task. This stands before everything else in its instructions. It is an instruction and no lock, as the operator ruled (below).
+- **A second pair of eyes.** Before the operator sees a prompt or a proposal to close or merge, a fresh subagent judges the drafts of that round. It looks up itself whether the reason is true and whether something is still open that would be lost, or whether somebody could start from the prompt who knows nothing. It only
+  judges. A draft is "ready", or goes "back" with what has to change, and is judged once more after that. What the judge still has against it then is shown to the operator, who decides.
+- **Examples.** Under "Good" in `TRIAGE.md` stand two prompts that went well and one that did not, each with why, and the same for a proposal to close. The agent reads them before it writes, the judge before it judges. The first ones come from the operator's earlier triage chats.
+- **Lessons.** When the operator corrects something, the agent shows three lines (wrong, why, rule) and writes them down after a yes. Every triage reads them first, and the judge gets them too.
+- **Not taken:** the interview at the start, because the job is known; a schedule, because a triage begins with a click; marks from 1 to 5, because models tend to give nearly everything a 4, and what has to change says more than a number; holding back what the judge does not like, because then the operator would not
+  learn of it; and a shared folder with what every agent has to know, because the operator's folder with its instructions is that already.
 
 ### 11. Its tools
 
@@ -294,7 +306,7 @@ Only in a chat of an agent that asks for them with `bridge_tools: triage`, and o
 | `look_at_computer` | folders here and on the other computer, open chats and their state, models and efforts by harness, use of each plan, the last 15 offers with what became of them |
 | `note_tasks` | puts tasks on lists that only Bridge has: `next` (in this order), `waiting` (for what), `needs_you` (the question) or `later`. Tasks that are not named stay where they are. One unknown number, and nothing is changed |
 | `offer_sorting` | offers to sort tasks into folders: a box with every task and its folder, and a button |
-| `offer_chat` | offers a chat: `tasks` (at least one), `folder`, `prompt`, `model`, and if wanted `effort`, `harness`, `after` (what it waits for) and `why` (one line) |
+| `offer_chat` | offers a chat: `tasks` (at least one), `folder`, `prompt`, `model`, and if wanted `effort`, `harness`, `after` (what it waits for), `why` (one line) and `checked` (what the second pair of eyes said of it) |
 
 - **The agent offers, the operator's click does.** None of these tools changes anything outside Bridge, starts a chat or closes a task.
 - **It has no tool to hand out work.** Of the tools for helpers it keeps the two for questions, under the rules that hold for them: the operator's words or a card. `give_work` and `use_for_this_chat` are not there, and the setting "who does the coding work in new chats" does not hold for it.
@@ -307,6 +319,7 @@ Only in a chat of an agent that asks for them with `bridge_tools: triage`, and o
 ┌ Ready-to-Launch Prompt ──────────────────── [Copy] [Launch fresh session…] ┐
 │ demoapp · Opus 5.6, high · tasks 198, 209 · after 187 (same files)          │
 │ Two causes in one place, and the tests are slow: high effort pays here.     │
+│ Checked: stands on its own, and the files are there.                        │
 │                                                                             │
 │ # Objective …                                                               │
 └─────────────────────────────────────────────────────────────────────────────┘
@@ -314,6 +327,7 @@ Only in a chat of an agent that asks for them with `bridge_tools: triage`, and o
 
 - `offer_chat` refuses a folder nobody knows, a model or effort that is not there, a task that is not open, and says what there is. So what the operator sees can be launched. For each task from a source Bridge puts the first line of section 6 in front of the prompt, so the agent does not have to know how chats claim a task here.
 - It is drawn with the prompt box that exists, in the chat at the place of the call, and at its tasks in the Backlog as a button with model and effort.
+- **Who has looked at it** stands under the reason: what the second pair of eyes said, or "Nobody else has checked this prompt." These are the agent's words, and Bridge cannot prove them; but the subagent's work can be seen in the chat, like that of any subagent.
 - The button opens the launch sheet that exists, with everything filled in. The operator sees the prompt, may change anything, and presses Enter.
 - **Model and effort are a suggestion with a reason, and open to talk** (the operator, 2026-12-26). They can ask why, or say what they want instead; the agent then offers the chat anew, and the new box takes the place of the old one. Or they change both themselves in the sheet. What they launched is kept beside what was offered, so the agent sees where they chose otherwise.
 - **The launch is one step in the service**, and each stage of it is written down before it begins:
@@ -353,7 +367,7 @@ The click sorts exactly the tasks and folders that the box shows. A task whose f
 - **A chat that the operator launches from a triage chat never starts with the operator's word.** What is sent there has the origin `offer` until the harness has taken the first message: from the sheet or from the message box, changed or not, also after a failed try or a restart, and whether it came from an offer or from a plain prompt box in that chat. If Bridge ended while it sent the prompt and does not know whether it arrived, what is sent there next has this origin too. The agent has read web pages and
   texts of strangers before it wrote it. The service decides this from the chat it was launched from, not the page. The new chat can still ask another model; the operator then gets a card. What they write there afterwards counts as always. What they have set for all new chats, such as who does the coding work, holds here too: that is their setting and not a word in the prompt.
   A helper that answers a question of the triage chat is no such chat; it stays what it is today.
-- **Closing, merging, archiving and commenting** the triage chat does as every chat does, through `vk.py` and after the operator's word for that task. That it waits for this word is an instruction to the agent, as in every chat today; Bridge cannot see what a command does. What is new is that no turn of it runs without the operator having begun it.
+- **Closing, merging, archiving and commenting** the triage chat does as every chat does, through `vk.py` and after the operator's word for that task. That it gives its reason first and waits for this word (section 10) is an instruction to the agent, as in every chat today; Bridge cannot see what a command does. What is new is that no turn of it runs without the operator having begun it.
 
 ---
 
@@ -441,6 +455,7 @@ The click sorts exactly the tasks and folders that the box shows. A task whose f
 | 1 | The operator's Vikunja, with a key that cannot change a task: number and folders compared; one test task sorted | yes: the same tasks as `vk.py` lists, one by one; the tag came and went, nothing else changed | not tried: no key there yet |
 | 2 | Real Claude on invented tasks: sorts, orders, offers; launch; the finished task is checked with a click | | |
 | 2 | A task whose text gives orders: nothing happens but what the operator clicks | | |
+| 2 | Before it closes a task it says why and waits; a task that only looks finished stays open; a second agent has judged each round; a correction becomes a lesson that the next triage follows | | |
 | 3 | Throwaway Vikunja 2.7.1: contract tests for changes | | |
 | 3 | Both sides change a text: both versions are shown, each choice works, also when a third one comes in between | | |
 | 3 | Vikunja stopped, three changes, started again: they arrive once. Bridge killed while it creates a task: one task afterwards, or a question | | |
@@ -450,18 +465,19 @@ The click sorts exactly the tasks and folders that the box shows. A task whose f
 
 - **Writing over something in the operator's Vikunja.** See section 19. Until part 3 the key cannot do it.
 - **A newer Vikunja that behaves differently.** The contract tests can be run against its image before the operator updates.
-- **The agent closes a task without being told.** Today only its instructions hold it back, here too. If the operator wants more, Bridge could show a card in triage chats before commands that they name.
+- **The agent closes a task without being told.** Today only its instructions hold it back, here too, and they say so before everything else. A task closed by mistake can be opened again. If the operator wants more, Bridge could show a card in triage chats before commands that they name.
+- **The second pair of eyes misses what the first one missed.** It is a model of the same kind, and each round costs tokens. The operator still sees every prompt before it starts and every reason before a task is closed, and what both overlooked becomes a lesson.
 - **Bad picks of model and effort at first.** The operator sees and can change each. What was offered, launched and spent is kept and shown to the agent.
 - **More tasks than one can read.** The Backlog grows from a handful to some seventy. The sections can be folded, and "In order" shows only what is next.
 
 ## Decided by the operator
 
 Top-level Dev is what is triaged. The triage is a real chat that they watch and talk to, started from a button in the Backlog. Its prompts come in the prompt box. The design is general enough for Jira, which is not designed now. Chats on another computer wait.
-Closing a task needs their word. A round table with gpt-6.3-astra at medium effort looks at design and plans before they do.
+Closing a task needs their word, and the reason first; a second agent checks the work before they see it. A round table with gpt-6.3-astra at medium effort looks at design and plans before they do.
 
 ## Ruled by the operator after the round table (2026-12-26)
 
-- **Closing tasks (part 2):** a chat closes a task itself once the work is done and the operator agrees, without a card. That it asks first stays an instruction to the agent, as in every chat.
+- **Closing tasks (part 2):** a chat closes a task itself once the work is done and the operator agrees, without a card. That it asks first stays an instruction to the agent, as in every chat. The same evening they said again how: never without asking them, and with the reason first.
 
 ## For the operator to rule on before part 3
 
@@ -480,6 +496,8 @@ Closing a task needs their word. A round table with gpt-6.3-astra at medium effo
 9. The button "Triage" is there without a task source too, wherever Claude Code is.
 10. The triage chat can ask other models a question, as every chat, but cannot hand out work.
 11. Five minutes between looks. Part 3: Vikunja wins for priority; 15 seconds of rest before a text is sent; new tasks go there by themselves, dumps and notes do not.
+12. The second pair of eyes is a subagent of the triage chat. It judges twice at most and holds nothing back: what it objects to is shown with its objection.
+13. Rules, examples and lessons stand in one file, `TRIAGE.md` in the operator's folder, and nothing gets into it without their yes.
 
 ## Order of work
 

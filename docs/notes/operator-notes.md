@@ -1200,6 +1200,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > Also when you say "closing tasks stay as it is" is that about closing Vikunja tasks and that the session should be able to close tasks itself once something is done and I agree that it's done that it can close the task without a permission or question card?
 - **Operator (verbatim, 2026-12-26, to the report on part 1 and the question whether to merge and push):**
   > I want bot-bridge to have access to all the projects including Archive in case it ever needs to Archive a task after I tell it to. I'm good to have you add the lines in the project descriptions in Vikunja. Good work on improving the drawing compute usage on linux and the other bug and we can keep Deck as 2D for now. I'm good to have you merge and push and then will I need to restart Bridge to pick up these Vikunja changes you have made? And is there anything left here that you need to give me in a prompt to feed to a fresh session or are we just good to end here now?
+- **Operator (verbatim, 2026-12-26, before the start of part 2, with ten pictures):**
+  > I'm also thinking about taking some inspiration for this agent from a paste I recently saw about strategies to make a good agent but some of it isn't as applicable like the interview stuff since we already know mostly of what we want this agent to do but I will attach the images here. But there are some things I do like for example because I don't want to agent to close any tasks without asking me why first and I like the idea of the extra verification as well so I'm thinking you could potentially save these images somewhere for the next session to use and maybe update the prompt or whatever you think is best based on these
 - **Agent notes:**
   - 2026-12-26, after the operator's second message: read ten of their past triage sessions (private, on their PC) before answering. Such a session reads every open task, settles with the operator what to close or merge, hands out prompts for fresh sessions by copy and
     paste, checks what comes back and hands out the next ones. Proposed to the operator: an agent for this in Bridge, whose knowledge of projects and machines stays in their own private repositories. What it proposes for a task (folder, model, effort, prompt, what it
@@ -1228,6 +1230,10 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     fresh session.
   - Found in Bridge on the way: Claude Code reads the file that is named behind an `@` at the beginning of a word in any message, also in a quotation and outside the chat's folder, and asks nobody. Part 1 closes it for the text of a task. The reports of helpers (ON-039) reach a Claude chat the same way
     and are still open; the plan of part 2 has it.
+  - 2026-12-26, later: the ten pictures are slides about making an agent, by gregisenberg. They are somebody else's work, so they are only on the operator's computer, in the gitignored `docs/notes/attachments/local-ON-047-agent-slides/` (`1.png` to `10.png`). In short: 1 to 4 have the agent interview you and write down its
+    job; 5 a file with a great example, another good one and a bad one with why; 6 and 7 a second agent that only judges, marks 1 to 5, and sends back what is not good enough; 8 a correction as wrong, why and rule, kept in a file that is read before every task; 9 one folder that all agents share; 10 all of it at a glance.
+  - Taken into the design and the plan of part 2 (design, section 10): nothing is closed without the reason first and a yes to that very task; a second agent judges prompts and proposals to close before the operator sees them, and the box says what it said; examples and lessons in `TRIAGE.md`. Not taken: the interview, a
+    schedule, marks, holding back what the judge does not like. The round table has not seen these additions.
 
 ### ON-048 — Leave projects out of the Backlog, and put its sections in an order of one's own
 
