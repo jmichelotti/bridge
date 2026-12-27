@@ -348,8 +348,9 @@ def test_offers_that_differ(app, run, there, folders) -> None:
 
         # The same offers stand at their tasks in the Backlog; the one that cannot be launched here has no button there.
         await _open_backlog(app)
-        await app.wait_until(f"!!{_row('Tidy the settings')}?.querySelector('.backlog-offer-btn')")
-        assert await app.eval(f"[{_row('Tidy the settings')}.querySelector('.backlog-offer-btn').textContent, !!{_row('Fix the other one')}.querySelector('.backlog-offer-btn')]") == ["▶ fake-1, low", False]
+        # The page asks for them once more when the Backlog opens. Until the answer is there, the row can still have the button of the one before.
+        await app.wait_until(f"{_row('Tidy the settings')}?.querySelector('.backlog-offer-btn')?.textContent === '▶ fake-1, low'")
+        assert not await app.eval(f"!!{_row('Fix the other one')}.querySelector('.backlog-offer-btn')")
         # What nobody sees there does not draw the list anew: a click would be lost if its button went under it.
         await app.eval(f"(() => {{ window.__built = {_row('Tidy the settings')}; return true; }})()")
         copied = "window.__bridge.store.backlogOffers.find((o) => o.prompt.endsWith('Better words for the settings.')).state.copied_at"
