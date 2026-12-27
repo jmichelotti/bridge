@@ -4403,6 +4403,32 @@ textarea.settings-input {
   color: var(--warn);
 }
 
+/* A tick for each project of a task source. What lies in another one stands further in. */
+.settings-projects {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+
+.form-row .settings-project {
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text);
+}
+
+.settings-project span {
+  overflow-wrap: anywhere;
+}
+
+.settings-project.is-out {
+  color: var(--muted);
+}
+
 /* An address, its key, and the button that tries both */
 .settings-connect {
   display: grid;
@@ -6230,6 +6256,23 @@ textarea.settings-input {
   transition: background 120ms ease, outline-color 120ms ease;
 }
 
+/* While a section is dragged, only the heads show. */
+.backlog-list-scroll.is-arranging .backlog-project-body {
+  display: none;
+}
+
+.backlog-project-section.is-dragging {
+  opacity: 0.45;
+}
+
+.backlog-project-section.drop-before > .backlog-project-header {
+  box-shadow: 0 -4px 0 0 var(--accent), 0 -6px 10px -2px var(--accent-glow);
+}
+
+.backlog-project-section.drop-after > .backlog-project-header {
+  box-shadow: 0 4px 0 0 var(--accent), 0 6px 10px -2px var(--accent-glow);
+}
+
 .backlog-project-section.is-drop-target {
   outline: var(--pane-alert-w) solid var(--accent);
   outline-offset: 2px;
@@ -6488,7 +6531,8 @@ textarea.settings-input {
   letter-spacing: -1px;
 }
 
-.backlog-item-row:hover .backlog-drag-grip {
+.backlog-item-row:hover .backlog-drag-grip,
+.backlog-project-header:hover .backlog-drag-grip {
   color: var(--muted);
 }
 

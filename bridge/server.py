@@ -463,7 +463,7 @@ def build_app(
             "address": source.address if source else task_keys.address(setting["kind"]),
             "takes": sorted(source.takes) if source else [],
             "first_line": setting["first_line"],
-            "places": [{"key": p.key, "title": p.title, "parent": p.parent} for p in task_sync.places if not p.archived],
+            "places": [{"key": p.key, "title": p.title, "parent": p.parent} for p in task_sync.all_places if not p.archived],
             "main": task_sync.main,
             "folders": list(here),
             "elsewhere": elsewhere,
@@ -488,7 +488,7 @@ def build_app(
                 await trial.close()
         same = trial.address == task_keys.address(kind)
         task_keys.save(kind, trial.address, key.strip())
-        save_settings(data_root, {"task_source": {"on": True, "kind": kind, **({} if same else {"place": ""})}})
+        save_settings(data_root, {"task_source": {"on": True, "kind": kind, **({} if same else {"place": "", "left_out": []})}})
         _use_task_source()
         await task_sync.look()  # so the answer has the projects, and says how it stands
         return {"source": _task_source()}
@@ -512,6 +512,19 @@ def build_app(
             return
         if normalize_folder(folder)[1] != item["folder_key"] or (not folder and stands["section"]["kind"] == "elsewhere"):
             task_sync.sort(item["id"], name_of(folder), folder or None)
+
+    def _still_in(item_id: str, folder_key: str) -> bool:
+        """Whether an item stands in this folder now. What a page shows can be a moment old."""
+        try:
+            return backlog_store.get(str(item_id))["folder_key"] == folder_key
+        except BacklogError:
+            return False
+
+    def _send_soon(item: dict[str, Any]) -> None:
+        """If something of it is not sent yet. Every other save asks nobody: there is one for each word that the operator writes."""
+        stands = task_sync.outside(item)
+        if stands is not None and stands["unsent"]:
+            task_sync.poke("send")
 
     async def _send_unsent(sock: web.WebSocketResponse, key: str, text: str) -> None:
         try:
@@ -827,9 +840,11 @@ def build_app(
                     if before["other_computer"]:
                         share.forget(data_root)
                     _swap_soon()
-                if any(updated["task_source"][name] != before["task_source"][name] for name in ("on", "kind", "place")):
+                if any(updated["task_source"][name] != before["task_source"][name] for name in ("on", "kind", "place", "left_out")):
                     _use_task_source()
                     task_sync.poke("look")
+                elif updated["saved_folders"] != before["saved_folders"]:
+                    task_sync.poke("look")  # a task's folder may be here now
                 changed = updated["task_source"] != before["task_source"]
                 return {"settings": updated}, _schedule_backlog_changed if changed else None
 
@@ -1049,7 +1064,7 @@ def build_app(
                     updated = backlog_store.update(item_id, patch)
                 except ValueError as exc:
                     raise Refused(str(exc)) from exc
-                task_sync.poke("send")
+                _send_soon(updated)
                 return {"item": _enrich_backlog_item(updated)}, _schedule_backlog_changed
 
             if op == "backlog_delete":
@@ -1076,11 +1091,14 @@ def build_app(
                     item = backlog_store.get(item_id)
                     _refuse_what_is_fixed(item, {"status": kwargs["status"]})
                     if "folder" in kwargs:
+                        _, there = normalize_folder(kwargs["folder"])
+                        if there != item["folder_key"]:  # it goes there also when the one that it was dropped beside is gone
+                            kwargs |= {name: None for name in ("before_id", "after_id") if kwargs[name] and not _still_in(kwargs[name], there)}
                         _sort_there_too(item, kwargs["folder"])
                     reordered = backlog_store.reorder(item_id, **kwargs)
                 except ValueError as exc:
                     raise Refused(str(exc)) from exc
-                task_sync.poke("send")
+                _send_soon(reordered)
                 return {"item": _enrich_backlog_item(reordered)}, _schedule_backlog_changed
 
             if op == "backlog_extract_tasks":
@@ -1112,7 +1130,7 @@ def build_app(
                     linked = backlog_store.link_session(item_id, session_id, **kwargs)
                 except ValueError as exc:
                     raise Refused(str(exc)) from exc
-                task_sync.poke("send")
+                _send_soon(linked)
                 return {"item": _enrich_backlog_item(linked)}, _schedule_backlog_changed
 
             if op == "backlog_export_md":

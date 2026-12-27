@@ -533,6 +533,24 @@ def test_a_source_that_is_off_is_out_of_sight(store: BacklogStore) -> None:
     assert len(store.list_items()) == 2 and store.counts()["open_tasks"] == 2  # a chat worked on it here
 
 
+def test_a_project_that_is_left_out_is_out_of_sight(store: BacklogStore) -> None:
+    """Also when a chat has worked on one of its tasks here (ON-048)."""
+    store.create(title="Made here", folder="/home/op/demoapp")
+    for source, key, place in (("s 1", "7", "3"), ("s 1", "8", "4"), ("s 2", "8", "4")):
+        item = store.add_outside(source, key, "u", title=f"{key} of {source}", body="", priority=None, folder="/home/op/demoapp", meta={"there": {"place": place}})
+        store.link_session(item["id"], "chat")
+    store.shown_source, store.left_out = "s 1", frozenset({"4", "5"})
+    assert {i["title"] for i in store.list_items()} == {"Made here", "7 of s 1", "8 of s 2"}  # the 4 of another source is another project
+    assert store.counts() == {"open_tasks": 3, "total": 3}
+    assert "8 of s 1" not in store.export_folder_markdown("/home/op/demoapp")[1]
+    assert {i["title"] for i in store.list_items(status="backlog", include_archived=True)} == {"Made here", "7 of s 1", "8 of s 2"}
+    assert len(store.outside("s 1")) == 2  # it is kept
+    store.shown_source = None
+    assert len(store.list_items()) == 4 and store.counts()["total"] == 4
+    store.shown_source, store.left_out = "s 1", frozenset()
+    assert len(store.list_items()) == 4
+
+
 def test_what_is_written_out_as_general(store: BacklogStore) -> None:
     """A task that no folder was chosen for yet stands in a section of its own, so it is not among the unassigned."""
     store.create(title="Made here")

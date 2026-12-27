@@ -7,6 +7,7 @@ import {
   selectBacklogItem,
   setDraggingBacklogItem,
   setHarnessOptions,
+  setSettings,
   folderName,
   formatModelLabel,
   normalizeFolderKey,
@@ -33,8 +34,10 @@ import {
 } from "./tasks.js";
 
 export const BACKLOG_ITEM_MIME = "application/x-bridge-backlog-item";
+const SECTION_MIME = "application/x-bridge-backlog-section";
 export const BACKLOG_AUTOSAVE_MS = 500;
 const DRAG_PATIENCE_MS = 20000;
+const SLIP_PX = 8; // a section that was moved less than this is let go where it was
 const STALE_SECONDS = 30; // so old may the last look at a source be when the Backlog is opened
 export const BACKLOG_LIST_DEFAULT_WIDTH = 360;
 export const BACKLOG_LIST_MIN_WIDTH = 240;
@@ -103,7 +106,26 @@ function compareBacklogItems(a, b) {
   return String(a?.id || "").localeCompare(String(b?.id || ""));
 }
 
-export function groupItemsByProject(items, savedFolders = [], source = null) {
+/** The sections in the operator's own order (ON-048). One that is not in it yet stands behind the one that it would follow
+ * without an order. What the order remembers and is not there now keeps its place in it. */
+function inOwnOrder(keys, order) {
+  const all = [...order];
+  keys.forEach((key, i) => {
+    if (!all.includes(key)) all.splice(i > 0 ? all.indexOf(keys[i - 1]) + 1 : 0, 0, key);
+  });
+  return all;
+}
+
+/** That order when one section has been put right before another one, or right after it. */
+export function movedSection(keys, order, dragged, target, after) {
+  const all = inOwnOrder(keys, order);
+  if (dragged === target || !all.includes(dragged) || !all.includes(target)) return all;
+  all.splice(all.indexOf(dragged), 1);
+  all.splice(all.indexOf(target) + (after ? 1 : 0), 0, dragged);
+  return all;
+}
+
+export function groupItemsByProject(items, savedFolders = [], source = null, order = []) {
   const byKey = new Map();
   const displayByKey = new Map();
 
@@ -173,7 +195,9 @@ export function groupItemsByProject(items, savedFolders = [], source = null) {
     items: byKey.get("") || [],
   });
 
-  return sections;
+  if (order.length === 0) return sections;
+  const place = new Map(inOwnOrder(sections.map((section) => section.key), order).map((key, i) => [key, i]));
+  return sections.sort((a, b) => place.get(a.key) - place.get(b.key));
 }
 
 export function buildPromptFromItem(item, source = null) {
@@ -406,6 +430,13 @@ function isBacklogItemDrag(dt) {
   return hasTransferType(dt, BACKLOG_ITEM_MIME) || Boolean(store.draggingBacklogItemId);
 }
 
+/** While something is dragged over an element. When the mouse comes to rest right after it came in, the page on Linux hears
+ * no more than that, and what is let go then is taken only if that was. */
+function whileOver(el, fn) {
+  el.addEventListener("dragenter", fn);
+  el.addEventListener("dragover", fn);
+}
+
 function enrichSessionEntry(entry) {
   const live = entry?.session_id ? store.sessions.get(entry.session_id) : null;
   if (live) {
@@ -512,11 +543,16 @@ export function initBacklog(rootEl, actions) {
   let linkFolderTargetItemId = null;
   let wasVisible = false;
   let dragBegan = 0;
+  let draggedSection = null; // { key, x, y }: the section that is dragged, and where it was taken up
   let lastListRenderSig = "";
   const probingHarnesses = new Set();
 
   function getSavedFolders() {
     return Array.isArray(store.settings?.saved_folders) ? store.settings.saved_folders : [];
+  }
+
+  function getOwnOrder() {
+    return Array.isArray(store.settings?.backlog_order) ? store.settings.backlog_order : [];
   }
 
   function findItemById(id) {
@@ -2180,7 +2216,7 @@ export function initBacklog(rootEl, actions) {
 
   function clearAllDropIndicators() {
     listScrollEl
-      .querySelectorAll(".backlog-item-row.drop-before, .backlog-item-row.drop-after")
+      .querySelectorAll(".drop-before, .drop-after")
       .forEach((el) => el.classList.remove("drop-before", "drop-after"));
     listScrollEl
       .querySelectorAll(".backlog-project-section.is-drop-target")
@@ -2206,6 +2242,51 @@ export function initBacklog(rootEl, actions) {
     }
     const folder = section.isGeneral ? null : section.folder;
     await reorderItem({ item_id: draggedId, ...beside, ...(moves || !placed ? { folder } : {}) }, toastMsg);
+  }
+
+  // ---- a section is dragged by its head (ON-048) ----
+
+  function beginSectionDrag(e, section, secEl) {
+    e.dataTransfer?.setData(SECTION_MIME, section.key);
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+    draggedSection = { key: section.key, x: e.clientX, y: e.clientY };
+    dragBegan = Date.now();
+    secEl.classList.add("is-dragging");
+    // Meanwhile only the heads show, so that all of them are in reach. Not at once: a drag ends when the page changes while it begins.
+    setTimeout(() => {
+      if (draggedSection) listScrollEl.classList.add("is-arranging");
+    }, 0);
+  }
+
+  function endSectionDrag() {
+    draggedSection = null;
+    listScrollEl.classList.remove("is-arranging");
+    listScrollEl.querySelectorAll(".backlog-project-section.is-dragging").forEach((el) => el.classList.remove("is-dragging"));
+    clearAllDropIndicators();
+  }
+
+  /** Whether the section that is dragged would go "before" or "after" this one if it were let go here, "" for neither. */
+  function whereItGoes(e, section, secEl) {
+    const { key, x, y } = draggedSection;
+    if (section.key === key || (Math.abs(e.clientX - x) < SLIP_PX && Math.abs(e.clientY - y) < SLIP_PX)) return "";
+    const rect = secEl.getBoundingClientRect();
+    return e.clientY >= rect.top + rect.height / 2 ? "after" : "before";
+  }
+
+  async function putSection(dragged, target, where) {
+    const before = getOwnOrder();
+    // Out of all items, not only those that the filter lets through: the others have their places too.
+    const keys = groupItemsByProject(store.backlogItems, getSavedFolders(), store.taskSource).map((section) => section.key);
+    const order = movedSection(keys, before, dragged, target, where === "after");
+    setSettings({ ...store.settings, backlog_order: order });
+    renderList();
+    try {
+      await actions.saveSettings({ backlog_order: order });
+    } catch (err) {
+      setSettings({ ...store.settings, backlog_order: before });
+      renderList();
+      showToast(err?.message || "Could not keep this order", "error");
+    }
   }
 
   function buildItemRow(item, section) {
@@ -2239,7 +2320,7 @@ export function initBacklog(rootEl, actions) {
       renderList();
     });
 
-    row.addEventListener("dragover", (e) => {
+    whileOver(row, (e) => {
       if (!isBacklogItemDrag(e.dataTransfer)) return;
       if (store.draggingBacklogItemId && store.draggingBacklogItemId === item.id) return;
       const draggedItem = findItemById(store.draggingBacklogItemId);
@@ -2452,7 +2533,16 @@ export function initBacklog(rootEl, actions) {
     if (section.kind) secEl.dataset.kind = section.kind;
     if (isCollapsed) secEl.classList.add("is-collapsed");
 
-    secEl.addEventListener("dragover", (e) => {
+    whileOver(secEl, (e) => {
+      if (draggedSection) {
+        const where = whereItGoes(e, section, secEl);
+        clearAllDropIndicators();
+        if (!where) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+        secEl.classList.add(`drop-${where}`);
+        return;
+      }
       if (!isBacklogItemDrag(e.dataTransfer)) return;
       if (!takesDrop(section, findItemById(store.draggingBacklogItemId))) return;
       e.preventDefault();
@@ -2464,10 +2554,20 @@ export function initBacklog(rootEl, actions) {
     secEl.addEventListener("dragleave", (e) => {
       if (!secEl.contains(e.relatedTarget)) {
         secEl.classList.remove("is-drop-target");
+        if (draggedSection) secEl.classList.remove("drop-before", "drop-after");
       }
     });
 
     secEl.addEventListener("drop", (e) => {
+      if (draggedSection) {
+        const { key } = draggedSection;
+        const where = whereItGoes(e, section, secEl);
+        endSectionDrag();
+        if (!where) return;
+        e.preventDefault();
+        putSection(key, section.key, where);
+        return;
+      }
       if (!isBacklogItemDrag(e.dataTransfer)) return;
       e.preventDefault();
       const draggedId =
@@ -2491,6 +2591,18 @@ export function initBacklog(rootEl, actions) {
 
     const head = document.createElement("div");
     head.className = "backlog-project-header";
+    head.draggable = true;
+    head.addEventListener("dragstart", (e) => beginSectionDrag(e, section, secEl));
+    head.addEventListener("dragend", () => {
+      endSectionDrag();
+      renderList();
+    });
+
+    const grip = document.createElement("span");
+    grip.className = "backlog-drag-grip";
+    grip.textContent = "⋮⋮";
+    grip.title = "Drag to put the sections in your own order";
+    grip.setAttribute("aria-hidden", "true");
 
     const toggleBtn = document.createElement("button");
     toggleBtn.type = "button";
@@ -2549,6 +2661,7 @@ export function initBacklog(rootEl, actions) {
       headActions.appendChild(expBtn);
     }
 
+    head.appendChild(grip);
     head.appendChild(toggleBtn);
     head.appendChild(headActions);
     secEl.appendChild(head);
@@ -2656,12 +2769,13 @@ export function initBacklog(rootEl, actions) {
           `${it.id}:${it.folder_key}:${it.kind}:${it.status}:${it.priority || ""}:${it.position}:${it.title}:${it.children_count}:${it.children_done_count}:${(it.sessions || []).map((s) => `${s.session_id}:${s.role}:${s.exists ? 1 : 0}`).join(",")}${it.outside ? JSON.stringify(it.outside) + firstLineOf(it) : ""}`
       )
       .join(";");
-    return `${store.selectedBacklogId || ""}||${filters.query}||${filters.kind}||${filters.status}||${sfSig}||${colSig}||${sessSig}||${itSig}||${store.taskSource?.main || ""}`;
+    return `${store.selectedBacklogId || ""}||${filters.query}||${filters.kind}||${filters.status}||${sfSig}||${colSig}||${sessSig}||${itSig}||${store.taskSource?.main || ""}||${getOwnOrder().join("|")}`;
   }
 
   function renderList() {
     // What comes in while a row is dragged would move the sections under the mouse. Not for ever: a drag can end unheard.
-    if (store.draggingBacklogItemId && Date.now() - dragBegan < DRAG_PATIENCE_MS) return;
+    if ((store.draggingBacklogItemId || draggedSection) && Date.now() - dragBegan < DRAG_PATIENCE_MS) return;
+    if (draggedSection) endSectionDrag();
     const savedFolders = getSavedFolders();
     const filtered = filterBacklogItems(store.backlogItems || [], filters);
     const sig = computeListSignature(filtered, savedFolders);
@@ -2670,7 +2784,7 @@ export function initBacklog(rootEl, actions) {
     }
     lastListRenderSig = sig;
 
-    const sections = groupItemsByProject(filtered, savedFolders, store.taskSource);
+    const sections = groupItemsByProject(filtered, savedFolders, store.taskSource, getOwnOrder());
     const line = document.activeElement;
     const typing = line?.classList.contains("backlog-quick-add-input") && listScrollEl.contains(line)
       ? { section: line.closest(".backlog-project-section").dataset.folderKey, from: line.selectionStart, to: line.selectionEnd }

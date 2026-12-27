@@ -54,6 +54,10 @@ class NoAnswer(SourceError):
         self.begun = begun
 
 
+class NotNow(NoAnswer):
+    """It answered this one request with an error of its own. Others may work."""
+
+
 class KeyProblem(SourceError):
     """There is no key, or it is refused."""
 

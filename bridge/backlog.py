@@ -56,8 +56,12 @@ _POSITION_STEP = 1000.0
 _MIN_POSITION_GAP = 1e-6
 _SLUG_BAD_RE = re.compile(r"[^a-z0-9]+")
 _UNSET: Any = object()
-# What came from a source that is not the one in use is out of sight, unless a chat has worked on it here.
-_IN_SIGHT = "(external_source IS NULL OR external_source IS ? OR EXISTS (SELECT 1 FROM item_sessions WHERE item_id = items.id))"
+# What came from a source that is not the one in use is out of sight, unless a chat has worked on it here. What lies in a
+# project that the operator has left out is so without exception (ON-048).
+_IN_SIGHT = (
+    "(external_source IS NULL OR external_source IS ? OR EXISTS (SELECT 1 FROM item_sessions WHERE item_id = items.id)) "
+    "AND NOT (external_key IS NOT NULL AND external_source IS ? AND COALESCE(json_extract(external_meta_json, '$.there.place'), '') IN (SELECT value FROM json_each(?)))"
+)
 
 
 class BacklogError(ValueError):
@@ -203,6 +207,7 @@ class BacklogStore:
 
     def __init__(self, path: Path) -> None:
         self.shown_source: str | None = None  # the source whose tasks are listed (bridge/tasksource.py)
+        self.left_out: frozenset[str] = frozenset()  # its projects whose tasks are not
         self._path = Path(path)
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
@@ -670,6 +675,10 @@ class BacklogStore:
         finally:
             conn.close()
 
+    def _sight(self) -> list[Any]:
+        """The values for `_IN_SIGHT`."""
+        return [self.shown_source, self.shown_source, json.dumps(sorted(self.left_out))]
+
     def list_items(
         self,
         *,
@@ -680,7 +689,7 @@ class BacklogStore:
         include_archived: bool = False,
     ) -> list[dict[str, Any]]:
         clauses: list[str] = [_IN_SIGHT]
-        params: list[Any] = [self.shown_source]
+        params = self._sight()
 
         if unassigned_only:
             clauses.append("folder_key = ''")
@@ -724,7 +733,7 @@ class BacklogStore:
                 FROM items
                 WHERE {_IN_SIGHT}
                 """,
-                (self.shown_source,),
+                self._sight(),
             ).fetchone()
             return {
                 "open_tasks": int(row["open_tasks"] or 0),

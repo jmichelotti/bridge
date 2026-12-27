@@ -62,6 +62,9 @@ def test_what_the_head_says() -> None:
     assert _head(said="The key may not set tags.") == {"text": "The key may not set tags.", "warn": True}
     lost = "Bridge can no longer see the project Website. Its 4 tasks stay as they are here. Click to put them away."
     assert _head(kind="lost", said=lost) == {"text": lost, "warn": True}
+    failed = "Bridge has not been able to take over the tasks."
+    assert _head(kind="failed", said=failed) == {"text": f"Bridge has not been able to take over the tasks since {at}. Its log says why.", "warn": True}
+    assert _head(kind="failed", said=failed, at=None) == {"text": f"{failed} Its log says why.", "warn": True}
     assert _say("m.headLine(null)") is None
 
 
@@ -160,6 +163,44 @@ def test_the_sections_without_any() -> None:
     # with a source there is a place to drop a task that should be sorted anew
     assert _sections(items, SOURCE) == [["To sort", "sort", [], None], *today]
     assert _sections(items, {**SOURCE, "main": None}) == today
+
+
+@pytest.mark.parametrize(
+    ("order", "found"),
+    [
+        ([], ["outside:sort:", "/dev/demoapp", "/dev/tools", "/dev/other", "outside:place:website", ""]),
+        (["/dev/tools", "", "outside:place:website", "/dev/other", "/dev/demoapp", "outside:sort:"], ["/dev/tools", "", "outside:place:website", "/dev/other", "/dev/demoapp", "outside:sort:"]),
+        # One that is not in the order yet stands behind the one that it would follow without an order.
+        (["", "/dev/tools", "/dev/demoapp", "outside:sort:"], ["", "/dev/tools", "/dev/other", "outside:place:website", "/dev/demoapp", "outside:sort:"]),
+        (["/dev/tools", ""], ["outside:sort:", "/dev/demoapp", "/dev/tools", "/dev/other", "outside:place:website", ""]),
+        # What the order remembers and what is not there now is no section.
+        (["/dev/gone", "outside:elsewhere:sample-repo", "", "outside:sort:"], ["", "outside:sort:", "/dev/demoapp", "/dev/tools", "/dev/other", "outside:place:website"]),
+    ],
+)
+def test_sections_in_the_operators_own_order(order: list[str], found: list[str]) -> None:
+    """(ON-048)"""
+    items = [_item("a", "/dev/demoapp"), _item("b", "/dev/other"), _item("c", None, _outside("7", "place", "Website")), _item("d")]
+    saved = [{"path": "/dev/demoapp"}, {"path": "/dev/tools"}]
+    code = "m.groupItemsByProject(given.items, given.saved, given.source, given.order)"
+    assert _say(f"{code}.map((s) => s.key)", items=items, saved=saved, source=SOURCE, order=order) == found
+    assert {s["key"]: len(s["items"]) for s in _say(code, items=items, saved=saved, source=SOURCE, order=order)}["/dev/other"] == 1
+
+
+@pytest.mark.parametrize(
+    ("order", "dragged", "target", "after", "then"),
+    [
+        ([], "c", "a", False, ["c", "a", "b", ""]),
+        ([], "a", "b", True, ["b", "a", "c", ""]),
+        ([], "", "a", False, ["", "a", "b", "c"]),
+        ([], "a", "", True, ["b", "c", "", "a"]),
+        (["x", "c", "y", "a", ""], "b", "c", True, ["x", "c", "b", "y", "a", ""]),  # x and y are not there now, and keep their places
+        (["c", "b", "a", ""], "a", "a", True, ["c", "b", "a", ""]),
+        (["c", "b", "a", ""], "a", "gone", True, ["c", "b", "a", ""]),
+    ],
+)
+def test_a_section_is_put_beside_another_one(order: list[str], dragged: str, target: str, after: bool, then: list[str]) -> None:
+    code = "m.movedSection(given.keys, given.order, given.dragged, given.target, given.after)"
+    assert _say(code, keys=["a", "b", "c", ""], order=order, dragged=dragged, target=target, after=after) == then
 
 
 def test_a_section_has_a_key_of_its_own() -> None:
@@ -262,7 +303,7 @@ def test_nothing_in_a_task_is_the_operators_word(title: str, before: str) -> Non
 KNOWN = {"kind": "vikunja", "label": "Vikunja", "help": "How to get a key.", "address": "https://tasks.example", "key": True}
 _DIALOG = """(() => {
   const els = {};
-  const make = () => ({ value: "", checked: false, hidden: false, disabled: false, textContent: "", dataset: {}, children: [], on: {}, options: [],
+  const make = () => ({ value: "", checked: false, hidden: false, disabled: false, textContent: "", dataset: {}, children: [], on: {}, options: [], style: {},
     addEventListener(name, fn) { this.on[name] = fn; }, focus() { this.focused = true; }, select() { this.selected = true; }, classList: { toggle() {} },
     append(...more) { this.children.push(...more); }, replaceChildren(...more) { this.children = more; } });
   document.getElementById = (id) => (els[id] ??= make());
@@ -277,12 +318,19 @@ _DIALOG = """(() => {
     const said = [];
     for (const [id, name, value] of given.act) {
       if (id === "the dialog") { said.push(await section[name]()); continue; }
+      if (id === "projects") {  // a click on the tick of one
+        const box = els["set-tasks-shown"].children.map((row) => row.children[0]).find((b) => b.value === value);
+        box.checked = !box.checked;
+        await box.on.change();
+        continue;
+      }
       const e = els[`set-tasks-${id}`];
       Object.assign(e, value);
       const done = e.on[name]?.({ key: value?.key, preventDefault() {} });
       if (!value?.on_its_way) await done;
     }
-    return { calls, answers: said, patch: section.patch(), on: seen("on"), row: seen("on-row"), said: seen("said"), address: seen("address"), key: seen("key"), place: seen("place-row"), line: seen("first-line"), choices: (els["set-tasks-place"]?.children || []).map((o) => [o.value, o.textContent]) };
+    return { calls, answers: said, patch: section.patch(), on: seen("on"), row: seen("on-row"), said: seen("said"), address: seen("address"), key: seen("key"), place: seen("place-row"), line: seen("first-line"), choices: (els["set-tasks-place"]?.children || []).map((o) => [o.value, o.textContent]),
+      shown: seen("shown-row"), stays: seen("shown-help"), projects: (els["set-tasks-shown"]?.children || []).map((row) => [row.children[1].textContent, row.children[0].checked, row.children[0].disabled, Number(row.dataset.depth)]) };
   })();
 })()"""
 
@@ -296,7 +344,8 @@ def test_settings_before_anything_is_connected() -> None:
     shown = _dialog()
     assert shown["row"]["hidden"] is True and shown["said"]["text"] == "Not connected." and shown["place"]["hidden"] is True
     assert (shown["address"]["value"], shown["key"]["value"], shown["key"]["placeholder"]) == ("", "", "")
-    assert shown["patch"] == {"task_source": {"on": False, "place": "", "first_line": "Take {source} task {key}."}}
+    assert shown["patch"] == {"task_source": {"on": False, "place": "", "left_out": [], "first_line": "Take {source} task {key}."}}
+    assert shown["shown"]["hidden"] is True
 
 
 def test_settings_of_a_source_that_is_connected() -> None:
@@ -309,6 +358,49 @@ def test_settings_of_a_source_that_is_connected() -> None:
     shown = _dialog(KNOWN, source, {"place": "9"})
     assert shown["place"]["hidden"] is False and shown["choices"] == [["", "None chosen"], ["1", "Dev"], ["9", "Garden"]]
     assert shown["patch"]["task_source"]["place"] == "9"
+
+
+def _place(key: str, title: str, parent: str | None = None) -> dict[str, Any]:
+    return {"key": key, "title": title, "parent": parent}
+
+
+PLACES = [_place("10", "Old things", "9"), _place("2", "Website", "1"), _place("1", "Dev"), _place("9", "Archive"), _place("5", "Shop", "2")]
+
+
+def test_projects_are_left_out_in_settings() -> None:
+    """One without a tick is left out, with what lies in it (ON-048)."""
+    source = {**SOURCE, "places": PLACES}
+    shown = _dialog(KNOWN, source)
+    assert shown["projects"] == [["Archive", True, False, 0], ["Old things", True, False, 1], ["Dev", True, False, 0], ["Website", True, False, 1], ["Shop", True, False, 2]]
+    assert shown["shown"]["hidden"] is False and "stays in Vikunja" in shown["stays"]["text"]
+    assert shown["place"]["hidden"] is False and shown["choices"] == [["", "None chosen"], ["9", "Archive"], ["1", "Dev"]]
+    out = _dialog(KNOWN, source, act=[["projects", "click", "9"]])
+    assert out["projects"][:3] == [["Archive", False, False, 0], ["Old things", False, True, 1], ["Dev", True, False, 0]]
+    assert out["patch"]["task_source"]["left_out"] == ["9"] and out["place"]["hidden"] is True  # Dev is the main one by itself
+    back = _dialog(KNOWN, source, {"left_out": ["9"]}, act=[["projects", "click", "9"]])
+    assert back["patch"]["task_source"]["left_out"] == [] and all(row[1] for row in back["projects"]) and back["place"]["hidden"] is False
+
+
+def test_a_main_project_that_is_left_out_is_none() -> None:
+    source = {**SOURCE, "places": [*PLACES, _place("7", "Garden")]}
+    out = _dialog(KNOWN, source, {"place": "9"}, act=[["projects", "click", "9"]])
+    assert out["patch"]["task_source"] == {"on": True, "place": "", "left_out": ["9"], "first_line": "Take {source} task {key}."}
+    assert out["choices"] == [["", "None chosen"], ["1", "Dev"], ["7", "Garden"]]
+    below = _dialog(KNOWN, source, {"place": "5"}, act=[["projects", "click", "2"]])  # chosen by hand in the file
+    assert below["patch"]["task_source"]["place"] == ""
+    again = _dialog(KNOWN, source, {"place": "9"}, act=[["projects", "click", "9"], ["projects", "click", "9"]])  # a slip of the hand
+    assert again["patch"]["task_source"]["place"] == "9"
+    other = _dialog(KNOWN, source, act=[["place", "change", {"value": "7"}], ["projects", "click", "9"]])
+    assert other["patch"]["task_source"]["place"] == "7"
+
+
+def test_what_is_left_out_is_kept_while_nobody_answers() -> None:
+    setting = {"place": "1", "left_out": ["9", "77"]}
+    for source in (None, {**SOURCE, "kind": "silent", "said": "Vikunja does not answer.", "places": []}):
+        shown = _dialog(KNOWN, source, setting)
+        assert shown["shown"]["hidden"] is True and shown["patch"]["task_source"]["left_out"] == ["9", "77"] and shown["patch"]["task_source"]["place"] == "1"
+    seen = _dialog(KNOWN, {**SOURCE, "places": PLACES}, setting, act=[["projects", "click", "2"]])
+    assert seen["patch"]["task_source"]["left_out"] == ["9", "77", "2"]  # one that cannot be seen now stays left out
 
 
 def test_settings_of_a_source_that_is_refused_or_off() -> None:
@@ -365,3 +457,6 @@ def test_the_main_project_belongs_to_its_address() -> None:
     assert other["place"]["hidden"] is False and other["patch"]["task_source"]["place"] == ""  # its project 9 is another one
     same = _dialog(KNOWN, {**SOURCE, "places": top}, {"place": "9"}, act=act[1:], answer={"source": {**SOURCE, "places": top}})
     assert same["patch"]["task_source"]["place"] == "9"
+    for changed, left_out in ((act, []), (act[1:], ["1"])):
+        done = _dialog(KNOWN, {**SOURCE, "places": top}, {"left_out": ["1"]}, act=changed, answer={"source": {**SOURCE, "address": "https://other.example" if changed is act else SOURCE["address"], "places": top}})
+        assert done["patch"]["task_source"]["left_out"] == left_out  # so do the projects that are left out

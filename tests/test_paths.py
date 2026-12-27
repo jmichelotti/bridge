@@ -209,22 +209,42 @@ def test_the_other_computers_address_cannot_be_an_option_or_a_command(tmp_path):
     assert (load_settings(tmp_path)["other_computer"], load_settings(tmp_path)["look_for_updates"]) == ("", False)
 
 
+def test_the_order_of_the_backlogs_sections(tmp_path):
+    """The one without a name is General (ON-048)."""
+    assert load_settings(tmp_path)["backlog_order"] == []
+    save_settings(tmp_path, {"saved_folders": [{"path": "/dev/a"}, {"path": "/dev/b"}]})
+    saved = save_settings(tmp_path, {"backlog_order": ["/dev/b", "", "outside:sort:", "/dev/b"]})
+    assert saved["backlog_order"] == ["/dev/b", "", "outside:sort:"] == load_settings(tmp_path)["backlog_order"]
+    assert [f["path"] for f in saved["saved_folders"]] == ["/dev/a", "/dev/b"]  # the sidebar has its own
+    for wrong in ("/dev/b", ["/dev/b", 5], None, {"a": 1}):
+        with pytest.raises(ValueError, match="backlog_order"):
+            save_settings(tmp_path, {"backlog_order": wrong})
+    (tmp_path / "settings.json").write_text(json.dumps({"backlog_order": ["/dev/b", 5, "/dev/a"]}), encoding="utf-8")
+    assert load_settings(tmp_path)["backlog_order"] == ["/dev/b", "/dev/a"]
+    (tmp_path / "settings.json").write_text(json.dumps({"backlog_order": "x"}), encoding="utf-8")
+    assert load_settings(tmp_path)["backlog_order"] == []
+
+
 def test_the_task_source(tmp_path):
-    default = {"on": False, "kind": "vikunja", "place": "", "first_line": "Take {source} task {key}."}
+    default = {"on": False, "kind": "vikunja", "place": "", "left_out": [], "first_line": "Take {source} task {key}."}
     assert load_settings(tmp_path)["task_source"] == default
     save_settings(tmp_path, {"task_source": {"on": True}})
     saved = save_settings(tmp_path, {"task_source": {"place": "3", "first_line": " Take task {key}.\nThen say so. "}})
-    assert saved["task_source"] == {"on": True, "kind": "vikunja", "place": "3", "first_line": "Take task {key}.\nThen say so."}
+    assert saved["task_source"] == {"on": True, "kind": "vikunja", "place": "3", "left_out": [], "first_line": "Take task {key}.\nThen say so."}
+    assert save_settings(tmp_path, {"task_source": {"left_out": [" 4", "5", "4"]}})["task_source"]["left_out"] == ["4", "5"]
+    assert save_settings(tmp_path, {"task_source": {"on": False}})["task_source"]["left_out"] == ["4", "5"]
     assert save_settings(tmp_path, {"task_source": {"first_line": " "}})["task_source"]["first_line"] == default["first_line"]
     for wrong, said in [
         ({"kind": "jira"}, "Bridge knows no task source called 'jira'."),
         ({"first_line": "x" * 501}, "The first line of a prompt can have 500 characters at most."),
         ({"on": "yes"}, "task_source.on"),
         ({"place": 3}, "task_source.place"),
+        ({"left_out": "4"}, "task_source.left_out"),
+        ({"left_out": ["4", 5]}, "task_source.left_out"),
         ("vikunja", "task_source must be an object"),
     ]:
         with pytest.raises(ValueError) as problem:
             save_settings(tmp_path, {"task_source": wrong})
         assert said in str(problem.value)
-    (tmp_path / "settings.json").write_text(json.dumps({"task_source": {"on": True, "kind": "jira", "place": 3, "first_line": "Go"}}), encoding="utf-8")
-    assert load_settings(tmp_path)["task_source"] == {"on": False, "kind": "vikunja", "place": "", "first_line": "Go"}  # one that only a newer Bridge knows is off here
+    (tmp_path / "settings.json").write_text(json.dumps({"task_source": {"on": True, "kind": "jira", "place": 3, "left_out": [4, "5"], "first_line": "Go"}}), encoding="utf-8")
+    assert load_settings(tmp_path)["task_source"] == {"on": False, "kind": "vikunja", "place": "", "left_out": ["5"], "first_line": "Go"}  # one that only a newer Bridge knows is off here

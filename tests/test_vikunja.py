@@ -30,7 +30,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from bridge import vikunja
-from bridge.tasksource import KeyProblem, Keys, NoAnswer, NotAllowed, NotTaken, SourceError
+from bridge.tasksource import KeyProblem, Keys, NoAnswer, NotAllowed, NotNow, NotTaken, SourceError
 from bridge.vikunja import Vikunja, check_address
 from tests.vikunja_double import PERMISSIONS, Double
 
@@ -420,7 +420,8 @@ def test_no_answer(there: There, double: Double, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(vikunja, "TIMEOUT", 0.2)
     double.task(double.project("Dev"), title="x")
     double.fail(call, how, 9)  # a request that only reads is sent once more when the connection breaks off
-    assert _said(there, NoAnswer, there.vikunja.places() if call == "GET /projects" else there.vikunja.open_tasks()) == "Vikunja does not answer."
+    kind = NotNow if how in (500, 502) else NoAnswer  # an error of its own can be for this one request alone
+    assert _said(there, kind, there.vikunja.places() if call == "GET /projects" else there.vikunja.open_tasks()) == "Vikunja does not answer."
 
 
 def test_whether_a_change_can_have_arrived(there: There, double: Double) -> None:
@@ -440,7 +441,7 @@ def test_a_page_that_fails_is_no_answer_at_all(there: There, double: Double) -> 
     for n in range(60):
         double.task(dev, title=f"Task {n}")
     double.fail("GET /tasks", 500, after=1)
-    _said(there, NoAnswer, there.vikunja.open_tasks())
+    _said(there, NotNow, there.vikunja.open_tasks())
 
 
 def test_an_address_that_leads_elsewhere(there: There, double: Double) -> None:

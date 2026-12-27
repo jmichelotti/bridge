@@ -85,8 +85,8 @@ def _row(title: str) -> str:
     return f"[...document.querySelectorAll('{ROW}')].find((r) => r.querySelector('.backlog-item-title').textContent === {json.dumps(title)})"
 
 
-async def _drag(app: Any, title: str, section: str) -> bool:
-    """Drag a task onto the head of a section. Whether the section took it."""
+async def _drag(app: Any, title: str, section: str, over: str = "dragover") -> bool:
+    """Drag a task onto the head of a section. Whether the section took it. On Linux "dragenter" can be all that a page hears."""
     return await app.eval(
         f"""(() => {{
           const row = {_row(title)};
@@ -95,7 +95,7 @@ async def _drag(app: Any, title: str, section: str) -> bool:
           const send = (el, name) => {{ const e = new DragEvent(name, {{ bubbles: true, cancelable: true, dataTransfer: data }}); el.dispatchEvent(e); return e.defaultPrevented; }};
           send(row, "dragstart");
           const head = to.querySelector('.backlog-project-header');
-          const taken = send(head, "dragover");
+          const taken = send(head, {json.dumps(over)});
           if (taken) send(head, "drop");
           send(row, "dragend");
           return taken;
@@ -157,7 +157,7 @@ def test_a_drag_sorts_a_task(app, run, there, folders) -> None:
         await _tagged(double, made["pages"], "/sample-repo")
         for closed in ("Website", "General (Unassigned)"):
             assert await _drag(app, "Export forgets the last page", closed) is False
-        assert await _drag(app, "Export forgets the last page", "To sort") is True
+        assert await _drag(app, "Export forgets the last page", "To sort", "dragenter") is True
         await _until(app, "To sort", "Export forgets the last page")
         await _tagged(double, made["pages"])
         # A task of a sub-project is sorted already, so it does not go back to the ones that are not.
@@ -177,6 +177,83 @@ def test_a_drag_sorts_a_task(app, run, there, folders) -> None:
             await app.wait_text("Moved \"New contact page\" to Website")
             await _until(app, "Website", "New contact page")
             await _tagged(double, made["contact"])
+
+    run(scenario())
+
+
+_DRAG_SECTION = """(async () => {
+  const find = (name) => [...document.querySelectorAll('.backlog-project-section')].find((s) => s.querySelector('.backlog-project-name').textContent === name);
+  const head = find(%s).querySelector('.backlog-project-header');
+  const data = new DataTransfer();
+  const from = head.getBoundingClientRect();
+  const send = (el, name, x, y) => { const e = new DragEvent(name, { bubbles: true, cancelable: true, dataTransfer: data, clientX: x, clientY: y }); el.dispatchEvent(e); return e.defaultPrevented; };
+  send(head, "dragstart", from.left + 5, from.top + 5);
+  await new Promise((done) => setTimeout(done, 50));
+  const bodies = [...document.querySelectorAll('.backlog-project-body')].filter((b) => b.getBoundingClientRect().height > 0).length;
+  const target = find(%s);
+  const to = target.getBoundingClientRect();
+  const y = %s ? to.bottom - 2 : to.top + 2;
+  const taken = send(target, %s, to.left + 5, y);
+  const line = target.classList.contains("drop-before") ? "before" : target.classList.contains("drop-after") ? "after" : "";
+  if (taken) send(target, "drop", to.left + 5, y);
+  send(head, "dragend", to.left + 5, y);
+  await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 20)));
+  return { taken, line, bodies, names: [...document.querySelectorAll('.backlog-project-name')].map((n) => n.textContent), stuck: document.querySelectorAll('.is-arranging, .drop-before, .drop-after, .is-dragging').length };
+})()"""
+
+
+async def _drag_section(app: Any, name: str, target: str, *, after: bool, over: str = "dragover") -> dict[str, Any]:
+    """Drag a section by its head to right before or behind another one."""
+    return await app.eval(_DRAG_SECTION % (json.dumps(name), json.dumps(target), json.dumps(after), json.dumps(over)))
+
+
+def test_sections_in_an_order_of_ones_own(app, run, there, folders) -> None:
+    """They are dragged by their heads. The order is kept on this computer, and the sidebar has its own (ON-048)."""
+    double, _made = there
+    usual = ["To sort", "demoapp", "tools", "sample-repo (not on this computer)", "Website", "General (Unassigned)"]
+    sidebar = "[...document.querySelectorAll('.folder-group .folder-name')].map((n) => n.textContent)"
+
+    async def names() -> list[str]:
+        return await app.eval("[...document.querySelectorAll('.backlog-project-name')].map((n) => n.textContent)")
+
+    async def scenario() -> None:
+        await _connect(app, double)
+        await _open_backlog(app)
+        await _until(app, "To sort", "Speed up the export")
+        assert await names() == usual and await app.eval(sidebar) == ["demoapp", "tools"]
+        moved = await _drag_section(app, "Website", "To sort", after=False)
+        assert moved["names"] == ["Website", *usual[:4], usual[5]]
+        assert (moved["taken"], moved["line"], moved["bodies"], moved["stuck"]) == (True, "before", 0, 0)  # only the heads show meanwhile
+        moved = await _drag_section(app, "demoapp", "tools", after=True, over="dragenter")
+        own = ["Website", "To sort", "tools", "demoapp", "sample-repo (not on this computer)", "General (Unassigned)"]
+        assert moved["names"] == own and moved["line"] == "after"
+        moved = await _drag_section(app, "General (Unassigned)", "To sort", after=False)
+        own = ["Website", "General (Unassigned)", *own[1:5]]
+        assert moved["names"] == own and await app.eval(sidebar) == ["demoapp", "tools"]
+        assert await app.eval("[...document.querySelectorAll('.backlog-project-body')].some((b) => b.getBoundingClientRect().height > 0)")
+        # A slip of the hand: let go where it was taken up.
+        slip = await app.eval(
+            """(() => { const [first, second] = document.querySelectorAll('.backlog-project-section'); const head = second.querySelector('.backlog-project-header'); const data = new DataTransfer(); const r = head.getBoundingClientRect();
+              const send = (el, name) => { const e = new DragEvent(name, { bubbles: true, cancelable: true, dataTransfer: data, clientX: r.left + 5, clientY: r.top + 5 }); el.dispatchEvent(e); return e.defaultPrevented; };
+              send(head, 'dragstart'); const taken = send(first, 'dragover'); send(first, 'drop'); send(head, 'dragend'); return taken; })()"""
+        )
+        assert slip is False and await names() == own
+        # A task is still dragged into a section as before.
+        assert await _drag(app, "New contact page", "tools") is True
+        await _until(app, "tools", "New contact page")
+        await _tagged(double, _made["contact"], "/tools")
+        assert [name for name in await names() if name != "Website"] == own[1:]  # the project may have no other task
+        assert await _drag(app, "New contact page", "To sort") is True
+        await _until(app, "Website", "New contact page")
+        await _tagged(double, _made["contact"])
+        assert await names() == own
+        await app.restart()
+        await _open_backlog(app)
+        await _until(app, "Website", "New contact page")
+        assert await names() == own and await app.eval(sidebar) == ["demoapp", "tools"]
+        await app.eval("window.__bridge.actions.saveSettings({ backlog_order: [] }).then(() => true)")
+        await app.wait_until(f"document.querySelector('.backlog-project-name').textContent === {json.dumps(usual[0])}")
+        assert await names() == usual
 
     run(scenario())
 
@@ -376,6 +453,7 @@ def test_odd_texts(app, run, there, folders) -> None:
         double.task(dev, title=f"<i>odd</i> {LONG}", markdown=HOSTILE)
         double.task(dev, title=" ", markdown="")
         double.task(dev, title="One paragraph", markdown=PARAGRAPH)
+        double.task(dev, title="Quoted and quoted", markdown="> " * 20_000 + "the end")
         await _open_backlog(app)
         await app.click(HEAD)
         await app.wait_until(f"document.querySelectorAll('{ROW}').length >= 7 && !!{_row('(untitled)')}")
@@ -392,8 +470,71 @@ def test_odd_texts(app, run, there, folders) -> None:
         await app.eval(f"{_row('One paragraph')}.click()")
         await app.wait_until(f"document.querySelector('.backlog-body-preview').textContent.length > {len(PARAGRAPH) - 100}")
         assert time.monotonic() - began < 5  # it was 20
+        await app.eval(f"{_row('Quoted and quoted')}.click()")
+        await app.wait_until("document.querySelector('.backlog-body-preview').textContent.endsWith('the end')")
+        assert await app.eval("document.querySelectorAll('.backlog-body-preview blockquote').length") <= 20
 
     run(scenario())
+
+
+async def _open_settings(app: Any) -> None:
+    await app.click("#btn-open-settings")
+    await app.wait_until("!document.querySelector('#settings-modal').hidden && document.querySelector('#set-tasks-help').textContent !== ''")
+
+
+def test_a_project_is_left_out_in_settings(app, run, there, folders) -> None:
+    """A second project at the top: without its tick it is not in Bridge at all, and the other is the main one again (ON-048)."""
+    double, _made = there
+    projects = "[...document.querySelectorAll('#set-tasks-shown label')].map((l) => [l.textContent, l.querySelector('input').checked, l.querySelector('input').disabled])"
+    run(_connect(app, double))
+    archive = double.project("Archive")
+    old = double.project("Old things", parent=archive)
+    kept = [double.task(archive, title="Put aside long ago"), double.task(old, title="Put aside before that")]
+
+    async def shows(wanted: list[Any]) -> None:
+        """The dialog has what was there before until it has asked."""
+        await app.wait_until(f"JSON.stringify({projects}) === {json.dumps(json.dumps(wanted, separators=(',', ':')))}")
+
+    async def scenario() -> None:
+        await _open_backlog(app)
+        await app.click(HEAD)
+        await _until(app, "Archive", "Put aside long ago")
+        await _until(app, "Dev", "Speed up the export")  # nobody knows which one is the main project
+        await app.wait_until(f"document.querySelector('{HEAD}').textContent === 'There are several projects at the top. Choose the main one in Settings, or leave out the others.'")
+        await _open_settings(app)
+        await shows([["Archive", True, False], ["Old things", True, False], ["Dev", True, False], ["Website", True, False]])
+        assert await app.eval("!document.querySelector('#set-tasks-place-row').hidden")
+        await app.click(f"#set-tasks-shown input[value='{archive}']")
+        out = [["Archive", False, False], ["Old things", False, True], ["Dev", True, False], ["Website", True, False]]
+        await shows(out)
+        assert await app.eval("document.querySelector('#set-tasks-place-row').hidden && document.activeElement.value") == archive
+        await app.click("#btn-settings-save")
+        await app.wait_until("document.querySelector('#settings-modal').hidden")
+        await _until(app, "To sort", "Speed up the export")
+        shown = await _sections(app)
+        assert not {"Archive", "Old things", "Dev"} & set(shown) and re.fullmatch(r"Vikunja · \d.*", await app.text(HEAD))
+        everything = "window.__bridge.store.backlogItems.filter((i) => i.title.startsWith('Put aside')).length"
+        assert await app.eval(everything) == 0
+        counted, listed = await app.eval("[window.__bridge.store.backlogCounts.open_tasks, window.__bridge.store.backlogItems.filter((i) => i.kind === 'task' && ['backlog', 'ready', 'in_progress'].includes(i.status)).length]")
+        assert counted == listed
+        await app.eval("(() => { const s = document.querySelector('.backlog-status-filter'); s.value = 'all'; s.dispatchEvent(new Event('change')); return true; })()")
+        await app.fill(".backlog-search-input", "put aside")
+        await app.wait_text('No items match "put aside".')
+        await app.click(".backlog-search-clear")
+        await app.eval("(() => { const s = document.querySelector('.backlog-status-filter'); s.value = 'active'; s.dispatchEvent(new Event('change')); return true; })()")
+        await _open_settings(app)
+        await shows(out)
+        await app.click(f"#set-tasks-shown input[value='{archive}']")
+        await app.click("#btn-settings-save")
+        await _until(app, "Old things", "Put aside before that")
+
+    try:
+        run(scenario())
+    finally:
+        for task in kept:
+            del double.tasks[task]
+        del double.projects[old], double.projects[archive]
+        run(app.eval("window.__bridge.actions.ws.call('tasks_look', { again: true }).then(() => true)"))
 
 
 def test_a_chat_from_a_task(app, run, there, folders) -> None:
