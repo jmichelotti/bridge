@@ -297,6 +297,43 @@ def test_a_project_that_is_left_out(desk: Desk) -> None:
     assert (desk.item("8")["status"], desk.item("8")["default_model"], len(desk.item("8")["sessions"])) == ("in_progress", "claude-opus-5-6", 1)
 
 
+def test_first_a_project_is_left_out_and_then_only_the_one_below_it(desk: Desk) -> None:
+    _with_an_archive(desk)
+    desk.look()
+    desk.use(desk.shelf, left_out=["9"])
+    desk.look()
+    desk.shelf.change("9", done=True)
+    desk.shelf.change("8", done=True)
+    desk.look()
+    desk.use(desk.shelf, left_out=["10"])
+    desk.look()
+    assert desk.shown() == ["11", "7", "8"]  # "9" lies in the lower one, and is out of sight although it is done
+
+
+def test_the_project_below_one_that_is_left_out_goes_while_bridge_is_shut(desk: Desk, tmp_path: Path) -> None:
+    """Nobody has to be told of it. Its tasks were out of sight before."""
+    _with_an_archive(desk)
+    desk.look()
+    desk.use(desk.shelf, left_out=["9"])
+    desk.look()
+    desk.shelf.projects.pop("10")
+    desk.shelf.tasks.pop("9")
+    again = Desk(tmp_path, desk.shelf)
+    again.use(desk.shelf, left_out=["9"])
+    again.look()
+    assert (again.sync.state.kind, again.shown()) == ("ok", ["11", "7"])
+
+
+def test_after_a_turn_nothing_is_asked_for_what_is_left_out(desk: Desk) -> None:
+    _with_an_archive(desk)
+    desk.look()
+    desk.use(desk.shelf, left_out=["9"])
+    desk.look()
+    desk.shelf.calls.clear()
+    desk.look("7", "8", "9")
+    assert desk.shelf.calls == [("task", "7")]
+
+
 def test_a_task_that_is_moved_into_a_project_that_is_left_out(desk: Desk) -> None:
     """That is how the operator archives one, often from a chat that is linked to it."""
     _with_an_archive(desk)

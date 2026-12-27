@@ -65,6 +65,30 @@ def test_resume_after_failed_bumps_incarnation_and_reuses_log(tmp_path):
     asyncio.run(run())
 
 
+def test_a_chat_that_was_never_answered_begins_anew(tmp_path):
+    """There is nothing to go on with then, and Claude Code says that it knows no such conversation (tried on 2026-12-26)."""
+
+    async def run():
+        repo, adapter = tmp_path / "repo", FakeAdapter()
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, adapter)
+        session = await mgr.create(repo, "fake", {})
+        first = session.harness_session_id
+        await session.stop()
+        await mgr.resume(session.session_id)
+        assert adapter.opened[-1].resume_id is None and session.harness_session_id != first
+
+        await session.send(session.incarnation, _tb("hello"))
+        await _wait_for(lambda: session.state == "idle")
+        known = session.harness_session_id
+        await session.stop()
+        await mgr.resume(session.session_id)
+        assert adapter.opened[-1].resume_id == known == session.harness_session_id
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
 def test_stop_all_closes_the_chats_side_by_side_and_one_failure_stops_no_other(tmp_path):
     """Four chats took ten seconds, one after the other (2026-12-23), and a new Bridge was waiting."""
 

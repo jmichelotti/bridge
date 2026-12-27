@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from bridge.foldershot import Changes, is_test
-from bridge.helper_text import REPORT_CHARS, cost, count, last_words, span, theirs, with_full_stop, without_files
+from bridge.helper_text import REPORT_CHARS, as_message, cost, count, last_words, span, theirs, with_full_stop
 from bridge.worker_rules import may_run
 
 WORK_SECONDS = 3600.0
@@ -313,4 +313,4 @@ def report_message(call: dict[str, Any], report: dict[str, Any], changes: Change
             parts.append(f"Changes to the code:\n\n{changes.code}")
     if tests:
         parts.append(f'Changed tests, not shown (helper_result with changes "tests" has them): {_named(tests)}')
-    return without_files("\n\n".join(parts))
+    return as_message(parts)

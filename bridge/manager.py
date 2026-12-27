@@ -112,6 +112,8 @@ class Manager:
         # What Bridge puts in front of a message, and word of every session that has nothing to do now (ON-039).
         self.preface: Callable[[Session, str], Preface] | None = None
         self.on_session_idle: Callable[[Session], None] | None = None
+        # Told when a harness has taken the first message of a chat that was launched from a triage chat, whoever has sent it.
+        self.on_prompt_taken: Callable[[Session], None] | None = None
         # Told every record of every session as it is logged (ON-039).
         self.on_record: Callable[[Session, dict[str, Any]], None] | None = None
         # Who does the coding work in a chat that is just being opened, by the operator's setting (ON-039).
@@ -276,6 +278,14 @@ class Manager:
         if self.on_session_idle is not None:
             self.on_session_idle(session)
 
+    def _on_prompt_taken(self, session: Session) -> None:
+        if self.on_prompt_taken is None:
+            return
+        try:
+            self.on_prompt_taken(session)
+        except Exception:  # the message is on its way, whatever becomes of the note about it
+            logger.exception("Bridge could not note that a prompt was sent")
+
     def _on_session_turn_done(self, session: Session) -> None:
         self._schedule_branch_refresh(session.folder, force=True)
 
@@ -325,6 +335,7 @@ class Manager:
             on_ended=self._on_ended,
             preface=self._preface,
             on_idle=self._on_idle,
+            on_prompt_taken=self._on_prompt_taken,
             relation=relation,
             prompted=relation == "offer",
             helper=helper,
@@ -454,7 +465,8 @@ class Manager:
         session.unseen_done = False
         self._schedule_branch_refresh(session.folder, force=True)
         self._session_signatures[session_id] = self._options_signature(session.harness)
-        await session.start(dict(session.options), resume_id=session.harness_session_id)
+        # Where nobody has answered yet there is nothing to go on with. Claude Code knows no such conversation then, and does not start.
+        await session.start(dict(session.options), resume_id=session.harness_session_id if session.was_answered() else None)
         return session
 
     def rename(self, session_id: str, title: str) -> str:
@@ -636,6 +648,7 @@ class Manager:
                     on_ended=self._on_ended,
                     preface=self._preface,
                     on_idle=self._on_idle,
+                    on_prompt_taken=self._on_prompt_taken,
                     relation=raw.get("relation"),
                     prompted=bool(raw.get("prompted", False)),
                     helper=raw.get("helper"),

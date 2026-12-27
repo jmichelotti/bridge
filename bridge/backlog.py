@@ -8,9 +8,10 @@ import re
 import sqlite3
 import time
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from datetime import datetime
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 SCHEMA_VERSION = 3  # 2: a task from elsewhere is there only once. 3: the lists and the offers of a triage (ON-047)
@@ -72,7 +73,7 @@ _UNSET: Any = object()
 # project that the operator has left out is so without exception (ON-048).
 _IN_SIGHT = (
     "(external_source IS NULL OR external_source IS ? OR EXISTS (SELECT 1 FROM item_sessions WHERE item_id = items.id)) "
-    "AND NOT (external_key IS NOT NULL AND external_source IS ? AND COALESCE(json_extract(external_meta_json, '$.there.place'), '') IN (SELECT value FROM json_each(?)))"
+    "AND NOT (external_key IS NOT NULL AND external_source IS ? AND EXISTS (SELECT 1 FROM json_each(?) WHERE value IN (json_extract(external_meta_json, '$.there.place'), json_extract(external_meta_json, '$.out_by'))))"
 )
 
 
@@ -214,7 +215,7 @@ def _fmt_ts(ts: float | None) -> str:
         return "—"
 
 
-def _fingerprint(title: str, body: str) -> str:
+def fingerprint(title: str, body: str) -> str:
     """Tells whether the text of a task is still the one it had."""
     return hashlib.sha256(f"{title}\0{body}".encode("utf-8", "surrogatepass")).hexdigest()[:16]
 
@@ -225,7 +226,7 @@ def _triage(row: sqlite3.Row) -> dict[str, Any] | None:
     if put is None:
         return None
     seen = put.pop("seen", None)
-    return {**put, "changed": seen != _fingerprint(str(row["title"]), str(row["body"] or ""))}
+    return {**put, "changed": seen != fingerprint(str(row["title"]), str(row["body"] or ""))}
 
 
 class BacklogStore:
@@ -1287,10 +1288,11 @@ class BacklogStore:
 
     # ---- what a triage puts down, and what it offers (ON-047) ----
 
-    def put_on_lists(self, lists: dict[str, list[tuple[str, str]]], *, now: float | None = None) -> None:
+    def put_on_lists(self, lists: dict[str, list[tuple[str, str]]], *, read: Mapping[str, str] = MappingProxyType({}), now: float | None = None) -> None:
         """Put items on lists, each with its words and in the order given; those that stand on such a list already come behind. All of it or nothing.
 
-        An item is on one list. It is no change of the item, so its time stays.
+        An item is on one list. It is no change of the item, so its time stays. `read` has the `fingerprint` of each item as it was when
+        whoever puts it down has read it. Without that it counts as read as it is now.
         """
         ts = float(now) if now is not None else time.time()
         unknown = set(lists) - set(LISTS)
@@ -1306,14 +1308,14 @@ class BacklogStore:
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
-            texts = {row["id"]: _fingerprint(row["title"], row["body"] or "") for row in conn.execute("SELECT id, title, body FROM items")}
+            texts = {row["id"]: fingerprint(row["title"], row["body"] or "") for row in conn.execute("SELECT id, title, body FROM items")}
             missing = next((item_id for item_id in named if item_id not in texts), None)
             if missing is not None:
                 raise BacklogError(f"Backlog item not found: {missing!r}")
             stood = [(row["id"], _parse_external_meta(row["triage_json"]) or {}) for row in conn.execute("SELECT id, triage_json FROM items WHERE triage_json IS NOT NULL")]
             for name, entries in lists.items():
                 for order, (item_id, words) in enumerate(entries, start=1):
-                    _put(item_id, list=name, order=order, words=words, at=ts, seen=texts[item_id])
+                    _put(item_id, list=name, order=order, words=words, at=ts, seen=read.get(item_id, texts[item_id]))
                 behind = sorted(((item_id, put) for item_id, put in stood if put.get("list") == name and item_id not in named), key=lambda entry: entry[1]["order"])
                 for order, (item_id, put) in enumerate(behind, start=len(entries) + 1):
                     _put(item_id, **{**put, "order": order})

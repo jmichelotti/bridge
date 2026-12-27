@@ -41,6 +41,7 @@ _HELPER_ANSWERS: dict[str, tuple[dict[str, Any], str]] = {  # request kind -> Br
 }
 _NOTES = ("helper_call", "helper_report", "helper_review", "helper_rule", "chat_offer", "chat_offer_state", "sorting_offer", "sorting_offer_state")
 _NO_COMMAND = "Bridge could not see what it would run"
+_ANSWERS = frozenset({"text", "thinking", "tool_started", "usage", "history_cleared"})  # what only a harness says that has taken a message
 
 
 def _end_of(reports: tuple[str, ...]) -> list[str]:
@@ -171,6 +172,7 @@ class Session:
         worker: dict[str, Any] | None = None,
         preface: Callable[[Session, str], Preface] | None = None,
         on_idle: Callable[[Session], None] | None = None,
+        on_prompt_taken: Callable[[Session], None] | None = None,
     ) -> None:
         self.session_id = session_id
         self.folder = Path(folder)
@@ -222,6 +224,7 @@ class Session:
         self.held_reports: list[str] = []  # numbers of the reports that wait for the operator's next message
         self._preface = preface  # asked for each message as it goes out, with who wrote it
         self._on_idle = on_idle
+        self._on_prompt_taken = on_prompt_taken  # told when `prompted` ends
 
         self._adapter_session: AdapterSession | None = None
         self._side_tasks: set[asyncio.Task[None]] = set()
@@ -253,6 +256,10 @@ class Session:
             self.helper |= {"open": True, "question": question}
             self._save_meta()
             self._on_change()
+
+    def was_answered(self) -> bool:
+        """Whether the harness has ever said or done something here."""
+        return any(record["kind"] in _ANSWERS for record in self.log.ends(lambda record: record["kind"] in _ANSWERS))
 
     def set_prompted(self, prompted: bool) -> None:
         self.prompted = prompted
@@ -766,6 +773,7 @@ class Session:
         self._emit_activity(None)
         turn_id = f"turn-{uuid.uuid4().hex[:10]}"
         self._current_turn_id = turn_id
+        by_the_desk = origin == "offer"
         if self.prompted and origin == "operator":
             origin = "offer"
         front = self._in_front_of(blocks, origin)
@@ -788,8 +796,10 @@ class Session:
             self._ended(turn_id, "failed")
             self._set_state(prev_state if prev_state != "working" else "idle")
             return False
-        if self.prompted and not _is_command(blocks):  # with a command, what the triage has written may still wait in the box
+        if self.prompted and (by_the_desk or not _is_command(blocks)):  # with a command of the operator's, what the triage has written may still wait in the box
             self.set_prompted(False)
+            if self._on_prompt_taken is not None:
+                self._on_prompt_taken(self)
         return True
 
     async def deliver(self, reports: list[tuple[str, str]]) -> str:

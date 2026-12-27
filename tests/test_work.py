@@ -10,6 +10,7 @@ import pytest
 
 from bridge import worker_rules
 from bridge.foldershot import Changes
+from bridge.helper_text import NO_FILE
 from bridge.work import MAX_PATCH, SEND_CHECK, SEND_FAILED, SEND_ON, SEND_REVIEW, WITH_CHECK, Done, carry_out, check_problem, report_message, seen_at_work
 from tests.places import link_folder
 
@@ -308,6 +309,8 @@ def test_a_report_names_no_file():
     said = report_message({**CALL, "task": "Look at @a.py"}, {**REPORT, "text": 'See @/home/me/.secret, "@b.py" and me@example.org.'}, changes)
     assert 'See \\@/home/me/.secret, "@b.py" and me@example.org.' in said and "You had asked for: Look at \\@a.py" in said
     assert "@@ -1,2 +1,3 @@ def f():\n \\@cache\n+@/home/me/.secret" in said  # a sign in front of it is enough
+    # Whoever reads the code has to know that the backslash is not in the files.
+    assert NO_FILE in said.split("\n\n")[0] and NO_FILE not in report_message(CALL, REPORT, Changes((("a.py", 1, 0),), "+x", "", ()))
 
 
 def test_no_line_of_a_report_looks_like_one_of_bridges():

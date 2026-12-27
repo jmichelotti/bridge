@@ -393,6 +393,7 @@ def build_app(
         _settle()
 
     manager.on_session_idle = _on_session_idle
+    manager.on_prompt_taken = triage.prompt_taken
     manager.preface = desk.preface
     manager.worker_for = desk.worker_for_new
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import secrets
+from collections.abc import Sequence
 from typing import Any
 
 REPORT_CHARS = 6000
@@ -53,10 +54,30 @@ def theirs(text: str) -> str:
     return _LIKE_OURS.sub(r"\1(Bridge)", text)
 
 
+NO_FILE = "(The backslash before an @ is Bridge's, so that no file is read. It does not belong to the text.)"
+
+
 def without_files(text: str) -> str:
     """What somebody else wrote, as part of a message to a chat: an @ at the beginning of a word gets a backslash. Claude Code reads the
     file that is named behind one, wherever it lies, and asks nobody. The signs around a hunk of a diff (@@) name none."""
     return re.sub(r"(?<!\S)@(?!@?(?:\s|\Z))", r"\\@", text)
+
+
+def as_message(parts: Sequence[str], between: str = "\n\n") -> str:
+    """The parts of a message to a chat, in which others have written, with no @ that names a file. Whoever reads code in it has to
+    know that a backslash is not in the files, so the first part says so when one was put in."""
+    whole = between.join(parts)
+    safe = without_files(whole)
+    return safe if safe == whole else without_files(between.join([f"{parts[0]}\n{NO_FILE}", *parts[1:]]))
+
+
+_UNSEEN = re.compile("[\u200b\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\U000e0000-\U000e007f]")
+
+
+def visible(text: str) -> str:
+    """A text without the signs that show nothing or turn it around: what somebody sees of it is all there is. The two that some
+    scripts need inside a word (U+200C and U+200D) stay."""
+    return _UNSEEN.sub("", text)
 
 
 def mark(*texts: str) -> str:

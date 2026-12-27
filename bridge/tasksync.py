@@ -117,6 +117,10 @@ class TaskSync:
         self._all = self._all or everything
         self._asked.set()
 
+    async def look_beside(self) -> None:
+        """See which repositories lie beside the pinned folders. Each look at a source does that too."""
+        await asyncio.to_thread(self._names.scan)
+
     async def _quietly(self, what: Awaitable[None]) -> None:
         try:
             await what
@@ -195,14 +199,14 @@ class TaskSync:
         others = [item for item in items.values() if item["external_key"] not in found]
         for item in others:
             self._note_where(item, item["external_meta"]["there"]["place"])
-        lost = [item for item in others if (place := item["external_meta"]["there"]["place"]) not in places and place not in self._out and item["status"] in ACTIVE_STATUSES]
+        lost = [item for item in others if item["external_meta"]["there"]["place"] not in places and not self._is_out(item) and item["status"] in ACTIVE_STATUSES]
         self._lost = {item["external_meta"]["there"]["place"] for item in lost}
         self.state = State("lost", _lost(lost), time.time()) if lost else State("ok", "", time.time())
         await self._send(source)
 
     async def _look_at(self, source: TaskSource, keys: Collection[str]) -> None:
         for known in self._store.outside(source.id):
-            if known["external_key"] in keys and known["status"] != "archived":
+            if known["external_key"] in keys and known["status"] != "archived" and not self._is_out(known):
                 with contextlib.suppress(NotNow):
                     task = await source.task(known["external_key"])
                     item = self._again(known)
@@ -265,6 +269,7 @@ class TaskSync:
         meta["there"] = {"place": task.place, "tags": list(task.tags), "stage": task.stage, "made": task.made}
         meta["place"] = next((p.title for p in self.places if p.key == task.place), "")
         meta["main"] = task.place == self.main
+        meta.pop("out_by", None)
         now = {
             "title": " ".join(task.title.split()) or "(untitled)",
             "body": task.text.replace("\r\n", "\n").replace("\r", "\n"),
@@ -299,11 +304,15 @@ class TaskSync:
         return folder
 
     def _note_where(self, item: dict[str, Any], place: str) -> None:
-        """A task that lies in this project, which is left out, stays as it is until that shows again. Only which one has left
-        it out is noted, so that it is out of sight also when Bridge starts and nobody answers."""
+        """A task that lies in this project, which is left out, stays as it is until that shows again. Only where it lies is noted, and
+        which project was left out for it, so that it is out of sight also when Bridge starts and nobody answers."""
         if place in self._out:
-            there = {**item["external_meta"]["there"], "place": self._out[place]}
-            self._write(item, {**item["external_meta"], "there": there})
+            meta = item["external_meta"]
+            self._write(item, {**meta, "there": {**meta["there"], "place": place}, "out_by": self._out[place]})
+
+    def _is_out(self, item: dict[str, Any]) -> bool:
+        meta = item["external_meta"]
+        return meta["there"]["place"] in self._out or meta.get("out_by") in self._out
 
     def _put_away(self, item: dict[str, Any]) -> None:
         """It cannot be seen there any more. It comes back by itself when it can."""
@@ -328,7 +337,7 @@ class TaskSync:
 
     def _unsent(self, item: dict[str, Any]) -> bool:
         meta = item["external_meta"]
-        return self._goes_back and meta["there"]["place"] not in self._out and stands_in(item).casefold() != meta["agreed"]["folder"][0].casefold()
+        return self._goes_back and not self._is_out(item) and stands_in(item).casefold() != meta["agreed"]["folder"][0].casefold()
 
     # ---- folders and projects ----
 
