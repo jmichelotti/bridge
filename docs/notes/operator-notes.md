@@ -76,6 +76,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-045](#on-045--the-window-is-broken-after-connecting-from-the-phone) | 2026-12-25 | `open` | The window is broken after connecting from the phone |
 | [ON-046](#on-046--a-chat-on-windows-gets-bridges-own-python) | 2026-12-26 | `done` | A chat on Windows gets Bridge's own Python |
 | [ON-047](#on-047--tasks-from-vikunja-and-other-sources-in-the-backlog) | 2026-12-26 | `open` | Tasks from Vikunja, and later from other sources, in the backlog |
+| [ON-048](#on-048--leave-projects-out-of-the-backlog-and-put-its-sections-in-an-order-of-ones-own) | 2026-12-26 | `open` | Leave projects such as Archive out of the Backlog, and put its sections in an order of one's own |
 
 ---
 
@@ -1227,3 +1228,15 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     fresh session.
   - Found in Bridge on the way: Claude Code reads the file that is named behind an `@` at the beginning of a word in any message, also in a quotation and outside the chat's folder, and asks nobody. Part 1 closes it for the text of a task. The reports of helpers (ON-039) reach a Claude chat the same way
     and are still open; the plan of part 2 has it.
+
+### ON-048 — Leave projects out of the Backlog, and put its sections in an order of one's own
+
+- **Captured:** 2026-12-26
+- **Status:** `open`
+- **Operator (verbatim, after the first start with tasks from Vikunja, ON-047):**
+  > ok I restarted Bridge and changed the settings. I don't want to see Archive at all in the Backlog, I don't care that the bot can read it, it shouldn't show in Bridge. Also I want to be able to drag and drop to reorder the projects so I can have Dev on top. Add that to the prompt and give me the fully updated promt so I can use it to start a fresh session and then are we good to end here or anything else needed?
+- **Agent notes:**
+  - As it is today: "To sort" on top, then the pinned folders in the order of the sidebar, then other folders and projects by name (`groupItemsByProject` in `bridge/gui/js/backlog.js`). When this was written no main project was chosen, because the source sees two at the top, so "Dev" was a section of its own below the
+    pinned folders. Chosen as the main project, its tasks without a folder stand under "To sort" at the top.
+  - Goes before part 2 of ON-047, in the same fresh session, as a change of its own. As put into its prompt: a project that is left out in Settings is not in the list, the counts, the search or a triage; it does not count as one at the top either, so the main project is found by itself again; the source goes on
+    reading it. The sections are dragged by their heads, "To sort" too; the order is kept on this computer and leaves the sidebar alone.
