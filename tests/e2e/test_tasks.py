@@ -7,6 +7,7 @@ import json
 import re
 import time
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -122,7 +123,7 @@ def test_connect_in_settings(app, run, there, folders) -> None:
         await app.fill("#set-tasks-key", "tk_wrong")
         await app.press("Enter")
         await app.wait_until("document.querySelector('#set-tasks-said').textContent.startsWith('Vikunja refuses the key.')")
-        assert await app.eval("document.querySelector('#set-tasks-key').value") == "" and not await app.eval("document.querySelector('#set-tasks-on').checked")
+        assert await app.eval("(() => { const k = document.querySelector('#set-tasks-key'); return [k.value, k.selectionEnd - k.selectionStart, document.querySelector('#set-tasks-on').checked]; })()") == ["tk_wrong", 8, False]
         await app.click("#btn-settings-cancel")
         await _connect(app, double)
         await _open_backlog(app)
@@ -197,8 +198,7 @@ def test_a_new_key_and_save(app, run, there, folders) -> None:
         await app.click("#btn-settings-save")
         await app.wait_until("document.querySelector('#set-tasks-said').textContent.startsWith('There is no Vikunja at this address.') && !document.querySelector('#btn-settings-save').disabled")
         assert await app.eval("!document.querySelector('#settings-modal').hidden && document.activeElement.id === 'set-tasks-key'")
-        await app.fill("#set-tasks-address", double.url)
-        await app.fill("#set-tasks-key", double.key)
+        await app.fill("#set-tasks-address", double.url)  # the key is still there
         await app.click("#btn-settings-save")
         await app.wait_until("document.querySelector('#settings-modal').hidden")
         await app.wait_until(f"document.querySelector('{HEAD}').textContent.startsWith('Vikunja · ')")
@@ -223,6 +223,55 @@ def test_typing_while_the_list_changes(app, run, there, folders) -> None:
         await app.type("the")
         assert await app.eval(f"{line}.value") == "Buy the can"
         await app.eval(f"(() => {{ const el = {line}; el.value = ''; el.dispatchEvent(new Event('input', {{ bubbles: true }})); el.blur(); }})()")
+
+    run(scenario())
+
+
+def test_nothing_moves_under_the_mouse(app, run, there, folders) -> None:
+    """A chat works while the operator clicks and drags. What they have the mouse on must not be built anew meanwhile: a
+    click would be lost, and a task dropped into the section that has moved there."""
+    double, _made = there
+
+    async def scenario() -> None:
+        await _connect(app, double)
+        await app.eval("window.__bridge.actions.showWorkspace()")
+        chat, turn = await app.send("hello", folder=Path(folders["demoapp"]))
+        await app.wait_turn_done(turn)
+        await _open_backlog(app)
+        await _until(app, "To sort", "Speed up the export")
+        await app.eval(f"{_row('Speed up the export')}.click()")
+        await app.wait_until("!!document.querySelector('.backlog-outside-change')")
+        await app.eval(
+            f"(() => {{ window.__built = {{ row: {_row('Speed up the export')}, line: document.querySelector('.backlog-outside-change') }}; return true; }})()"
+        )
+        send = "(() => {{ const s = window.__bridge.store.sessions.get({0}); return window.__bridge.actions.ws.call('send', {{ session: {0}, incarnation: s.incarnation, blocks: [{{ type: 'text', text: 'long' }}] }}).then(() => true); }})()"
+        await app.eval(send.format(json.dumps(chat)))
+        for _ in range(100):
+            if sum(r["kind"] == "turn_done" for r in await app.records(chat)) == 2:
+                break
+            await asyncio.sleep(0.05)
+        await app.wait_until(f"window.__bridge.store.sessions.get({json.dumps(chat)}).state === 'idle'")
+        await asyncio.sleep(0.3)  # so that the page has drawn it
+        assert await app.eval("[window.__built.row.isConnected, window.__built.line.isConnected]") == [True, True]
+        # While a task is dragged, nothing comes in. When it is let go, it does.
+        await app.eval(f"(() => {{ const row = {_row('Speed up the export')}; row.dispatchEvent(new DragEvent('dragstart', {{ bubbles: true, dataTransfer: new DataTransfer() }})); window.__built.row = row; return true; }})()")
+        double.task(next(iter(double.projects)), title="It came during the drag")
+        await app.eval("window.__bridge.actions.ws.call('tasks_look').then(() => true)")
+        await app.wait_until("window.__bridge.store.backlogItems.some((i) => i.title === 'It came during the drag')")
+        await asyncio.sleep(0.2)
+        assert await app.eval(f"[window.__built.row.isConnected, !{_row('It came during the drag')}]") == [True, True]
+        await app.eval("window.__built.row.dispatchEvent(new DragEvent('dragend', { bubbles: true })) || true")
+        await _until(app, "To sort", "It came during the drag")
+        # A drag whose end the page never hears of does not hold up the list for ever.
+        await app.eval(f"{_row('Speed up the export')}.dispatchEvent(new DragEvent('dragstart', {{ bubbles: true, dataTransfer: new DataTransfer() }})) || true")
+        double.task(next(iter(double.projects)), title="It came much later")
+        await app.eval("(() => { const now = Date.now; window.__now = now; Date.now = () => now() + 60000; return true; })()")
+        try:
+            await app.eval("window.__bridge.actions.ws.call('tasks_look').then(() => true)")
+            await _until(app, "To sort", "It came much later")
+        finally:
+            await app.eval("(() => { Date.now = window.__now; return true; })()")
+            await app.eval(f"{_row('Speed up the export')}.dispatchEvent(new DragEvent('dragend', {{ bubbles: true }})) || true")
 
     run(scenario())
 

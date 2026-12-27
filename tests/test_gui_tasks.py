@@ -263,7 +263,7 @@ KNOWN = {"kind": "vikunja", "label": "Vikunja", "help": "How to get a key.", "ad
 _DIALOG = """(() => {
   const els = {};
   const make = () => ({ value: "", checked: false, hidden: false, disabled: false, textContent: "", dataset: {}, children: [], on: {}, options: [],
-    addEventListener(name, fn) { this.on[name] = fn; }, focus() { this.focused = true; }, classList: { toggle() {} },
+    addEventListener(name, fn) { this.on[name] = fn; }, focus() { this.focused = true; }, select() { this.selected = true; }, classList: { toggle() {} },
     append(...more) { this.children.push(...more); }, replaceChildren(...more) { this.children = more; } });
   document.getElementById = (id) => (els[id] ??= make());
   document.createElement = make;
@@ -273,7 +273,7 @@ _DIALOG = """(() => {
   const section = m.initTaskSettings({ ws: { call } });
   return (async () => {
     await section.fill({ task_source: given.setting }, given.source);
-    const seen = (id) => { const e = els[`set-tasks-${id}`]; return e && { value: e.value, text: e.textContent, hidden: e.hidden, checked: e.checked, placeholder: e.placeholder, focused: e.focused ?? false }; };
+    const seen = (id) => { const e = els[`set-tasks-${id}`]; return e && { value: e.value, text: e.textContent, hidden: e.hidden, checked: e.checked, placeholder: e.placeholder, focused: e.focused ?? false, selected: e.selected ?? false }; };
     const said = [];
     for (const [id, name, value] of given.act) {
       if (id === "the dialog") { said.push(await section[name]()); continue; }
@@ -328,7 +328,8 @@ def test_connecting_in_settings() -> None:
     assert done["row"]["hidden"] is False and done["on"]["checked"] is True and done["patch"]["task_source"]["on"] is True
     assert "tk_secret" not in json.dumps(done["patch"])
     failed = _dialog(act=enter, answer={"error": "Vikunja does not answer."})
-    assert failed["said"]["text"] == "Vikunja does not answer." and failed["key"]["value"] == "" and failed["patch"]["task_source"]["on"] is False
+    assert failed["said"]["text"] == "Vikunja does not answer." and failed["patch"]["task_source"]["on"] is False
+    assert (failed["key"]["value"], failed["key"]["selected"]) == ("tk_secret", True)  # Vikunja shows it only once, and the address may be what is wrong
     by_key = _dialog(act=[*enter[:2], ["key", "keydown", {"key": "Enter"}]], answer={"source": SOURCE})
     assert by_key["calls"][1][0] == "tasks_connect"
 

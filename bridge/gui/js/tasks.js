@@ -164,13 +164,19 @@ export function secondLine(item) {
   return line;
 }
 
-/** For the editor: where the task comes from, and where to change it. */
+const filled = new WeakMap();
+
+/** For the editor: where the task comes from, and where to change it. Built anew only when it says something else: the page
+ * asks for it whenever a chat changes, and a click is lost when its button goes between mouse down and mouse up. */
 export function fillStrip(el, item) {
   const outside = item.outside;
+  const old = age(outside?.made);
+  const now = JSON.stringify([outside, old]);
+  if (filled.get(el) === now) return;
+  filled.set(el, now);
   el.textContent = "";
   el.hidden = !outside;
   if (!outside) return;
-  const old = age(outside.made);
   const words = [outside.place, outside.stage, ...outside.tags, old === "today" ? "made today" : old && `${old} old`].filter(Boolean).join(" · ");
   el.append(numberButton(outside), make("span", "backlog-outside-words", words), ...chipsOf({ ...outside, stage: "" }));
   if (outside.unsent && outside.said) el.append(make("span", "backlog-outside-words", outside.said));
@@ -252,7 +258,6 @@ export function initTaskSettings(actions) {
 
   async function connectNow() {
     const entered = { kind: known?.kind, address: address.value, key: key.value };
-    key.value = "";
     connect.disabled = true;
     say({ text: "Connecting…", warn: false });
     try {
@@ -260,12 +265,14 @@ export function initTaskSettings(actions) {
       if (source.address !== known?.address) chosen = ""; // that was a project of the other one
       known = { ...known, address: source.address, key: true };
       address.value = source.address;
+      key.value = "";
       on.checked = true;
       show();
       return true;
     } catch (err) {
       say({ text: err?.message || "That did not work.", warn: true });
-      key.focus();
+      key.focus(); // what was typed stays: the address may be wrong, and a key is often shown only once
+      key.select();
       return false;
     } finally {
       connect.disabled = false;

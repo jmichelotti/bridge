@@ -34,6 +34,7 @@ import {
 
 export const BACKLOG_ITEM_MIME = "application/x-bridge-backlog-item";
 export const BACKLOG_AUTOSAVE_MS = 500;
+const DRAG_PATIENCE_MS = 20000;
 const STALE_SECONDS = 30; // so old may the last look at a source be when the Backlog is opened
 export const BACKLOG_LIST_DEFAULT_WIDTH = 360;
 export const BACKLOG_LIST_MIN_WIDTH = 240;
@@ -510,6 +511,7 @@ export function initBacklog(rootEl, actions) {
   let activeRowMenu = null;
   let linkFolderTargetItemId = null;
   let wasVisible = false;
+  let dragBegan = 0;
   let lastListRenderSig = "";
   const probingHarnesses = new Set();
 
@@ -2227,12 +2229,14 @@ export function initBacklog(rootEl, actions) {
         } catch (_) {}
       }
       setDraggingBacklogItem(item.id);
+      dragBegan = Date.now();
       row.classList.add("is-dragging");
     });
     row.addEventListener("dragend", () => {
       setDraggingBacklogItem(null);
       row.classList.remove("is-dragging");
       clearAllDropIndicators();
+      renderList();
     });
 
     row.addEventListener("dragover", (e) => {
@@ -2641,7 +2645,9 @@ export function initBacklog(rootEl, actions) {
   function computeListSignature(filteredItems, savedFolders) {
     const sfSig = savedFolders.map((f) => `${f.path}`).join("|");
     const colSig = Array.from(collapsedSections).sort().join(",");
+    const linked = new Set(filteredItems.flatMap((it) => (it.sessions || []).map((s) => s.session_id)));
     const sessSig = Array.from(store.sessions.values())
+      .filter((s) => linked.has(s.session_id))
       .map((s) => `${s.session_id}:${s.state}:${s.unseen_done ? 1 : 0}`)
       .join(",");
     const itSig = filteredItems
@@ -2654,6 +2660,8 @@ export function initBacklog(rootEl, actions) {
   }
 
   function renderList() {
+    // What comes in while a row is dragged would move the sections under the mouse. Not for ever: a drag can end unheard.
+    if (store.draggingBacklogItemId && Date.now() - dragBegan < DRAG_PATIENCE_MS) return;
     const savedFolders = getSavedFolders();
     const filtered = filterBacklogItems(store.backlogItems || [], filters);
     const sig = computeListSignature(filtered, savedFolders);
