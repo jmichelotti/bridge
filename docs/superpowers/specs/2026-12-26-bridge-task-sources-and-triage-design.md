@@ -230,6 +230,8 @@ Backlog   71 open · Vikunja 14:05                          [Triage ▾] [+ New 
 
 - A row of such a task has its number and, below the title, the first line of its text: many titles alone say nothing. The number opens the task in the browser.
 - "Triage" and "In order" come with part 2.
+- The order of the sections above is the one that Bridge begins with. The operator can drag each by its head to another place (ON-048), "To sort" and "General" too; only the heads show meanwhile. Their order is in `settings.json` (`backlog_order`), because the page
+  gets a new address at each start and loses what it keeps itself. A section that comes later stands behind the one that it would follow otherwise, and one that is gone for a while has its place again when it is back. The sidebar has an order of its own.
 - The preview of a text gets the same styles as a chat's answer. Today its links are dark blue on black and its bullets stick out.
 
 ### 6. A chat from a task

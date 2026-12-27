@@ -20,6 +20,7 @@ def _default_settings() -> dict[str, Any]:
         "hidden_commands": {"claude": [], "agy": []},
         "default_harness": "claude",
         "saved_folders": [],
+        "backlog_order": [],  # the sections of the Backlog in the operator's own order, by their keys on the page; "" is General (ON-048)
         "file_openers": {
             "default": "vscode",
             "by_extension": {
@@ -297,6 +298,11 @@ def _merge_settings(
             folders = _normalize_saved_folders(value, strict=strict)
             if folders is not None:
                 merged["saved_folders"] = folders
+        elif key == "backlog_order":
+            if strict and not (isinstance(value, list) and all(isinstance(section, str) for section in value)):
+                raise ValueError("backlog_order must be a list of strings.")
+            if isinstance(value, list):
+                merged["backlog_order"] = list(dict.fromkeys(section for section in value if isinstance(section, str)))
         elif key == "file_openers":
             merged["file_openers"] = _normalize_file_openers(
                 value, merged["file_openers"], strict=strict

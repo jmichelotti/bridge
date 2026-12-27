@@ -179,6 +179,8 @@ by project folder, and start a chat from each. On two computers both show the sa
 - Folders that only your other computer has get a section of their own. Their tasks can be sorted here and started there.
 - **A project that you do not want to see**, such as an archive, can be left out: take away its tick in Settings. It is then
   nowhere in Bridge on this computer, and what lies in it neither. In Vikunja nothing changes.
+- **The sections of the Backlog** can stand in any order, with or without tasks from Vikunja: drag one by its head. Each
+  computer keeps its own order, and that of the folders in the sidebar stays as it is.
 - Title, text, priority and "done" are changed in Vikunja. The number of a task opens it there. **Hide in Bridge** takes a
   task out of the list here and leaves it alone there.
 - Bridge looks every five minutes while its window is open, when you open the Backlog, and after a turn in a chat that was
@@ -191,7 +193,7 @@ by project folder, and start a chat from each. On two computers both show the sa
 All Bridge data is stored under `%LOCALAPPDATA%\Bridge`, on Linux under `~/.local/share/bridge` (overridable via `--data-dir` or the
 `BRIDGE_DATA_DIR` environment variable):
 
-- `settings.json` — preferences including `default_harness`, `hidden_commands`, `saved_folders`,
+- `settings.json` — preferences including `default_harness`, `hidden_commands`, `saved_folders`, `backlog_order`,
   `file_openers` (`default` + `by_extension`), `show_statusline`, `monthly_spend_cap`, optional
   friendly `model_aliases`, `deck_look`, `look_for_updates`, `other_computer` and `task_source`.
 - `backlog.sqlite` — the Backlog. `backlog.v1.sqlite` is a copy from before it could hold tasks from elsewhere.

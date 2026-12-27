@@ -6256,6 +6256,23 @@ textarea.settings-input {
   transition: background 120ms ease, outline-color 120ms ease;
 }
 
+/* While a section is dragged, only the heads show. */
+.backlog-list-scroll.is-arranging .backlog-project-body {
+  display: none;
+}
+
+.backlog-project-section.is-dragging {
+  opacity: 0.45;
+}
+
+.backlog-project-section.drop-before > .backlog-project-header {
+  box-shadow: 0 -4px 0 0 var(--accent), 0 -6px 10px -2px var(--accent-glow);
+}
+
+.backlog-project-section.drop-after > .backlog-project-header {
+  box-shadow: 0 4px 0 0 var(--accent), 0 6px 10px -2px var(--accent-glow);
+}
+
 .backlog-project-section.is-drop-target {
   outline: var(--pane-alert-w) solid var(--accent);
   outline-offset: 2px;
@@ -6514,7 +6531,8 @@ textarea.settings-input {
   letter-spacing: -1px;
 }
 
-.backlog-item-row:hover .backlog-drag-grip {
+.backlog-item-row:hover .backlog-drag-grip,
+.backlog-project-header:hover .backlog-drag-grip {
   color: var(--muted);
 }
 

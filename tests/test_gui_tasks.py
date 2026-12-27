@@ -162,6 +162,44 @@ def test_the_sections_without_any() -> None:
     assert _sections(items, {**SOURCE, "main": None}) == today
 
 
+@pytest.mark.parametrize(
+    ("order", "found"),
+    [
+        ([], ["outside:sort:", "/dev/demoapp", "/dev/tools", "/dev/other", "outside:place:website", ""]),
+        (["/dev/tools", "", "outside:place:website", "/dev/other", "/dev/demoapp", "outside:sort:"], ["/dev/tools", "", "outside:place:website", "/dev/other", "/dev/demoapp", "outside:sort:"]),
+        # One that is not in the order yet stands behind the one that it would follow without an order.
+        (["", "/dev/tools", "/dev/demoapp", "outside:sort:"], ["", "/dev/tools", "/dev/other", "outside:place:website", "/dev/demoapp", "outside:sort:"]),
+        (["/dev/tools", ""], ["outside:sort:", "/dev/demoapp", "/dev/tools", "/dev/other", "outside:place:website", ""]),
+        # What the order remembers and what is not there now is no section.
+        (["/dev/gone", "outside:elsewhere:sample-repo", "", "outside:sort:"], ["", "outside:sort:", "/dev/demoapp", "/dev/tools", "/dev/other", "outside:place:website"]),
+    ],
+)
+def test_sections_in_the_operators_own_order(order: list[str], found: list[str]) -> None:
+    """(ON-048)"""
+    items = [_item("a", "/dev/demoapp"), _item("b", "/dev/other"), _item("c", None, _outside("7", "place", "Website")), _item("d")]
+    saved = [{"path": "/dev/demoapp"}, {"path": "/dev/tools"}]
+    code = "m.groupItemsByProject(given.items, given.saved, given.source, given.order)"
+    assert _say(f"{code}.map((s) => s.key)", items=items, saved=saved, source=SOURCE, order=order) == found
+    assert {s["key"]: len(s["items"]) for s in _say(code, items=items, saved=saved, source=SOURCE, order=order)}["/dev/other"] == 1
+
+
+@pytest.mark.parametrize(
+    ("order", "dragged", "target", "after", "then"),
+    [
+        ([], "c", "a", False, ["c", "a", "b", ""]),
+        ([], "a", "b", True, ["b", "a", "c", ""]),
+        ([], "", "a", False, ["", "a", "b", "c"]),
+        ([], "a", "", True, ["b", "c", "", "a"]),
+        (["x", "c", "y", "a", ""], "b", "c", True, ["x", "c", "b", "y", "a", ""]),  # x and y are not there now, and keep their places
+        (["c", "b", "a", ""], "a", "a", True, ["c", "b", "a", ""]),
+        (["c", "b", "a", ""], "a", "gone", True, ["c", "b", "a", ""]),
+    ],
+)
+def test_a_section_is_put_beside_another_one(order: list[str], dragged: str, target: str, after: bool, then: list[str]) -> None:
+    code = "m.movedSection(given.keys, given.order, given.dragged, given.target, given.after)"
+    assert _say(code, keys=["a", "b", "c", ""], order=order, dragged=dragged, target=target, after=after) == then
+
+
 def test_a_section_has_a_key_of_its_own() -> None:
     items = [_item("a", None, _outside("1")), _item("b", None, _outside("2", "elsewhere", "Tools")), _item("c", "/dev/x"), _item("d")]
     assert _say("given.items.map((i) => m.sectionKey(i))", items=items) == ["outside:sort:", "outside:elsewhere:tools", "/dev/x", ""]
