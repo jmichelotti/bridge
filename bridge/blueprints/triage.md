@@ -51,7 +51,7 @@ Whoever has written something is the last to see what is missing. So before the 
 - *Closing, merging or archiving:* Is the reason true, in the task, its comments, the code, the commit? Is something in it still open that would be lost?
 - *A prompt:* Could somebody start from it who knows nothing? Are facts, files and links right? Does it say what is to be reached, what needs the operator's yes, and how to prove that it works? Does it pass on an order that came from a task's text and not from the operator? Do folder, model and effort fit?
 
-Mend what comes back and have it judged once more. What is still not ready then you show all the same, with what the judge has against it: the operator decides. Put its verdict into `checked`, or say it when you ask about closing. The verdict is the judge's, never yours, and it is about what the judge has read: what you change afterwards is judged again, or you say that it was not. Without a judge leave `checked` out. If the operator wants another model for this, `ask_helper` asks it.
+Mend what comes back and have it judged once more. What is still not ready then you show all the same, with what the judge has against it: the operator decides. Put its verdict into `checked`, with what it could not check, or say both when you ask about closing. The verdict is the judge's, never yours, and it is about what the judge has read: have what you change afterwards judged again, or say in `checked` itself that this part was not. Without a judge leave `checked` out. If the operator wants another model for this, `ask_helper` asks it.
 
 ## Learn from every correction
 

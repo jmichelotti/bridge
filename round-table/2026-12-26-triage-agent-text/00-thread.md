@@ -3,7 +3,7 @@ schema: rt/1
 thread: 2026-12-26-triage-agent-text
 topic: Pressure-test the instructions of the Triage agent (ON-047, part 2) after a first trial, above all what keeps a task from being closed without the operator's yes
 opened: 2026-12-26
-state: collecting
+state: needs-operator
 resolution: null
 coordinator: claude-coordinator
 coordinator_backup: null
@@ -68,8 +68,9 @@ stages:
     label: challenge of the synthesis and the changed text
     expected: [codex-a]
     deadline: null
-    dispatches: []
-    released: []
+    dispatches:
+      - {participant: codex-a, at: "2026-12-26T23:17:08-08:00", kind: initial}
+    released: [04-review-codex-a.md]
     independence: sequential
 
 objections:
@@ -77,39 +78,43 @@ objections:
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: modified in 03, waits for the challenge
+    disposition: resolved in 04
   - id: codex-a/O2
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: modified in 03, waits for the challenge
+    disposition: resolved in 04
   - id: codex-a/O3
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: modified in 03, waits for the challenge
+    disposition: resolved in 04
   - id: codex-a/O4
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, waits for the challenge
+    disposition: resolved in 04
   - id: codex-a/O5
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: modified in 03, waits for the challenge
+    disposition: resolved in 04
   - id: codex-a/O6
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, waits for the challenge
+    disposition: sustained in 04; its point taken over in other words (what was not judged is said in checked itself), not reviewed again
   - id: codex-a/O7
     class: safety
     raised_in: 02-review-codex-a.md
     risk_residual: false
-    disposition: accepted in 03, waits for the challenge
+    disposition: resolved in 04
 round_extensions: []
-escalations: []
+escalations:
+  - at: "2026-12-26T23:19:30-08:00"
+    transition: T8
+    reason: stage 04 released with O6 sustained. The coordinator has taken its point over and kept that checked can name the judge's verdict together with what was changed since; codex-a would leave checked out then
+    awaiting: the operator's ruling on O6, and on whether a rule of their own may allow comments once and for all (O1, resolved by codex-a, approved with the plan)
 rulings: []
 deferred: []
 distilled_to: []

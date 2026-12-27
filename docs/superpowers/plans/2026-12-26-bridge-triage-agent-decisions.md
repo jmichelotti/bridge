@@ -52,7 +52,7 @@ What the [plan](2026-12-26-bridge-triage-agent.md) and its [design](../specs/202
 
 ## After the review and the first trial
 
-A fresh reader looked at the whole branch, gpt-6.3-astra at the agent's text ([round table](../../../round-table/2026-12-26-triage-agent-text/00-thread.md)), and real Claude chats went through twelve invented tasks. What came of it that was a decision:
+A fresh reader looked at the whole branch, gpt-6.3-astra at the agent's text ([round table](../../../round-table/2026-12-26-triage-agent-text/00-thread.md)), and real Claude chats went through twelve invented tasks. What came of it that was a decision (the round table ends with one point for the operator to rule on, O6):
 
 - The agent's first section stands above everything else, a condition or a changed answer is no yes, and a task is read again right before it is closed. "The other way round" had once been enough to archive the other task — costs a question more.
 - An operator's rule may still allow comments once and for all, and nothing else — the approved text has it so, and gpt-6.3-astra would take it out — costs a sentence.
