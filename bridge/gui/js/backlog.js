@@ -15,7 +15,7 @@ import {
 } from "./store.js";
 import { renderMarkdown } from "./markdown.js";
 import { EXAMPLE_FOLDER } from "./system.js";
-import { initTriageButton, offerButton, offersAt } from "./offers.js";
+import { initTriageButton, offerButton, offersAt, openOffers } from "./offers.js";
 import {
   ELSEWHERE,
   SECTION_HINTS,
@@ -2894,7 +2894,7 @@ export function initBacklog(rootEl, actions) {
           `${it.id}:${JSON.stringify(it.triage)}:${it.folder_key}:${it.kind}:${it.status}:${it.priority || ""}:${it.position}:${it.title}:${it.children_count}:${it.children_done_count}:${(it.sessions || []).map((s) => `${s.session_id}:${s.role}:${s.exists ? 1 : 0}`).join(",")}${it.outside ? JSON.stringify(it.outside) + firstLineOf(it) : ""}`
       )
       .join(";");
-    return `${store.selectedBacklogId || ""}||${filters.query}||${filters.kind}||${filters.status}||${sfSig}||${colSig}||${sessSig}||${itSig}||${store.taskSource?.main || ""}||${getOwnOrder().join("|")}||${isInOrder()}||${JSON.stringify(store.backlogOffers)}`;
+    return `${store.selectedBacklogId || ""}||${filters.query}||${filters.kind}||${filters.status}||${sfSig}||${colSig}||${sessSig}||${itSig}||${store.taskSource?.main || ""}||${getOwnOrder().join("|")}||${isInOrder()}||${openOffers(store.backlogOffers)}`;
   }
 
   function renderList() {
