@@ -77,6 +77,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-046](#on-046--a-chat-on-windows-gets-bridges-own-python) | 2026-12-26 | `done` | A chat on Windows gets Bridge's own Python |
 | [ON-047](#on-047--tasks-from-vikunja-and-other-sources-in-the-backlog) | 2026-12-26 | `open` | Tasks from Vikunja, and later from other sources, in the backlog |
 | [ON-048](#on-048--leave-projects-out-of-the-backlog-and-put-its-sections-in-an-order-of-ones-own) | 2026-12-26 | `done` | Leave projects such as Archive out of the Backlog, and put its sections in an order of one's own |
+| [ON-049](#on-049--instructions-against-bloated-ai-code-worth-having-and-where) | 2026-12-27 | `open` | Instructions against bloated AI code (Ponytail, pstack, a strict review): worth having, and where |
 
 ---
 
@@ -1302,3 +1303,63 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     also by hand: leaving a project out in the real window with that Vikunja, and dragging a section with a real mouse on an invisible screen. What was decided on the way stands in `docs/superpowers/plans/2026-12-26-bridge-tasks-come-in-decisions.md` under "Decided with ON-048".
   - To have it: restart Bridge once `main` holds it, then take the tick off Archive in Settings, under Tasks. Dev is the main project by itself from then on.
   - 2026-12-26, in the night: the reviewer of part 2 found two small points here, fixed in `0320e8c`. A task in a project below one that is left out was noted down as if it lay in the upper one, so a finished one could show again when only the lower one was left out afterwards. And after a turn of a chat Bridge asked the source for tasks that are left out.
+
+### ON-049 — Instructions against bloated AI code: worth having, and where
+
+- **Captured:** 2026-12-27
+- **Status:** `open`
+- **Operator (verbatim; the names of two computers, a private folder and a command elided for this public repo, full text in the gitignored `attachments/local-ON-049-verbatim.md`):**
+  > Take Vikunja task 499 with the vikunja-tasks skill: claim it first, and finish it there when I agree that it is done.
+  >
+  > Find out whether three sets of instructions against bloated AI code are worth having for all my agents, and where they should live: installed for each agent, built into Bridge, or as something separate. Vikunja Dev task 499. This is a big piece of work: research, a design for the test, real tests, and only then a decision. This session does the research and the plan, and stops there for my yes. Install, build or run nothing of it before that.
+  >
+  > What I want, in my words of 2026-12-27:
+  >
+  > > I am basically thinking if they should potentially be installed globally for all my ai agents like claude and codex and opencode, and even maybe my local models. But I'm also wondering if that might be a better fit directly in my Bridge app because we already have a tiny version of pstack where models can call other models and route smaller tasks to weaker models and stuff like that. And I'm wondering if the ponytail style stuff could be directly installed or added to Bridge or if that would need to be something separate. I'm definitely good with you doing a Ponytail trial but I was thinking it was probably going to be a pretty big investigation and testing and researching.
+  >
+  > The three (looked up on 2026-12-27; what they claim about themselves is their makers' word):
+  > - Ponytail, github.com/DietrichGebert/ponytail, MIT: "the laziest senior dev in the room". Its core is one prompt, skills/ponytail/SKILL.md, with a short version in AGENTS.md; around it are commands, hooks, a band and a dashboard for Claude Code, and plugins for many agents, among them Codex and OpenCode. Its README has a benchmark of 39 tasks, and the repo a folder benchmarks/. Its Codex plugin needs two lifecycle hooks to be trusted.
+  > - pstack, by Lauren Tan (poteto), in the folder pstack/ of github.com/cursor/plugins: about 60 skills, among them poteto-mode, architect, arena, swarm, no-comments, unslop, typescript-best-practices and 24 principles. Its README says it installs in Claude Code too, from that repository as a marketplace. Ports for other agents: backnotprop/pstack (Claude, Codex, OpenCode, pi, Antigravity), PickleBoxer/pstack (Claude Code) and ahmedbenaw/pstack.
+  > - thermo-nuclear-code-quality-review, a very strict review skill, in the folder thermos/ of github.com/cursor/plugins. There are shortened versions by others.
+  >
+  > The task itself is only a reel (https://www.instagram.com/reel/DePGBFXtswr/) in which somebody uses the three together on every pull request. Both folders in cursor/plugins carry an MIT licence of their own; the repository as a whole names none.
+  >
+  > Ponytail has been judged here once before. On 2026-11-11 I decided against version 5.3.3 for Claude Code (task 209, closed; ~/dev/katana-fleet/EVALUATIONS.md has a line on it), and against a trial in coding sessions too. The reasons then:
+  > - its own benchmark ran without Bash and without a CLAUDE.md, the opposite of how I work
+  > - its hooks put text into every session, every subagent and the scheduled `claude -p` jobs on …
+  > - it overlaps superpowers, my task hooks and my own statusline
+  >
+  > What I wrote above is newer and allows a trial, so that decision doesn't stop you. But say for each reason whether it still holds for the present version (5.4.0 of 2026-12-12), and how each way of using it, as a plugin, as text only or through Bridge, would avoid it.
+  >
+  > Read first:
+  > - AGENTS.md here, and ON-038 and ON-039 in docs/notes/operator-notes.md
+  > - docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md: "Work: the smaller version", "Measured again, as built" and "A review first". This is what I call our tiny pstack, and the way it was measured there (a real piece of coding from Bridge's history done again, blind grades, hidden tests, cost) may serve for these tests too
+  > - how my own skills are shared today: … on Thunderhead (…, read-only), whose install.py copies them into ~/.claude on Thunderhead, … and …. So it reaches Claude Code only; how something would get to Codex, opencode, Vibe and local models on each machine is open
+  > - README.md, "Agent Blueprints & Promptify", and how each adapter hands a blueprint's instructions to its agent
+  > - task 499 (`python3 ~/.claude/skills/vikunja-tasks/vk.py show 499 --full`); claim it with vk.py. Read task 209 with `show` as well; it is closed, so don't claim it
+  >
+  > Questions the research should answer:
+  > 1. What is really in each of the three: which parts are only text, which run code (hooks, scripts, dashboards), what they read and write, and what they add to every prompt. Read the sources; do not run them.
+  > 2. What of it do I have already: Claude Code's own /simplify and /code-review, my own instruction files, Bridge's built-in Code Reviewer, workers and reviewers.
+  > 3. How would each reach each agent: Claude Code, Codex, opencode, Vibe, and local models through `llm`? For which would it be a plugin, a skill, a line in an instruction file, or something Bridge adds when it starts a chat?
+  > 4. What fits Bridge, and what doesn't? For example a switch per chat, a blueprint, an instruction for workers, or a step after the work is done. Bridge's rules hold: it never edits an agent's own settings, its repository is public, it also runs on my work machine, and a new dependency needs my yes. Text taken from others needs its licence with it. Which ideas of pstack would make the handing-over in Bridge better, and which would only make it bigger?
+  > 5. What speaks against it: more tokens in every chat, instructions that contradict mine or each other, code from strangers that runs in every session and updates itself, less careful code where care is needed.
+  >
+  > Then the plan for the tests, Ponytail first, because I have already said yes to a trial of it:
+  > - each against the same agent without it, and against /simplify; the short text alone against the full plugin
+  > - on real pieces of work from my own repos, of different kinds, with hidden tests; also at least one where being short is dangerous, such as broken input or lost data
+  > - more than one agent, and at least one local model
+  > - what is measured: size of the change, tests passed, faults, tokens and cost, time, and a blind grade; how often each is repeated; and beforehand, what result would mean "install", "put it into Bridge" or "leave it"
+  > - in copies of the repos and with separate settings folders, so that nothing changes for my daily agents while it runs
+  > - what it all costs, for each plan and in hours of the graphics card
+  >
+  > Ask me before: installing or running any of the three anywhere, also in a scratch folder; test runs that use a paid plan or a graphics card; any change to an agent's settings or to a shared instruction file; and every push. Repos under the same names by others exist, so check that a source is the original or a port named above.
+  >
+  > This stage is done when I have one document in plain words: what the three are, a table of what goes where for each agent, a recommendation for Bridge with its reasons, and the test plan with its cost. Tell me first how long that document will be and where you want to put it: the Bridge repository is public, so nothing private belongs into it. Then ask for my yes to the tests.
+- **Agent notes:**
+  - 2026-12-27: researched and planned; nothing was installed, built or run. Read at fixed versions: Ponytail 5.4.0 (`4b36f09`), and pstack 0.15.51 and thermos 1.0.0 (cursor/plugins `3f7f415`). The document, with the tests and their cost, is on the operator's
+    computer only (gitignored, `docs/notes/local-bloated-code.md`), because it names machines and private projects.
+  - What it recommends for Bridge, if the tests say yes: a few lines in the brief that every worker gets (`BRIEFING` in `bridge/work.py`), one more question for the worker's reviewer (what can go without losing anything that was asked for?), and two ideas from pstack for handing over: the brief
+    names the smallest change that does the job, and a small correction isn't reviewed again. No plugin, and no switch per chat, because a blueprint of one's own does that already.
+  - Seen on the way: a plugin in the operator's own opencode settings stops every helper and worker of Bridge on opencode (`build_helper_config` refuses to start one). A line under `instructions` there, or an `AGENTS.md` in opencode's own folder, would reach them too, beside Bridge's brief (read in 1.19.5, not tried).
+  - Waits for the operator's yes to the first two steps of the tests.
