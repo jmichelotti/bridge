@@ -57,8 +57,9 @@ def _letters(name: str) -> str:
 
 
 def _repositories(folder: Path) -> list[Path]:
+    """Those in this folder, but for hidden ones: they are tools, not projects."""
     try:
         with os.scandir(folder) as entries:
-            return [folder / name for name in sorted(e.name for e in entries if os.path.exists(os.path.join(e.path, ".git")))]
+            return [folder / name for name in sorted(e.name for e in entries if e.name[0] != "." and os.path.exists(os.path.join(e.path, ".git")))]
     except OSError:
         return []

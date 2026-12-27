@@ -199,6 +199,26 @@ def test_where_a_task_stands(tmp_path: Path, task: dict[str, Any], here: tuple[s
     assert shelf.sent() == []  # nobody sorted anything
 
 
+def test_several_projects_at_the_top(desk: Desk) -> None:
+    """None of them is the main one by itself. A folder with the name of one is no sign: "dev" can be where all folders lie."""
+    desk.shelf.projects["9"] = Place("9", "Film Lab")
+    desk.shelf.put("7")
+    desk.shelf.put("8", place="9")
+    desk.shelf.put("9", place="3")
+    desk.look()
+    assert desk.sync.main is None and desk.sync.state.kind == "ok"
+    assert desk.sync.state.said == "There are several projects at the top. Choose the main one in Settings."
+    assert (desk.stands("7"), desk.stands("8"), desk.stands("9")) == (("place", "Dev"), ("place", "Film Lab"), ("folder", "film-lab"))
+    desk.look("7")
+    assert desk.sync.state.said.startswith("There are several projects")  # it stays until one is chosen
+    desk.shelf.projects["9"] = Place("9", "Film Lab", folder="tools")  # but a line in its description is one
+    desk.look()
+    assert desk.stands("8") == ("elsewhere", "tools")
+    desk.use(desk.shelf, place="1")
+    desk.look()
+    assert desk.sync.state.said == "" and desk.stands("7") == ("sort", "")
+
+
 def test_which_project_is_the_main_one(desk: Desk) -> None:
     desk.look()
     assert desk.sync.main == "1"
@@ -207,7 +227,7 @@ def test_which_project_is_the_main_one(desk: Desk) -> None:
     desk.shelf.put("8", place="9")
     desk.look()
     assert desk.sync.main is None  # two at the top, and none chosen
-    assert (desk.stands("7"), desk.stands("8")) == (("folder", "dev"), ("place", "Garden"))
+    assert (desk.stands("7"), desk.stands("8")) == (("place", "Dev"), ("place", "Garden"))
     desk.use(desk.shelf, place="9")
     desk.look()
     assert desk.sync.main == "9" and (desk.stands("7"), desk.stands("8")) == (("folder", "dev"), ("sort", ""))

@@ -359,5 +359,5 @@ Each step only with the operator's yes to it. The results go into the table in t
 
 - [x] **Step 1:** Linux, a copy of Bridge from the branch with a data folder of its own, against the throwaway Vikunja: the rows of part 1.
 - [x] **Step 2:** Windows: a clone in a folder of its own with a data folder of its own, filled from a `git bundle`; the throwaway Vikunja through `ssh -R`. The same rows, and both computers at once. The operator's Bridge there is not touched. Removed afterwards.
-- [ ] **Step 3:** The operator's Vikunja, in that copy, with the key they have made (which cannot change a task; the file for it, with the address filled in, is opened for them to paste it into): the number of tasks against `vk.py list`, the section of each against `docs/notes/local-vikunja.md`; then one test task that `vk.py create` has made is sorted into a folder and back.
+- [x] **Step 3:** The operator's Vikunja, in that copy, with the key they have made (which cannot change a task; the file for it, with the address filled in, is opened for them to paste it into): the number of tasks against `vk.py list`, the section of each against `docs/notes/local-vikunja.md`; then one test task that `vk.py create` has made is sorted into a folder and back.
 - [ ] **Step 4:** A report to the operator, who tries it and says whether part 1 is merged.

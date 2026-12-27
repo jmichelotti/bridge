@@ -29,6 +29,13 @@ def test_a_worktree_beside_a_pinned_folder_counts_too(tmp_path: Path) -> None:
     assert FolderNames(lambda: [str(tmp_path / "demoapp")], list).find("second") == tmp_path / "second"
 
 
+def test_a_hidden_repository_is_no_project(tmp_path: Path) -> None:
+    for name in (".nvm", "demoapp", "tools"):
+        (tmp_path / name / ".git").mkdir(parents=True)
+    assert list(FolderNames(lambda: [str(tmp_path / "demoapp")], list).here()) == ["demoapp", "tools"]
+    assert ".nvm" in FolderNames(lambda: [str(tmp_path / ".nvm")], list).here()  # unless the operator pinned it
+
+
 def test_a_parent_that_cannot_be_read_is_no_error(tmp_path: Path) -> None:
     pinned = tmp_path / "not there" / "demoapp"
     assert FolderNames(lambda: [str(pinned)], list).here() == {"demoapp": pinned}

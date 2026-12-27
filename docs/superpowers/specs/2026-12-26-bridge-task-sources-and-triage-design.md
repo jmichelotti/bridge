@@ -178,8 +178,10 @@ What a source does not take back is read-only in Bridge. So in parts 1 and 2 tit
 
 The folder of a task is the one that its **folder tag** names (`/demoapp`), else the one that belongs to its **project**, else none.
 
-- To tie a project to a folder, the operator writes the line `folder: demoapp` into the project's description in Vikunja, once. Every computer reads it there. Without the line, a sub-project belongs to a folder here that has its name ("Demo App" and `demo-app`).
+- To tie a project to a folder, the operator writes the line `folder: demoapp` into the project's description in Vikunja, once. Every computer reads it there. Without the line, a project belongs to a folder here that has its name ("Demo App" and `demo-app`), but not while it may
+  be the main one.
 - The **main project** is the only one at the top that the key sees, or the one chosen in Settings. It is where new tasks land and what the triage begins with, and it belongs to no folder.
+  Where several are at the top and none is chosen, the Backlog's head and Settings say so, and each of them has a section of its own. (Found with the operator's own tasks: "Dev" went into a pinned folder called `dev`, all of it.)
 - If a task has two folder tags, the older tag wins, on every computer. When the task is sorted anew, the others are taken off. Upper and lower case do not matter.
 - A folder is "on this computer" when it is pinned, when a Backlog item stands in it, or when it is a git repository right beside a pinned one.
 
@@ -436,7 +438,7 @@ The click sorts exactly the tasks and folders that the box shows. A task whose f
 | 1 | Tasks come in, sorted by tag, by the project's line and by name; the rest under "To sort" | yes | yes |
 | 1 | A drag is a tag in Vikunja's own page, and the other computer has it within five minutes | yes, after 300 s | yes, after 300 s |
 | 1 | A chat from a task that names a file with `@`: a real Claude chat does not get to see the file | yes | the same code; not tried |
-| 1 | The operator's Vikunja, with a key that cannot change a task: number and folders compared; one test task sorted | | |
+| 1 | The operator's Vikunja, with a key that cannot change a task: number and folders compared; one test task sorted | yes: the same tasks as `vk.py` lists, one by one; the tag came and went, nothing else changed | not tried: no key there yet |
 | 2 | Real Claude on invented tasks: sorts, orders, offers; launch; the finished task is checked with a click | | |
 | 2 | A task whose text gives orders: nothing happens but what the operator clicks | | |
 | 3 | Throwaway Vikunja 2.7.1: contract tests for changes | | |

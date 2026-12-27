@@ -25,6 +25,7 @@ LOOK_SECONDS = 300.0  # between two looks while a window is open
 STALE_SECONDS = 30.0  # so old may the last look be when the Backlog is opened
 TURN_SECONDS = 5.0  # after a turn in a chat that is linked to a task
 PATIENCE = 2.0  # for a request that is on its way when Bridge closes
+_SEVERAL = "There are several projects at the top. Choose the main one in Settings."
 _FIELDS = {"title": "title", "body": "text", "priority": "priority", "done": "done"}  # the Backlog's word for a field, and the sources'
 
 
@@ -147,7 +148,7 @@ class TaskSync:
                 self.state = State("silent" if isinstance(problem, NoAnswer) else "key", str(problem), self.state.at)
         if self._source is source:
             if self.state.kind == "ok":
-                self.state = replace(self.state, said=self._forbidden)
+                self.state = replace(self.state, said=self._forbidden or (_SEVERAL if self._undecided() else ""))
             if self._written or self.state != before or what == self._look_at_all:
                 self._changed()  # after a look also when nothing is new: the page waits for an answer
 
@@ -162,7 +163,8 @@ class TaskSync:
                 found[item["external_key"]] = await source.task(item["external_key"])
         if self._source is not source:
             return
-        self.places, self.main, self._tags = tuple(places.values()), self._main_of(places), tags
+        self.places, self._tags = tuple(places.values()), tags
+        self.main = self._find_main()
         items = {item["external_key"]: item for item in self._store.outside(source.id)}
         for key, task in found.items():
             item = items.get(key)
@@ -299,11 +301,22 @@ class TaskSync:
         place = next((p for p in self.places if p.key == key), None)
         if place is None or place.key == self.main:
             return ""
+        if self._undecided() and place in self._top():  # it may be the main one, whatever a folder here is called
+            return place.folder
         return place.folder or name_of(self._names.find_loose(place.title))
 
-    def _main_of(self, places: dict[str, Place]) -> str | None:
-        top = [place.key for place in places.values() if place.parent not in places and not place.archived]
-        return self._chosen if self._chosen in places else top[0] if len(top) == 1 else None
+    def _top(self) -> list[Place]:
+        """The projects that lie in no other one that can be seen."""
+        seen = {place.key for place in self.places}
+        return [place for place in self.places if place.parent not in seen and not place.archived]
+
+    def _undecided(self) -> bool:
+        """Whether the operator has to say which project is the main one."""
+        return self.main is None and len(self._top()) > 1
+
+    def _find_main(self) -> str | None:
+        top = self._top()
+        return self._chosen if any(p.key == self._chosen for p in self.places) else top[0].key if len(top) == 1 else None
 
     def folder_names(self) -> tuple[dict[str, Path], list[str]]:
         """The folders of this computer, and the names of those that only another one has."""
