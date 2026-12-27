@@ -210,10 +210,20 @@ export function stateLine(known, source, now = new Date()) {
   return known.key ? { text: `Off. Bridge has a key for ${known.address}.`, warn: false } : { text: `There is no key for ${known.address} yet.`, warn: true };
 }
 
-/** The projects that lie in no other one. Only when there are several has the operator to say which is the main one. */
-export function topPlaces(source) {
-  const places = source?.places || [];
-  return places.filter((place) => !places.some((other) => other.key === place.parent));
+/** The projects, each one behind the one it lies in: how deep, whether it is left out, and whether one above it is. */
+export function projectTree(places, leftOut) {
+  const known = new Set(places.map((place) => place.key));
+  const found = [];
+  const add = (parent, depth, aboveIsOut) => {
+    const here = places.filter((place) => (known.has(place.parent) ? place.parent : null) === parent);
+    for (const place of here.sort((a, b) => a.title.localeCompare(b.title))) {
+      const out = aboveIsOut || leftOut.has(place.key);
+      found.push({ key: place.key, title: place.title, depth, out, aboveIsOut });
+      add(place.key, depth + 1, out);
+    }
+  };
+  add(null, 0, false);
+  return found;
 }
 
 export function initTaskSettings(actions) {
@@ -225,13 +235,17 @@ export function initTaskSettings(actions) {
   const key = el("key");
   const connect = el("connect");
   const help = el("help");
+  const shown = el("shown");
+  const shownRow = el("shown-row");
+  const shownHelp = el("shown-help");
   const place = el("place");
   const placeRow = el("place-row");
   const line = el("first-line");
 
   let known = null;
   let source = null;
-  let chosen = ""; // the main project, as it was saved
+  let chosen = ""; // the main project
+  let leftOut = new Set(); // the projects that do not show, also those that cannot be seen now
   let trying = null; // an attempt to connect that is on its way
 
   function say({ text, warn }) {
@@ -243,12 +257,40 @@ export function initTaskSettings(actions) {
     say(stateLine(known, source));
     onRow.hidden = !source && !known?.key;
     key.placeholder = known?.key ? "A key is entered" : "";
-    const top = topPlaces(source);
+    showProjects();
+  }
+
+  const tree = () => projectTree(source?.places || [], leftOut);
+  /** One that is left out is not the main one. It is again when it gets its tick back. */
+  const mainProject = () => (tree().some((project) => project.key === chosen && project.out) ? "" : chosen);
+
+  /** Which projects show, and which of those at the top is the main one. That has to be said only where there are several. */
+  function showProjects() {
+    const projects = tree();
+    shownRow.hidden = projects.length === 0;
+    shownHelp.textContent = source ? `One without a tick is not in Bridge at all, and what lies in it neither. It stays in ${source.label}.` : "";
+    shown.replaceChildren(...projects.map(projectRow));
+    const top = projects.filter((project) => project.depth === 0 && !project.out);
     placeRow.hidden = top.length < 2;
     place.replaceChildren(
       ...[{ key: "", title: "None chosen" }, ...top].map(({ key: value, title }) => Object.assign(document.createElement("option"), { value, textContent: title }))
     );
-    place.value = chosen;
+    place.value = mainProject();
+  }
+
+  function projectRow(project) {
+    const row = make("label", `settings-check-row settings-project${project.out ? " is-out" : ""}`);
+    row.dataset.depth = project.depth;
+    row.style.marginLeft = `${project.depth * 23}px`;
+    const box = Object.assign(document.createElement("input"), { type: "checkbox", value: project.key, checked: !project.out, disabled: project.aboveIsOut });
+    box.addEventListener("change", () => {
+      if (box.checked) leftOut.delete(project.key);
+      else leftOut.add(project.key);
+      showProjects();
+      [...shown.children].find((other) => other.children[0].value === project.key)?.children[0].focus(); // it was drawn anew
+    });
+    row.append(box, make("span", "", project.title));
+    return row;
   }
 
   function tryIt() {
@@ -262,7 +304,10 @@ export function initTaskSettings(actions) {
     say({ text: "Connecting…", warn: false });
     try {
       source = (await actions.ws.call("tasks_connect", entered)).source;
-      if (source.address !== known?.address) chosen = ""; // that was a project of the other one
+      if (source.address !== known?.address) {
+        chosen = ""; // those were projects of the other one
+        leftOut = new Set();
+      }
       known = { ...known, address: source.address, key: true };
       address.value = source.address;
       key.value = "";
@@ -279,6 +324,9 @@ export function initTaskSettings(actions) {
     }
   }
 
+  place.addEventListener("change", () => {
+    chosen = place.value;
+  });
   connect.addEventListener("click", tryIt);
   key.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return undefined;
@@ -292,6 +340,7 @@ export function initTaskSettings(actions) {
       const setting = settings.task_source || {};
       source = now;
       chosen = setting.place || "";
+      leftOut = new Set(setting.left_out || []);
       on.checked = Boolean(setting.on);
       line.value = setting.first_line || "";
       key.value = "";
@@ -309,6 +358,6 @@ export function initTaskSettings(actions) {
       const typed = address.value.trim().replace(/\/+$/, "");
       return trying || key.value.trim() || (typed && typed !== known?.address) ? tryIt() : true;
     },
-    patch: () => ({ task_source: { on: on.checked, place: placeRow.hidden ? chosen : place.value, first_line: line.value } }),
+    patch: () => ({ task_source: { on: on.checked, place: mainProject(), left_out: [...leftOut], first_line: line.value } }),
   };
 }

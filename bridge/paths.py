@@ -36,8 +36,8 @@ def _default_settings() -> dict[str, Any]:
         "look_for_updates": False,  # ask `origin` and GitHub for a newer Bridge (bridge/updates.py)
         "other_computer": "",  # the ssh address of the one that usage is swapped with (bridge/share.py)
         # Where tasks come from besides Bridge (ON-047). `place` is the project new tasks land in, "" for the only one at the
-        # top. The address and the key lie in a file of their own (bridge/tasksource.py).
-        "task_source": {"on": False, "kind": "vikunja", "place": "", "first_line": FIRST_LINE},
+        # top; those in `left_out` do not show (ON-048). The address and the key lie in a file of their own (bridge/tasksource.py).
+        "task_source": {"on": False, "kind": "vikunja", "place": "", "left_out": [], "first_line": FIRST_LINE},
     }
 
 
@@ -209,6 +209,13 @@ def _normalize_task_source(value: Any, base: dict[str, Any], *, strict: bool) ->
             merged[name] = given.strip() if isinstance(given, str) else given
         elif strict:
             raise ValueError(f"task_source.{name} must be a {'boolean' if wanted is bool else 'string'}.")
+    merged["left_out"] = list(base["left_out"])
+    if "left_out" in value:
+        given = value["left_out"]
+        if strict and not (isinstance(given, list) and all(isinstance(key, str) for key in given)):
+            raise ValueError("task_source.left_out must be a list of strings.")
+        if isinstance(given, list):
+            merged["left_out"] = list(dict.fromkeys(key.strip() for key in given if isinstance(key, str) and key.strip()))
     if merged["kind"] not in SOURCES:
         if strict:
             raise ValueError(f"Bridge knows no task source called {merged['kind']!r}.")

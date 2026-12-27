@@ -414,6 +414,35 @@ def test_turned_off(tmp_path: Path) -> None:
     asyncio.run(run())
 
 
+def test_a_project_is_left_out(tmp_path: Path) -> None:
+    """In no list and no count, and it is offered in Settings again (ON-048)."""
+
+    async def run() -> None:
+        async with _connected(tmp_path) as (room, page, double, _made):
+            dev = (await page.backlog())["source"]["main"]
+            archive = double.project("Archive")
+            double.task(archive, title="Put aside long ago")
+            await page.ok("tasks_look")
+            await page.item("Put aside long ago")
+            said = await page.until(lambda b: b["source"]["main"] is None)
+            assert "leave out the others" in said["source"]["said"] and said["counts"]["open_tasks"] == 6
+            await page.ok("save_settings", patch={"task_source": {"left_out": [archive]}})
+            listed = await page.backlog()  # at once
+            assert "Put aside long ago" not in [i["title"] for i in listed["items"]] and listed["counts"] == {"open_tasks": 5, "total": 5}
+            source = (await page.until(lambda b: b["source"]["kind"] == "ok"))["source"]
+            assert (source["main"], source["said"]) == (dev, "") and [p["title"] for p in source["places"]] == ["Dev", "Website", "Archive"]
+            assert double.key == json.loads((room.data / "sources" / "vikunja.json").read_text())["key"] and archive in double._shared  # nothing changes there
+            assert len(source["places"]) == 3 and load_settings(room.data)["task_source"]["left_out"] == [archive]
+            await page.ok("tasks_connect", kind="vikunja", address=double.url, key=double.key)
+            assert load_settings(room.data)["task_source"]["left_out"] == [archive]
+            async with _vikunja() as second:
+                second.examples()
+                await page.ok("tasks_connect", kind="vikunja", address=second.url, key=second.key)
+                assert load_settings(room.data)["task_source"]["left_out"] == []  # that was a project of the other one
+
+    asyncio.run(run())
+
+
 def test_another_first_line_asks_nobody(tmp_path: Path) -> None:
     async def run() -> None:
         async with _connected(tmp_path) as (_room, page, double, _made):

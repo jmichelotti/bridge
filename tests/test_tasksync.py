@@ -108,15 +108,19 @@ class Desk:
     def _changed(self) -> None:
         self.changes += 1
 
-    def use(self, shelf: Shelf | None, place: str = "") -> None:
+    def use(self, shelf: Shelf | None, place: str = "", left_out: Iterable[str] = ()) -> None:
         self.shelf = shelf or self.shelf
-        self.sync.use(shelf, {"place": place})
+        self.sync.use(shelf, {"place": place, "left_out": list(left_out)})
 
     def look(self, *keys: str) -> None:
         asyncio.run(self.sync.look(set(keys) or None))
 
     def send(self) -> None:
         asyncio.run(self.sync.send())
+
+    def shown(self) -> list[str]:
+        """The numbers of the tasks that the Backlog lists, hidden ones too."""
+        return sorted(i["external_key"] for i in self.store.list_items(include_archived=True))
 
     def item(self, key: str, source: str | None = None) -> dict[str, Any]:
         return next(i for i in self.store.outside(source or self.shelf.id) if i["external_key"] == key)
@@ -207,7 +211,7 @@ def test_several_projects_at_the_top(desk: Desk) -> None:
     desk.shelf.put("9", place="3")
     desk.look()
     assert desk.sync.main is None and desk.sync.state.kind == "ok"
-    assert desk.sync.state.said == "There are several projects at the top. Choose the main one in Settings."
+    assert desk.sync.state.said == "There are several projects at the top. Choose the main one in Settings, or leave out the others."
     assert (desk.stands("7"), desk.stands("8"), desk.stands("9")) == (("place", "Dev"), ("place", "Film Lab"), ("folder", "film-lab"))
     desk.look("7")
     assert desk.sync.state.said.startswith("There are several projects")  # it stays until one is chosen
@@ -238,6 +242,99 @@ def test_which_project_is_the_main_one(desk: Desk) -> None:
     desk.shelf.projects["1"] = replace(desk.shelf.projects["1"], parent="77")
     desk.look()
     assert desk.sync.main == "1"  # what it lies in cannot be seen
+
+
+def _with_an_archive(desk: Desk) -> None:
+    """A second project at the top, with one below it and a task in each."""
+    desk.shelf.projects |= {"9": Place("9", "Archive"), "10": Place("10", "Old things", "9")}
+    for key, place in (("7", "1"), ("8", "9"), ("9", "10"), ("11", "2")):
+        desk.shelf.put(key, place=place)
+
+
+def test_a_project_that_is_left_out(desk: Desk) -> None:
+    """It shows nowhere, with what lies in it, and does not count as one at the top (ON-048)."""
+    _with_an_archive(desk)
+    desk.look()
+    assert desk.sync.main is None and desk.shown() == ["11", "7", "8", "9"]
+    desk.store.link_session(desk.item("8")["id"], "chat")
+    desk.store.update(desk.item("8")["id"], {"status": "in_progress", "default_model": "claude-opus-5-6"})
+    desk.use(desk.shelf, left_out=["9"])
+    assert desk.shown() == ["11", "7"]  # at once, and not after the next answer
+    desk.look()
+    assert desk.shown() == ["11", "7"] and desk.store.counts()["open_tasks"] == 2
+    assert (desk.sync.main, desk.sync.state.kind, desk.sync.state.said, desk.stands("7")) == ("1", "ok", "", ("sort", ""))
+    assert [p.key for p in desk.sync.places] == ["1", "2", "3", "4"]
+    assert [p.key for p in desk.sync.all_places] == ["1", "2", "3", "4", "9", "10"]  # so that Settings can offer it again
+    desk.shelf.put("12", place="9")
+    desk.shelf.change("9", done=True)
+    desk.shelf.calls.clear()
+    desk.look()
+    assert desk.shelf.calls == [("places",), ("open_tasks",), ("folder_names",)] and len(desk.store.outside("s 1")) == 4
+    desk.use(desk.shelf)
+    desk.look()
+    assert desk.shown() == ["11", "12", "7", "8", "9"] and desk.item("9")["status"] == "done"
+    assert (desk.item("8")["status"], desk.item("8")["default_model"], len(desk.item("8")["sessions"])) == ("in_progress", "claude-opus-5-6", 1)
+
+
+def test_a_task_that_is_moved_into_a_project_that_is_left_out(desk: Desk) -> None:
+    """That is how the operator archives one, often from a chat that is linked to it."""
+    _with_an_archive(desk)
+    desk.use(desk.shelf, left_out=["9"])
+    for key in ("13", "14", "15"):
+        desk.shelf.put(key)
+    desk.look()
+    desk.shelf.change("7", place="9")
+    desk.shelf.change("13", place="10", done=True)
+    desk.shelf.change("14", place="9", folder="demoapp", title="Another title")
+    desk.look("7")
+    assert desk.shown() == ["11", "13", "14", "15"]
+    desk.look()
+    assert desk.shown() == ["11", "15"] and desk.sync.state.kind == "ok"
+    again = Desk(desk.root, desk.shelf)  # Bridge is started again, and the source is silent
+    again.use(desk.shelf, left_out=["9"])
+    desk.shelf.wrong[""] = SILENT
+    again.look()
+    assert again.shown() == ["11", "15"]
+    desk.shelf.wrong.clear()
+    for key in ("7", "14"):
+        desk.shelf.change(key, place="1")
+    again.look()
+    assert again.shown() == ["11", "14", "15", "7"]
+    assert again.stands("14") == ("folder", "demoapp") and again.item("14")["title"] == "Another title"
+    again.use(desk.shelf)
+    again.look()
+    assert again.shown() == ["11", "13", "14", "15", "7", "8", "9"] and (again.item("13")["status"], again.outside("13")["place"]) == ("done", "Old things")
+
+
+def test_a_project_that_is_left_out_and_archived_there(desk: Desk) -> None:
+    """Its tasks are not put away under "Archived" here either."""
+    _with_an_archive(desk)
+    desk.shelf.projects["9"] = Place("9", "Archive", archived=True)
+    desk.use(desk.shelf, left_out=["9"])
+    desk.look()
+    desk.shelf.change("7", place="9")
+    desk.look()
+    assert desk.shown() == ["11"] and desk.sync.main == "1"
+
+
+def test_nothing_is_said_or_sent_for_what_is_left_out(desk: Desk) -> None:
+    _with_an_archive(desk)
+    desk.look()
+    desk.shelf.wrong["set_folder"] = SILENT
+    desk.sort("8", "demoapp")
+    desk.send()
+    desk.shelf.wrong.clear()
+    desk.shelf.calls.clear()
+    desk.use(desk.shelf, left_out=["9"])
+    del desk.shelf.projects["9"]  # the key does not see it any more
+    del desk.shelf.projects["10"]
+    desk.look()
+    desk.send()
+    assert desk.sync.state.kind == "ok" and desk.shelf.sent() == [] and desk.shown() == ["11", "7"]
+    desk.shelf.projects["9"] = Place("9", "Archive")
+    desk.use(desk.shelf)
+    desk.look()
+    assert desk.shelf.sent() == [("8", "demoapp")]  # what was sorted before is sent when it shows again
 
 
 def test_a_folder_that_is_pinned_later(desk: Desk) -> None:

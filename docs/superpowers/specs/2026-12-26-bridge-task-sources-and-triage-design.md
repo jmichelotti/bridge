@@ -183,6 +183,8 @@ The folder of a task is the one that its **folder tag** names (`/demoapp`), else
   be the main one.
 - The **main project** is the only one at the top that the key sees, or the one chosen in Settings. It is where new tasks land and what the triage begins with, and it belongs to no folder.
   Where several are at the top and none is chosen, the Backlog's head and Settings say so, and each of them has a section of its own. (Found with the operator's own tasks: "Dev" went into a pinned folder called `dev`, all of it.)
+- A **project that is left out** in Settings (ON-048), with every project that lies in it, is nowhere in Bridge: not in the list, the counts, the search or a triage, also not a task that a chat has worked on. It does not count as one at the top. The source still
+  gives its tasks to Bridge, which keeps what it knows of them as it was, asks and sends nothing for them, and shows them again as soon as the project is no longer left out. A task that is moved into such a project disappears with the next look. This holds per computer.
 - If a task has two folder tags, the older tag wins, on every computer. When the task is sorted anew, the others are taken off. Upper and lower case do not matter.
 - A folder is "on this computer" when it is pinned, when a Backlog item stands in it, or when it is a git repository right beside a pinned one.
 
@@ -205,7 +207,7 @@ Where a task stands in the list:
 - **The key** is one of a bot of its own, `bot-bridge`, which the operator makes in Vikunja and shares on Dev with read and write. One key per computer. For parts 1 and 2 it can do this, and so cannot change a task: projects: read all; tasks: read all, read one; labels: read all, create; tasks' labels: create, delete.
 - **Address and key belong together.** The operator enters both in Settings and presses "Connect", or just saves the dialog. Bridge first asks without the key whether it is Vikunja at all, then tries both, and keeps them in one file, `sources/vikunja.json` in its data folder, readable by the operator only. Another address needs the key entered again, so no key ever goes to an address it was not entered for. A copy of Bridge with another data folder has no key.
 - Bridge reads the file anew for each look, follows no redirect, and never logs the key, gives it back to the page or hands it to a chat. No error message contains it. The address must be `https`, or this computer itself.
-- **Settings → "Tasks from elsewhere"**: a switch, where from ("Vikunja"), address and key with "Connect", the main project if there are several at the top, the first line of a prompt (section 6), and what the last look said. Off is the default, and then Bridge makes no request and the Backlog is as before.
+- **Settings → "Tasks from elsewhere"**: a switch, where from ("Vikunja"), address and key with "Connect", a tick for each project that shows (ON-048), the main project if there are several at the top, the first line of a prompt (section 6), and what the last look said. Off is the default, and then Bridge makes no request and the Backlog is as before.
 - Turned off again, what came from there is no longer shown, and what was made here stays. Turned on, all is back.
 - `bridge --check` says whether the source answers and takes the key.
 
@@ -434,7 +436,7 @@ The click sorts exactly the tasks and folders that the box shows. A task whose f
   object `outside` instead (label, number, address, stage, tags, section, what is read-only, what is unsent, and both versions when the operator has to pick).
 - Version 3: `items.triage_json`: `{"list": "next" | "waiting" | "needs_you" | "later", "order", "words", "at", "seen"}`; `seen` tells whether the task has changed since.
 - Version 3: `offers` and `offer_items`: what was offered, what was launched, which chat, how it stands (`open`, `starting`, `started`, `finished`, `replaced`, `withdrawn`), how far its prompt and its report have come (`none`, `sending`, `sent`, `unknown`), and when it was copied.
-- `settings.json`: `task_source` (switch, kind, main project, first line; from part 3 on "send new tasks") and `triage` (folder, model, effort, mode).
+- `settings.json`: `task_source` (switch, kind, main project, projects left out, first line; from part 3 on "send new tasks") and `triage` (folder, model, effort, mode).
 - New records in a chat's log: `chat_offer`, `chat_offer_state`, `sorting_offer`, `sorting_offer_state`.
 
 ## How it is tried

@@ -177,6 +177,8 @@ by project folder, and start a chat from each. On two computers both show the sa
 - **A project can belong to a folder** as a whole: write the line `folder: demoapp` into its description in Vikunja. Without
   it, a project goes with a folder that has its name.
 - Folders that only your other computer has get a section of their own. Their tasks can be sorted here and started there.
+- **A project that you do not want to see**, such as an archive, can be left out: take away its tick in Settings. It is then
+  nowhere in Bridge on this computer, and what lies in it neither. In Vikunja nothing changes.
 - Title, text, priority and "done" are changed in Vikunja. The number of a task opens it there. **Hide in Bridge** takes a
   task out of the list here and leaves it alone there.
 - Bridge looks every five minutes while its window is open, when you open the Backlog, and after a turn in a chat that was

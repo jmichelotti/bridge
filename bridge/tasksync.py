@@ -25,7 +25,7 @@ LOOK_SECONDS = 300.0  # between two looks while a window is open
 STALE_SECONDS = 30.0  # so old may the last look be when the Backlog is opened
 TURN_SECONDS = 5.0  # after a turn in a chat that is linked to a task
 PATIENCE = 2.0  # for a request that is on its way when Bridge closes
-_SEVERAL = "There are several projects at the top. Choose the main one in Settings."
+_SEVERAL = "There are several projects at the top. Choose the main one in Settings, or leave out the others."
 _FIELDS = {"title": "title", "body": "text", "priority": "priority", "done": "done"}  # the Backlog's word for a field, and the sources'
 
 
@@ -51,11 +51,14 @@ class State:
 class TaskSync:
     def __init__(self, store: BacklogStore, names: FolderNames, changed: Callable[[], None]) -> None:
         self.state = State("off")
-        self.places: tuple[Place, ...] = ()
+        self.places: tuple[Place, ...] = ()  # but for those that are left out
+        self.all_places: tuple[Place, ...] = ()
         self.main: str | None = None  # the key of the project where new tasks land
         self._store, self._names, self._changed = store, names, changed
         self._source: TaskSource | None = None
         self._chosen = ""
+        self._left_out: frozenset[str] = frozenset()  # the projects that the operator does not want to see (ON-048)
+        self._out: dict[str, str] = {}  # those and the ones below them, each with the one that was left out
         self._tags: list[str] = []  # the folders that have a tag there
         self._lost: set[str] = set()  # projects that Bridge knew and does not see any more
         self._forbidden = ""  # the permission that the key lacks, in words
@@ -69,10 +72,14 @@ class TaskSync:
 
     def use(self, source: TaskSource | None, setting: dict[str, Any] | None) -> None:
         """From now on this source, or none. What waits to be sent to another one stays with its tasks."""
+        if source is None or self._source is None or source.id != self._source.id:
+            self.all_places = ()
         self._source = source
         self._chosen = (setting or {}).get("place") or ""
+        self._left_out = frozenset((setting or {}).get("left_out") or ())
         self.places, self.main, self._tags, self._lost, self._forbidden = (), None, [], set(), ""
         self._store.shown_source = source.id if source else None
+        self._leave_out({place.key: place for place in self.all_places}, {})
         self.state = State("asking" if source else "off")
         self._forget_refusals()
 
@@ -155,15 +162,19 @@ class TaskSync:
     async def _look_at_all(self, source: TaskSource) -> None:
         await asyncio.to_thread(self._names.scan)
         places = {place.key: place for place in await source.places()}
+        out = _with_those_below(self._left_out, places)
         found: dict[str, Task | None] = {task.key: task for task in await source.open_tasks()}
         tags = await source.folder_names()
         for item in self._store.outside(source.id):
             # Not among the open ones: ask what became of it. When its whole project is gone, that says nothing of the task.
-            if item["external_key"] not in found and item["status"] in ACTIVE_STATUSES and item["external_meta"]["there"]["place"] in places:
+            place = item["external_meta"]["there"]["place"]
+            if item["external_key"] not in found and item["status"] in ACTIVE_STATUSES and place in places and place not in out:
                 found[item["external_key"]] = await source.task(item["external_key"])
         if self._source is not source:
             return
-        self.places, self._tags = tuple(places.values()), tags
+        self._leave_out(places, self._out)
+        self.all_places, self._tags = tuple(places.values()), tags
+        self.places = tuple(place for place in self.all_places if place.key not in self._out)
         self.main = self._find_main()
         items = {item["external_key"]: item for item in self._store.outside(source.id)}
         for key, task in found.items():
@@ -173,11 +184,14 @@ class TaskSync:
                 if self._source is not source:
                     return
                 item = self._again(item) if item is not None else None
-            if task is not None and not _archived(task.place, places):
+            if task is not None and (task.place in self._out or not _archived(task.place, places)):
                 self._take(task, item)
             elif item is not None:
                 self._put_away(item)
-        lost = [item for item in items.values() if item["external_meta"]["there"]["place"] not in places and item["external_key"] not in found and item["status"] in ACTIVE_STATUSES]
+        others = [item for item in items.values() if item["external_key"] not in found]
+        for item in others:
+            self._note_where(item, item["external_meta"]["there"]["place"])
+        lost = [item for item in others if (place := item["external_meta"]["there"]["place"]) not in places and place not in self._out and item["status"] in ACTIVE_STATUSES]
         self._lost = {item["external_meta"]["there"]["place"] for item in lost}
         self.state = State("lost", _lost(lost), time.time()) if lost else State("ok", "", time.time())
         await self._send(source)
@@ -225,6 +239,10 @@ class TaskSync:
     def _take(self, task: Task, item: dict[str, Any] | None, *, sent: str | None = None) -> None:
         """Put into the Backlog what the source says of a task, but for a folder that was chosen here since. `sent` is the
         one that it has just been told."""
+        if task.place in self._out:
+            if item is not None:
+                self._note_where(item, task.place)
+            return
         meta = dict(item["external_meta"]) if item else {}
         folder = self._settle_folder(self._folder_there(task), item, meta, sent)
         status = "backlog" if item is None or meta.pop("gone", False) else item["status"]
@@ -266,6 +284,13 @@ class TaskSync:
         meta["agreed"] = {"folder": [name_of(folder) or there, there]}
         return folder
 
+    def _note_where(self, item: dict[str, Any], place: str) -> None:
+        """A task that lies in this project, which is left out, stays as it is until that shows again. Only which one has left
+        it out is noted, so that it is out of sight also when Bridge starts and nobody answers."""
+        if place in self._out:
+            there = {**item["external_meta"]["there"], "place": self._out[place]}
+            self._write(item, {**item["external_meta"], "there": there})
+
     def _put_away(self, item: dict[str, Any]) -> None:
         """It cannot be seen there any more. It comes back by itself when it can."""
         if item["status"] in ACTIVE_STATUSES:
@@ -288,7 +313,8 @@ class TaskSync:
         return self._source is not None and "folder" in self._source.takes
 
     def _unsent(self, item: dict[str, Any]) -> bool:
-        return self._goes_back and _stands_in(item).casefold() != item["external_meta"]["agreed"]["folder"][0].casefold()
+        meta = item["external_meta"]
+        return self._goes_back and meta["there"]["place"] not in self._out and _stands_in(item).casefold() != meta["agreed"]["folder"][0].casefold()
 
     # ---- folders and projects ----
 
@@ -304,6 +330,11 @@ class TaskSync:
         if self._undecided() and place in self._top():  # it may be the main one, whatever a folder here is called
             return place.folder
         return place.folder or name_of(self._names.find_loose(place.title))
+
+    def _leave_out(self, places: dict[str, Place], before: dict[str, str]) -> None:
+        """The tasks of the projects that are left out are out of sight from now on. `before` still holds for those that cannot be seen now."""
+        self._out = {**{key: by for key, by in before.items() if key not in places}, **_with_those_below(self._left_out, places)}
+        self._store.left_out = frozenset(self._out)
 
     def _top(self) -> list[Place]:
         """The projects that lie in no other one that can be seen."""
@@ -415,15 +446,24 @@ def _stands_in(item: dict[str, Any]) -> str:
     return name_of(item["folder"]) or item["external_meta"].get("elsewhere", "")
 
 
-def _archived(place: str | None, places: dict[str, Place]) -> bool:
-    """Whether a project is archived there, or one that it lies in."""
-    seen: set[str] = set()
-    while place in places and place not in seen:
-        if places[place].archived:
-            return True
-        seen.add(place)
+def _with_those_above(place: str | None, places: dict[str, Place]) -> list[str]:
+    """A project and those that it lies in, the nearest first."""
+    found: list[str] = []
+    while place in places and place not in found:
+        found.append(place)
         place = places[place].parent
-    return False
+    return found
+
+
+def _archived(place: str, places: dict[str, Place]) -> bool:
+    """Whether a project is archived there, or one that it lies in."""
+    return any(places[key].archived for key in _with_those_above(place, places))
+
+
+def _with_those_below(left_out: Collection[str], places: dict[str, Place]) -> dict[str, str]:
+    """The projects that are left out and those that lie in one, each with the one that was left out."""
+    by = {key: next((above for above in _with_those_above(key, places) if above in left_out), None) for key in places}
+    return {**{key: key for key in left_out}, **{key: above for key, above in by.items() if above is not None}}
 
 
 def _lost(items: Iterable[dict[str, Any]]) -> str:

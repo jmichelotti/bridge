@@ -396,6 +396,61 @@ def test_odd_texts(app, run, there, folders) -> None:
     run(scenario())
 
 
+async def _open_settings(app: Any) -> None:
+    await app.click("#btn-open-settings")
+    await app.wait_until("!document.querySelector('#settings-modal').hidden && document.querySelector('#set-tasks-help').textContent !== ''")
+
+
+def test_a_project_is_left_out_in_settings(app, run, there, folders) -> None:
+    """A second project at the top: without its tick it is not in Bridge at all, and the other is the main one again (ON-048)."""
+    double, _made = there
+    projects = "[...document.querySelectorAll('#set-tasks-shown label')].map((l) => [l.textContent, l.querySelector('input').checked, l.querySelector('input').disabled])"
+    archive = double.project("Archive")
+    old = double.project("Old things", parent=archive)
+    kept = [double.task(archive, title="Put aside long ago"), double.task(old, title="Put aside before that")]
+
+    async def scenario() -> None:
+        await _connect(app, double)
+        await _open_backlog(app)
+        await app.click(HEAD)
+        await _until(app, "Archive", "Put aside long ago")
+        await _until(app, "Dev", "Speed up the export")  # nobody knows which one is the main project
+        await app.wait_until(f"document.querySelector('{HEAD}').textContent === 'There are several projects at the top. Choose the main one in Settings, or leave out the others.'")
+        await _open_settings(app)
+        assert await app.eval(projects) == [["Archive", True, False], ["Old things", True, False], ["Dev", True, False], ["Website", True, False]]
+        assert await app.eval("!document.querySelector('#set-tasks-place-row').hidden")
+        await app.click(f"#set-tasks-shown input[value='{archive}']")
+        assert await app.eval(projects) == [["Archive", False, False], ["Old things", False, True], ["Dev", True, False], ["Website", True, False]]
+        assert await app.eval("document.querySelector('#set-tasks-place-row').hidden && document.activeElement.value") == archive
+        await app.click("#btn-settings-save")
+        await app.wait_until("document.querySelector('#settings-modal').hidden")
+        await _until(app, "To sort", "Speed up the export")
+        shown = await _sections(app)
+        assert not {"Archive", "Old things", "Dev"} & set(shown) and re.fullmatch(r"Vikunja · \d.*", await app.text(HEAD))
+        everything = "window.__bridge.store.backlogItems.filter((i) => i.title.startsWith('Put aside')).length"
+        assert await app.eval(everything) == 0
+        counted, listed = await app.eval("[window.__bridge.store.backlogCounts.open_tasks, window.__bridge.store.backlogItems.filter((i) => i.kind === 'task' && ['backlog', 'ready', 'in_progress'].includes(i.status)).length]")
+        assert counted == listed
+        await app.eval("(() => { const s = document.querySelector('.backlog-status-filter'); s.value = 'all'; s.dispatchEvent(new Event('change')); return true; })()")
+        await app.fill(".backlog-search-input", "put aside")
+        await app.wait_text('No items match "put aside".')
+        await app.click(".backlog-search-clear")
+        await app.eval("(() => { const s = document.querySelector('.backlog-status-filter'); s.value = 'active'; s.dispatchEvent(new Event('change')); return true; })()")
+        await _open_settings(app)
+        assert (await app.eval(projects))[0] == ["Archive", False, False]
+        await app.click(f"#set-tasks-shown input[value='{archive}']")
+        await app.click("#btn-settings-save")
+        await _until(app, "Old things", "Put aside before that")
+
+    try:
+        run(scenario())
+    finally:
+        for task in kept:
+            del double.tasks[task]
+        del double.projects[old], double.projects[archive]
+        run(app.eval("window.__bridge.actions.ws.call('tasks_look', { again: true }).then(() => true)"))
+
+
 def test_a_chat_from_a_task(app, run, there, folders) -> None:
     double, made = there
 
