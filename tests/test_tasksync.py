@@ -14,7 +14,7 @@ import pytest
 from bridge.backlog import BacklogStore
 from bridge.foldernames import FolderNames
 from bridge.tasksource import KeyProblem, NoAnswer, NotAllowed, NotNow, NotTaken, Place, SourceError, Task
-from bridge.tasksync import TaskSync, judge
+from bridge.tasksync import TaskSync, judge, stands_in
 
 SILENT = NoAnswer("Shelf does not answer.")
 REFUSED = KeyProblem("Shelf refuses the key.")
@@ -141,6 +141,27 @@ class Desk:
 @pytest.fixture
 def desk(tmp_path: Path) -> Desk:
     return Desk(tmp_path)
+
+
+def test_where_a_task_would_go(desk: Desk) -> None:
+    """What `sort` would do or refuse, asked before the operator sees it (a triage offers it to them)."""
+    desk.shelf.put("7", folder="demoapp")
+    desk.shelf.put("8", folder="sample-repo")
+    desk.shelf.put("9", place="2")
+    desk.look()
+    before = [desk.store.get(desk.item(key)["id"]) for key in "789"]
+    assert [stands_in(item) for item in before] == ["demoapp", "sample-repo", "my-site"]
+    assert desk.sync.goes_to(desk.item("7"), "MY-SITE") == (desk.root / "my-site", "")
+    assert desk.sync.goes_to(desk.item("7"), "sample-repo") == (None, "sample-repo") and desk.sync.goes_to(desk.item("7"), "") == (None, "")
+    for key, name, said in (("7", "nowhere", "Bridge knows no folder called 'nowhere'."), ("9", "", "Its project Website belongs to this folder.")):
+        with pytest.raises(ValueError, match=said):
+            desk.sync.goes_to(desk.item(key), name)
+        with pytest.raises(ValueError, match=said):
+            desk.sort(key, name)
+    assert [desk.store.get(desk.item(key)["id"]) for key in "789"] == before and desk.shelf.sent() == []
+
+    own = desk.store.create(title="Made here", folder=desk.root / "demoapp")
+    assert stands_in(own) == "demoapp"
 
 
 def test_judge_everywhere() -> None:

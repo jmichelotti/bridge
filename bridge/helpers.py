@@ -171,7 +171,7 @@ def models_of(options: list[dict[str, Any]]) -> list[tuple[str, str, list[str]]]
     return [(str(c["value"]), _short(str(c.get("label") or c["value"])), _efforts(options, str(c["value"]))) for c in _choices(options, "model")]
 
 
-def _harness_named(name: str, among: Iterable[str]) -> str | None:
+def harness_named(name: str, among: Iterable[str]) -> str | None:
     plain = _plain(name)
     for harness in among:
         known = {harness, _harness_label(harness), *HARNESS_WORDS.get(harness, ())}
@@ -180,14 +180,19 @@ def _harness_named(name: str, among: Iterable[str]) -> str | None:
     return None
 
 
-def find_target(catalogue: dict[str, list[dict[str, Any]]], harness: str, model: str, effort: str, *, work: bool = False) -> Target | str:
-    """The model a chat means, or a text that says what there is. Never a stand-in."""
+def find_target(catalogue: dict[str, list[dict[str, Any]]], harness: str, model: str, effort: str, *, work: bool = False, who: str = "helper") -> Target | str:
+    """The model a chat means, or a text that says what there is. Never a stand-in. ``who``: for a "chat" that is offered to the operator the
+    one who offers it chooses; the model of a "helper" is the operator's choice."""
+    chat = who == "chat"
     if not _plain(model):
-        return "`model` is missing. Name the model the operator asked for."
+        return "`model` is missing." if chat else "`model` is missing. Name the model the operator asked for."
     if harness.strip():
-        named = _harness_named(harness, catalogue)
+        named = harness_named(harness, catalogue)
         if named is None:
-            return f"No helper {'that works ' if work else ''}runs on {harness!r} here. Helpers{' that work' if work else ''} run on {_listed(_harness_label(h) for h in catalogue)}."
+            there = _listed(_harness_label(h) for h in catalogue)
+            if chat:
+                return f"No chat runs on {harness!r} here. Chats run on {there}."
+            return f"No helper {'that works ' if work else ''}runs on {harness!r} here. Helpers{' that work' if work else ''} run on {there}."
         catalogue = {named: catalogue[named]}
 
     wanted = _plain(model)
@@ -208,10 +213,10 @@ def find_target(catalogue: dict[str, list[dict[str, Any]]], harness: str, model:
 
     if not found:
         there = "; ".join(f"{_harness_label(h)}: {', '.join(_name(c) for c in _choices(o, 'model')) or 'none'}" for h, o in catalogue.items())
-        return f"There is no model {model!r}. These there are. {there}. If none is the one the operator meant, tell them."
+        return f"There is no model {model!r}. These there are. {there}.{'' if chat else ' If none is the one the operator meant, tell them.'}"
     if len(found) > 1:
         several = _listed([f"{_name(c)} through {_harness_label(h)}" for h, c in found], "or")
-        return f"{model!r} can be {several}. Name one of them with its harness. If the operator did not say which, ask them."
+        return f"{model!r} can be {several}. Name one of them with its harness.{'' if chat else ' If the operator did not say which, ask them.'}"
 
     [(name, choice)] = found
     value, label = str(choice["value"]), _name(choice)
@@ -220,7 +225,8 @@ def find_target(catalogue: dict[str, list[dict[str, Any]]], harness: str, model:
         efforts = _efforts(catalogue[name], value)
         if given not in efforts:
             offered = f"It has: {', '.join(efforts)}." if efforts else "It has none to choose."
-            return f"{label} has no effort {effort.strip()!r} through {_harness_label(name)}. {offered} Tell the operator and let them choose; do not choose one yourself."
+            choose = "" if chat else " Tell the operator and let them choose; do not choose one yourself."
+            return f"{label} has no effort {effort.strip()!r} through {_harness_label(name)}. {offered}{choose}"
     return Target(name, _harness_label(name), value, label, given or None)
 
 
@@ -617,7 +623,7 @@ class HelperDesk:
         if diff and look_in == "web":
             return "A web helper sees none of the operator's files, so it cannot get a diff. Use `look_in` \"folder\", or leave `diff` out."
         there = [h for h, a in self._manager.adapters.items() if look_in in a.capabilities().helper_kinds]
-        named = _harness_named(_arg("harness"), there) if _arg("harness") else None
+        named = harness_named(_arg("harness"), there) if _arg("harness") else None
         turn_id = lead.turn_id
         try:
             for harness in [named] if named else there:
@@ -857,7 +863,7 @@ class HelperDesk:
         if origin == "command":
             self._mailbox.release(session)
             return Preface()
-        waiting = self._mailbox.take(session) if origin == "operator" else Preface()
+        waiting = self._mailbox.take(session) if origin in ("operator", "offer") else Preface()  # they send both, whoever wrote it
         worker = session.worker
         if worker is None or session.helper is not None or not _in_auto(session) or worker["harness"] not in self._workers():
             return waiting

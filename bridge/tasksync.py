@@ -232,14 +232,14 @@ class TaskSync:
         item = self._store.get(item["id"])
         if not self._unsent(item):
             return
-        name = _stands_in(item)
+        name = stands_in(item)
         try:
             task = await source.set_folder(task, name)
         except NotTaken as no:
             if self._source is not source:  # said by one that is not asked any more
                 return
             item = self._again(known)
-            if item is not None and _stands_in(item) == name:
+            if item is not None and stands_in(item) == name:
                 self._write(item, {**item["external_meta"], "refused": {"folder": str(no)}})
             if isinstance(no, NotAllowed):
                 self._forbidden = str(no)
@@ -280,7 +280,7 @@ class TaskSync:
     def _settle_folder(self, there: str, item: dict[str, Any] | None, meta: dict[str, Any], sent: str | None) -> str | None:
         """The folder on this computer that the task belongs into now, None for none here. What both sides agree on, or
         that it lies on another computer, goes into `meta`."""
-        stands, folder = (_stands_in(item), item["folder"]) if item else ("", None)
+        stands, folder = (stands_in(item), item["folder"]) if item else ("", None)
         if sent is not None:
             meta["agreed"] = {"folder": [sent, there]}
             meta.pop("refused", None)
@@ -328,7 +328,7 @@ class TaskSync:
 
     def _unsent(self, item: dict[str, Any]) -> bool:
         meta = item["external_meta"]
-        return self._goes_back and meta["there"]["place"] not in self._out and _stands_in(item).casefold() != meta["agreed"]["folder"][0].casefold()
+        return self._goes_back and meta["there"]["place"] not in self._out and stands_in(item).casefold() != meta["agreed"]["folder"][0].casefold()
 
     # ---- folders and projects ----
 
@@ -381,21 +381,30 @@ class TaskSync:
         """Into the folder of this name, here or on another computer; "" is none, and then a task of a sub-project goes back
         to where that puts it. `folder` says which one it is, where that is known. It is sent by the next `send`."""
         item = self._store.get(item_id)
-        meta = {key: value for key, value in (item["external_meta"] or {}).items() if key not in ("refused", "elsewhere")}
+        here, elsewhere = self.goes_to(item, name, folder)
+        meta = {key: value for key, value in item["external_meta"].items() if key not in ("refused", "elsewhere")}
+        if elsewhere:
+            meta["elsewhere"] = elsewhere
+        return self._store.set_outside(item["id"], patch={"folder": str(here) if here else None}, meta=meta)
+
+    def goes_to(self, item: dict[str, Any], name: str, folder: str | None = None) -> tuple[Path | None, str]:
+        """Where `sort` would put a task: into this folder here, or else the name of one that only another computer has. A
+        ValueError says why it cannot go there."""
+        meta = item["external_meta"] or {}
         if not item["external_key"]:
             raise ValueError("This task is not from elsewhere.")
         if not self.knows(item):
             raise ValueError("This task is from another address.")
-        stands = _stands_in(item)
+        stands = stands_in(item)
         if not name and not meta["main"] and stands.casefold() == self._folder_of(meta["there"]["place"]).casefold():
             raise ValueError(f"Its project {meta['place']} belongs to this folder." if stands else f"This task lies in the project {meta['place']}.")
-        here = folder or self._names.find(name)
-        if name and here is None:
-            known = next((n for n in self.folder_names()[1] if n.casefold() == name.casefold()), None)
-            if known is None:
-                raise ValueError(f"Bridge knows no folder called {name!r}.")
-            meta["elsewhere"] = known
-        return self._store.set_outside(item["id"], patch={"folder": str(here) if here else None}, meta=meta)
+        here = Path(folder) if folder else self._names.find(name)
+        if here is not None or not name:
+            return here, ""
+        known = next((n for n in self.folder_names()[1] if n.casefold() == name.casefold()), None)
+        if known is None:
+            raise ValueError(f"Bridge knows no folder called {name!r}.")
+        return None, known
 
     def knows(self, item: dict[str, Any]) -> bool:
         """Whether an item is a task of the source that is in use."""
@@ -455,9 +464,9 @@ class TaskSync:
         }
 
 
-def _stands_in(item: dict[str, Any]) -> str:
+def stands_in(item: dict[str, Any]) -> str:
     """The name of the folder that a task is sorted into here, also when that folder is on another computer."""
-    return name_of(item["folder"]) or item["external_meta"].get("elsewhere", "")
+    return name_of(item["folder"]) or (item["external_meta"] or {}).get("elsewhere", "")
 
 
 def _with_those_above(place: str | None, places: dict[str, Place]) -> list[str]:

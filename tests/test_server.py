@@ -10,7 +10,7 @@ import aiohttp
 import pytest
 from aiohttp import test_utils
 
-from bridge import claude_spend, helpers
+from bridge import claude_spend, helpers, paths
 from bridge.adapters.fake import FakeAdapter
 from bridge.events import Event
 from bridge.gitinfo import GitBranchCache
@@ -2297,6 +2297,33 @@ def test_a_triage_chat_has_its_tools_over_http(tmp_path):
 
                 other = await manager.create(repo, "fake", {})
                 assert await said(other, "tool look_at_tasks") == "echo: tool look_at_tasks"  # it has no server at all
+
+                # It offers, and only the operator's clicks sort a task and start a chat.
+                (tmp_path / "tools").mkdir()
+                paths.save_settings(data_dir, {"saved_folders": [{"path": str(repo)}, {"path": str(tmp_path / "tools")}]})
+                sorting = (await said(chat, f'tool offer_sorting {{"folders": [{{"folder": "tools", "tasks": ["{number}"]}}]}}')).split("(")[1].split(")")[0]
+                told = f'{{"tasks": ["{number}"], "folder": "tools", "prompt": "Draw it.", "model": "fake-2", "effort": "low"}}'
+                offers = [(await said(chat, f"tool offer_chat {told}")).split("(")[1].split(")")[0] for _ in range(2)]
+                listed = (await _ws_call(ws, "backlog_list", "3"))[0]["result"]
+                assert [(o["id"], o["state"], o["model"]) for o in listed["offers"]] == [(offers[1], "open", "fake-2")] and listed["items"][0]["folder"] == str(repo)
+                reply, _ = await _ws_call(ws, "sorting_apply", "4", session=chat.session_id, sorting=sorting)
+                assert reply["result"] == {"sorted": [number], "left": []}
+                assert (await _ws_call(ws, "backlog_list", "5"))[0]["result"]["items"][0]["folder"] == str(tmp_path / "tools")
+                assert (await _ws_call(ws, "offer_copied", "6", offer=offers[1]))[0]["result"] == {}
+
+                sheet = {"folder": str(tmp_path / "tools"), "harness": "fake", "options": {"model": "fake-2", "effort": "low"}, "blueprint_id": None}
+                reply, _ = await _ws_call(ws, "offer_launch", "7", offer=offers[0], **sheet, text="Draw it.", send=True)
+                assert (reply["ok"], reply["error"]) == (False, "This prompt was replaced by a newer one.")
+                reply, frames = await _ws_call(ws, "offer_launch", "8", offer=offers[1], **sheet, text="Draw it.", send=False)
+                new = manager.get(reply["result"]["session_id"])
+                assert reply["result"] == {"session_id": new.session_id, "incarnation": 1, "sent": False} and (new.relation, new.parent_session_id) == ("offer", chat.session_id)
+                box = {"type": "unsent", "key": new.session_id, "text": "Draw it."}
+                await _recv_until(ws, lambda seen: box in seen, frames)  # every window hears what lies in its message box
+                assert (await _ws_call(ws, "unsent", "9"))[0]["result"]["texts"] == {new.session_id: "Draw it."}
+                offer = (await _ws_call(ws, "backlog_list", "10"))[0]["result"]["offers"][0]
+                assert (offer["state"], offer["session_id"], offer["copied_at"] is not None) == ("started", new.session_id, True)
+                reply, _ = await _ws_call(ws, "offer_launch", "11", offer="gone", **sheet, text="x", send=True)
+                assert reply["error"] == "There is no offer 'gone'."
         finally:
             await manager.stop_all()
             await runner.cleanup()

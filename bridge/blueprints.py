@@ -1050,6 +1050,12 @@ def session_blueprint_summary(bp: Blueprint) -> dict[str, Any]:
     }
 
 
+def has_bridge_tools(summary: dict[str, Any] | None, name: str) -> bool:
+    """Whether a chat was made from an agent with these tools of Bridge's, by what the chat keeps of it. One that lies in a repository never has them."""
+    agent = summary or {}
+    return agent.get("source") in ("builtin", "library") and name in (agent.get("bridge_tools") or ())
+
+
 def blueprint_from_dict(data: dict[str, Any], *, source: str = "library") -> Blueprint:
     if not isinstance(data, dict):
         raise BlueprintError("Blueprint payload must be an object.")

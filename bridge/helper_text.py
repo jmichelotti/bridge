@@ -1,6 +1,7 @@
 """What a helper wrote, and small phrases about what it did (ON-039)."""
 from __future__ import annotations
 
+import re
 import secrets
 from typing import Any
 
@@ -42,6 +43,12 @@ def read_report(records: list[dict[str, Any]], limit: int = REPORT_CHARS) -> tup
 def last_words(records: list[dict[str, Any]]) -> str:
     """What it wrote after its last step. "" when it stopped in the middle. Ticking off its own list is no step."""
     return _joined(_pieces(records, frozenset({"todowrite"}))[1])
+
+
+def without_files(text: str) -> str:
+    """What somebody else wrote, as part of a message to a chat: an @ at the beginning of a word gets a backslash. Claude Code reads the
+    file that is named behind one, wherever it lies, and asks nobody. The signs around a hunk of a diff (@@) name none."""
+    return re.sub(r"(?<!\S)@(?!@?(?:\s|\Z))", r"\\@", text)
 
 
 def mark(*texts: str) -> str:

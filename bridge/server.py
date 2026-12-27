@@ -350,8 +350,30 @@ def build_app(
     task_sync = TaskSync(
         backlog_store, FolderNames(lambda: [f["path"] for f in load_settings(data_root)["saved_folders"]], backlog_store.folders), _schedule_backlog_changed
     )
+
+    async def _send_unsent(sock: web.WebSocketResponse, key: str, text: str) -> None:
+        try:
+            await _send_json_locked(hooks, sock, {"type": "unsent", "key": key, "text": text})
+        except Exception:
+            pass
+
+    def _put_in_the_box(chat: str, text: str) -> None:
+        """Bridge itself puts a text into the message box of a chat, in every window."""
+        unsent.keep(chat, text)
+        for sock in list(hooks.sockets):
+            asyncio.create_task(_send_unsent(sock, chat, text))
+
     # What a triage chat can do beyond any other chat (ON-047).
-    triage = app[TRIAGE] = TriageDesk(manager, backlog_store, task_sync, ledger, usage=counter.summary, keep_unsent=unsent.keep, changed=_schedule_backlog_changed)
+    triage = app[TRIAGE] = TriageDesk(
+        manager,
+        backlog_store,
+        task_sync,
+        ledger,
+        usage=counter.summary,
+        keep_unsent=_put_in_the_box,
+        changed=_schedule_backlog_changed,
+        first_line=lambda: load_settings(data_root)["task_source"]["first_line"],
+    )
     # Chats asking other models (ON-039). `serve` tells it the server's address; until then no chat gets its tools.
     mailbox = app[MAILBOX] = Mailbox(manager, data_root)
     desk = app[DESK] = HelperDesk(manager, ledger, data_root, mailbox, more=triage)
@@ -532,12 +554,6 @@ def build_app(
         stands = task_sync.outside(item)
         if stands is not None and stands["unsent"]:
             task_sync.poke("send")
-
-    async def _send_unsent(sock: web.WebSocketResponse, key: str, text: str) -> None:
-        try:
-            await _send_json_locked(hooks, sock, {"type": "unsent", "key": key, "text": text})
-        except Exception:
-            pass
 
     def _update_state() -> dict[str, Any]:
         state = offer.state if offer is not None else None
@@ -996,7 +1012,32 @@ def build_app(
                     "items": [_enrich_backlog_item(it, smap) for it in items],
                     "counts": counts,
                     "source": _task_source(),
+                    "offers": triage.shown_offers(),
                 }, None
+
+            if op == "offer_launch":  # of a triage; it writes each stage down by itself
+                try:
+                    return await triage.launch(
+                        str(msg["offer"]),
+                        folder=str(msg.get("folder") or ""),
+                        harness=str(msg["harness"]),
+                        options=dict(msg.get("options") or {}),
+                        blueprint_id=str(msg["blueprint_id"]) if msg.get("blueprint_id") else None,
+                        text=str(msg["text"]),
+                        send=bool(msg.get("send", True)),
+                    ), None
+                except BacklogError as exc:
+                    raise Refused(str(exc)) from exc
+
+            if op == "offer_copied":
+                try:
+                    triage.copied(str(msg["offer"]))
+                except BacklogError as exc:
+                    raise Refused(str(exc)) from exc
+                return {}, None
+
+            if op == "sorting_apply":
+                return triage.sort(str(msg["session"]), str(msg["sorting"])), None
 
             if op == "tasks_known":
                 kind = load_settings(data_root)["task_source"]["kind"]

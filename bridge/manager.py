@@ -18,6 +18,7 @@ from bridge.background import waits_for
 from bridge.blueprints import (
     BlueprintError,
     BlueprintStore,
+    has_bridge_tools,
     render_starter_prompt,
     session_blueprint_summary,
 )
@@ -298,6 +299,9 @@ class Manager:
             raise Refused(f"Unknown harness: {harness}")
 
         session_id = session_id or uuid.uuid4().hex[:12]
+        parent = self._sessions.get(parent_session_id or "")
+        if helper is None and parent is not None and has_bridge_tools(parent.blueprint, "triage"):
+            relation = "offer"  # whatever the page calls it: what is written there comes from a triage, and is not the operator's word (ON-047)
         sess_dir = self._data_dir / "sessions" / session_id
         log = EventLog(sess_dir / "events.jsonl")
         cleaned_title = title.strip() if isinstance(title, str) and title.strip() else None
@@ -322,6 +326,7 @@ class Manager:
             preface=self._preface,
             on_idle=self._on_idle,
             relation=relation,
+            prompted=relation == "offer",
             helper=helper,
             work_dir=work_dir,
             incarnation=1,
@@ -355,6 +360,7 @@ class Manager:
         auto_send: bool = True,
         title: str | None = None,
         relation: str | None = None,
+        session_id: str | None = None,
     ) -> tuple[Session, bool]:
         target_folder = Path(folder)
         try:
@@ -427,6 +433,7 @@ class Manager:
             started_by_tool_id=started_by_tool_id,
             blueprint=bp_summary,
             relation=relation,
+            session_id=session_id,
         )
 
         sent_starter = False
@@ -630,6 +637,7 @@ class Manager:
                     preface=self._preface,
                     on_idle=self._on_idle,
                     relation=raw.get("relation"),
+                    prompted=bool(raw.get("prompted", False)),
                     helper=raw.get("helper"),
                     work_dir=Path(raw["work_dir"]) if raw.get("work_dir") else None,
                     worker=raw.get("worker"),

@@ -89,6 +89,31 @@ def test_find_target_takes_the_effort_the_model_has():
         ("vibe", "", "", ["model"]),
     ],
 )
+def test_find_target_speaks_of_chats(harness, model, effort, words):
+    """For a chat that a triage offers (ON-047). It chooses by itself, so nothing sends it to the operator."""
+    said = {
+        ("vibe", "GLM 5.2", ""): "There is no model 'GLM 5.2'. These there are. Vibe: GLM 5.3, Mistral Medium 3.5.",
+        ("opencode", "GLM", ""): "'GLM' can be GLM-5.3 through opencode or GLM-5.3 Fast through opencode. Name one of them with its harness.",
+        ("", "GLM 5.3", ""): "'GLM 5.3' can be GLM 5.3 through Vibe or GLM-5.3 through opencode. Name one of them with its harness.",
+        ("opencode", "DeepSeek V4.1 Flash", "medium"): "DeepSeek V4.1 Flash 1214 has no effort 'medium' through opencode. It has: low, high, max.",
+        ("kimi", "K3", ""): "No chat runs on 'kimi' here. Chats run on Vibe and opencode.",
+        ("vibe", "", ""): "`model` is missing.",
+    }
+    assert find_target(BOTH, harness, model, effort, who="chat") == said[harness, model, effort]
+    assert find_target(BOTH, "vibe", "GLM 5.3", "medium", who="chat") == replace(GLM, effort="medium")
+
+
+@pytest.mark.parametrize(
+    ("harness", "model", "effort", "words"),
+    [
+        ("vibe", "GLM 5.2", "", ["GLM 5.2", "GLM 5.3", "Mistral Medium 3.5"]),
+        ("opencode", "GLM", "", ["GLM-5.3", "GLM-5.3 Fast", "operator"]),
+        ("", "GLM 5.3", "", ["Vibe", "opencode", "operator"]),
+        ("opencode", "DeepSeek V4.1 Flash", "medium", ["medium", "low, high, max", "operator"]),
+        ("kimi", "K3", "", ["kimi", "Vibe", "opencode"]),
+        ("vibe", "", "", ["model"]),
+    ],
+)
 def test_find_target_never_picks_a_stand_in(harness, model, effort, words):
     text = find_target(BOTH, harness, model, effort)
     assert isinstance(text, str) and all(w in text for w in words), text

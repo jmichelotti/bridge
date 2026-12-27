@@ -595,6 +595,35 @@ def test_a_blueprints_first_message_is_not_the_operators(tmp_path):
     asyncio.run(run())
 
 
+def test_a_chat_that_is_launched_from_a_triage_chat(tmp_path):
+    """The service says so, whatever the page asks for (ON-047)."""
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, FakeAdapter(asks_helpers=True))
+        for name, tools in (("sorter", "  bridge_tools: triage\n"), ("plain", "")):
+            mgr.blueprints.save(f"---\nname: {name}\ndescription: d\nbridge:\n  harness: fake\n{tools}  starter_prompt: Go.\n---\nBe brief.\n")
+        triage, _ = await mgr.launch_blueprint("library:sorter", repo, auto_send=False)
+        plain, _ = await mgr.launch_blueprint("library:plain", repo, auto_send=False)
+        assert (triage.relation, triage.prompted) == (None, False)  # it is no such chat itself
+
+        async def _made(parent, relation, **more):
+            chat = await mgr.create(repo, "fake", {}, parent_session_id=parent, relation=relation, **more)
+            return chat.relation, chat.prompted
+
+        assert await _made(triage.session_id, "handoff") == ("offer", True) == await _made(triage.session_id, "blueprint") == await _made(triage.session_id, None)
+        assert await _made(plain.session_id, "handoff") == ("handoff", False) and await _made("gone", "blueprint") == ("blueprint", False)
+        helper = {"question": "x", "kind": "folder", "lead": triage.session_id, "open": True}
+        assert await _made(triage.session_id, "helper", helper=helper) == ("helper", False)
+
+        chat, sent = await mgr.launch_blueprint("library:plain", repo, parent_session_id=triage.session_id, relation="blueprint", auto_send=False, session_id="chosenbefore")
+        assert (chat.session_id, chat.relation, chat.prompted, sent) == ("chosenbefore", "offer", True, False)
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
 def test_an_agent_that_needs_the_tools(tmp_path):
     """Bridge's own tools go only to a harness that takes them, and not beside a limited list of tools (ON-047)."""
     agent = "---\nname: b1\ndescription: d\nbridge:\n  harness: fake\n  bridge_tools: triage\n---\nBe brief.\n"

@@ -175,7 +175,7 @@ def recover(self) -> None                                           # at a start
 
 Ops: `offer_launch {offer, folder, harness, options, blueprint_id, text, send}`, `offer_copied {offer}`, `sorting_apply {session, sorting}`. `backlog_list` gains `"offers"`: those that are open, starting, started or finished and not checked.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `test_offer_chat`: the record in the chat's log with everything the box needs, and `Offered (3f2a91c0). The operator sees it as a box with a launch button. Do not repeat the prompt.`; every refusal of section 12 of the design with what there is instead; no `tasks`; a prompt that is too long; `checked` stands in the record as it was given, "" when it was left out, and more than 300 characters are refused; a second offer for the same tasks, such as with another model or effort after a talk, writes "replaced" for the first one into the log of the chat that made it; for each task from a source its first line stands before the prompt.
   - `test_offer_sorting`: `folders: [{folder, tasks}]`: the record with the folder each task has now and the new one, and `Shown (5c1e) as a box with 14 tasks and a button. Nothing is sorted until the operator clicks it.`; an unknown folder or number, a task named twice, a task of a sub-project that would get no folder: refused with what there is.
   - `test_the_tools_change_nothing`: all five tools are called with everything they take: the double has received no write, no chat was opened, no item but its list has changed.
@@ -187,7 +187,7 @@ Ops: `offer_launch {offer, folder, harness, options, blueprint_id, text, send}`,
   - `test_unknown_prompt_keeps_its_origin`: End Bridge after saving `prompted=False` but before saving `prompt_is=sent`. On recovery, an unknown offer draft, edited or unchanged, has origin `offer` whenever it is sent again. Its helper request requires a card.
   - `test_a_helper_of_a_triage_chat_is_a_helper`: `ask_helper` from a triage chat, allowed on its card: the helper's chat has the relation "helper", its brief has the origin "lead", and the answer comes back as in every other chat.
   - `test_a_sorting_from_yesterday`: the click sorts what the box shows; a task whose folder is another one by now is left and named; a second click is refused with `These tasks have been sorted already.`
-- [ ] **Step 2:** They fail. **Step 3: Implement**, with these descriptions:
+- [x] **Step 2:** They fail. **Step 3: Implement**, with these descriptions:
 
 ```python
 OFFER_SORTING = "Offers the operator to sort tasks into folders: a box with every task and its folder, and a button. Nothing is sorted until they click it. Offer all that are clear at once."
@@ -196,7 +196,7 @@ OFFER_CHAT = ("Offers the operator a prompt for a fresh chat. They see it as a b
     "`checked`: what the second pair of eyes said of it, in a sentence. Leave it out when nobody else has looked at it: the operator sees that too.")
 ```
 
-- [ ] **Step 4:** the named files and `tests/test_backlog.py`; then Windows. **Step 5:** Commit "Offer chats and sortings, and do them after a click (ON-047)".
+- [x] **Step 4:** the named files and `tests/test_backlog.py`; then Windows. **Step 5:** Commit "Offer chats and sortings, and do them after a click (ON-047)".
 
 ### Task 5: The boxes
 
