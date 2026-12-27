@@ -1284,13 +1284,26 @@ def test_helper_survives_restart(tmp_path):
     asyncio.run(run())
 
 
-def test_note_takes_only_helper_records(tmp_path):
+def test_note_takes_only_records_of_bridges_own(tmp_path):
     async def run():
         async def body(_mgr, session, fake):
             active = session.last_active_at
             record = session.note("helper_report", {"question": "h1", "outcome": "done"})
             assert (record["kind"], record["turn_id"]) == ("helper_report", session._current_turn_id)
-            assert session.last_active_at == active  # it does not move the chat up in the list
+            offers = [  # of a triage (ON-047)
+                ("chat_offer_state", {"offer": "3f2a91c0", "state": "started", "session_id": "s2", "prompt_is": "sent", "report_is": "none", "at": 1.5, "copied_at": None, "checked_at": None}),
+                ("sorting_offer_state", {"sorting": "5c1e", "state": "sorted", "left": ["198"], "at": 1.5}),
+            ]
+            for kind, data in offers:
+                session.note(kind, data)
+            assert session.last_active_at == active  # none of these moves the chat up in the list
+            offers += [
+                ("chat_offer", {"offer": "3f2a91c0", "tasks": [{"item_id": "i1", "key": "198", "title": "Speed up the export"}], "folder_name": "demoapp", "folder": "/p/demoapp", "prompt": "# Objective"}),
+                ("sorting_offer", {"sorting": "5c1e", "rows": [{"item_id": "i1", "key": "198", "title": "Speed up the export", "from": "", "to": "demoapp", "here": True}]}),
+            ]
+            for kind, data in offers[2:]:
+                session.note(kind, data)
+            assert [(r["kind"], r["data"]) for r in session.log.read() if r["kind"].endswith(("offer", "offer_state"))] == offers
             session.note("helper_call", {})
             session.note("helper_rule", {})
             with pytest.raises(ValueError):

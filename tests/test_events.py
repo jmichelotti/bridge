@@ -70,6 +70,10 @@ def test_kinds_contains_all_spec_kinds():
         "helper_report",
         "helper_review",
         "helper_rule",
+        "chat_offer",
+        "chat_offer_state",
+        "sorting_offer",
+        "sorting_offer_state",
         "task_started",
         "task_ended",
     }

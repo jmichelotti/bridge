@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import os
 import sqlite3
+import threading
 from pathlib import Path
 
 import pytest
@@ -39,7 +40,7 @@ def test_schema_wal_foreign_keys_and_idempotent_reopen(tmp_path: Path):
     finally:
         conn.close()
 
-    assert user_version == SCHEMA_VERSION == 2
+    assert user_version == SCHEMA_VERSION == 3
     assert journal_mode == "wal"
     assert {"items", "item_sessions"}.issubset(tables)
     assert {
@@ -424,6 +425,10 @@ INSERT INTO items (id, kind, status, title, position, priority, parent_id, defau
 INSERT INTO item_sessions VALUES ('task1', 'chat1', 'work', 6);
 PRAGMA user_version = 1;
 """
+_VERSION_2 = _VERSION_1.replace(
+    "PRAGMA user_version = 1;",
+    "CREATE UNIQUE INDEX idx_items_outside ON items (external_source, external_key) WHERE external_key IS NOT NULL;\nPRAGMA user_version = 2;",
+)
 
 
 @pytest.fixture
@@ -443,20 +448,22 @@ def _rows(path: Path) -> tuple[int, list[tuple]]:
     return version, rows
 
 
-def test_an_old_file_goes_to_version_2(tmp_path: Path) -> None:
-    path, copy = tmp_path / "backlog.sqlite", tmp_path / "backlog.v1.sqlite"
+@pytest.mark.parametrize(("before", "made"), [(1, _VERSION_1), (2, _VERSION_2)])
+def test_an_old_file_goes_to_version_3(tmp_path: Path, before: int, made: str) -> None:
+    path, copy = tmp_path / "backlog.sqlite", tmp_path / f"backlog.v{before}.sqlite"
     with sqlite3.connect(path) as conn:
-        conn.executescript(_VERSION_1)
+        conn.executescript(made)
     conn.close()
     store = BacklogStore(path)
     task = store.get("task1")
     assert (task["title"], task["priority"], task["parent_title"], task["default_model"], task["completed_at"]) == ("The first", "high", "Ideas", "claude-opus-5-6", 5.0)
     assert [s["session_id"] for s in task["sessions"]] == ["chat1"] and [i["id"] for i in store.list_items()] == ["dump1", "task1"]
+    assert task["triage"] is None and store.offers() == []
     rows = [("dump1", "Ideas", "Many of them", 1000.0, None, None), ("task1", "The first", "", 2000.0, "dump1", 5.0)]
-    assert _rows(path) == (2, rows) and _rows(copy) == (1, rows)
+    assert _rows(path) == (3, rows) and _rows(copy) == (before, rows)
     copy.unlink()
     BacklogStore(path)
-    assert not copy.exists() and sorted(p.name for p in tmp_path.iterdir() if "v1" in p.name) == []
+    assert not copy.exists() and sorted(p.name for p in tmp_path.iterdir() if ".v" in p.name) == []
 
 
 def test_a_new_file_needs_no_copy(tmp_path: Path) -> None:
@@ -471,7 +478,7 @@ def test_a_copy_that_is_there_is_the_older_one(tmp_path: Path) -> None:
         conn.executescript(_VERSION_1)
     conn.close()
     BacklogStore(tmp_path / "backlog.sqlite")
-    assert (tmp_path / "backlog.v1.sqlite").read_bytes() == b"the first copy" and _rows(tmp_path / "backlog.sqlite")[0] == 2
+    assert (tmp_path / "backlog.v1.sqlite").read_bytes() == b"the first copy" and _rows(tmp_path / "backlog.sqlite")[0] == SCHEMA_VERSION
 
 
 def test_an_old_file_in_which_a_key_stands_twice(tmp_path: Path) -> None:
@@ -565,3 +572,152 @@ def test_a_task_from_elsewhere_stays_a_task(store: BacklogStore) -> None:
     with pytest.raises(BacklogError, match="stays a task"):
         store.update(item["id"], {"kind": "note"})
     assert store.update(item["id"], {"kind": "task", "status": "ready"})["status"] == "ready"
+
+
+# ---- the lists and the offers of a triage (ON-047) ----
+
+
+def _tasks(store: BacklogStore, *names: str) -> list[str]:
+    return [store.create(title=name, now=1.0)["id"] for name in names]
+
+
+def _lists(store: BacklogStore) -> dict[str, list[tuple[str, str]]]:
+    """Each list with its titles and words, in order."""
+    found: dict[str, list[tuple[int, str, str]]] = {}
+    for item in store.list_items():
+        if item["triage"]:
+            found.setdefault(item["triage"]["list"], []).append((item["triage"]["order"], item["title"], item["triage"]["words"]))
+    return {name: [(title, words) for _order, title, words in sorted(entries)] for name, entries in found.items()}
+
+
+def test_the_lists_of_a_triage(store: BacklogStore) -> None:
+    a, b, c, d = _tasks(store, "A", "B", "C", "D")
+    store.put_on_lists({"next": [(c, ""), (a, "small")], "waiting": [(b, "for A")]}, now=100.0)
+    assert _lists(store) == {"next": [("C", ""), ("A", "small")], "waiting": [("B", "for A")]}
+    assert store.get(b)["triage"] == {"list": "waiting", "order": 1, "words": "for A", "at": 100.0, "changed": False} and store.get(d)["triage"] is None
+    assert store.get(b)["updated_at"] == 1.0  # it is no change of the task
+
+    store.put_on_lists({"next": [(b, "")]}, now=200.0)  # on one list only, and those that are not named stand behind
+    assert _lists(store) == {"next": [("B", ""), ("C", ""), ("A", "small")]}
+    assert (store.get(c)["triage"]["at"], store.get(b)["triage"]["at"]) == (100.0, 200.0)
+    store.put_on_lists({"next": [(a, "")], "later": [(c, "")], "needs_you": [(d, "Which printer?")]}, now=300.0)
+    assert _lists(store) == {"next": [("A", ""), ("B", "")], "later": [("C", "")], "needs_you": [("D", "Which printer?")]}
+
+
+def test_a_task_that_has_changed_since(store: BacklogStore) -> None:
+    [a, b] = _tasks(store, "A", "B")
+    store.put_on_lists({"next": [(a, ""), (b, "")]})
+    store.update(a, {"status": "ready", "folder": "/p/demo", "priority": "high"})
+    assert store.get(a)["triage"]["changed"] is False  # what was put down is about its text
+    store.update(a, {"body": "Now with a reason."})
+    store.update(b, {"title": "B, but faster"})
+    assert [store.get(i)["triage"]["changed"] for i in (a, b)] == [True, True]
+    store.put_on_lists({"next": [(a, "")]})
+    assert [store.get(i)["triage"]["changed"] for i in (a, b)] == [False, True]
+
+
+def test_lists_take_all_or_nothing(store: BacklogStore) -> None:
+    [a, b] = _tasks(store, "A", "B")
+    for lists in ({"next": [(a, "")], "soon": [(b, "")]}, {"next": [(a, ""), ("nobody", "")]}, {"next": [(a, "")], "later": [(a, "")]}):
+        with pytest.raises(BacklogError):
+            store.put_on_lists(lists)
+        assert _lists(store) == {}
+
+
+def _offer(store: BacklogStore, *items: str, **other: object) -> tuple[dict, list[dict]]:
+    given = {
+        "chat_id": "chat1", "item_ids": list(items), "folder_name": "demoapp", "folder": "/p/demoapp", "prompt": "# Objective", "harness": "claude", "harness_label": "Claude Code",
+        "model": "claude-opus-5-6", "model_label": "Opus 5.6", "effort": "high", "after": "", "why": "Two causes in one place.", "checked": "Stands on its own.",
+    }
+    return store.add_offer(**{**given, **other})  # type: ignore[arg-type]
+
+
+def test_an_offer(store: BacklogStore) -> None:
+    [a, b] = _tasks(store, "A", "B")
+    offer, replaced = _offer(store, b, a, now=100.0)
+    assert replaced == [] and len(offer["id"]) == 8 and int(offer["id"], 16) >= 0
+    assert offer == store.offer(offer["id"]) == {
+        "id": offer["id"], "chat_id": "chat1", "items": [b, a], "folder_name": "demoapp", "folder": "/p/demoapp", "prompt": "# Objective", "harness": "claude",
+        "harness_label": "Claude Code", "model": "claude-opus-5-6", "model_label": "Opus 5.6", "effort": "high", "after": "", "why": "Two causes in one place.",
+        "checked": "Stands on its own.", "state": "open", "session_id": None, "launched": None, "prompt_is": "none", "report_is": "none",
+        "created_at": 100.0, "copied_at": None, "started_at": None, "finished_at": None, "checked_at": None,
+    }
+    elsewhere, _ = _offer(store, a, folder=None, effort=None, now=200.0)
+    assert (elsewhere["folder"], elsewhere["effort"]) == (None, None)
+    with pytest.raises(BacklogError, match="nobody"):
+        store.offer("nobody")
+    for wrong in ([], ["nobody"], [a, "nobody"]):
+        with pytest.raises(BacklogError):
+            _offer(store, *wrong)
+    assert [o["id"] for o in store.offers()] == [elsewhere["id"], offer["id"]]  # the newest first
+
+
+def test_a_task_has_one_open_offer(store: BacklogStore) -> None:
+    a, b, c = _tasks(store, "A", "B", "C")
+    first, _ = _offer(store, a, b, now=1.0)
+    other, _ = _offer(store, c, now=2.0)
+    second, replaced = _offer(store, b, now=3.0)
+    assert [(o["id"], o["state"]) for o in replaced] == [(first["id"], "replaced")]
+    assert [(o["id"], o["state"]) for o in store.offers()] == [(second["id"], "open"), (other["id"], "open"), (first["id"], "replaced")]
+    assert [o["id"] for o in store.offers(states=("open",))] == [second["id"], other["id"]] == [o["id"] for o in store.offers(limit=2)]
+
+    for state in ("starting", "started"):  # a chat is on it, and a new offer changes nothing about that
+        store.change_offer(second["id"], {"state": state}, only_if={})
+        newer, replaced = _offer(store, b, now=4.0)
+        assert replaced == [] and store.offer(second["id"])["state"] == state
+        store.change_offer(newer["id"], {"state": "withdrawn"}, only_if={})
+
+
+def test_an_offer_changes_only_from_where_it_was(store: BacklogStore) -> None:
+    [a] = _tasks(store, "A")
+    offer, _ = _offer(store, a)
+    launched = {"harness": "claude", "model": "claude-sonnet-5-6", "effort": "low", "mode": "auto", "folder": "/p/demoapp", "blueprint": None, "text": "# Mine"}
+    taken = store.change_offer(offer["id"], {"state": "starting", "session_id": "chat2", "launched": launched}, only_if={"state": ("open",)})
+    assert taken is not None and (taken["state"], taken["session_id"], taken["launched"], taken["started_at"]) == ("starting", "chat2", launched, None)
+    assert store.change_offer(offer["id"], {"state": "starting", "session_id": "chat3"}, only_if={"state": ("open",)}) is None
+    assert store.offer(offer["id"])["session_id"] == "chat2"
+
+    started = store.change_offer(offer["id"], {"state": "started"}, only_if={"state": ("starting",), "session_id": ("chat2",)}, now=50.0)
+    assert started is not None and started["started_at"] == 50.0
+    assert store.change_offer(offer["id"], {"prompt_is": "sending"}, only_if={"state": ("started",), "prompt_is": ("sent", "unknown")}) is None
+    assert store.change_offer(offer["id"], {"copied_at": 60.0}, only_if={"copied_at": (None,)}) is not None
+    assert store.change_offer(offer["id"], {"copied_at": 70.0}, only_if={"copied_at": (None,)}) is None
+    done = store.change_offer(offer["id"], {"state": "finished"}, only_if={}, now=80.0)
+    assert done is not None and (done["finished_at"], done["copied_at"], done["started_at"]) == (80.0, 60.0, 50.0)
+    assert store.change_offer("nobody", {"state": "open"}, only_if={}) is None
+    for wrong in ({"state": "gone"}, {"prompt_is": "maybe"}, {"prompt": "another"}, {"id": "x"}, {}):
+        with pytest.raises(BacklogError):
+            store.change_offer(offer["id"], wrong, only_if={})
+    with pytest.raises(BacklogError):
+        store.change_offer(offer["id"], {"state": "open"}, only_if={"prompt; DROP TABLE items": ("x",)})
+
+
+def test_two_who_take_one_offer(tmp_path: Path) -> None:
+    """Two connections with the same condition at the same moment: one of them gets it."""
+    path = tmp_path / "backlog.sqlite"
+    store = BacklogStore(path)
+    [a] = _tasks(store, "A")
+    for n in range(20):
+        offer, _ = _offer(store, a)
+        others, ready, got = [BacklogStore(path) for _ in range(4)], threading.Barrier(4), []
+
+        def _take(one: BacklogStore, chat: str, number: str = offer["id"], ready: threading.Barrier = ready, got: list = got) -> None:
+            ready.wait()
+            got.append((chat, one.change_offer(number, {"state": "starting", "session_id": chat}, only_if={"state": ("open",)})))
+
+        threads = [threading.Thread(target=_take, args=(one, f"chat{i}")) for i, one in enumerate(others)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        [winner] = [(chat, taken) for chat, taken in got if taken is not None]
+        assert len(got) == 4 and winner[0] == winner[1]["session_id"] == store.offer(offer["id"])["session_id"], n
+
+
+def test_a_task_that_is_deleted_leaves_its_offers(store: BacklogStore) -> None:
+    [a, b] = _tasks(store, "A", "B")
+    offer, _ = _offer(store, a, b)
+    store.delete(a)
+    assert store.offer(offer["id"])["items"] == [b]
+    store.delete(b)
+    assert store.offer(offer["id"])["items"] == []

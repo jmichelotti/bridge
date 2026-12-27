@@ -44,6 +44,11 @@ KINDS: frozenset[str] = frozenset(
         "helper_report",
         "helper_review",
         "helper_rule",
+        # What a triage offers, in its own log, and what became of it (ON-047).
+        "chat_offer",
+        "chat_offer_state",
+        "sorting_offer",
+        "sorting_offer_state",
     }
 )
 

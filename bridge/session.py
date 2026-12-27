@@ -39,7 +39,7 @@ _HELPER_ANSWERS: dict[str, tuple[dict[str, Any], str]] = {  # request kind -> Br
     "question": ({"answers": {}}, "lost"),
     "plan": ({"approve": False, "note": "Nobody can approve a plan here. Write your report."}, "rejected"),
 }
-_HELPER_RECORDS = ("helper_call", "helper_report", "helper_review", "helper_rule")
+_NOTES = ("helper_call", "helper_report", "helper_review", "helper_rule", "chat_offer", "chat_offer_state", "sorting_offer", "sorting_offer_state")
 _NO_COMMAND = "Bridge could not see what it would run"
 
 
@@ -74,7 +74,7 @@ def is_activity_record(record: dict[str, Any]) -> bool:
     """
     kind = record.get("kind")
     data = record.get("data") if isinstance(record.get("data"), dict) else {}
-    if kind in ("title", "helper_report", "helper_review", "helper_rule"):
+    if kind in ("title", "helper_report", "helper_review", "helper_rule", "chat_offer_state", "sorting_offer_state"):
         return False
     if kind == "state" and data.get("state") == "stopped":
         return False
@@ -637,9 +637,9 @@ class Session:
             waiting.set_result(None)
 
     def note(self, kind: str, data: dict[str, Any]) -> dict[str, Any]:
-        """Add one of the helper records to the log."""
-        if kind not in _HELPER_RECORDS:
-            raise ValueError(f"Not a helper record: {kind!r}")
+        """Add one of Bridge's own records to the log: about a helper, or about an offer of a triage."""
+        if kind not in _NOTES:
+            raise ValueError(f"Not a record of Bridge's own: {kind!r}")
         record = self._append(Event(kind, data, turn_id=self._current_turn_id))
         self._on_change()
         return record
