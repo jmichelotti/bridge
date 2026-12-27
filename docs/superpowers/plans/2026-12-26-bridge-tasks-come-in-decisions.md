@@ -55,6 +55,7 @@ What the [plan](2026-12-26-bridge-tasks-come-in.md) and its [design](../specs/20
 - Each contract test signs up an owner of its own — labels are shared between an owner and their bots, and a Vikunja in use lets nobody sign up, so the tests cannot touch it — costs nothing.
 - The service's tests for tasks are in a file of their own, `tests/test_server_tasks.py` — costs nothing.
 - The wording in `AGENTS.md` was taken from the design for part 1, on the operator's yes to it — costs an edit.
+- The reading of Claude's logs for the usage figures stops when Bridge closes (a commit of its own, ON-044) — it is no part of this work, but it kept a closed Bridge alive for 20 seconds on the Windows PC and made a window test fail there in two of three full runs — costs nothing: the next start goes on where it stopped.
 
 ## Left for later
 
