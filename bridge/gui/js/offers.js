@@ -212,6 +212,21 @@ export function buildSortingCard(rec, sessionId, ctx) {
   return { el, update };
 }
 
+// ---- at a task in the Backlog ----
+
+/** The offers by the task that they are for. One task has at most one that is not over. */
+export const offersAt = (offers) => new Map((offers || []).flatMap((offer) => offer.tasks.map((task) => [task.item_id, offer])));
+
+/** "▶ Opus 5.6, high", which opens the same sheet as the box in the triage chat. null when there is nothing to launch: a chat
+ * that was launched already shows at its task as every chat does. */
+export function offerButton(offer, ctx) {
+  if (offer?.state.state !== "open" || !offer.folder) return null;
+  const el = button("backlog-offer-btn", `▶ ${[offer.model_label, offer.effort].filter(Boolean).join(", ")}`, () => ctx.openHandoffModal({ offer, sourceSessionId: offer.chat }));
+  el.title = ["Launch what the triage offers", offer.why].filter(Boolean).join(": ");
+  el.addEventListener("click", (e) => e.stopPropagation()); // the row behind it opens the task
+  return el;
+}
+
 // ---- the button in the head of the Backlog ----
 
 const isTriage = (agent) => ["builtin", "library"].includes(agent?.source) && (agent.bridge_tools || []).includes("triage");

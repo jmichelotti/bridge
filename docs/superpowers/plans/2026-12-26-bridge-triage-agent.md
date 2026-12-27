@@ -330,9 +330,9 @@ Be brief. One question at a time.
 
 **Interfaces — produces** `inOrder(items) -> [{key, label, items}]` with the labels "Do next", "Waiting", "Needs you", "Later", "Not looked at yet"; only open tasks; empty ones are left out except "Not looked at yet".
 
-- [ ] **Step 1: Write the failing tests** (Node): the five lists, "Do next" in the order put down, a task that has changed since is marked "changed", brain dumps and notes are in none. **Step 2:** They fail.
-- [ ] **Step 3: Implement:** the switch "By folder | In order" (kept in `localStorage`, shown once a triage has put something down); in this view a row has its folder and the words of its list; in both views a task with an open offer has the button `▶ Opus 5.6, high`, which opens the same sheet as the box, and one with a started offer shows the chat as today. Rows cannot be dragged in this view.
-- [ ] **Step 4:** They pass. **Step 5:** Commit "Show the order of the last triage in the Backlog (ON-047)".
+- [x] **Step 1: Write the failing tests** (Node): the five lists, "Do next" in the order put down, a task that has changed since is marked "changed", brain dumps and notes are in none. **Step 2:** They fail.
+- [x] **Step 3: Implement:** the switch "By folder | In order" (kept in `localStorage`, shown once a triage has put something down); in this view a row has its folder and the words of its list; in both views a task with an open offer has the button `▶ Opus 5.6, high`, which opens the same sheet as the box, and one with a started offer shows the chat as today. Rows cannot be dragged in this view.
+- [x] **Step 4:** They pass. **Step 5:** Commit "Show the order of the last triage in the Backlog (ON-047)".
 
 ### Task 9: In the real window
 

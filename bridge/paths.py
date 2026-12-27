@@ -21,6 +21,7 @@ def _default_settings() -> dict[str, Any]:
         "default_harness": "claude",
         "saved_folders": [],
         "backlog_order": [],  # the sections of the Backlog in the operator's own order, by their keys on the page; "" is General (ON-048)
+        "backlog_view": "folders",  # "folders", or "order": as the last triage has put the tasks (ON-047)
         "file_openers": {
             "default": "vscode",
             "by_extension": {
@@ -319,6 +320,11 @@ def _merge_settings(
                 raise ValueError("backlog_order must be a list of strings.")
             if isinstance(value, list):
                 merged["backlog_order"] = list(dict.fromkeys(section for section in value if isinstance(section, str)))
+        elif key == "backlog_view":
+            if value in ("folders", "order"):
+                merged["backlog_view"] = value
+            elif strict:
+                raise ValueError('backlog_view must be "folders" or "order".')
         elif key == "file_openers":
             merged["file_openers"] = _normalize_file_openers(
                 value, merged["file_openers"], strict=strict

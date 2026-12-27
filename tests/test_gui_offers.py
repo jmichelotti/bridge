@@ -85,7 +85,7 @@ FIVE_PAST_TWO = datetime(2026, 12, 26, 14, 5, tzinfo=UTC).timestamp()
 OFFER = {
     "offer": "3f2a91c0", "tasks": [{"item_id": "i1", "key": "198", "title": "Speed up the export"}, {"item_id": "i2", "key": "209", "title": "Export forgets the last page"}],
     "folder_name": "demoapp", "folder": "/p/demoapp", "prompt": "# Objective\n\nMake it fast.", "harness": "claude", "harness_label": "Claude Code", "model": "opus", "model_label": "Opus 5.6",
-    "effort": "high", "after": "187 (same files)", "why": "Two causes in one place.", "checked": "stands on its own, and the files are there.",
+    "effort": "high", "after": "187 (same files)", "why": "Two causes in one place.", "checked": "stands on its own, and the files are there.", "chat": "triage",
 }  # fmt: skip
 
 
@@ -357,3 +357,67 @@ def test_the_button_and_its_menu() -> None:
         ["sheet", "builtin:triage", "", {"model": "", "effort": "", "mode": "auto"}], kept, launch, ["open", "t"], launch,
         ["sheet", "builtin:triage", "/p/fleet", {"model": "opus", "effort": "high", "mode": "auto"}], kept,
     ]  # fmt: skip
+
+
+# ---- the Backlog in the order of the last triage ----
+
+
+def _item(title: str, put: dict[str, Any] | None = None, **other: Any) -> dict[str, Any]:
+    at = None if put is None else {"list": "next", "order": 1, "words": "", "at": 1.0, "changed": False, **put}
+    return {"id": title, "title": title, "kind": "task", "status": "backlog", "folder": "/p/demoapp", "folder_key": "/p/demoapp", "position": 1, "created_at": 5.0, "triage": at, **other}
+
+
+def _backlog(code: str, **given: Any) -> Any:
+    return _run(f'const b = await import("{(JS / "backlog.js").as_uri()}");' + code, **given)
+
+
+def test_the_tasks_in_order() -> None:
+    def _order(*items: dict[str, Any]) -> Any:
+        return _backlog("return b.inOrder(given.items).map((s) => [s.key, s.label, s.items.map((i) => i.title)]);", items=items)
+
+    items = [
+        _item("C", {"order": 3}, position=1), _item("A", {"order": 1}, position=3, status="in_progress"), _item("B", {"order": 2}, position=2),
+        _item("Later", {"list": "later"}), _item("Which?", {"list": "needs_you", "words": "Which printer?"}), _item("Wait", {"list": "waiting", "words": "198"}),
+        _item("Old", created_at=1.0), _item("New", created_at=9.0), _item("Of a source", created_at=99.0, outside={"made": 4.0}),
+        _item("Done", {"order": 0}, status="done"), _item("Put away", status="archived"), _item("Ideas", kind="brain_dump"), _item("Remember", kind="note"),
+    ]  # fmt: skip
+    assert _order(*items) == [
+        ["next", "Do next", ["A", "B", "C"]],
+        ["waiting", "Waiting", ["Wait"]],
+        ["needs_you", "Needs you", ["Which?"]],
+        ["later", "Later", ["Later"]],
+        ["new", "Not looked at yet", ["New", "Of a source", "Old"]],
+    ]
+    assert _order(_item("A", {})) == [["next", "Do next", ["A"]], ["new", "Not looked at yet", []]]
+    assert _order() == [["new", "Not looked at yet", []]]
+
+
+def test_what_a_row_says_in_this_order() -> None:
+    def _says(item: dict[str, Any]) -> Any:
+        return _backlog("return b.putDown(given.item);", item=item)
+
+    assert _says(_item("A", {"list": "waiting", "words": "198, same files", "changed": True})) == {"folder": "demoapp", "words": "198, same files", "changed": True}
+    assert _says(_item("A", folder=None, folder_key="")) == {"folder": "General", "words": "", "changed": False}
+    there = {"section": {"kind": "elsewhere", "name": "sample-repo"}}
+    assert _says(_item("A", {}, folder=None, folder_key="", outside=there)) == {"folder": "sample-repo (not on this computer)", "words": "", "changed": False}
+    assert _says(_item("A", folder=None, folder_key="", outside={"section": {"kind": "sort", "name": ""}}))["folder"] == "To sort"
+
+
+def test_the_button_at_a_task() -> None:
+    offers = [
+        {**OFFER, "state": _state("open")},
+        {**OFFER, "offer": "b", "tasks": [{"item_id": "i3", "key": "210", "title": "x"}], "effort": None, "state": _state("started", session_id="s2")},
+        {**OFFER, "offer": "c", "tasks": [{"item_id": "i4", "key": "211", "title": "x"}], "folder": None, "state": _state("open")},
+        {**OFFER, "offer": "d", "tasks": [{"item_id": "i5", "key": "212", "title": "x"}], "effort": None, "state": _state("open")},
+    ]
+    code = """
+    const at = m.offersAt(given.offers);
+    const seen = ["i1", "i2", "i3", "i4", "i5"].map((i) => { const b = m.offerButton(at.get(i), ctx); return b && [b.textContent, b.title]; });
+    await m.offerButton(at.get("i1"), ctx).click();
+    return { seen, calls };
+    """
+    said = _run(code, offers=offers)
+    launch = ["▶ Opus 5.6, high", "Launch what the triage offers: Two causes in one place."]
+    assert said["seen"] == [launch, launch, None, None, ["▶ Opus 5.6", launch[1]]]  # one that has started shows its chat, as every task does
+    [[kind, about]] = said["calls"]
+    assert kind == "sheet" and about["offer"]["offer"] == "3f2a91c0" and about["sourceSessionId"] == "triage"

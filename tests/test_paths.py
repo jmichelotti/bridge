@@ -262,3 +262,13 @@ def test_where_a_triage_starts(tmp_path):
             save_settings(tmp_path, {"triage": wrong})
     (tmp_path / "settings.json").write_text(json.dumps({"triage": {"folder": "/p", "model": 3, "more": "x"}}), encoding="utf-8")
     assert load_settings(tmp_path)["triage"] == {**empty, "folder": "/p"}
+
+
+def test_how_the_backlog_is_shown(tmp_path):
+    """By folder, or in the order of the last triage (ON-047). The page has a new address at each start, so it cannot keep this itself."""
+    assert load_settings(tmp_path)["backlog_view"] == "folders"
+    assert save_settings(tmp_path, {"backlog_view": "order"})["backlog_view"] == "order"
+    with pytest.raises(ValueError, match="backlog_view"):
+        save_settings(tmp_path, {"backlog_view": "upside down"})
+    (tmp_path / "settings.json").write_text(json.dumps({"backlog_view": 3}), encoding="utf-8")
+    assert load_settings(tmp_path)["backlog_view"] == "folders"

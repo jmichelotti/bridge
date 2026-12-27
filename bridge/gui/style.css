@@ -6336,6 +6336,8 @@ textarea.settings-input {
   flex-shrink: 0;
 }
 
+.backlog-view-switch { align-self: flex-start; }
+
 .backlog-list-scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -6451,6 +6453,42 @@ textarea.settings-input {
   background: var(--panel-solid);
   color: var(--muted);
   flex-shrink: 0;
+}
+
+/* The lists of the last triage (ON-047) */
+.backlog-triage-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 2px 0;
+}
+
+.backlog-triage-head h2 {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.backlog-triage-section[data-list="needs_you"] h2 { color: var(--needs); }
+
+.backlog-triage-section[data-list="later"] h2,
+.backlog-triage-section[data-list="new"] h2 { color: var(--text-soft); }
+
+.backlog-item-put {
+  padding-left: 16px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.backlog-item-put-folder {
+  margin-right: 8px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
 }
 
 .backlog-project-actions {
@@ -6873,6 +6911,23 @@ textarea.settings-input {
   color: var(--backlog-dump);
   border-color: var(--backlog-dump);
   background: var(--backlog-dump-soft);
+}
+
+.backlog-offer-btn {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 99px;
+  border: var(--border-w) solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.backlog-offer-btn:hover {
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
 
 .backlog-row-session-chip {

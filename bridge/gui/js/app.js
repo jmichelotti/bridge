@@ -448,6 +448,7 @@ export async function boot() {
         items: res?.items || [],
         counts: res?.counts,
         source: res?.source,
+        offers: res?.offers,
       });
       return res;
     },

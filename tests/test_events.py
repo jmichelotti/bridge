@@ -109,6 +109,7 @@ def test_load_settings_missing_and_corrupt_return_defaults(tmp_path):
         "default_harness": "claude",
         "saved_folders": [],
         "backlog_order": [],
+        "backlog_view": "folders",
         "file_openers": {
             "default": "vscode",
             "by_extension": {

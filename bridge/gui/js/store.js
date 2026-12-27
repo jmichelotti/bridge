@@ -410,6 +410,7 @@ export const store = {
   backlogItems: [],
   backlogCounts: { open_tasks: 0, total: 0 },
   taskSource: null, // where tasks come from besides Bridge, as the service says it, or null (tasks.js)
+  backlogOffers: [], // what the triages offer and nobody has looked at yet (offers.js)
   selectedBacklogId: null,
   draggingBacklogItemId: null,
   usageSummary: {
@@ -1031,6 +1032,7 @@ export function setBacklog(payload) {
   const items = Array.isArray(payload.items) ? payload.items.slice() : [];
   store.backlogItems = items;
   if ("source" in payload) store.taskSource = payload.source || null;
+  if ("offers" in payload) store.backlogOffers = payload.offers || [];
   if (payload.counts && typeof payload.counts === "object") {
     store.backlogCounts = {
       open_tasks: Math.max(0, Number(payload.counts.open_tasks) || 0),
