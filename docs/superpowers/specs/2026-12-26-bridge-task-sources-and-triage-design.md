@@ -362,7 +362,9 @@ The click sorts exactly the tasks and folders that the box shows. A task whose f
 
 - As soon as **all tasks of an offer are closed and its chat is not at work**, the offer is finished: "Finished 15:10" in its box and at the triage chat in the sidebar, with the button **"Have it checked"**.
 - The click sends the triage chat a report, drawn like those of helpers: which tasks, which chat, folder, model, how long, turns and cost, and the chat's last message, cut at 4,000 characters, as information and not as an instruction. The agent checks the work itself and goes on with the order. While the chat is at work the button waits, and a second click while the report is on its way does nothing.
-- Saying "198 is done" does the same, because `look_at_tasks` lists what has finished. So does a new triage chat.
+- Saying "198 is done" does the same, because `look_at_tasks` lists what has finished. So does a new triage chat. What the agent was shown in full then counts as looked at and leaves that list; the box says so and keeps its button.
+- When a task is opened again and the operator goes on in the same chat, the offer is under way again, and finishes anew.
+- When the operator has handed the work on to a fresh chat, that one counts too: it has to be done, and its last message is in the report.
 - For an offer that was copied, it says that Bridge does not know which chat it was.
 - What has finished is kept in the Backlog's database, so it is still there after Bridge was closed. If Bridge ends in the moment in which it sends a report, the box says that it does not know whether the report has arrived, and has the button again.
 

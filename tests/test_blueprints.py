@@ -479,6 +479,10 @@ def test_the_triage_agent() -> None:
         assert section in agent.instructions
     first = agent.instructions.split("\n## ")[1]
     assert first.startswith("Only with a yes") and "wait for the yes to that very task" in first and "no answer is a no" in first  # before everything else
+    # What the first trial, the round table and the review have added (2026-12-26). Without these words it once archived the other task at once.
+    for words in ("stands above everything else", "ask once more", "read the task and its comments again", "comments once and for all, but nothing else on this list"):
+        assert words in first, words
+    assert "begins with `b-`" in agent.instructions and 'No rule loosens "Only with a yes"' in agent.instructions
     assert not re.search(r"https?://|www\.|\b[\w.-]+\.(?:com|org|net|dev|local)\b", text) and not re.search(r"(?:^|\s)(?:~|\.{0,2})/\w|[A-Za-z]:\\", text)
     tools = set(re.findall(r"`((?:look|note|offer|ask|give)_\w+)`", agent.instructions))
     assert tools == {"look_at_tasks", "look_at_computer", "note_tasks", "offer_sorting", "offer_chat", "ask_helper"}  # those that it has

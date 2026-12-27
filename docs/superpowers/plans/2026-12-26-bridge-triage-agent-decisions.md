@@ -10,7 +10,7 @@ What the [plan](2026-12-26-bridge-triage-agent.md) and its [design](../specs/202
 - The switch stays when all tasks that were put down are closed by now — "Not looked at yet" is still worth seeing — costs a condition.
 - A box says when its chat was started but the prompt was not sent ("It waits in the message box of that chat") — it would look finished otherwise — costs a sentence.
 - When what was offered is not there any more, the cursor in the sheet stands on the first choice and not on "Start & send now" — Enter would start something else than was offered — costs a key.
-- The box of a finished chat says "Given to the triage to check 15:20" — it can be another triage chat than the one with the box — costs words.
+- The box of a finished chat says "Given to the triage to check 15:20" after a click, and "Looked at by the triage 15:20" when the agent has looked by itself; then the button stays — costs words.
 - A chat counts as at work also while a command or a helper of it goes on beside its turn, like in the sidebar — costs a "Finished" that comes later.
 - An open triage chat opens on a click also when no folder was ever saved for it, for example one started from the agents' shelf — costs nothing.
 - When the model that was chosen for the triage is gone, the button opens the sheet instead of taking another one — costs a click.
@@ -33,10 +33,10 @@ What the [plan](2026-12-26-bridge-triage-agent.md) and its [design](../specs/202
 
 ## From the offer to the check
 
-- A chat launched from a triage chat has the relation "offer" whatever the page asks for — the service decides whose word it is, as the design says — costs a card more in a way of opening chats that does not exist yet.
+- A chat launched from a triage chat has the relation "offer" whatever the page asks for — the service decides whose word it is, as the design says — costs a card when an agent is started from the shelf or with "Run agent…" while the triage chat is in that pane, and the operator's first words there ask for another model.
 - A slash command does not end "nothing here is the operator's word" — what the triage wrote may still wait in the message box behind it — costs a card after a first `/context`.
 - When the harness does not take the prompt, the launch counts as done and says why the prompt was not sent — the chat is there and has the text — costs a sentence on the page.
-- A finished task that the agent has looked at in full counts as looked at, as after "Have it checked" — the design has "198 is done" do the same as the button, and every triage would begin with the same tasks otherwise — costs three lines to take out.
+- What the agent was shown in full counts as looked at, once that is all tasks of an offer — the design has "198 is done" do the same as the button, and every triage would begin with the same tasks otherwise. The review found the first version wrong: one of two tasks was enough, and the button was gone — costs a line in the list that is missing once.
 - A task that was put away and not done is named in the report ("closed, but put away and not done: 209") — "Both are done" would be wrong — costs words.
 - The `@@` of a diff gets no backslash, every other `@` at the beginning of a word does — reports would be hard to read, and `@@` can only name a file called `@` — costs a character in a pattern.
 - A click on an offer or a check does not move the triage chat up in the sidebar — it is no activity of that chat — costs a line.
@@ -49,3 +49,26 @@ What the [plan](2026-12-26-bridge-triage-agent.md) and its [design](../specs/202
 - `Manager.totals` and `Session.state_since` are new: what a chat has cost, and since when it stands as it does — costs nothing.
 - `buildReadyPromptCard` takes `onCopied` — only the box knows of the click on "Copy" — costs nothing.
 - `triageAction` takes the harnesses as a fourth argument — whether Claude Code is here stands in none of the others — costs nothing.
+
+## After the review and the first trial
+
+A fresh reader looked at the whole branch, gpt-6.3-astra at the agent's text ([round table](../../../round-table/2026-12-26-triage-agent-text/00-thread.md)), and real Claude chats went through twelve invented tasks. What came of it that was a decision:
+
+- The agent's first section stands above everything else, a condition or a changed answer is no yes, and a task is read again right before it is closed. "The other way round" had once been enough to archive the other task — costs a question more.
+- An operator's rule may still allow comments once and for all, and nothing else — the approved text has it so, and gpt-6.3-astra would take it out — costs a sentence.
+- One yes to a merge counts for both tasks, when it was said what stays, what goes and what is written where — two yeses for one merge teach saying yes without reading — costs nothing.
+- The other tools look at the source anew too, not only `look_at_tasks` — after closing a task the agent goes on with the order — costs a read per call.
+- A chat that was never answered begins anew when it is resumed — Claude Code refuses to go on with a conversation it has never saved (tried), so an offered prompt that was not sent yet was stuck after a restart. This holds for every chat, not only offered ones — costs nothing.
+- A message in which Bridge has put a backslash before an `@` says so — the reports of helpers carry patches, and `\@property` looks like a mistake there — costs a sentence in such a message.
+- Signs in an offered prompt that cannot be seen are taken out, and the agent is told — the operator launches what they see — costs a sign that somebody wanted, such as a zero-width space.
+- "Changed" beside a task means changed since the agent has read it, not since it was put down — costs a dictionary in memory; after a restart of Bridge the second holds.
+- A finished offer goes back to "Started" only when a task of it is open again and something has happened in its chat since, and nothing newer was offered for its tasks — costs a "Finished" that comes twice.
+- One part of a chat that cannot be drawn shows as a line, and what comes after it is drawn — an `@` in a chat's title had cut off a triage chat for good — costs nothing.
+
+## Left for later
+
+- A box has no word for a screen reader when it changes, and the sections of the Backlog can only be ordered with the mouse, as elsewhere on the page.
+- "Open chat" at an offer opens the chat that was launched, also when its work was handed on to another one.
+- A prompt that Claude has taken, whose turn failed, and that the operator sends again from the history counts as their own word.
+- Offers are never deleted from the Backlog's database.
+- An agent of one's own that is called `triage` and has no triage tools hides the button.

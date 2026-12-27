@@ -131,8 +131,8 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   machine by ssh (`bridge/share.py`), only where the operator turned that on. The machine that is asked answers
   whoever can sign in to it by ssh. The figures hold no prompts and no titles.
 - Where the operator has connected a task source (ON-047; so far Vikunja), Bridge reads its open tasks and changes one
-  thing there: a task's folder tag, when the operator sorts that task in the Backlog. It makes such a tag when it needs
-  one. It never changes, creates, deletes or comments a task and never sets a column, and it reads a task again right
+  thing there: a task's folder tag, when the operator sorts that task, in the Backlog or with a click on what a triage chat
+  offers. It makes such a tag when it needs one. It never changes, creates, deletes or comments a task and never sets a column, and it reads a task again right
   before it changes its tag.
 - The key of a task source lies with its address in Bridge's data folder (`sources/`). It goes only to that address, and
   is never logged, shown, given back to the page or given to a chat.

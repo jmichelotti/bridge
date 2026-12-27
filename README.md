@@ -197,9 +197,10 @@ needs Claude Code.
 1. The first click asks for a folder, a model and an effort, and remembers them. Take the folder from which you look after your
    projects: the chat reads the instructions that lie there. From then on a click opens the triage chat that is there, or starts
    a new one when that has ended. The arrow beside the button starts another one, or another folder, model and effort.
-2. The chat brings up one matter at a time. It is told to close, merge, change or comment **no task without your yes to that very
-   task**, and to say first why, how it knows, and what would be lost. For that it uses what your other chats use too, such as a
-   script of yours. Bridge itself closes nothing.
+2. The chat brings up one matter at a time. It is told to close, merge, archive or change **no task without your yes to that very
+   task**, and to say first why, how it knows, and what would be lost. The same holds for comments, unless you allow them once and
+   for all. For that it uses what your other chats use too, such as a script of yours. Bridge itself closes nothing, and a task
+   that you wrote in Bridge you tick off yourself.
 3. It puts the tasks into an order. The Backlog shows it under **In order**: Do next, Waiting, Needs you, Later, and what it has
    not looked at yet. The next triage goes on from there.
 4. It shows two kinds of boxes, and nothing happens before you click. **Sort them** puts tasks into folders. **Launch fresh
@@ -212,8 +213,8 @@ needs Claude Code.
   Each box says what came of that, or that nobody else has checked it.
 - **It learns:** when you correct it, it suggests a rule and writes it into the page `TRIAGE.md` in its folder after your yes.
   Every triage reads that page first. Your projects, your standing rules and examples of good work belong there too.
-- These are instructions to a model, and Bridge cannot see what a command does. What Bridge makes sure of: no turn of a triage
-  chat begins without you, it cannot hand out work to other models, and its boxes do nothing by themselves.
+- These are instructions to a model, and Bridge cannot see what a command does. What Bridge makes sure of: it begins no turn of a
+  triage chat by itself, the chat cannot hand out work to other models, and its boxes do nothing before you click.
 - A chat that you launch from a triage does not begin with your own words. If it wants to ask another model, you get a card.
 - To change the agent, press **Customize** at it under **Blueprints**. The button then takes your version.
 
