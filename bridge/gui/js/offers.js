@@ -53,13 +53,15 @@ export function offerLine(offer) {
 }
 
 /** What the launch sheet is filled with. When what was offered is not there any more, the choice falls back as for any
- * other prompt, and `warning` says so: nothing starts with another model without the operator having seen it. */
+ * other prompt, and `warning` says so: nothing starts with another model without the operator having seen it. `missing` is
+ * what has to be chosen anew: "harness", "model" or "effort". */
 export function sheetFor(offer, harnesses) {
-  const sheet = { folder: offer.folder || "", harness: offer.harness, options: {}, text: offer.prompt, warning: "" };
+  const sheet = { folder: offer.folder || "", harness: offer.harness, options: {}, text: offer.prompt, warning: "", missing: "" };
   if (!harnesses?.[offer.harness]) {
     sheet.harness = harnesses?.[store.defaultHarness] ? store.defaultHarness : Object.keys(harnesses || {})[0] || "";
     sheet.options = defaultOptionsForHarness(sheet.harness);
     sheet.warning = `${offer.harness_label} is not on this computer any more. Choose another one.`;
+    sheet.missing = "harness";
     return sheet;
   }
   const wanted = { model: offer.model, ...(offer.effort ? { effort: offer.effort } : {}) };
@@ -67,10 +69,31 @@ export function sheetFor(offer, harnesses) {
   if (sheet.options.model !== offer.model) {
     sheet.options = defaultOptionsForHarness(offer.harness);
     sheet.warning = `${offer.model_label} is not offered by ${offer.harness_label} here any more. Choose another one.`;
+    sheet.missing = "model";
   } else if (offer.effort && sheet.options.effort !== offer.effort) {
     sheet.warning = `${offer.model_label} has no effort “${offer.effort}” here any more. Choose another one.`;
+    sheet.missing = "effort";
   }
   return sheet;
+}
+
+/** What has become of an offer's tasks since, a line each: one that is closed, and one that somebody may be at work on. */
+export function sinceOffered(offer, items) {
+  const known = new Map(items.map((item) => [item.id, item]));
+  const lines = [];
+  for (const task of offer.tasks) {
+    const item = known.get(task.item_id);
+    const stage = item?.outside?.stage;
+    if (!item || ["done", "archived"].includes(item.status)) lines.push(`${nameOf(task)} is closed by now.`);
+    else if (stage) lines.push(`${nameOf(task)} is in the column “${stage}”. A chat may be at work on it.`);
+  }
+  return lines;
+}
+
+/** Where a chat that is launched opens: in a pane that is empty, beside the others, or in the one in use when there are four. */
+function whereToOpen() {
+  const empty = store.panes.findIndex((p) => !p.session);
+  return empty === -1 ? { placement: store.panes.length < 4 ? "split" : "current" } : { placement: "current", targetPaneIndex: empty };
 }
 
 /** How a box looks: what it says, and which buttons it has. `state` is the newest record about the offer, null for none. */
@@ -95,13 +118,16 @@ function boxState(offer, state) {
       if (state.prompt_is === "none") box.note = "Its prompt has not been sent. It waits in the message box of that chat.";
       opens();
       break;
-    case "finished":
-      box.said = [`Finished ${formatWhen(state.at)}`, state.checked_at ? `Given to the triage to check ${formatWhen(state.checked_at)}` : copied].filter(Boolean).join(" · ");
-      box.check = !state.checked_at;
+    case "finished": {
+      const given = state.report_is === "sent"; // by the operator's click; a triage can also have looked at it by itself
+      const seen = state.checked_at && `${given ? "Given to the triage to check" : "Looked at by the triage"} ${formatWhen(state.checked_at)}`;
+      box.said = [`Finished ${formatWhen(state.at)}`, seen || copied].filter(Boolean).join(" · ");
+      box.check = !given;
       box.busy = state.report_is === "sending";
       if (state.report_is === "unknown") box.note = "Bridge does not know whether the report has arrived.";
       opens();
       break;
+    }
     case "replaced":
       box.said = "Replaced by a newer prompt";
       break;
@@ -129,7 +155,7 @@ export function buildOfferCard(rec, sessionId, ctx) {
   const el = buildReadyPromptCard(offer.prompt, "bridge-prompt", {
     about,
     onCopied: () => ctx.ws.call("offer_copied", { offer: offer.offer }).catch(() => {}),
-    launch: { label: "Launch fresh session…", title: "Open the launch sheet with folder, model and effort filled in", onClick: () => ctx.openHandoffModal({ offer, sourceSessionId: sessionId }) },
+    launch: { label: "Launch fresh session…", title: "Open the launch sheet with folder, model and effort filled in", onClick: () => ctx.openHandoffModal({ offer, sourceSessionId: sessionId, ...whereToOpen() }) },
   });
   el.classList.add("offer-card");
   el.querySelector(".md-prompt-body").classList.add("msg-assistant"); // a prompt box in an answer has the styles for Markdown from there
@@ -220,14 +246,14 @@ const isOpen = (offer) => offer?.state.state === "open" && Boolean(offer.folder)
 /** Which offers have a button at their tasks. What an offer says never changes, so their numbers are enough. */
 export const openOffers = (offers) => offers.filter(isOpen).map((offer) => offer.offer).join();
 
-/** The offers by the task that they are for. One task has at most one that is not over. */
-export const offersAt = (offers) => new Map((offers || []).flatMap((offer) => offer.tasks.map((task) => [task.item_id, offer])));
+/** The offers that can be launched, by the task that they are for. The list has the newest first, and that one counts. */
+export const offersAt = (offers) => new Map(offers.filter(isOpen).reverse().flatMap((offer) => offer.tasks.map((task) => [task.item_id, offer])));
 
 /** "▶ Opus 5.6, high", which opens the same sheet as the box in the triage chat. null when there is nothing to launch: a chat
  * that was launched already shows at its task as every chat does. */
 export function offerButton(offer, ctx) {
   if (!isOpen(offer)) return null;
-  const el = button("backlog-offer-btn", `▶ ${[offer.model_label, offer.effort].filter(Boolean).join(", ")}`, () => ctx.openHandoffModal({ offer, sourceSessionId: offer.chat }));
+  const el = button("backlog-offer-btn", `▶ ${[offer.model_label, offer.effort].filter(Boolean).join(", ")}`, () => ctx.openHandoffModal({ offer, sourceSessionId: offer.chat, ...whereToOpen() }));
   el.title = ["Launch what the triage offers", offer.why].filter(Boolean).join(": ");
   el.addEventListener("click", (e) => e.stopPropagation()); // the row behind it opens the task
   return el;
@@ -248,7 +274,7 @@ export function triageAction(sessions, settings, blueprints, harnesses) {
   const newest = sessions.filter((s) => !s.helper && isTriage(s.blueprint)).sort((a, b) => (b.created_at || 0) - (a.created_at || 0))[0];
   if (newest && !["stopped", "failed"].includes(newest.state)) return { open: "chat", session: newest.session_id };
   const { folder = "", model = "", effort = "", mode = "" } = settings?.triage || {};
-  const start = { agent, harness, folder, options: { model, effort, mode: mode || "auto" } };
+  const start = { agent, harness, folder, options: { model, effort, mode: mode || agent.mode || (agent.read_only ? "plan" : "auto") } };
   const isThere = !model || defaultOptionsForHarness(harness, { model }).model === model;
   return { open: folder && isThere ? "launch" : "sheet", ...start };
 }
@@ -257,22 +283,18 @@ export function triageAction(sessions, settings, blueprints, harnesses) {
 export function initTriageButton(actions) {
   const el = make("div", "triage-button");
   const action = () => triageAction(Array.from(store.sessions.values()), store.settings, store.blueprints, store.harnesses);
-  const placement = () => {
-    const empty = store.panes.findIndex((p) => !p.session);
-    return empty === -1 ? { placement: store.panes.length < 4 ? "split" : "current" } : { placement: "current", targetPaneIndex: empty };
-  };
 
   function openSheet({ agent, folder, options }) {
     const onLaunched = (chosen) => {
       const { model = "", effort = "", mode = "" } = chosen.options;
       return actions.saveSettings({ triage: { folder: chosen.folder, model, effort, mode } });
     };
-    actions.openBlueprintLaunch(agent, { folder, options, onLaunched, ...placement() });
+    actions.openBlueprintLaunch(agent, { folder, options, onLaunched, ...whereToOpen() });
   }
 
   async function launch({ agent, harness, folder, options }) {
     const given = Object.fromEntries(Object.entries(options).filter(([, value]) => value));
-    await actions.launchBlueprint({ blueprint_id: agent.id, folder, harness, options: given, auto_send: true }, placement());
+    await actions.launchBlueprint({ blueprint_id: agent.id, folder, harness, options: given, auto_send: true }, whereToOpen());
   }
 
   async function run(what) {

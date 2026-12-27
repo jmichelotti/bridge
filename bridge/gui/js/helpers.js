@@ -332,12 +332,12 @@ export function helperSignature(sessionId) {
   return [...open, ...(store.sessions.get(sessionId)?.held_reports || [])].join("|");
 }
 
-/** Whose report it is when it is one about an offered chat that has finished (bridge/triage.py). Its first line has the title in quotation marks. */
-function finishedChat(text) {
-  const named = String(text || "").match(/^\[Bridge\] The chat ("(?:[^"\\]|\\.)*") has finished /);
-  if (named) return JSON.parse(named[1]);
-  if (/^\[Bridge\] A chat that was deleted since /.test(text)) return "a chat that was deleted since";
-  return /^\[Bridge\] The tasks? of an offered prompt /.test(text) ? "a chat that Bridge does not know" : "";
+/** Whose report it is when it is about an offered chat that has finished (bridge/triage.py). The title comes from that chat: in the
+ * text of the report it was changed, and can hold anything. */
+function offeredChat(offer) {
+  const number = offer._state?.session_id;
+  if (!number) return "a chat that Bridge does not know"; // its prompt was copied
+  return store.sessions.get(number)?.title || "a chat that was deleted since";
 }
 
 /** One line for each report that came with a message, "Report from GLM 5.3 · 9 min", which unfolds to what the chat was told. */
@@ -347,10 +347,11 @@ export function reportLines(data, log) {
   const texts = data.origin === "report" ? (data.blocks || []).map((b) => b.text) : (data.preface || []).slice(-numbers.length);
   return numbers.map((number, n) => {
     const entry = log?.helpersById?.get(String(number));
+    const offer = log?.offersById?.get(String(number));
     const seconds = entry?._report?.seconds;
     const took = typeof seconds === "number" ? ` · ${formatElapsed(seconds)}` : "";
     const details = make("details", "msg-more msg-report");
-    details.appendChild(make("summary", "", `Report from ${entry?.data?.model_label || finishedChat(texts[n]) || "a helper"}${took}`));
+    details.appendChild(make("summary", "", `Report from ${entry?.data?.model_label || (offer ? offeredChat(offer) : "a helper")}${took}`));
     details.appendChild(make("pre", "msg-more-text", String(texts[n] || "")));
     return details;
   });

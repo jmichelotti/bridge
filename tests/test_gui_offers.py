@@ -138,7 +138,7 @@ def test_what_the_sheet_is_filled_with() -> None:
     def _sheet(**other: Any) -> Any:
         return _run("m.store.harnesses = given.harnesses; return m.sheetFor(given.offer, m.store.harnesses);", offer={**OFFER, **other}, harnesses=HARNESSES)
 
-    filled = {"folder": "/p/demoapp", "harness": "claude", "options": {"model": "opus", "effort": "high", "mode": "auto"}, "text": OFFER["prompt"], "warning": ""}
+    filled = {"folder": "/p/demoapp", "harness": "claude", "options": {"model": "opus", "effort": "high", "mode": "auto"}, "text": OFFER["prompt"], "warning": "", "missing": ""}
     assert _sheet() == filled
     assert _sheet(effort=None)["options"] == {"model": "opus", "effort": "medium", "mode": "auto"}  # the harness's own choice, for the operator to see
     unknown = _sheet(harness="opencode", harness_label="opencode", model="opencode-go/glm-5.3", model_label="GLM-5.3")  # its models are not loaded yet
@@ -192,6 +192,7 @@ def test_the_states_of_a_box(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _box({**finished, "session_id": None, "copied_at": FIVE_PAST_TWO + 3600}) == ([f"Finished {at} · Copied {later}"], ["Copy", "Have it checked"])
     assert _box({**finished, "report_is": "sending"}) == ([f"Finished {at}"], ["Copy", "Open chat", "(Have it checked)"])
     assert _box({**finished, "report_is": "sent", "checked_at": FIVE_PAST_TWO + 3600}) == ([f"Finished {at} · Given to the triage to check {later}"], ["Copy", "Open chat"])
+    assert _box({**finished, "checked_at": FIVE_PAST_TWO + 3600}) == ([f"Finished {at} · Looked at by the triage {later}"], ["Copy", "Open chat", "Have it checked"])  # by itself
     assert _box({**finished, "report_is": "unknown"}) == ([f"Finished {at}", "Bridge does not know whether the report has arrived."], ["Copy", "Open chat", "Have it checked"])
 
     assert _box(_state("replaced")) == (["Replaced by a newer prompt"], ["Copy"])
@@ -233,18 +234,21 @@ def test_a_box_changes_in_place_and_its_buttons_work() -> None:
 def test_the_line_of_a_report() -> None:
     """In the triage chat, where the report of a finished chat has come in. It unfolds to what the chat was told."""
 
-    def _lines(text: str) -> Any:
+    def _line(text: str, state: Any = None) -> Any:
         code = """
-        const lines = h.reportLines({ origin: "report", reports: ["3f2a91c0"], blocks: [{ type: "text", text: given.text }] }, { helpersById: new Map() });
-        return lines.map((el) => el.children.map((c) => c.textContent));
+        m.store.sessions.set("s2", { session_id: "s2", title: 'Upgrade @types/node, "now" <b>or</b> never' });
+        const offersById = new Map(given.state ? [["3f2a91c0", { data: {}, _state: given.state }]] : []);
+        const [line] = h.reportLines({ origin: "report", reports: ["3f2a91c0"], blocks: [{ type: "text", text: given.text }] }, { helpersById: new Map(), offersById });
+        return line.children.map((c) => c.textContent);
         """
-        return _run(f'const h = await import("{(JS / "helpers.js").as_uri()}");' + code, text=text)
+        return _run(f'const h = await import("{(JS / "helpers.js").as_uri()}");' + code, text=text, state=state)
 
-    told = '[Bridge] The chat "Say \\"hi\\" <b>now</b>" has finished its tasks: 198 "x". It is done.\nMore.'
-    assert _lines(told) == [['Report from Say "hi" <b>now</b>', told]]
-    copied = '[Bridge] The task of an offered prompt is finished: 198 "x" (offer 3f2a91c0). It is done.'
-    assert _lines(copied) == [["Report from a chat that Bridge does not know", copied]]
-    assert _lines("[Bridge] Report from GLM") == [["Report from a helper", "[Bridge] Report from GLM"]]
+    # The title comes from the chat itself. In the text it has a backslash, and may have anything.
+    told = '[Bridge] The chat "Upgrade \\@types/node, \\"now\\" <b>or</b> never" has finished its tasks: 198 "x". It is done.\nMore.'
+    assert _line(told, _state("finished", session_id="s2")) == ['Report from Upgrade @types/node, "now" <b>or</b> never', told]
+    assert _line(told, _state("finished", session_id="gone"))[0] == "Report from a chat that was deleted since"
+    assert _line(told, _state("finished"))[0] == "Report from a chat that Bridge does not know"  # its prompt was copied
+    assert _line("[Bridge] Report from GLM") == ["Report from a helper", "[Bridge] Report from GLM"]
 
 
 ROWS = [
@@ -312,6 +316,11 @@ def test_what_the_button_does() -> None:
     assert _action(agents=[mine, BUILT_IN])["agent"] == "library:my-triage" and _action(agents=[mine, OWN])["agent"] == "library:triage"
     assert _action(agents=[{**BUILT_IN, "id": "repo:triage", "source": "repo"}]) is None
     assert _action(agents=[{**OWN, "id": "library:helmsman", "bridge_tools": []}, BUILT_IN])["agent"] == "builtin:triage"
+
+    # A mode that was chosen for the triage counts, then the one that the operator's own version names.
+    chosen = {"triage": {**SAVED["triage"], "mode": "acceptEdits"}}
+    modes = [_action(agents=[a], settings=s)["options"]["mode"] for a, s in (({**OWN, "mode": "default"}, SAVED), ({**OWN, "read_only": True}, SAVED), (OWN, SAVED), ({**OWN, "mode": "default"}, chosen))]
+    assert modes == ["default", "plan", "auto", "acceptEdits"]
 
     gone = _action(settings={"triage": {**SAVED["triage"], "model": "opus-4"}})
     assert gone["open"] == "sheet" and (gone["folder"], gone["options"]) == ("/p/fleet", {"model": "opus-4", "effort": "high", "mode": "auto"})  # the sheet shows what there is instead
@@ -421,3 +430,29 @@ def test_the_button_at_a_task() -> None:
     assert said["seen"] == [launch, launch, None, None, ["▶ Opus 5.6", launch[1]]]  # one that has started shows its chat, as every task does
     [[kind, about]] = said["calls"]
     assert kind == "sheet" and about["offer"]["offer"] == "3f2a91c0" and about["sourceSessionId"] == "triage"
+
+
+def test_the_next_offer_for_a_task() -> None:
+    """The first chat was launched, the task is still open, and the triage offers another prompt for it. The newest comes first in the list."""
+    task = [{"item_id": "i1", "key": "198", "title": "x"}]
+    offers = [{**OFFER, "offer": "new", "tasks": task, "state": _state("open")}, {**OFFER, "offer": "old", "tasks": task, "state": _state("started", session_id="s2")}]
+    assert _run("return given.offers.map((o) => o.map((x) => x.offer)).map((_, n) => m.offersAt(given.offers[n]).get('i1')?.offer ?? null);", offers=[offers, offers[::-1], offers[1:]]) == ["new", "new", None]
+
+
+def test_where_an_offered_chat_opens() -> None:
+    """In a pane that is empty, if there is one, as the button "Triage" does it."""
+    code = """
+    const launch = async (panes) => { m.store.panes = panes.map((session) => ({ session })); calls.length = 0; await m.offerButton(given.offer, ctx).click(); const { placement, targetPaneIndex } = calls[0][1]; return [placement, targetPaneIndex ?? null]; };
+    return [await launch(["a", null]), await launch(["a"]), await launch(["a", "b", "c", "d"])];
+    """
+    assert _run(code, offer={**OFFER, "state": _state("open")}) == [["current", 1], ["split", None], ["current", None]]
+
+
+def test_what_has_become_of_its_tasks() -> None:
+    def _since(*items: dict[str, Any]) -> list[str]:
+        return _run("return m.sinceOffered(given.offer, given.items);", offer=OFFER, items=items)
+
+    one, two = {"id": "i1", "title": "Speed up the export", "status": "backlog"}, {"id": "i2", "title": "Export forgets the last page", "status": "backlog"}
+    assert _since(one, two) == []
+    assert _since({**one, "status": "done"}, {**two, "outside": {"stage": "Doing"}}) == ["198 is closed by now.", "209 is in the column “Doing”. A chat may be at work on it."]
+    assert _since(two) == ["198 is closed by now."]  # it is not in the Backlog any more

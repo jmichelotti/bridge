@@ -132,6 +132,17 @@ async def _seen(app: Any, box: str) -> dict[str, Any]:
     )
 
 
+async def _launch(app: Any, box: str, send: bool = True) -> str:
+    """Launch an offer as it is. The new chat, once it has nothing to do."""
+    before = set(await app.eval("[...window.__bridge.store.sessions.keys()]"))
+    await _open_sheet(app, box)
+    await app.click(".handoff-btn-send" if send else ".handoff-btn-compose")
+    await app.wait_until("document.querySelector('#handoff-modal').hidden && window.__bridge.store.view === 'workspace'")
+    (new,) = set(await app.eval("[...window.__bridge.store.sessions.keys()]")) - before
+    await app.wait_until(f"window.__bridge.store.sessions.get({json.dumps(new)}).state === 'idle'")
+    return new
+
+
 async def _press(app: Any, box: str, label: str) -> None:
     """Click a button of a box with the mouse."""
     await app.eval(f"(() => {{ document.querySelectorAll('[data-try]').forEach((e) => delete e.dataset.try); const b = [...{box}.querySelectorAll('button')].find((e) => e.textContent === {json.dumps(label)}); b.dataset.try = '1'; return true; }})()")
@@ -351,6 +362,123 @@ def test_offers_that_differ(app, run, there, folders) -> None:
         await app.wait_until("!document.querySelector('#handoff-modal').hidden")
         assert (await app.eval("document.querySelector('.handoff-prompt-textarea').value")).endswith("Better words for the settings.")
         await app.press("Escape")
+        await app.wait_until("document.querySelector('#handoff-modal').hidden")
+
+    run(scenario())
+
+
+def test_a_chat_with_a_sign_in_its_title(app, run, there, folders) -> None:
+    """Its report once cut off the rest of the triage chat for good."""
+
+    async def scenario() -> None:
+        chat = await _triage(app, folders["tools"])
+        (task,) = await _tasks(app, there, "Newer types")
+        await _tool(app, chat, "offer_chat", tasks=[task], folder="tools", prompt="Take the newer types.", model="fake-1")
+        box = _box("Take the newer types.")
+        await app.wait_until(f"!!{box}")
+        new = await _launch(app, box)
+        title = 'Upgrade @types/node to "v22" <b>'
+        await app.eval(f"window.__bridge.actions.ws.call('rename', {json.dumps({'session': new, 'title': title})}).then(() => true)")
+        there.close(task)
+        await _look(app)
+        await _says(app, box, "Finished ")
+        await _press(app, box, "Have it checked")
+        pane = f"document.querySelector('.pane[data-session={json.dumps(chat)}]')"
+        await app.wait_until(f"[...{pane}.querySelectorAll('.msg-report summary')].at(-1)?.textContent === {json.dumps('Report from ' + title)}")
+        await app.wait_until(f"[...{pane}.querySelectorAll('.msg-assistant')].at(-1)?.textContent.includes('The operator asks you to check it.')")  # what comes after it shows
+
+    run(scenario())
+
+
+def test_a_part_of_a_chat_that_cannot_be_drawn(app, run, there, folders) -> None:
+    async def scenario() -> None:
+        chat = await _triage(app, folders["tools"])
+        await app.eval(
+            f"(() => {{ window.__error = console.error; window.__said = 0; console.error = () => {{ window.__said += 1; }}; const log = window.__bridge.store.logs.get({json.dumps(chat)}); "
+            "log.records.push({ seq: 1e6, ts: 1, kind: 'chat_offer', data: null }, { seq: 1e6 + 1, ts: 2, kind: 'text', data: { text: 'What comes after it.', message_id: 'z' } }); log.version += 1; "
+            f"window.__bridge.actions.openSessionInFocusedPane({json.dumps(chat)}); return true; }})()"
+        )
+        try:
+            await _tool(app, chat, "look_at_tasks")  # so that it is drawn again
+            pane = f"document.querySelector('.pane[data-session={json.dumps(chat)}]')"
+            text = await app.wait_until(f"{pane}.textContent.includes('What comes after it.') && {pane}.textContent")
+            assert "Bridge could not show this part of the chat." in text and await app.eval("window.__said") == 1
+        finally:
+            await app.eval("(() => { console.error = window.__error; return true; })()")
+            await app.eval(f"(() => {{ const log = window.__bridge.store.logs.get({json.dumps(chat)}); log.records = log.records.filter((r) => r.seq < 1e6); log.version += 1; return true; }})()")
+
+    run(scenario())
+
+
+def test_sent_from_the_message_box(app, run, there, folders) -> None:
+    async def scenario() -> None:
+        chat = await _triage(app, folders["tools"])
+        (task,) = await _tasks(app, there, "To be sent later")
+        await _tool(app, chat, "offer_chat", tasks=[task], folder="tools", prompt="Wait for my word.", model="fake-1")
+        box = _box("Wait for my word.")
+        await app.wait_until(f"!!{box}")
+        new = await _launch(app, box, send=False)
+        waits = "Its prompt has not been sent. It waits in the message box of that chat."
+        await app.wait_until(f"{box}.querySelector('.offer-note').textContent === {json.dumps(waits)}")
+        area = f".pane[data-session={json.dumps(new)}] .composer-textarea"
+        await app.wait_until(f"document.querySelector({json.dumps(area)}).value.endsWith('Wait for my word.')")
+        await app.click(area)
+        await app.press("Enter")
+        await app.wait_until(f"document.querySelector('.pane[data-session={json.dumps(new)}]').innerText.includes('echo: Take Vikunja task')")
+        await app.wait_until(f"{box}.querySelector('.offer-note').hidden && {box}.dataset.state === 'started'")
+
+        # The task is still open, and the triage offers the next prompt for it: that one has the button in the Backlog.
+        await _tool(app, chat, "offer_chat", tasks=[task], folder="tools", prompt="Go on with it.", model="fake-2", effort="high")
+        await _open_backlog(app)
+        await app.wait_until(f"{_row('To be sent later')}?.querySelector('.backlog-offer-btn')?.textContent === '▶ fake-2, high'")
+
+    run(scenario())
+
+
+def test_what_the_sheet_of_an_offer_does(app, run, there, folders) -> None:
+    value = "document.querySelector('#handoff-modal [data-option=%s]').value"
+    warning = "(() => { const w = document.querySelector('.handoff-offer-warning'); return w.hidden ? '' : w.textContent; })()"
+
+    async def _choose(control: str, wanted: str) -> None:
+        await app.eval(f"(() => {{ const s = document.querySelector('#handoff-modal {control}'); s.value = {json.dumps(wanted)}; s.dispatchEvent(new Event('change', {{ bubbles: true }})); return true; }})()")
+
+    async def scenario() -> None:
+        chat = await _triage(app, folders["tools"])
+        one, two = await _tasks(app, there, "First half", "Second half")
+        await _tool(app, chat, "offer_chat", tasks=[one, two], folder="tools", prompt="Do both halves.", model="fake-2", effort="high")
+        box = _box("Do both halves.")
+        await app.wait_until(f"!!{box}")
+        there.close(one)
+        await _look(app)
+        await app.wait_until(f"{_item('First half')}.status === 'done'")
+
+        await _open_sheet(app, box)
+        assert await app.text(".handoff-offer-since") == f"{one} is closed by now."
+        # An agent that only reads does not run in Auto, and what was offered stays.
+        await _choose("[data-control=handoff-blueprint]", "builtin:code-reviewer")
+        assert [await app.eval(value % name) for name in ("mode", "model", "effort")] == ["plan", "fake-2", "high"]
+        await _choose("[data-control=handoff-blueprint]", "")
+        assert [await app.eval(value % name) for name in ("mode", "model", "effort")] == ["auto", "fake-2", "high"]
+        # Whoever holds Enter a little too long on the button that opens the sheet has not started anything.
+        await app.eval("(() => { const b = document.querySelector('.handoff-btn-send'); b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true })); return true; })()")
+        await asyncio.sleep(0.2)
+        assert not await app.eval("document.querySelector('#handoff-modal').hidden") and await app.eval(f"{box}.dataset.state") == "open"
+        await app.press("Escape")
+
+        # The model is gone meanwhile. That stays said until another one is chosen.
+        kept = await app.eval("(() => { const o = window.__bridge.store.harnesses.fake.options.find((x) => x.name === 'model'); window.__kept = o.choices; o.choices = o.choices.filter((c) => c.value !== 'fake-2'); return o.choices.length; })()")
+        try:
+            await _press(app, box, "Launch fresh session…")
+            await app.wait_until("!document.querySelector('#handoff-modal').hidden")
+            said = "fake-2 is not offered by fake here any more. Choose another one."
+            assert kept and await app.eval(warning) == said
+            await _choose("[data-option=mode]", "plan")
+            assert await app.eval(warning) == said
+            await _choose("[data-option=model]", "fake-1")
+            assert await app.eval(warning) == ""
+        finally:
+            await app.eval("(() => { window.__bridge.store.harnesses.fake.options.find((x) => x.name === 'model').choices = window.__kept; return true; })()")
+            await app.press("Escape")
         await app.wait_until("document.querySelector('#handoff-modal').hidden")
 
     run(scenario())

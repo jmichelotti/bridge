@@ -11,7 +11,7 @@ import {
 } from "./store.js";
 import { computeBlueprintLaunchDefaults } from "./blueprints.js";
 import { buildPromptFromItem } from "./backlog.js";
-import { offerLine, sheetFor } from "./offers.js";
+import { offerLine, sheetFor, sinceOffered } from "./offers.js";
 import { EXAMPLE_FOLDER } from "./system.js";
 
 const BACKLOG_KIND_NOUN = {
@@ -302,6 +302,13 @@ export function initHandoff(actions) {
       pill.className = "bp-launch-parent-pill handoff-offer-pill";
       pill.textContent = offerLine(offer);
       grid.appendChild(pill);
+      const since = sinceOffered(offer, store.backlogItems);
+      if (since.length > 0) {
+        const line = document.createElement("div");
+        line.className = "settings-help is-warn handoff-offer-since";
+        line.textContent = since.join(" ");
+        grid.appendChild(line);
+      }
       offerWarning = document.createElement("div");
       offerWarning.className = "settings-help is-warn handoff-offer-warning";
       grid.appendChild(offerWarning);
@@ -502,14 +509,16 @@ export function initHandoff(actions) {
     grid.appendChild(optsHost);
 
     const currentOptions = {};
+    let missing = ""; // what was offered and is not there any more
     const applyDefaultsForSelection = (hName) => {
       const offered = useOffer ? sheetFor(offer, store.harnesses) : null;
       if (offerWarning) {
         offerWarning.textContent = offered?.warning || "";
         offerWarning.hidden = !offered?.warning;
       }
+      missing = offered?.missing || "";
       const defaults = offered
-        ? offered.options
+        ? { ...offered.options, ...(getSelectedBlueprint() ? { mode: modeOf(hName) } : {}) }
         : useBacklogDefaults && backlogItem
           ? resolveBacklogLaunchDefaults(backlogItem, {
               preset: context.preset || null,
@@ -519,6 +528,9 @@ export function initHandoff(actions) {
       for (const k of Object.keys(currentOptions)) delete currentOptions[k];
       Object.assign(currentOptions, defaults);
     };
+
+    /** The mode of the chosen agent. An offer names none, and one that only reads must not run in Auto. */
+    const modeOf = (hName) => computeHandoffOptions(hName, getSelectedBlueprint()).mode;
 
     const renderHarnessOpts = () => {
       optsHost.textContent = "";
@@ -571,7 +583,7 @@ export function initHandoff(actions) {
             }
             sel.addEventListener("change", () => {
               currentOptions[opt.name] = sel.value;
-              if (offerWarning) offerWarning.hidden = true; // another one is chosen
+              if (offerWarning && ["model", missing].includes(opt.name)) offerWarning.hidden = true; // another one is chosen
               if (opt.name === "model") renderHarnessOpts();
             });
             return sel;
@@ -615,7 +627,11 @@ export function initHandoff(actions) {
       useBacklogDefaults = false;
       selectedBlueprintId = bpSel.value;
       const bp = getSelectedBlueprint();
-      if (offer) return; // folder, model and effort stay as they were offered, or as they were chosen since
+      if (offer) {
+        currentOptions.mode = modeOf(chosenHarness); // folder, model and effort stay as they were offered, or as they were chosen since
+        renderHarnessOpts();
+        return;
+      }
       if (bp && bp.harness && store.harnesses[bp.harness]) {
         chosenHarness = bp.harness;
         hSel.value = chosenHarness;
@@ -800,7 +816,7 @@ export function initHandoff(actions) {
     btnSendNow.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
         e.preventDefault();
-        submitHandoff(true);
+        if (!e.repeat) submitHandoff(true); // the key that has opened this sheet may still be held
       }
     });
     fInput.addEventListener("keydown", (e) => {

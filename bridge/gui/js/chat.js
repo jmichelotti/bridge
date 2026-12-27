@@ -731,6 +731,7 @@ export function mountChat(chatEl, sessionId, ctx) {
 
   const rendered = new Map(); // key -> { el, updatedSeq, kind, ... }
   const toolContainers = new Map(); // tool_id -> childrenWrap
+  const undrawn = new Set(); // the keys of what could not be drawn, so that it is said once
   let bannerEl = null;
   let bannerAvatarEl = null;
   let bannerStepEl = null;
@@ -1351,7 +1352,7 @@ export function mountChat(chatEl, sessionId, ctx) {
         ? (msgText) => triggerHandoff(msgText, { fromPromptCard: false })
         : null;
 
-    log.records.forEach((rec, idx) => {
+    const draw = (rec, idx) => {
       const key = recordKey(rec, idx);
       const existing = rendered.get(key);
       const updatedSeq = rec._updatedSeq ?? rec.seq ?? idx;
@@ -1451,7 +1452,10 @@ export function mountChat(chatEl, sessionId, ctx) {
       if (!rendered.has(key)) {
         rendered.set(key, { el, updatedSeq, kind: rec.kind, ...extra });
       }
+      putIn(rec, el);
+    };
 
+    const putIn = (rec, el) => {
       const parentId = rec.parent_id;
       if (parentId && toolContainers.has(parentId)) {
         const childWrap = toolContainers.get(parentId);
@@ -1472,6 +1476,22 @@ export function mountChat(chatEl, sessionId, ctx) {
         }
       }
       if (SETTLING_KINDS.has(rec.kind)) unsettle(el);
+    };
+
+    log.records.forEach((rec, idx) => {
+      try {
+        draw(rec, idx);
+      } catch (err) {
+        // One part that cannot be drawn must not take away everything after it, and that for good.
+        const key = recordKey(rec, idx);
+        if (undrawn.has(key)) return;
+        undrawn.add(key);
+        console.error("Bridge could not draw a part of this chat:", rec.kind, err);
+        if (rendered.get(key)?.el.parentNode) return; // what was there stays
+        const el = buildErrorEl({ data: { message: "Bridge could not show this part of the chat." } });
+        rendered.set(key, { el, updatedSeq: rec._updatedSeq ?? rec.seq ?? idx, kind: rec.kind, update() {} });
+        putIn(rec, el);
+      }
     });
     queueSettle();
 
