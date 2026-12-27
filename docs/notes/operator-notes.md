@@ -1235,6 +1235,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > - Part 3 (changes going back to Vikunja) isn't approved.
   >
   > When part 2 is ready, stop and tell me what you built, the test results as they were, what you decided on the way and what is left. After that we do my first real triage together in katana-fleet (Task 11, step 2 of the plan).
+- **Operator (verbatim, 2026-12-26, late in the evening, while ON-048 was being built):**
+  > I'm getting ready to go to bed but I want to unblock you so you can continue to work overnight and get as much done as possible. Can I pre-approve anything that I'm fine with you doing like running any round tables with gpt-6.3 astra medium whenever you need a second set of eyes on something or committing and merging in git or anything else because I'm fine with all of that
 - **Agent notes:**
   - 2026-12-26, after the operator's second message: read ten of their past triage sessions (private, on their PC) before answering. Such a session reads every open task, settles with the operator what to close or merge, hands out prompts for fresh sessions by copy and
     paste, checks what comes back and hands out the next ones. Proposed to the operator: an agent for this in Bridge, whose knowledge of projects and machines stays in their own private repositories. What it proposes for a task (folder, model, effort, prompt, what it
@@ -1265,6 +1267,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     and are still open; the plan of part 2 has it.
   - 2026-12-26, later: the ten pictures are slides about making an agent, by gregisenberg. They are somebody else's work, so they are only on the operator's computer, in the gitignored `docs/notes/attachments/local-ON-047-agent-slides/` (`1.png` to `10.png`). In short: 1 to 4 have the agent interview you and write down its
     job; 5 a file with a great example, another good one and a bad one with why; 6 and 7 a second agent that only judges, marks 1 to 5, and sends back what is not good enough; 8 a correction as wrong, why and rule, kept in a file that is read before every task; 9 one folder that all agents share; 10 all of it at a glance.
+  - 2026-12-26, late: how the agent took the message above, and said so: no stop between ON-048 and part 2, each merged into `main` on this computer once it is tested on both; round tables with gpt-6.3-astra at medium without a nudge. Not taken as covered: pushing (asked), writing to the operator's
+    Vikunja, the key of `bot-bridge`, part 3, and their first real triage.
   - Taken into the design and the plan of part 2 (design, section 10): nothing is closed without the reason first and a yes to that very task; a second agent judges prompts and proposals to close before the operator sees them, and the box says what it said; examples and lessons in `TRIAGE.md`. Not taken: the interview, a
     schedule, marks, holding back what the judge does not like. The round table has not seen these additions.
 
