@@ -1237,6 +1237,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > When part 2 is ready, stop and tell me what you built, the test results as they were, what you decided on the way and what is left. After that we do my first real triage together in katana-fleet (Task 11, step 2 of the plan).
 - **Operator (verbatim, 2026-12-26, late in the evening, while ON-048 was being built):**
   > I'm getting ready to go to bed but I want to unblock you so you can continue to work overnight and get as much done as possible. Can I pre-approve anything that I'm fine with you doing like running any round tables with gpt-6.3 astra medium whenever you need a second set of eyes on something or committing and merging in git or anything else because I'm fine with all of that
+- **Operator (verbatim, 2026-12-27, to the question whether `main` is pushed):**
+  > yes push to main and then you are saying I should restart Bridge and I can start to use the triage agent now?
 - **Agent notes:**
   - 2026-12-26, after the operator's second message: read ten of their past triage sessions (private, on their PC) before answering. Such a session reads every open task, settles with the operator what to close or merge, hands out prompts for fresh sessions by copy and
     paste, checks what comes back and hands out the next ones. Proposed to the operator: an agent for this in Bridge, whose knowledge of projects and machines stays in their own private repositories. What it proposes for a task (folder, model, effort, prompt, what it
@@ -1279,6 +1281,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Waits for the operator: whether `main` is pushed; two rulings on the agent's text from the round table (O6: may the box name the judge's verdict when a part was changed afterwards, as long as it says so; and whether a rule of their own may allow comments once and for all); their first triage (Task 11, steps 2 to 4). To have
     the agent: restart Bridge, then "Triage" in the Backlog.
   - A side effect of the trial on Windows: Claude Code keeps the last five backups of its `.claude.json`, and the trial's chats pushed four of that day out. The file itself was not touched.
+  - 2026-12-27: `main` pushed on the operator's word (above), with ON-048. The two rulings on the agent's text are still open; until then both stay as they are.
 
 ### ON-048 — Leave projects out of the Backlog, and put its sections in an order of one's own
 
