@@ -2323,6 +2323,19 @@ def test_a_triage_chat_has_its_tools_over_http(tmp_path):
                 assert (await _ws_call(ws, "unsent", "9"))[0]["result"]["texts"] == {new.session_id: "Draw it."}
                 stands = (await _ws_call(ws, "backlog_list", "10"))[0]["result"]["offers"][0]["state"]
                 assert (stands["state"], stands["session_id"], stands["copied_at"] is not None) == ("started", new.session_id, True)
+
+                # Its task is closed, so it has finished, and the triage chat hears of it after a click.
+                await _ws_call(ws, "backlog_update", "12", item_id=number[2:], patch={"status": "done"})
+                states = [r["data"]["state"] for r in chat.log.read() if r["kind"] == "chat_offer_state" and r["data"]["offer"] == offers[1]]
+                assert states[-1] == "finished"
+                reply, _ = await _ws_call(ws, "offer_check", "13", offer=offers[1], session=new.session_id)
+                assert reply["error"] == "This is no triage chat."
+                reply, _ = await _ws_call(ws, "offer_check", "14", offer=offers[1], session=chat.session_id)
+                assert reply["ok"], reply
+                told = [r["data"] for r in chat.log.read() if r["kind"] == "user_message"][-1]
+                assert told["origin"] == "report" and told["blocks"][0]["text"].startswith('[Bridge] The chat "tools" has finished its task: ')
+                assert (await _ws_call(ws, "backlog_list", "15"))[0]["result"]["offers"] == []
+
                 reply, _ = await _ws_call(ws, "offer_launch", "11", offer="gone", **sheet, text="x", send=True)
                 assert reply["error"] == "There is no offer 'gone'."
         finally:

@@ -332,6 +332,14 @@ export function helperSignature(sessionId) {
   return [...open, ...(store.sessions.get(sessionId)?.held_reports || [])].join("|");
 }
 
+/** Whose report it is when it is one about an offered chat that has finished (bridge/triage.py). Its first line has the title in quotation marks. */
+function finishedChat(text) {
+  const named = String(text || "").match(/^\[Bridge\] The chat ("(?:[^"\\]|\\.)*") has finished /);
+  if (named) return JSON.parse(named[1]);
+  if (/^\[Bridge\] A chat that was deleted since /.test(text)) return "a chat that was deleted since";
+  return /^\[Bridge\] The tasks? of an offered prompt /.test(text) ? "a chat that Bridge does not know" : "";
+}
+
 /** One line for each report that came with a message, "Report from GLM 5.3 · 9 min", which unfolds to what the chat was told. */
 export function reportLines(data, log) {
   const numbers = Array.isArray(data?.reports) ? data.reports : [];
@@ -342,7 +350,7 @@ export function reportLines(data, log) {
     const seconds = entry?._report?.seconds;
     const took = typeof seconds === "number" ? ` · ${formatElapsed(seconds)}` : "";
     const details = make("details", "msg-more msg-report");
-    details.appendChild(make("summary", "", `Report from ${entry?.data?.model_label || "a helper"}${took}`));
+    details.appendChild(make("summary", "", `Report from ${entry?.data?.model_label || finishedChat(texts[n]) || "a helper"}${took}`));
     details.appendChild(make("pre", "msg-more-text", String(texts[n] || "")));
     return details;
   });

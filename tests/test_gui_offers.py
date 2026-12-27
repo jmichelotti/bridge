@@ -191,7 +191,7 @@ def test_the_states_of_a_box(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _box(finished) == ([f"Finished {at}"], ["Copy", "Open chat", "Have it checked"])
     assert _box({**finished, "session_id": None, "copied_at": FIVE_PAST_TWO + 3600}) == ([f"Finished {at} · Copied {later}"], ["Copy", "Have it checked"])
     assert _box({**finished, "report_is": "sending"}) == ([f"Finished {at}"], ["Copy", "Open chat", "(Have it checked)"])
-    assert _box({**finished, "report_is": "sent", "checked_at": FIVE_PAST_TWO + 3600}) == ([f"Finished {at} · Given to this chat to check {later}"], ["Copy", "Open chat"])
+    assert _box({**finished, "report_is": "sent", "checked_at": FIVE_PAST_TWO + 3600}) == ([f"Finished {at} · Given to the triage to check {later}"], ["Copy", "Open chat"])
     assert _box({**finished, "report_is": "unknown"}) == ([f"Finished {at}", "Bridge does not know whether the report has arrived."], ["Copy", "Open chat", "Have it checked"])
 
     assert _box(_state("replaced")) == (["Replaced by a newer prompt"], ["Copy"])
@@ -228,6 +228,23 @@ def test_a_box_changes_in_place_and_its_buttons_work() -> None:
     assert sheet[0] == "sheet" and (sheet[1]["offer"], sheet[1]["sourceSessionId"]) == (OFFER, "triage")
     assert pane == ["pane", "s2"] and check == ["offer_check", {"offer": "3f2a91c0", "session": "triage"}]
     assert (said["records"], said["updated"]) == (1, 4)  # one box, whatever becomes of it
+
+
+def test_the_line_of_a_report() -> None:
+    """In the triage chat, where the report of a finished chat has come in. It unfolds to what the chat was told."""
+
+    def _lines(text: str) -> Any:
+        code = """
+        const lines = h.reportLines({ origin: "report", reports: ["3f2a91c0"], blocks: [{ type: "text", text: given.text }] }, { helpersById: new Map() });
+        return lines.map((el) => el.children.map((c) => c.textContent));
+        """
+        return _run(f'const h = await import("{(JS / "helpers.js").as_uri()}");' + code, text=text)
+
+    told = '[Bridge] The chat "Say \\"hi\\" <b>now</b>" has finished its tasks: 198 "x". It is done.\nMore.'
+    assert _lines(told) == [['Report from Say "hi" <b>now</b>', told]]
+    copied = '[Bridge] The task of an offered prompt is finished: 198 "x" (offer 3f2a91c0). It is done.'
+    assert _lines(copied) == [["Report from a chat that Bridge does not know", copied]]
+    assert _lines("[Bridge] Report from GLM") == [["Report from a helper", "[Bridge] Report from GLM"]]
 
 
 ROWS = [

@@ -45,6 +45,14 @@ def last_words(records: list[dict[str, Any]]) -> str:
     return _joined(_pieces(records, frozenset({"todowrite"}))[1])
 
 
+_LIKE_OURS = re.compile(r"(?mi)^([\s>*#`_~-]*)\[\s*bridge\s*\]")
+
+
+def theirs(text: str) -> str:
+    """What a helper, another chat or a program wrote. No line of it may look like one of Bridge's: the operator's message may follow, set apart by such a line."""
+    return _LIKE_OURS.sub(r"\1(Bridge)", text)
+
+
 def without_files(text: str) -> str:
     """What somebody else wrote, as part of a message to a chat: an @ at the beginning of a word gets a backslash. Claude Code reads the
     file that is named behind one, wherever it lies, and asks nobody. The signs around a hunk of a diff (@@) name none."""

@@ -96,7 +96,7 @@ function boxState(offer, state) {
       opens();
       break;
     case "finished":
-      box.said = [`Finished ${formatWhen(state.at)}`, state.checked_at ? `Given to this chat to check ${formatWhen(state.checked_at)}` : copied].filter(Boolean).join(" · ");
+      box.said = [`Finished ${formatWhen(state.at)}`, state.checked_at ? `Given to the triage to check ${formatWhen(state.checked_at)}` : copied].filter(Boolean).join(" · ");
       box.check = !state.checked_at;
       box.busy = state.report_is === "sending";
       if (state.report_is === "unknown") box.note = "Bridge does not know whether the report has arrived.";

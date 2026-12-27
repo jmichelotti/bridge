@@ -343,7 +343,15 @@ def build_app(
                 pass
 
     def _schedule_backlog_changed() -> None:
+        _settle()
         asyncio.create_task(_push_backlog_changed())
+
+    def _settle() -> None:
+        """See whether an offered chat has finished. It costs little when nothing is offered, so it is asked after everything that can matter."""
+        try:
+            triage.settle()
+        except Exception:
+            logger.exception("Bridge could not see which offered chats have finished")
 
     # Tasks from elsewhere (ON-047).
     task_keys = Keys(data_root / "sources")
@@ -379,7 +387,12 @@ def build_app(
     desk = app[DESK] = HelperDesk(manager, ledger, data_root, mailbox, more=triage)
     triage.load_models = desk.load_models
     manager.tool_server_for = desk.server_for
-    manager.on_session_idle = mailbox.on_idle
+
+    def _on_session_idle(session: Session) -> None:
+        mailbox.on_idle(session)
+        _settle()
+
+    manager.on_session_idle = _on_session_idle
     manager.preface = desk.preface
     manager.worker_for = desk.worker_for_new
 
@@ -807,6 +820,7 @@ def build_app(
             if op == "stop":
                 if not desk.stop(str(msg["session"])):  # a helper that is on its way has no chat yet
                     await manager.get(str(msg["session"])).stop()
+                _settle()
                 return {}, None
 
             if op == "delete_session":
@@ -1034,6 +1048,13 @@ def build_app(
             if op == "offer_copied":
                 try:
                     triage.copied(str(msg["offer"]))
+                except BacklogError as exc:
+                    raise Refused(str(exc)) from exc
+                return {}, None
+
+            if op == "offer_check":
+                try:
+                    await triage.check(str(msg["offer"]), str(msg["session"]))
                 except BacklogError as exc:
                     raise Refused(str(exc)) from exc
                 return {}, None

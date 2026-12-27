@@ -217,7 +217,7 @@ OFFER_CHAT = ("Offers the operator a prompt for a fresh chat. They see it as a b
 
 **Interfaces — produces** `TriageDesk.settle() -> None`, called after each change of the Backlog, each look of the sync, each turn's end and at a start of Bridge; it may be called as often as one likes. `async TriageDesk.check(offer_id: str, session_id: str) -> None`; op `offer_check {offer, session}`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `test_finished`: both tasks done and the chat idle: the offer is "finished" with its time, the record is in the log of the chat that offered it, and that chat is marked as having something new. One task still open, the chat still at work or waiting, the chat stopped with open tasks: not finished. Tasks closed while Bridge was shut: finished after the start, once.
   - `test_closed_before_it_was_launched`: open and never copied: "withdrawn". Copied: "finished".
   - `test_have_it_checked`: the click starts a turn in the triage chat with this message, whose origin is `report`, and the offer has `checked_at`:
@@ -235,7 +235,7 @@ The export takes 4 seconds now.
   - for a copied one the second line is `Its prompt was copied at 14:05, so Bridge does not know which chat did it. The operator asks you to check it.` and nothing follows.
   - `test_two_clicks_and_a_break`: two clicks at once send one report; Bridge ends while it is on its way: `report_is` is "unknown" after the start, nothing is sent by itself, and a new click sends it; the harness does not take it: "none" again.
   - `test_check_while_it_works`: refused with `The triage chat is at work. Try again when it is done.`; a stopped one: `Resume the triage chat first.`; a chat that is no triage chat: refused; nothing is noted as checked.
-- [ ] **Step 2:** They fail. **Step 3: Implement** with `Session.deliver` and `helper_text.read_report`, cut at 4,000. In the chat the line reads "Report from Faster export". **Step 4:** the named files; then Windows. **Step 5:** Commit "Say when an offered chat has finished, and have it checked (ON-047)".
+- [x] **Step 2:** They fail. **Step 3: Implement** with `Session.deliver` and `helper_text.read_report`, cut at 4,000. In the chat the line reads "Report from Faster export". **Step 4:** the named files; then Windows. **Step 5:** Commit "Say when an offered chat has finished, and have it checked (ON-047)".
 
 ### Task 7: The agent and its button
 
