@@ -1364,6 +1364,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > yes, you can continue working and you can have gpt 6.3 astra check your work but I know we are close to the 5hr limit for codex so if that maxes out maybe try having GLM 5.3/5.4 through Vibe or Deepseek V4.1 Flash through OpenCode check your work as well
 - **Operator (verbatim, 2026-12-27, the answer to "Do you accept that the test chats can read the test folder's sign-in, and may I start Claude's 84 test chats now, without GPT looking at that last small repair?"):**
   > I accept both but are you going to be able to use codex for the grading with its usage maxed out in the 5hr period or should you use GLM through Vibe or DeepSeek through OpenCode for that and then maybe have you or another claude check it after or something? Or are you saying that we won't need to use codex for a little bit so the 5hr window will have reset by the time we need it?
+- **Operator (verbatim, 2026-12-27, asked whether Codex should be tested too, now that its limit has reset, and told why the test is on Claude):**
+  > no we can keep it on claude for now since you are right that 90-95% of my sessions are with claude as the main orchestrator.
 - **Agent notes:**
   - 2026-12-27: researched and planned; nothing was installed, built or run. Read at fixed versions: Ponytail 5.4.0 (`4b36f09`), and pstack 0.15.51 and thermos 1.0.0 (cursor/plugins `3f7f415`). The document, with the tests and their cost, is on the operator's
     computer only (gitignored, `docs/notes/local-bloated-code.md`), because it names machines and private projects.
