@@ -21,6 +21,7 @@ def _default_settings() -> dict[str, Any]:
         "default_harness": "claude",
         "saved_folders": [],
         "backlog_order": [],  # the sections of the Backlog in the operator's own order, by their keys on the page; "" is General (ON-048)
+        "backlog_view": "folders",  # "folders", or "order": as the last triage has put the tasks (ON-047)
         "file_openers": {
             "default": "vscode",
             "by_extension": {
@@ -39,6 +40,7 @@ def _default_settings() -> dict[str, Any]:
         # Where tasks come from besides Bridge (ON-047). `place` is the project new tasks land in, "" for the only one at the
         # top; those in `left_out` do not show (ON-048). The address and the key lie in a file of their own (bridge/tasksource.py).
         "task_source": {"on": False, "kind": "vikunja", "place": "", "left_out": [], "first_line": FIRST_LINE},
+        "triage": {"folder": "", "model": "", "effort": "", "mode": ""},  # how the button "Triage" starts a chat; it asks the first time (ON-047)
     }
 
 
@@ -229,6 +231,21 @@ def _normalize_task_source(value: Any, base: dict[str, Any], *, strict: bool) ->
     return merged
 
 
+def _normalize_triage(value: Any, base: dict[str, str], *, strict: bool) -> dict[str, str]:
+    if not isinstance(value, dict):
+        if strict:
+            raise ValueError("triage must be an object.")
+        return dict(base)
+    merged = dict(base)
+    for name in base:
+        given = value.get(name, base[name])
+        if isinstance(given, str):
+            merged[name] = given.strip()
+        elif strict:
+            raise ValueError(f"triage.{name} must be a string.")
+    return merged
+
+
 def _named_model(value: Any, *keys: str) -> dict[str, Any] | None:
     """These names and an effort, or None when one of them is missing or something is no text."""
     given = value if isinstance(value, dict) else {}
@@ -303,6 +320,11 @@ def _merge_settings(
                 raise ValueError("backlog_order must be a list of strings.")
             if isinstance(value, list):
                 merged["backlog_order"] = list(dict.fromkeys(section for section in value if isinstance(section, str)))
+        elif key == "backlog_view":
+            if value in ("folders", "order"):
+                merged["backlog_view"] = value
+            elif strict:
+                raise ValueError('backlog_view must be "folders" or "order".')
         elif key == "file_openers":
             merged["file_openers"] = _normalize_file_openers(
                 value, merged["file_openers"], strict=strict
@@ -339,6 +361,8 @@ def _merge_settings(
                 merged["other_computer"] = address
         elif key == "task_source":
             merged["task_source"] = _normalize_task_source(value, merged["task_source"], strict=strict)
+        elif key == "triage":
+            merged["triage"] = _normalize_triage(value, merged["triage"], strict=strict)
         else:
             merged[key] = value
     return merged

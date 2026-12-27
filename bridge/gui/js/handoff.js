@@ -11,6 +11,7 @@ import {
 } from "./store.js";
 import { computeBlueprintLaunchDefaults } from "./blueprints.js";
 import { buildPromptFromItem } from "./backlog.js";
+import { offerLine, sheetFor, sinceOffered } from "./offers.js";
 import { EXAMPLE_FOLDER } from "./system.js";
 
 const BACKLOG_KIND_NOUN = {
@@ -206,6 +207,10 @@ export function initHandoff(actions) {
       context.backlogItem && typeof context.backlogItem === "object"
         ? context.backlogItem
         : null;
+    // What a triage offers (offers.js). The service launches it, so that a second click or window cannot do it again.
+    const offer = context.offer && typeof context.offer === "object" ? context.offer : null;
+    const sheet = offer ? sheetFor(offer, store.harnesses) : null;
+    let useOffer = Boolean(offer);
     const isPromptifyPreset = Boolean(backlogItem && context.preset === "promptify");
     const itemFolderKey = backlogItem ? normalizeFolderKey(backlogItem.folder || "") : "";
 
@@ -217,13 +222,15 @@ export function initHandoff(actions) {
       (sourceSummary?.folder ? folderName(sourceSummary.folder) : sourceSessionId || "");
     const initialFolder = String(
       context.folder ||
+        sheet?.folder ||
         backlogItem?.folder ||
         sourceSummary?.folder ||
         (backlogItem?.outside ? "" : store.lastFolder) || // a task to sort is asked for its folder, and gets its tag
         ""
     ).trim();
-    const initialPrompt =
-      context.promptText !== undefined
+    const initialPrompt = sheet
+      ? sheet.text
+      : context.promptText !== undefined
         ? String(context.promptText)
         : backlogItem
         ? buildPromptFromItem(backlogItem, store.taskSource)
@@ -238,6 +245,7 @@ export function initHandoff(actions) {
         }
         return fLabel ? `Run ${noun} in ${fLabel}` : `Run ${noun}`;
       }
+      if (offer) return "Launch the offered session";
       return context.fromPromptCard
         ? "Launch fresh session from Prompt"
         : "Hand off to fresh session";
@@ -262,6 +270,9 @@ export function initHandoff(actions) {
     if (isPromptifyPreset) {
       sub.textContent =
         "Launches Bridge's Promptify blueprint in read-only plan mode to turn this item into a grounded fresh-session prompt, linked back to the backlog.";
+    } else if (offer) {
+      sub.textContent =
+        "Starts a fresh session with what the triage offers, and links its tasks to it. Press Enter to start, or change anything first.";
     } else if (backlogItem) {
       sub.textContent =
         "Starts a fresh coding session linked to this backlog item. Press Enter to start immediately, or adjust the prompt, folder, or model first.";
@@ -285,7 +296,23 @@ export function initHandoff(actions) {
     const grid = document.createElement("div");
     grid.className = "form-grid handoff-body";
 
-    if (backlogItem) {
+    let offerWarning = null;
+    if (offer) {
+      const pill = document.createElement("div");
+      pill.className = "bp-launch-parent-pill handoff-offer-pill";
+      pill.textContent = offerLine(offer);
+      grid.appendChild(pill);
+      const since = sinceOffered(offer, store.backlogItems);
+      if (since.length > 0) {
+        const line = document.createElement("div");
+        line.className = "settings-help is-warn handoff-offer-since";
+        line.textContent = since.join(" ");
+        grid.appendChild(line);
+      }
+      offerWarning = document.createElement("div");
+      offerWarning.className = "settings-help is-warn handoff-offer-warning";
+      grid.appendChild(offerWarning);
+    } else if (backlogItem) {
       const itemPill = document.createElement("div");
       itemPill.className = "bp-launch-parent-pill handoff-backlog-pill";
       const outside = backlogItem.outside;
@@ -408,7 +435,9 @@ export function initHandoff(actions) {
         })
       : null;
 
-    let chosenHarness = resolvedBacklog
+    let chosenHarness = sheet
+      ? sheet.harness
+      : resolvedBacklog
       ? resolvedBacklog.harness
       : resolveDefaultHandoffHarness(
           context.sourceHarness || sourceSummary?.harness || "",
@@ -480,9 +509,17 @@ export function initHandoff(actions) {
     grid.appendChild(optsHost);
 
     const currentOptions = {};
+    let missing = ""; // what was offered and is not there any more
     const applyDefaultsForSelection = (hName) => {
-      const defaults =
-        useBacklogDefaults && backlogItem
+      const offered = useOffer ? sheetFor(offer, store.harnesses) : null;
+      if (offerWarning) {
+        offerWarning.textContent = offered?.warning || "";
+        offerWarning.hidden = !offered?.warning;
+      }
+      missing = offered?.missing || "";
+      const defaults = offered
+        ? { ...offered.options, ...(getSelectedBlueprint() ? { mode: modeOf(hName) } : {}) }
+        : useBacklogDefaults && backlogItem
           ? resolveBacklogLaunchDefaults(backlogItem, {
               preset: context.preset || null,
               storeRef: store,
@@ -491,6 +528,9 @@ export function initHandoff(actions) {
       for (const k of Object.keys(currentOptions)) delete currentOptions[k];
       Object.assign(currentOptions, defaults);
     };
+
+    /** The mode of the chosen agent. An offer names none, and one that only reads must not run in Auto. */
+    const modeOf = (hName) => computeHandoffOptions(hName, getSelectedBlueprint()).mode;
 
     const renderHarnessOpts = () => {
       optsHost.textContent = "";
@@ -543,6 +583,7 @@ export function initHandoff(actions) {
             }
             sel.addEventListener("change", () => {
               currentOptions[opt.name] = sel.value;
+              if (offerWarning && ["model", missing].includes(opt.name)) offerWarning.hidden = true; // another one is chosen
               if (opt.name === "model") renderHarnessOpts();
             });
             return sel;
@@ -574,6 +615,7 @@ export function initHandoff(actions) {
     }
 
     hSel.addEventListener("change", () => {
+      useOffer = false;
       useBacklogDefaults = false;
       chosenHarness = hSel.value;
       applyDefaultsForSelection(chosenHarness);
@@ -585,6 +627,11 @@ export function initHandoff(actions) {
       useBacklogDefaults = false;
       selectedBlueprintId = bpSel.value;
       const bp = getSelectedBlueprint();
+      if (offer) {
+        currentOptions.mode = modeOf(chosenHarness); // folder, model and effort stay as they were offered, or as they were chosen since
+        renderHarnessOpts();
+        return;
+      }
       if (bp && bp.harness && store.harnesses[bp.harness]) {
         chosenHarness = bp.harness;
         hSel.value = chosenHarness;
@@ -694,7 +741,20 @@ export function initHandoff(actions) {
       btnCompose.disabled = true;
       btnSendNow.disabled = true;
       try {
-        if (backlogItem && typeof actions.launchFromBacklog === "function") {
+        if (offer) {
+          await actions.launchOffer(
+            {
+              offer: offer.offer,
+              folder: targetFolder,
+              harness: chosenHarness,
+              options: { ...currentOptions },
+              blueprintId: selectedBlueprintId || null,
+              promptText: promptValue,
+              sendNow,
+            },
+            { placement, targetPaneIndex: context.targetPaneIndex }
+          );
+        } else if (backlogItem && typeof actions.launchFromBacklog === "function") {
           const selectedBp = getSelectedBlueprint();
           const role =
             isPromptifyPreset ||
@@ -756,7 +816,7 @@ export function initHandoff(actions) {
     btnSendNow.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
         e.preventDefault();
-        submitHandoff(true);
+        if (!e.repeat) submitHandoff(true); // the key that has opened this sheet may still be held
       }
     });
     fInput.addEventListener("keydown", (e) => {
@@ -783,7 +843,9 @@ export function initHandoff(actions) {
     requestAnimationFrame(() => {
       if (!fInput.value.trim()) {
         fInput.focus();
-      } else if (backlogItem && promptTa.value.trim()) {
+      } else if (offerWarning && !offerWarning.hidden) {
+        optsHost.querySelector("select")?.focus(); // Enter must not start it with something else than was offered
+      } else if ((backlogItem || offer) && promptTa.value.trim()) {
         btnSendNow.focus();
       } else {
         promptTa.focus();

@@ -403,7 +403,9 @@ export function looksLikeHandoffPrompt(codeText, precedingText = "", { lang = ""
   return false;
 }
 
-function buildReadyPromptCard(promptText, langTag, opts) {
+/** The prompt box. For an offer of a triage (offers.js) `opts.about` is an element that stands under its head, `opts.launch`
+ * ({label, title, disabled, onClick}) takes the place of the hand-over, and `opts.onCopied` hears of a copy. */
+export function buildReadyPromptCard(promptText, langTag, opts) {
   const card = document.createElement("div");
   card.className = "md-prompt-card";
   card.dataset.promptFence = langTag || "bridge-prompt";
@@ -436,6 +438,7 @@ function buildReadyPromptCard(promptText, langTag, opts) {
   copyBtn.addEventListener("click", () => {
     copyTextToClipboard(promptText)
       .then(() => {
+        opts?.onCopied?.();
         copyBtn.textContent = "Copied";
         setTimeout(() => {
           copyBtn.textContent = "Copy";
@@ -447,8 +450,12 @@ function buildReadyPromptCard(promptText, langTag, opts) {
   const launchBtn = document.createElement("button");
   launchBtn.type = "button";
   launchBtn.className = "btn btn-primary md-prompt-launch-btn";
-  launchBtn.textContent = "Launch fresh session…";
-  if (typeof opts?.onHandoff === "function") {
+  launchBtn.textContent = opts?.launch?.label || "Launch fresh session…";
+  if (opts?.launch) {
+    launchBtn.title = opts.launch.title || "";
+    launchBtn.disabled = Boolean(opts.launch.disabled);
+    launchBtn.addEventListener("click", () => opts.launch.onClick());
+  } else if (typeof opts?.onHandoff === "function") {
     launchBtn.title = "Open in Handoff sheet to launch a fresh session";
     launchBtn.addEventListener("click", () => {
       opts.onHandoff(promptText);
@@ -463,6 +470,7 @@ function buildReadyPromptCard(promptText, langTag, opts) {
   head.appendChild(badgeWrap);
   head.appendChild(actions);
   card.appendChild(head);
+  if (opts?.about) card.appendChild(opts.about);
 
   const body = document.createElement("div");
   body.className = "md-prompt-body";

@@ -36,7 +36,7 @@ from bridge.mailbox import Mailbox
 from bridge.manager import Manager
 from bridge.paths import load_settings
 from bridge.session import Preface, Refused, Session
-from bridge.toolserver import Say
+from bridge.toolserver import MoreTools, Say
 
 logger = logging.getLogger(__name__)
 
@@ -166,7 +166,12 @@ def _efforts(options: list[dict[str, Any]], model: str) -> list[str]:
     return [str(c["value"]) for c in choices or [] if c.get("value")]
 
 
-def _harness_named(name: str, among: Iterable[str]) -> str | None:
+def models_of(options: list[dict[str, Any]]) -> list[tuple[str, str, list[str]]]:
+    """The models of a harness: the value of each, its name without the provider, and its efforts."""
+    return [(str(c["value"]), _short(str(c.get("label") or c["value"])), _efforts(options, str(c["value"]))) for c in _choices(options, "model")]
+
+
+def harness_named(name: str, among: Iterable[str]) -> str | None:
     plain = _plain(name)
     for harness in among:
         known = {harness, _harness_label(harness), *HARNESS_WORDS.get(harness, ())}
@@ -175,14 +180,19 @@ def _harness_named(name: str, among: Iterable[str]) -> str | None:
     return None
 
 
-def find_target(catalogue: dict[str, list[dict[str, Any]]], harness: str, model: str, effort: str, *, work: bool = False) -> Target | str:
-    """The model a chat means, or a text that says what there is. Never a stand-in."""
+def find_target(catalogue: dict[str, list[dict[str, Any]]], harness: str, model: str, effort: str, *, work: bool = False, who: str = "helper") -> Target | str:
+    """The model a chat means, or a text that says what there is. Never a stand-in. ``who``: for a "chat" that is offered to the operator the
+    one who offers it chooses; the model of a "helper" is the operator's choice."""
+    chat = who == "chat"
     if not _plain(model):
-        return "`model` is missing. Name the model the operator asked for."
+        return "`model` is missing." if chat else "`model` is missing. Name the model the operator asked for."
     if harness.strip():
-        named = _harness_named(harness, catalogue)
+        named = harness_named(harness, catalogue)
         if named is None:
-            return f"No helper {'that works ' if work else ''}runs on {harness!r} here. Helpers{' that work' if work else ''} run on {_listed(_harness_label(h) for h in catalogue)}."
+            there = _listed(_harness_label(h) for h in catalogue)
+            if chat:
+                return f"No chat runs on {harness!r} here. Chats run on {there}."
+            return f"No helper {'that works ' if work else ''}runs on {harness!r} here. Helpers{' that work' if work else ''} run on {there}."
         catalogue = {named: catalogue[named]}
 
     wanted = _plain(model)
@@ -203,10 +213,10 @@ def find_target(catalogue: dict[str, list[dict[str, Any]]], harness: str, model:
 
     if not found:
         there = "; ".join(f"{_harness_label(h)}: {', '.join(_name(c) for c in _choices(o, 'model')) or 'none'}" for h, o in catalogue.items())
-        return f"There is no model {model!r}. These there are. {there}. If none is the one the operator meant, tell them."
+        return f"There is no model {model!r}. These there are. {there}.{'' if chat else ' If none is the one the operator meant, tell them.'}"
     if len(found) > 1:
         several = _listed([f"{_name(c)} through {_harness_label(h)}" for h, c in found], "or")
-        return f"{model!r} can be {several}. Name one of them with its harness. If the operator did not say which, ask them."
+        return f"{model!r} can be {several}. Name one of them with its harness.{'' if chat else ' If the operator did not say which, ask them.'}"
 
     [(name, choice)] = found
     value, label = str(choice["value"]), _name(choice)
@@ -215,7 +225,8 @@ def find_target(catalogue: dict[str, list[dict[str, Any]]], harness: str, model:
         efforts = _efforts(catalogue[name], value)
         if given not in efforts:
             offered = f"It has: {', '.join(efforts)}." if efforts else "It has none to choose."
-            return f"{label} has no effort {effort.strip()!r} through {_harness_label(name)}. {offered} Tell the operator and let them choose; do not choose one yourself."
+            choose = "" if chat else " Tell the operator and let them choose; do not choose one yourself."
+            return f"{label} has no effort {effort.strip()!r} through {_harness_label(name)}. {offered}{choose}"
     return Target(name, _harness_label(name), value, label, given or None)
 
 
@@ -455,11 +466,12 @@ def _errors(session: Session, turn_id: str | None = None) -> list[str]:
 class HelperDesk:
     """Every open question in Bridge, and the tools of `bridge/toolserver.py` behind them."""
 
-    def __init__(self, manager: Manager, ledger: Ledger, data_dir: Path, mailbox: Mailbox) -> None:
+    def __init__(self, manager: Manager, ledger: Ledger, data_dir: Path, mailbox: Mailbox, more: MoreTools | None = None) -> None:
         self._manager = manager
         self._ledger = ledger
         self._data_dir = Path(data_dir)
         self._mailbox = mailbox
+        self._more = more  # tools of their own for some chats, such as a triage; those chats hand out no work
         self._shots = self._data_dir / "helpers" / "shots"
         self.base_url = ""  # set once the web server listens
         self._keys: dict[str, str] = {}
@@ -473,23 +485,32 @@ class HelperDesk:
     # ---- the tool server's side ----
 
     def server_for(self, session: Session) -> ToolServer | None:
-        """The tool server for a chat that is about to start, with a key that dies with this start. None: no helpers in it."""
+        """The tool server for a chat that is about to start, with a key that dies with this start. None: it has no tools of Bridge's."""
         self._keys.pop(session.session_id, None)
         self._seen.discard(session.session_id)
         if not self.base_url or session.helper is not None or session.options.get("tools"):
             return None
-        if not any(a.capabilities().helper_kinds for a in self._manager.adapters.values()):
+        names = self._tool_names(session)
+        if not names:
             return None
         chat = session.session_id
         key = self._keys[chat] = secrets.token_urlsafe(24)
-        return ToolServer(f"{self.base_url}/tools/{chat}", key, self._tool_names(), lambda: self._keys.get(chat) == key and chat in self._seen)
+        return ToolServer(f"{self.base_url}/tools/{chat}", key, names, lambda: self._keys.get(chat) == key and chat in self._seen)
 
     def _workers(self) -> list[str]:
         """The harnesses whose helpers can work."""
         return [h for h, a in self._manager.adapters.items() if "work" in a.capabilities().helper_kinds]
 
-    def _tool_names(self) -> tuple[str, ...]:
-        return TOOLS + WORK_TOOLS if self._workers() else TOOLS
+    def _own(self, session: Session) -> tuple[str, ...]:
+        """The tools that this chat has and most have not."""
+        return self._more.names(session) if self._more is not None else ()
+
+    def _hands_out_work(self, session: Session) -> bool:
+        return bool(self._workers()) and not self._own(session)
+
+    def _tool_names(self, session: Session) -> tuple[str, ...]:
+        asks = TOOLS if any(a.capabilities().helper_kinds for a in self._manager.adapters.values()) else ()
+        return asks + (WORK_TOOLS if self._hands_out_work(session) else ()) + self._own(session)
 
     def check(self, chat_id: str, key: str) -> bool:
         known = self._keys.get(chat_id)
@@ -498,7 +519,15 @@ class HelperDesk:
     def listed(self, chat_id: str) -> None:
         self._seen.add(chat_id)
 
-    def tools(self) -> list[dict[str, Any]]:
+    def tools(self, chat_id: str) -> list[dict[str, Any]]:
+        session = self._manager.get(chat_id)
+        names = self._tool_names(session)
+        shared = [tool for tool in self._shared(self._hands_out_work(session)) if tool["name"] in names]
+        return shared + (self._more.tools(session) if self._more is not None else [])
+
+    @staticmethod
+    def _shared(work_too: bool) -> list[dict[str, Any]]:
+        """The tools for helpers, which every chat has. Those for work are not in all of them."""
         text = {"type": "string"}
         ask = {
             "task": {**text, "description": "The whole brief. The helper sees nothing of this chat."},
@@ -519,7 +548,7 @@ class HelperDesk:
             "reviewer": {**text, "description": work.REVIEWER},
         }
         use = {**{name: give[name] for name in ("harness", "effort", "reviewer")}, "model": ask["model"], "off": {"type": "boolean", "description": "true: nobody is set any more."}}
-        if self._workers():
+        if work_too:
             result["changes"] = {**text, "enum": ["code", "tests"], "description": "For a piece of work: the exact changes to the code or to the tests, instead of the report."}
         tools: list[dict[str, Any]] = [
             {
@@ -535,7 +564,7 @@ class HelperDesk:
                 "annotations": {"readOnlyHint": True},
             },
         ]
-        if self._workers():
+        if work_too:
             tools += [
                 {"name": "give_work", "description": work.GIVE_WORK, "inputSchema": {"type": "object", "properties": give, "required": ["task"]}},
                 {"name": "use_for_this_chat", "description": USE_FOR_THIS_CHAT, "inputSchema": {"type": "object", "properties": use}},
@@ -545,8 +574,10 @@ class HelperDesk:
     async def call(self, chat_id: str, name: str, args: dict[str, Any], meta: dict[str, Any], say: Say) -> tuple[str, bool]:
         lead = self._manager.get(chat_id)
         until = _clock() + CALL_SECONDS
-        if name not in self._tool_names():
+        if name not in self._tool_names(lead):
             return f"There is no tool {name!r} here.", True
+        if self._more is not None and name in self._own(lead):
+            return await self._more.call(lead, name, args)
         if name == "helper_result":
             return await self._result(lead, str(args.get("helper") or "").strip(), str(args.get("changes") or "").strip(), until, say)
         if name == "use_for_this_chat" and args.get("off") in (True, "true"):
@@ -592,11 +623,11 @@ class HelperDesk:
         if diff and look_in == "web":
             return "A web helper sees none of the operator's files, so it cannot get a diff. Use `look_in` \"folder\", or leave `diff` out."
         there = [h for h, a in self._manager.adapters.items() if look_in in a.capabilities().helper_kinds]
-        named = _harness_named(_arg("harness"), there) if _arg("harness") else None
+        named = harness_named(_arg("harness"), there) if _arg("harness") else None
         turn_id = lead.turn_id
         try:
             for harness in [named] if named else there:
-                await self._load_models(harness)
+                await self.load_models(harness)
         except Exception as exc:
             return f"Bridge could not load the models of {_harness_label(harness)}: {with_full_stop(str(exc))}"
         if turn_id is None:
@@ -664,7 +695,7 @@ class HelperDesk:
         there, turn_id = self._workers(), lead.turn_id
         try:
             for harness in there:
-                await self._load_models(harness)
+                await self.load_models(harness)
         except Exception as exc:
             return f"Bridge could not load the models of {_harness_label(harness)}: {with_full_stop(str(exc))}"
         secrets_near = await env_in_reach(lead.folder)
@@ -778,7 +809,7 @@ class HelperDesk:
         turn_id = lead.turn_id
         try:
             for harness in self._workers():
-                await self._load_models(harness)
+                await self.load_models(harness)
         except Exception as exc:
             return f"Bridge could not load the models of {_harness_label(harness)}: {with_full_stop(str(exc))}"
         if turn_id is None:
@@ -810,7 +841,7 @@ class HelperDesk:
         """Who does the coding work in a chat that is just being opened, by the operator's setting. None too when that model is gone: never a stand-in."""
         adapter = self._manager.adapters.get(session.harness)
         wanted = load_settings(self._data_dir).get("new_chat_worker")
-        if not wanted or not self._workers() or adapter is None or not adapter.capabilities().asks_helpers or session.helper is not None or session.options.get("tools"):
+        if not wanted or not self._hands_out_work(session) or adapter is None or not adapter.capabilities().asks_helpers or session.helper is not None or session.options.get("tools"):
             return None
 
         def _there(named: dict[str, Any]) -> Target | None:
@@ -832,7 +863,7 @@ class HelperDesk:
         if origin == "command":
             self._mailbox.release(session)
             return Preface()
-        waiting = self._mailbox.take(session) if origin == "operator" else Preface()
+        waiting = self._mailbox.take(session) if origin in ("operator", "offer") else Preface()  # they send both, whoever wrote it
         worker = session.worker
         if worker is None or session.helper is not None or not _in_auto(session) or worker["harness"] not in self._workers():
             return waiting
@@ -840,7 +871,7 @@ class HelperDesk:
         reminder = (BY_SETTING if worker["by"] == "setting" else BY_WORDS).format(model=worker["model_label"], how=how)
         return replace(waiting, texts=(reminder, *waiting.texts))
 
-    async def _load_models(self, harness: str) -> None:
+    async def load_models(self, harness: str) -> None:
         """Vibe or opencode may never have been opened in this Bridge. Two calls share one look."""
         if self._manager.cached_options(harness) is not None:
             return

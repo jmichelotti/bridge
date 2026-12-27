@@ -14,7 +14,7 @@ import pytest
 from bridge.backlog import BacklogStore
 from bridge.foldernames import FolderNames
 from bridge.tasksource import KeyProblem, NoAnswer, NotAllowed, NotNow, NotTaken, Place, SourceError, Task
-from bridge.tasksync import TaskSync, judge
+from bridge.tasksync import TaskSync, judge, stands_in
 
 SILENT = NoAnswer("Shelf does not answer.")
 REFUSED = KeyProblem("Shelf refuses the key.")
@@ -141,6 +141,27 @@ class Desk:
 @pytest.fixture
 def desk(tmp_path: Path) -> Desk:
     return Desk(tmp_path)
+
+
+def test_where_a_task_would_go(desk: Desk) -> None:
+    """What `sort` would do or refuse, asked before the operator sees it (a triage offers it to them)."""
+    desk.shelf.put("7", folder="demoapp")
+    desk.shelf.put("8", folder="sample-repo")
+    desk.shelf.put("9", place="2")
+    desk.look()
+    before = [desk.store.get(desk.item(key)["id"]) for key in "789"]
+    assert [stands_in(item) for item in before] == ["demoapp", "sample-repo", "my-site"]
+    assert desk.sync.goes_to(desk.item("7"), "MY-SITE") == (desk.root / "my-site", "")
+    assert desk.sync.goes_to(desk.item("7"), "sample-repo") == (None, "sample-repo") and desk.sync.goes_to(desk.item("7"), "") == (None, "")
+    for key, name, said in (("7", "nowhere", "Bridge knows no folder called 'nowhere'."), ("9", "", "Its project Website belongs to this folder.")):
+        with pytest.raises(ValueError, match=said):
+            desk.sync.goes_to(desk.item(key), name)
+        with pytest.raises(ValueError, match=said):
+            desk.sort(key, name)
+    assert [desk.store.get(desk.item(key)["id"]) for key in "789"] == before and desk.shelf.sent() == []
+
+    own = desk.store.create(title="Made here", folder=desk.root / "demoapp")
+    assert stands_in(own) == "demoapp"
 
 
 def test_judge_everywhere() -> None:
@@ -274,6 +295,43 @@ def test_a_project_that_is_left_out(desk: Desk) -> None:
     desk.look()
     assert desk.shown() == ["11", "12", "7", "8", "9"] and desk.item("9")["status"] == "done"
     assert (desk.item("8")["status"], desk.item("8")["default_model"], len(desk.item("8")["sessions"])) == ("in_progress", "claude-opus-5-6", 1)
+
+
+def test_first_a_project_is_left_out_and_then_only_the_one_below_it(desk: Desk) -> None:
+    _with_an_archive(desk)
+    desk.look()
+    desk.use(desk.shelf, left_out=["9"])
+    desk.look()
+    desk.shelf.change("9", done=True)
+    desk.shelf.change("8", done=True)
+    desk.look()
+    desk.use(desk.shelf, left_out=["10"])
+    desk.look()
+    assert desk.shown() == ["11", "7", "8"]  # "9" lies in the lower one, and is out of sight although it is done
+
+
+def test_the_project_below_one_that_is_left_out_goes_while_bridge_is_shut(desk: Desk, tmp_path: Path) -> None:
+    """Nobody has to be told of it. Its tasks were out of sight before."""
+    _with_an_archive(desk)
+    desk.look()
+    desk.use(desk.shelf, left_out=["9"])
+    desk.look()
+    desk.shelf.projects.pop("10")
+    desk.shelf.tasks.pop("9")
+    again = Desk(tmp_path, desk.shelf)
+    again.use(desk.shelf, left_out=["9"])
+    again.look()
+    assert (again.sync.state.kind, again.shown()) == ("ok", ["11", "7"])
+
+
+def test_after_a_turn_nothing_is_asked_for_what_is_left_out(desk: Desk) -> None:
+    _with_an_archive(desk)
+    desk.look()
+    desk.use(desk.shelf, left_out=["9"])
+    desk.look()
+    desk.shelf.calls.clear()
+    desk.look("7", "8", "9")
+    assert desk.shelf.calls == [("task", "7")]
 
 
 def test_a_task_that_is_moved_into_a_project_that_is_left_out(desk: Desk) -> None:

@@ -89,6 +89,31 @@ def test_find_target_takes_the_effort_the_model_has():
         ("vibe", "", "", ["model"]),
     ],
 )
+def test_find_target_speaks_of_chats(harness, model, effort, words):
+    """For a chat that a triage offers (ON-047). It chooses by itself, so nothing sends it to the operator."""
+    said = {
+        ("vibe", "GLM 5.2", ""): "There is no model 'GLM 5.2'. These there are. Vibe: GLM 5.3, Mistral Medium 3.5.",
+        ("opencode", "GLM", ""): "'GLM' can be GLM-5.3 through opencode or GLM-5.3 Fast through opencode. Name one of them with its harness.",
+        ("", "GLM 5.3", ""): "'GLM 5.3' can be GLM 5.3 through Vibe or GLM-5.3 through opencode. Name one of them with its harness.",
+        ("opencode", "DeepSeek V4.1 Flash", "medium"): "DeepSeek V4.1 Flash 1214 has no effort 'medium' through opencode. It has: low, high, max.",
+        ("kimi", "K3", ""): "No chat runs on 'kimi' here. Chats run on Vibe and opencode.",
+        ("vibe", "", ""): "`model` is missing.",
+    }
+    assert find_target(BOTH, harness, model, effort, who="chat") == said[harness, model, effort]
+    assert find_target(BOTH, "vibe", "GLM 5.3", "medium", who="chat") == replace(GLM, effort="medium")
+
+
+@pytest.mark.parametrize(
+    ("harness", "model", "effort", "words"),
+    [
+        ("vibe", "GLM 5.2", "", ["GLM 5.2", "GLM 5.3", "Mistral Medium 3.5"]),
+        ("opencode", "GLM", "", ["GLM-5.3", "GLM-5.3 Fast", "operator"]),
+        ("", "GLM 5.3", "", ["Vibe", "opencode", "operator"]),
+        ("opencode", "DeepSeek V4.1 Flash", "medium", ["medium", "low, high, max", "operator"]),
+        ("kimi", "K3", "", ["kimi", "Vibe", "opencode"]),
+        ("vibe", "", "", ["model"]),
+    ],
+)
 def test_find_target_never_picks_a_stand_in(harness, model, effort, words):
     text = find_target(BOTH, harness, model, effort)
     assert isinstance(text, str) and all(w in text for w in words), text
@@ -305,7 +330,7 @@ class _Quiet(FakeAdapter):
 class World:
     """A lead whose turn runs until `end_turn`, helpers on Vibe and opencode, and the desk between them."""
 
-    def __init__(self, tmp_path: Path) -> None:
+    def __init__(self, tmp_path: Path, more: Any = None) -> None:
         self.data = tmp_path / "app"
         self.folder = tmp_path / "Prüf ordner"
         self.folder.mkdir(exist_ok=True)
@@ -320,7 +345,7 @@ class World:
         )
         self.manager._options_cache |= BOTH
         self.mailbox = Mailbox(self.manager, self.data)
-        self.desk = HelperDesk(self.manager, self.ledger, self.data, self.mailbox)
+        self.desk = HelperDesk(self.manager, self.ledger, self.data, self.mailbox, more=more)
         self.desk.base_url = "http://127.0.0.1:1"
         self.manager.tool_server_for = self.desk.server_for
         self.manager.on_session_idle = self.mailbox.on_idle
@@ -428,8 +453,8 @@ class World:
         assert all(s._closed for a in (self.vibe, self.opencode) for s in a.sessions)
 
 
-def run(tmp_path: Path, body: Callable[[World], Awaitable[None]]) -> World:
-    world = World(tmp_path)
+def run(tmp_path: Path, body: Callable[[World], Awaitable[None]], more: Any = None) -> World:
+    world = World(tmp_path, more)
 
     async def main() -> None:
         try:
@@ -1070,17 +1095,85 @@ def test_ask_first(tmp_path):
 
 
 def test_tools(tmp_path):
-    w = World(tmp_path)
-    w.opencode._caps = replace(w.opencode._caps, helper_kinds=frozenset({"folder", "web"}))
-    ask, result = w.desk.tools()
-    assert [ask["name"], result["name"]] == ["ask_helper", "helper_result"]
-    assert ask["inputSchema"]["required"] == ["task", "look_in", "model"]
-    assert set(ask["inputSchema"]["properties"]) == {"task", "look_in", "model", "diff", "harness", "effort"}
-    assert ask["inputSchema"]["properties"]["look_in"]["enum"] == ["folder", "web"]
-    assert all(t["annotations"] == {"readOnlyHint": True} for t in (ask, result))
-    assert not re.search(r"\{[a-z_]+\}", ask["description"] + result["description"])  # no unfilled placeholder
-    # After /compact, Claude dug an old answer out of its own transcript because it did not know that this tool has it.
-    assert "word for word" in result["description"] and "compacted" in result["description"]
+    async def body(w: World) -> None:
+        w.opencode._caps = replace(w.opencode._caps, helper_kinds=frozenset({"folder", "web"}))
+        ask, result = w.desk.tools((await w.open()).session_id)
+        assert [ask["name"], result["name"]] == ["ask_helper", "helper_result"]
+        assert ask["inputSchema"]["required"] == ["task", "look_in", "model"]
+        assert set(ask["inputSchema"]["properties"]) == {"task", "look_in", "model", "diff", "harness", "effort"}
+        assert ask["inputSchema"]["properties"]["look_in"]["enum"] == ["folder", "web"]
+        assert all(t["annotations"] == {"readOnlyHint": True} for t in (ask, result))
+        assert not re.search(r"\{[a-z_]+\}", ask["description"] + result["description"])  # no unfilled placeholder
+        # After /compact, Claude dug an old answer out of its own transcript because it did not know that this tool has it.
+        assert "word for word" in result["description"] and "compacted" in result["description"]
+
+    run(tmp_path, body)
+
+
+# ---- a second desk, for chats with tools of their own (ON-047) ----
+
+TODAY = (Path(__file__).parent / "fixtures" / "helpers" / "tools.json").read_text(encoding="utf-8")
+TWO = {"name": "two", "description": "Counts to two.", "inputSchema": {"type": "object", "properties": {}}}
+OWN_TOOLS = {"id": "library:counter", "name": "counter", "bridge_tools": ["triage"]}
+
+
+class _Second:
+    def __init__(self) -> None:
+        self.calls: list[tuple[Session, str, dict[str, Any]]] = []
+
+    def names(self, session: Session) -> tuple[str, ...]:
+        return ("two",) if (session.blueprint or {}).get("bridge_tools") else ()
+
+    def tools(self, session: Session) -> list[dict[str, Any]]:
+        return [TWO] if self.names(session) else []
+
+    async def call(self, session: Session, name: str, args: dict[str, Any]) -> tuple[str, bool]:
+        self.calls.append((session, name, args))
+        return "One, two.", False
+
+
+def test_a_second_desk(tmp_path):
+    second = _Second()
+
+    async def body(w: World) -> None:
+        def _named(chat: Session) -> list[str]:
+            return [tool["name"] for tool in w.desk.tools(chat.session_id)]
+
+        def _call(chat: Session, name: str) -> Awaitable[tuple[str, bool]]:
+            return w.desk.call(chat.session_id, name, {"to": 2}, {}, w.said.append)
+
+        other = await w.open()
+        own = await w.manager.create(w.folder, "claude", {}, blueprint=OWN_TOOLS)
+        assert _named(own) == ["ask_helper", "helper_result", "two"] == list(w.desk.server_for(own).tools) and w.desk.tools(own.session_id)[-1] == TWO
+        assert await _call(own, "two") == ("One, two.", False) and second.calls == [(own, "two", {"to": 2})]
+
+        assert json.dumps(w.desk.tools(other.session_id), indent=1, ensure_ascii=False) + "\n" == TODAY
+        assert w.desk.server_for(other).tools == ("ask_helper", "helper_result", "give_work", "use_for_this_chat")
+        assert await _call(other, "two") == ("There is no tool 'two' here.", True) and len(second.calls) == 1
+
+        for adapter in (w.vibe, w.opencode):  # no harness for helpers
+            adapter._caps = replace(adapter._caps, helper_kinds=frozenset())
+        assert _named(own) == ["two"] == list(w.desk.server_for(own).tools) and w.desk.server_for(other) is None
+        assert await _call(own, "ask_helper") == ("There is no tool 'ask_helper' here.", True)
+
+    run(tmp_path, body, second)
+
+
+def test_a_chat_with_tools_of_its_own_hands_out_no_work(tmp_path):
+    async def body(w: World) -> None:
+        _set_for_new_chats(w)
+        w.lead = own = await w.manager.create(w.folder, "claude", {}, blueprint=OWN_TOOLS)
+        assert (own.worker, w.desk.worker_for_new(own)) == (None, None)
+        await w.turn(ALL_WORK)
+        assert "preface" not in w.of("user_message")[0]
+        assert "changes" not in w.desk.tools(own.session_id)[1]["inputSchema"]["properties"]  # of a piece of work, and there is none
+        assert await w.give() == ("There is no tool 'give_work' here.", True)
+        assert await w.use() == ("There is no tool 'use_for_this_chat' here.", True)
+
+        other = await w.open("Fix the parser.")  # every other chat as before
+        assert other.worker == _worker("setting") and len(w.of("user_message")[0]["preface"]) == 1
+
+    run(tmp_path, body, _Second())
 
 
 # ---- records that outlive Bridge ----
@@ -1274,18 +1367,18 @@ def test_no_work_without_opencode(tmp_path):
     async def body(w: World) -> None:
         lead = await w.open(USE)
         names = ["ask_helper", "helper_result", "give_work", "use_for_this_chat"]
-        assert [t["name"] for t in w.desk.tools()] == names == list(w.desk.server_for(lead).tools)
-        give = w.desk.tools()[2]
+        assert [t["name"] for t in w.desk.tools(lead.session_id)] == names == list(w.desk.server_for(lead).tools)
+        give = w.desk.tools(lead.session_id)[2]
         assert set(give["inputSchema"]["properties"]) == {"task", "check", "model", "harness", "effort", "helper", "reviewer"} and give["inputSchema"]["required"] == ["task"]
         assert "readOnlyHint" not in give.get("annotations", {}) and give["description"] == work.GIVE_WORK
-        use = w.desk.tools()[3]
+        use = w.desk.tools(lead.session_id)[3]
         assert set(use["inputSchema"]["properties"]) == {"model", "harness", "effort", "reviewer", "off"} and "required" not in use["inputSchema"] and "`off` ends it" in use["description"]
-        assert w.desk.tools()[0]["description"].endswith(CHECK)
-        assert w.desk.tools()[1]["inputSchema"]["properties"]["changes"]["enum"] == ["code", "tests"]
+        assert w.desk.tools(lead.session_id)[0]["description"].endswith(CHECK)
+        assert w.desk.tools(lead.session_id)[1]["inputSchema"]["properties"]["changes"]["enum"] == ["code", "tests"]
 
         del w.manager._adapters["opencode"]  # Claude and Vibe alone
-        assert [t["name"] for t in w.desk.tools()] == names[:2] == list(w.desk.server_for(lead).tools)
-        assert "changes" not in w.desk.tools()[1]["inputSchema"]["properties"]
+        assert [t["name"] for t in w.desk.tools(lead.session_id)] == names[:2] == list(w.desk.server_for(lead).tools)
+        assert "changes" not in w.desk.tools(lead.session_id)[1]["inputSchema"]["properties"]
         assert await w.give() == ("There is no tool 'give_work' here.", True)
         assert await w.use() == ("There is no tool 'use_for_this_chat' here.", True)
 
@@ -1901,7 +1994,7 @@ def test_a_call_of_a_turn_that_is_over_begins_nothing(tmp_path, monkeypatch, how
         async def load(_self: HelperDesk, _harness: str) -> None:
             await loaded.wait()
 
-        monkeypatch.setattr(HelperDesk, "_load_models", load)
+        monkeypatch.setattr(HelperDesk, "load_models", load)
         call = getattr(w, how)()
         await asyncio.sleep(0.02)
         await w.lead.interrupt(w.lead.incarnation)
@@ -1924,7 +2017,7 @@ def test_a_chat_that_left_auto_while_models_were_loaded(tmp_path, monkeypatch, h
         async def load(_self: HelperDesk, _harness: str) -> None:
             await loaded.wait()
 
-        monkeypatch.setattr(HelperDesk, "_load_models", load)
+        monkeypatch.setattr(HelperDesk, "load_models", load)
         call = getattr(w, how)()
         await asyncio.sleep(0.02)
         w.lead.options["mode"] = "default"

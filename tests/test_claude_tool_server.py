@@ -189,3 +189,25 @@ def test_tool_step_title(tool, given, title):
     message = {"type": "assistant", "message": {"id": "m1", "content": [{"type": "tool_use", "id": "t1", "name": f"mcp__bridge__{tool}", "input": given}]}}
     [started] = [ev for ev in map_message(message, "turn-1", MapState()) if ev.kind == "tool_started"]
     assert (started.data["name"], started.data["title"], started.data["input"]) == ("Helper", title, given)
+
+
+@pytest.mark.parametrize(
+    ("tool", "given", "title"),
+    [
+        ("look_at_tasks", {}, "Look at the tasks"),
+        ("look_at_tasks", {"place": "Website"}, "Look at the tasks in Website"),
+        ("look_at_tasks", {"place": "All"}, "Look at all tasks"),
+        ("look_at_tasks", {"tasks": ["198"]}, "Read task 198"),
+        ("look_at_tasks", {"tasks": ["198", 209]}, "Read tasks 198, 209"),
+        ("look_at_computer", {}, "Look at the computer"),
+        ("note_tasks", {"next": [{"task": "198"}]}, "Put the tasks in order"),
+        ("offer_sorting", {"folders": []}, "Offer to sort tasks"),
+        ("offer_chat", {"tasks": ["198"], "model": "Opus 5.6"}, "Offer a chat with Opus 5.6"),
+        ("offer_chat", {"tasks": "what?", "model": None}, "Offer a chat"),
+    ],
+)
+def test_title_of_a_step_of_the_triage(tool, given, title):
+    """These are tools of Bridge's too, and none of them asks a model."""
+    message = {"type": "assistant", "message": {"id": "m1", "content": [{"type": "tool_use", "id": "t1", "name": f"mcp__bridge__{tool}", "input": given}]}}
+    [started] = [ev for ev in map_message(message, "turn-1", MapState()) if ev.kind == "tool_started"]
+    assert (started.data["name"], started.data["title"], started.data["input"]) == ("Triage", title, given)

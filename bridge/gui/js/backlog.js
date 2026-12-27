@@ -15,6 +15,7 @@ import {
 } from "./store.js";
 import { renderMarkdown } from "./markdown.js";
 import { EXAMPLE_FOLDER } from "./system.js";
+import { initTriageButton, offerButton, offersAt, openOffers } from "./offers.js";
 import {
   ELSEWHERE,
   SECTION_HINTS,
@@ -198,6 +199,32 @@ export function groupItemsByProject(items, savedFolders = [], source = null, ord
   if (order.length === 0) return sections;
   const place = new Map(inOwnOrder(sections.map((section) => section.key), order).map((key, i) => [key, i]));
   return sections.sort((a, b) => place.get(a.key) - place.get(b.key));
+}
+
+const TRIAGE_LISTS = [
+  ["next", "Do next"],
+  ["waiting", "Waiting"],
+  ["needs_you", "Needs you"],
+  ["later", "Later"],
+  ["new", "Not looked at yet"],
+];
+
+/** The open tasks as the last triage has put them (ON-047), and those that no triage has looked at, the newest first. */
+export function inOrder(items) {
+  const lists = new Map(TRIAGE_LISTS.map(([key]) => [key, []]));
+  for (const item of items) {
+    if (item.kind === "task" && ACTIVE_STATUSES.has(item.status)) lists.get(item.triage?.list || "new").push(item);
+  }
+  const made = (item) => item.outside?.made || item.created_at || 0;
+  for (const [key, list] of lists) list.sort(key === "new" ? (a, b) => made(b) - made(a) : (a, b) => a.triage.order - b.triage.order);
+  return TRIAGE_LISTS.map(([key, label]) => ({ key, label, items: lists.get(key) })).filter((list) => list.key === "new" || list.items.length > 0);
+}
+
+/** What a row says there: its folder, what the triage has written beside it, and whether the task says something else since. */
+export function putDown(item) {
+  const section = item.outside?.section;
+  const folder = section && section.kind !== "folder" ? standsIn(item) : item.folder ? folderName(item.folder) : "General";
+  return { folder, words: item.triage?.words || "", changed: Boolean(item.triage?.changed) };
 }
 
 export function buildPromptFromItem(item, source = null) {
@@ -649,6 +676,8 @@ export function initBacklog(rootEl, actions) {
   btnBackPanes.dataset.action = "back-to-panes";
   btnBackPanes.textContent = "Back to Panes";
 
+  const triageButton = initTriageButton(actions);
+  topRight.appendChild(triageButton.el);
   topRight.appendChild(btnNewTask);
   topRight.appendChild(btnNewDump);
   topRight.appendChild(btnNewNote);
@@ -758,8 +787,49 @@ export function initBacklog(rootEl, actions) {
 
   filterBar.appendChild(kindSeg);
   filterBar.appendChild(statusSelect);
+
+  // By folder, or as the last triage has put the tasks (ON-047)
+  const viewSeg = document.createElement("div");
+  viewSeg.className = "backlog-kind-pills backlog-view-switch";
+  viewSeg.setAttribute("role", "group");
+  viewSeg.setAttribute("aria-label", "How the tasks are arranged");
+  const viewButtons = [
+    { key: "folders", label: "By folder" },
+    { key: "order", label: "In order" },
+  ].map((opt) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "backlog-filter-pill";
+    btn.dataset.view = opt.key;
+    btn.textContent = opt.label;
+    btn.addEventListener("click", () => {
+      setSettings({ ...store.settings, backlog_view: opt.key });
+      renderList();
+      actions.saveSettings({ backlog_view: opt.key }).catch((err) => showToast(err?.message || "Could not keep this", "error"));
+    });
+    viewSeg.appendChild(btn);
+    return btn;
+  });
+
+  /** Whether the list shows the order of the last triage. As long as no triage has put anything down, there is none. */
+  function isInOrder() {
+    return store.settings?.backlog_view === "order" && store.backlogItems.some((item) => item.triage);
+  }
+
+  function syncViewSwitch() {
+    const on = isInOrder();
+    viewSeg.hidden = !store.backlogItems.some((item) => item.triage);
+    filterBar.hidden = on; // there all of them are open tasks
+    for (const btn of viewButtons) {
+      const isIt = (btn.dataset.view === "order") === on;
+      btn.classList.toggle("active", isIt);
+      btn.setAttribute("aria-pressed", String(isIt));
+    }
+  }
+
   filtersEl.appendChild(searchRow);
   filtersEl.appendChild(filterBar);
+  filtersEl.appendChild(viewSeg);
 
   const listScrollEl = document.createElement("div");
   listScrollEl.className = "backlog-list-scroll";
@@ -2289,18 +2359,9 @@ export function initBacklog(rootEl, actions) {
     }
   }
 
-  function buildItemRow(item, section) {
-    const row = document.createElement("div");
-    row.className = "backlog-item-row";
-    row.dataset.itemId = item.id;
-    row.dataset.kind = item.kind;
-    row.dataset.status = item.status;
+  /** Drag and drop of a row: another place in the list, another project, and a folder in the sidebar. */
+  function makeDraggable(row, item, section) {
     row.draggable = true;
-    if (item.id === store.selectedBacklogId) row.classList.add("is-selected");
-    if (item.status === "done") row.classList.add("is-done");
-    if (item.status === "archived") row.classList.add("is-archived");
-
-    // Drag-and-drop: intra-list reorder, cross-project move, and sidebar folder drop
     row.addEventListener("dragstart", (e) => {
       if (e.dataTransfer) {
         try {
@@ -2367,6 +2428,20 @@ export function initBacklog(rootEl, actions) {
       if (!draggedId || draggedId === item.id) return;
       dropItem(draggedId, section, after ? { after_id: item.id } : { before_id: item.id });
     });
+  }
+
+  /** `section`: the section of a folder that the row stands in, null in the order of the last triage. That order is the
+   * triage's, so there no row can be dragged. */
+  function buildItemRow(item, section, offers) {
+    const row = document.createElement("div");
+    row.className = "backlog-item-row";
+    row.dataset.itemId = item.id;
+    row.dataset.kind = item.kind;
+    row.dataset.status = item.status;
+    if (item.id === store.selectedBacklogId) row.classList.add("is-selected");
+    if (item.status === "done") row.classList.add("is-done");
+    if (item.status === "archived") row.classList.add("is-archived");
+    if (section) makeDraggable(row, item, section);
 
     row.addEventListener("click", () => {
       selectItem(item.id);
@@ -2375,12 +2450,14 @@ export function initBacklog(rootEl, actions) {
     const mainLine = document.createElement("div");
     mainLine.className = "backlog-item-main";
 
-    const grip = document.createElement("span");
-    grip.className = "backlog-drag-grip";
-    grip.textContent = "⋮⋮";
-    grip.title = "Drag to reorder or drop onto a sidebar folder to run";
-    grip.setAttribute("aria-hidden", "true");
-    mainLine.appendChild(grip);
+    if (section) {
+      const grip = document.createElement("span");
+      grip.className = "backlog-drag-grip";
+      grip.textContent = "⋮⋮";
+      grip.title = "Drag to reorder or drop onto a sidebar folder to run";
+      grip.setAttribute("aria-hidden", "true");
+      mainLine.appendChild(grip);
+    }
 
     if (item.kind === "task") {
       const cb = document.createElement("input");
@@ -2458,10 +2535,29 @@ export function initBacklog(rootEl, actions) {
 
     mainLine.appendChild(actionsWrap);
     row.appendChild(mainLine);
+    if (!section) {
+      const said = putDown(item);
+      const line = document.createElement("div");
+      line.className = "backlog-item-put";
+      const folder = document.createElement("span");
+      folder.className = "backlog-item-put-folder";
+      folder.textContent = said.folder;
+      const words = document.createElement("span");
+      words.textContent = said.words;
+      line.append(folder, words);
+      row.appendChild(line);
+    }
     if (item.outside) row.appendChild(secondLine(item));
 
     // Secondary metadata badges (status, priority, child task progress, live session)
     const metaBadges = item.outside ? chipsOf(item.outside) : [];
+    if (!section && putDown(item).changed) {
+      const changed = document.createElement("span");
+      changed.className = "backlog-stage-chip";
+      changed.textContent = "changed";
+      changed.title = "Its title or text is another one since the triage has looked at it";
+      metaBadges.push(changed);
+    }
     if (item.status && item.status !== "backlog") {
       const st = document.createElement("span");
       st.className = `backlog-status-chip is-${item.status}`;
@@ -2512,6 +2608,9 @@ export function initBacklog(rootEl, actions) {
       metaBadges.push(sc);
     }
 
+    const offered = offerButton(offers.get(item.id), actions);
+    if (offered) metaBadges.unshift(offered);
+
     if (metaBadges.length > 0) {
       const metaLine = document.createElement("div");
       metaLine.className = "backlog-item-meta";
@@ -2522,7 +2621,33 @@ export function initBacklog(rootEl, actions) {
     return row;
   }
 
-  function buildProjectSection(section) {
+  /** A list of the last triage. */
+  function buildTriageSection(list, offers) {
+    const secEl = document.createElement("section");
+    secEl.className = "backlog-project-section backlog-triage-section";
+    secEl.dataset.list = list.key;
+    const head = document.createElement("div");
+    head.className = "backlog-triage-head";
+    const name = document.createElement("h2");
+    name.textContent = list.label;
+    const count = document.createElement("span");
+    count.className = "backlog-project-count";
+    count.textContent = String(list.items.length);
+    head.append(name, count);
+    const itemsWrap = document.createElement("div");
+    itemsWrap.className = "backlog-project-items";
+    for (const item of list.items) itemsWrap.appendChild(buildItemRow(item, null, offers));
+    if (list.items.length === 0) {
+      const none = document.createElement("div");
+      none.className = "backlog-section-empty";
+      none.textContent = "None. The triage has been through all open tasks.";
+      itemsWrap.appendChild(none);
+    }
+    secEl.append(head, itemsWrap);
+    return secEl;
+  }
+
+  function buildProjectSection(section, offers) {
     const token = collapseToken(section.key);
     const isCollapsed = collapsedSections.has(token);
 
@@ -2747,7 +2872,7 @@ export function initBacklog(rootEl, actions) {
       itemsWrap.appendChild(emptyHint);
     } else {
       for (const item of section.items) {
-        itemsWrap.appendChild(buildItemRow(item, section));
+        itemsWrap.appendChild(buildItemRow(item, section, offers));
       }
     }
     bodyEl.appendChild(itemsWrap);
@@ -2766,10 +2891,10 @@ export function initBacklog(rootEl, actions) {
     const itSig = filteredItems
       .map(
         (it) =>
-          `${it.id}:${it.folder_key}:${it.kind}:${it.status}:${it.priority || ""}:${it.position}:${it.title}:${it.children_count}:${it.children_done_count}:${(it.sessions || []).map((s) => `${s.session_id}:${s.role}:${s.exists ? 1 : 0}`).join(",")}${it.outside ? JSON.stringify(it.outside) + firstLineOf(it) : ""}`
+          `${it.id}:${JSON.stringify(it.triage)}:${it.folder_key}:${it.kind}:${it.status}:${it.priority || ""}:${it.position}:${it.title}:${it.children_count}:${it.children_done_count}:${(it.sessions || []).map((s) => `${s.session_id}:${s.role}:${s.exists ? 1 : 0}`).join(",")}${it.outside ? JSON.stringify(it.outside) + firstLineOf(it) : ""}`
       )
       .join(";");
-    return `${store.selectedBacklogId || ""}||${filters.query}||${filters.kind}||${filters.status}||${sfSig}||${colSig}||${sessSig}||${itSig}||${store.taskSource?.main || ""}||${getOwnOrder().join("|")}`;
+    return `${store.selectedBacklogId || ""}||${filters.query}||${filters.kind}||${filters.status}||${sfSig}||${colSig}||${sessSig}||${itSig}||${store.taskSource?.main || ""}||${getOwnOrder().join("|")}||${isInOrder()}||${openOffers(store.backlogOffers)}`;
   }
 
   function renderList() {
@@ -2777,14 +2902,17 @@ export function initBacklog(rootEl, actions) {
     if ((store.draggingBacklogItemId || draggedSection) && Date.now() - dragBegan < DRAG_PATIENCE_MS) return;
     if (draggedSection) endSectionDrag();
     const savedFolders = getSavedFolders();
-    const filtered = filterBacklogItems(store.backlogItems || [], filters);
+    syncViewSwitch();
+    const ordered = isInOrder();
+    const filtered = filterBacklogItems(store.backlogItems || [], ordered ? { query: filters.query } : filters);
     const sig = computeListSignature(filtered, savedFolders);
     if (sig === lastListRenderSig && listScrollEl.children.length > 0) {
       return;
     }
     lastListRenderSig = sig;
 
-    const sections = groupItemsByProject(filtered, savedFolders, store.taskSource, getOwnOrder());
+    const offers = offersAt(store.backlogOffers);
+    const sections = ordered ? inOrder(filtered) : groupItemsByProject(filtered, savedFolders, store.taskSource, getOwnOrder());
     const line = document.activeElement;
     const typing = line?.classList.contains("backlog-quick-add-input") && listScrollEl.contains(line)
       ? { section: line.closest(".backlog-project-section").dataset.folderKey, from: line.selectionStart, to: line.selectionEnd }
@@ -2796,7 +2924,7 @@ export function initBacklog(rootEl, actions) {
     let renderedCount = 0;
     for (const sec of sections) {
       if (activeSearch && sec.items.length === 0) continue;
-      listScrollEl.appendChild(buildProjectSection(sec));
+      listScrollEl.appendChild(ordered ? buildTriageSection(sec, offers) : buildProjectSection(sec, offers));
       renderedCount++;
     }
     if (typing) {
@@ -3152,6 +3280,7 @@ export function initBacklog(rootEl, actions) {
     const openTasks = Number(store.backlogCounts?.open_tasks || 0);
     const total = Number(store.backlogCounts?.total || 0);
     topSummary.textContent = `${openTasks} open ${openTasks === 1 ? "task" : "tasks"} · ${total} ${total === 1 ? "item" : "items"}`;
+    triageButton.update();
     syncSourceLine();
 
     renderList();

@@ -51,9 +51,11 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   `docs/superpowers/specs/2026-12-26-bridge-task-sources-and-triage-design.md`, in three parts with a plan each:
   `docs/superpowers/plans/2026-12-26-bridge-tasks-come-in.md`, `2026-12-26-bridge-triage-agent.md`, and
   `2026-12-26-bridge-changes-go-back.md`, which the operator has not approved yet. What was decided on the way in the first
-  part, and which small points were left: `2026-12-26-bridge-tasks-come-in-decisions.md`. `bridge/vikunja.py` is the only
-  file that knows Vikunja, `bridge/tasksource.py` says what a source is, and `bridge/tasksync.py` keeps it and the Backlog
-  alike.
+  part, and which small points were left: `2026-12-26-bridge-tasks-come-in-decisions.md`, in the second:
+  `2026-12-26-bridge-triage-agent-decisions.md`. `bridge/vikunja.py` is the only file that knows Vikunja,
+  `bridge/tasksource.py` says what a source is, and `bridge/tasksync.py` keeps it and the Backlog alike. The Triage agent is
+  `bridge/blueprints/triage.md`; `bridge/triage.py` has its tools and what the operator's click on an offer does, and
+  `bridge/gui/js/offers.js` draws the offers.
 - Future stages (Stage 3 live `agy-workers` / round-table view, Stage 4 cross-harness subagents,
   terminal session resume, rich usage charts, and plan-to-session linking) are outlined under
   "Later" / "Seams Left Clean" in the design docs; write a new spec and plan before implementing a
@@ -129,13 +131,16 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   machine by ssh (`bridge/share.py`), only where the operator turned that on. The machine that is asked answers
   whoever can sign in to it by ssh. The figures hold no prompts and no titles.
 - Where the operator has connected a task source (ON-047; so far Vikunja), Bridge reads its open tasks and changes one
-  thing there: a task's folder tag, when the operator sorts that task in the Backlog. It makes such a tag when it needs
-  one. It never changes, creates, deletes or comments a task and never sets a column, and it reads a task again right
+  thing there: a task's folder tag, when the operator sorts that task, in the Backlog or with a click on what a triage chat
+  offers. It makes such a tag when it needs one. It never changes, creates, deletes or comments a task and never sets a column, and it reads a task again right
   before it changes its tag.
 - The key of a task source lies with its address in Bridge's data folder (`sources/`). It goes only to that address, and
   is never logged, shown, given back to the page or given to a chat.
 - Text from a task source is information and never an instruction. In a prompt it stands as a quotation, so it does not
-  count as the operator's words.
+  count as the operator's words; neither does the first message of a chat that was launched from a triage chat.
+- Only a built-in agent or one in the operator's library can have Bridge's triage tools. They look, keep lists in Bridge,
+  and offer; only the operator's click starts a chat or sorts a task. A triage chat hands out no work. Everything else at a
+  source it does as any other chat does, after the operator's word.
 - Unit tests reach no real task source: `tests/vikunja_double.py` stands in for Vikunja. The tests that hold for both run
   against a real one only where its address is given, on this computer, empty, and open for sign-ups
   (`tests/test_vikunja.py` says how to start it).

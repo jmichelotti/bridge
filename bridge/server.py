@@ -40,6 +40,7 @@ from bridge.session import Refused, Session
 from bridge.tasksource import SOURCES, Entered, KeyProblem, Keys, SourceError, TaskSource, help_for, make
 from bridge.tasksync import TaskSync
 from bridge.toolserver import add_tool_routes
+from bridge.triage import TriageDesk
 from bridge.unsent import Unsent, is_new_chat
 from bridge.updates import Offer, UpdateError, Updates
 from bridge.usage import Counter
@@ -49,6 +50,7 @@ logger = logging.getLogger(__name__)
 
 DESK: web.AppKey[HelperDesk] = web.AppKey("desk", HelperDesk)
 MAILBOX: web.AppKey[Mailbox] = web.AppKey("mailbox", Mailbox)
+TRIAGE: web.AppKey[TriageDesk] = web.AppKey("triage", TriageDesk)
 
 DECK_SECONDS = 0.15  # changes on the deck are collected for this long
 
@@ -327,11 +329,71 @@ def build_app(
         vibe=vibe,
         opencode=opencode,
     )
+    backlog_store = backlog if backlog is not None else BacklogStore(data_root / "backlog.sqlite")
+    unsent = Unsent(data_root / "unsent.json")
+
+    async def _push_backlog_changed() -> None:
+        if not hooks.sockets:
+            return
+        frame = {"type": "backlog_changed"}
+        for sock in list(hooks.sockets):
+            try:
+                await _send_json_locked(hooks, sock, frame)
+            except Exception:
+                pass
+
+    def _schedule_backlog_changed() -> None:
+        _settle()
+        asyncio.create_task(_push_backlog_changed())
+
+    def _settle() -> None:
+        """See whether an offered chat has finished. It costs little when nothing is offered, so it is asked after everything that can matter."""
+        try:
+            triage.settle()
+        except Exception:
+            logger.exception("Bridge could not see which offered chats have finished")
+
+    # Tasks from elsewhere (ON-047).
+    task_keys = Keys(data_root / "sources")
+    task_sync = TaskSync(
+        backlog_store, FolderNames(lambda: [f["path"] for f in load_settings(data_root)["saved_folders"]], backlog_store.folders), _schedule_backlog_changed
+    )
+
+    async def _send_unsent(sock: web.WebSocketResponse, key: str, text: str) -> None:
+        try:
+            await _send_json_locked(hooks, sock, {"type": "unsent", "key": key, "text": text})
+        except Exception:
+            pass
+
+    def _put_in_the_box(chat: str, text: str) -> None:
+        """Bridge itself puts a text into the message box of a chat, in every window."""
+        unsent.keep(chat, text)
+        for sock in list(hooks.sockets):
+            asyncio.create_task(_send_unsent(sock, chat, text))
+
+    # What a triage chat can do beyond any other chat (ON-047).
+    triage = app[TRIAGE] = TriageDesk(
+        manager,
+        backlog_store,
+        task_sync,
+        ledger,
+        usage=counter.summary,
+        keep_unsent=_put_in_the_box,
+        changed=_schedule_backlog_changed,
+        first_line=lambda: load_settings(data_root)["task_source"]["first_line"],
+    )
     # Chats asking other models (ON-039). `serve` tells it the server's address; until then no chat gets its tools.
     mailbox = app[MAILBOX] = Mailbox(manager, data_root)
-    desk = app[DESK] = HelperDesk(manager, ledger, data_root, mailbox)
+    desk = app[DESK] = HelperDesk(manager, ledger, data_root, mailbox, more=triage)
+    triage.load_models = desk.load_models
     manager.tool_server_for = desk.server_for
-    manager.on_session_idle = mailbox.on_idle
+
+    def _on_session_idle(session: Session) -> None:
+        mailbox.on_idle(session)
+        _settle()
+
+    manager.on_session_idle = _on_session_idle
+    manager.on_prompt_taken = triage.prompt_taken
     manager.preface = desk.preface
     manager.worker_for = desk.worker_for_new
 
@@ -351,8 +413,6 @@ def build_app(
             to_the_deck(session, record)
 
     manager.on_record = _on_record
-    backlog_store = backlog if backlog is not None else BacklogStore(data_root / "backlog.sqlite")
-    unsent = Unsent(data_root / "unsent.json")
     # Which window has which box for a new chat, so that a second one does not take its text away; and
     # the window behind each open page. A page that is loaded anew is the same window.
     box_window: dict[str, str] = {}
@@ -410,24 +470,7 @@ def build_app(
         out["outside"] = task_sync.outside(item)
         return out
 
-    async def _push_backlog_changed() -> None:
-        if not hooks.sockets:
-            return
-        frame = {"type": "backlog_changed"}
-        for sock in list(hooks.sockets):
-            try:
-                await _send_json_locked(hooks, sock, frame)
-            except Exception:
-                pass
-
-    def _schedule_backlog_changed() -> None:
-        asyncio.create_task(_push_backlog_changed())
-
-    # Tasks from elsewhere (ON-047).
-    task_keys = Keys(data_root / "sources")
-    task_sync = TaskSync(
-        backlog_store, FolderNames(lambda: [f["path"] for f in load_settings(data_root)["saved_folders"]], backlog_store.folders), _schedule_backlog_changed
-    )
+    # Tasks from elsewhere (ON-047): the source that the settings name.
     tasks_problem = ""  # why the source that the settings name cannot even be asked
     leaving: set[asyncio.Task[None]] = set()
 
@@ -525,12 +568,6 @@ def build_app(
         stands = task_sync.outside(item)
         if stands is not None and stands["unsent"]:
             task_sync.poke("send")
-
-    async def _send_unsent(sock: web.WebSocketResponse, key: str, text: str) -> None:
-        try:
-            await _send_json_locked(hooks, sock, {"type": "unsent", "key": key, "text": text})
-        except Exception:
-            pass
 
     def _update_state() -> dict[str, Any]:
         state = offer.state if offer is not None else None
@@ -784,6 +821,7 @@ def build_app(
             if op == "stop":
                 if not desk.stop(str(msg["session"])):  # a helper that is on its way has no chat yet
                     await manager.get(str(msg["session"])).stop()
+                _settle()
                 return {}, None
 
             if op == "delete_session":
@@ -989,7 +1027,41 @@ def build_app(
                     "items": [_enrich_backlog_item(it, smap) for it in items],
                     "counts": counts,
                     "source": _task_source(),
+                    "offers": triage.shown_offers(),
                 }, None
+
+            if op == "offer_launch":  # of a triage; it writes each stage down by itself
+                try:
+                    launched = await triage.launch(
+                        str(msg["offer"]),
+                        folder=str(msg.get("folder") or ""),
+                        harness=str(msg["harness"]),
+                        options=dict(msg.get("options") or {}),
+                        blueprint_id=str(msg["blueprint_id"]) if msg.get("blueprint_id") else None,
+                        text=str(msg["text"]),
+                        send=bool(msg.get("send", True)),
+                    )
+                except BacklogError as exc:
+                    raise Refused(str(exc)) from exc
+                await asyncio.sleep(0)  # what lies in the message box of the new chat reaches the windows before this answer does
+                return launched, None
+
+            if op == "offer_copied":
+                try:
+                    triage.copied(str(msg["offer"]))
+                except BacklogError as exc:
+                    raise Refused(str(exc)) from exc
+                return {}, None
+
+            if op == "offer_check":
+                try:
+                    await triage.check(str(msg["offer"]), str(msg["session"]))
+                except BacklogError as exc:
+                    raise Refused(str(exc)) from exc
+                return {}, None
+
+            if op == "sorting_apply":
+                return triage.sort(str(msg["session"]), str(msg["sorting"])), None
 
             if op == "tasks_known":
                 kind = load_settings(data_root)["task_source"]["kind"]

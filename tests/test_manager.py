@@ -1,10 +1,14 @@
 import asyncio
 import contextlib
+import re
 from pathlib import Path
+
+import pytest
 
 from bridge.adapters.fake import FakeAdapter
 from bridge.events import Event
 from bridge.manager import Manager
+from bridge.session import Refused
 
 
 def _tb(text: str) -> list[dict]:
@@ -56,6 +60,30 @@ def test_resume_after_failed_bumps_incarnation_and_reuses_log(tmp_path):
             lambda: resumed.state == "idle"
             and any(r["kind"] == "text" and "echo: after resume" in r["data"]["text"] for r in resumed.log.read())
         )
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_a_chat_that_was_never_answered_begins_anew(tmp_path):
+    """There is nothing to go on with then, and Claude Code says that it knows no such conversation (tried on 2026-12-26)."""
+
+    async def run():
+        repo, adapter = tmp_path / "repo", FakeAdapter()
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, adapter)
+        session = await mgr.create(repo, "fake", {})
+        first = session.harness_session_id
+        await session.stop()
+        await mgr.resume(session.session_id)
+        assert adapter.opened[-1].resume_id is None and session.harness_session_id != first
+
+        await session.send(session.incarnation, _tb("hello"))
+        await _wait_for(lambda: session.state == "idle")
+        known = session.harness_session_id
+        await session.stop()
+        await mgr.resume(session.session_id)
+        assert adapter.opened[-1].resume_id == known == session.harness_session_id
         await mgr.stop_all()
 
     asyncio.run(run())
@@ -586,6 +614,63 @@ def test_a_blueprints_first_message_is_not_the_operators(tmp_path):
         [message] = [r for r in session.log.read() if r["kind"] == "user_message"]
         assert message["data"]["origin"] == "blueprint"
         assert mgr.summaries()[0]["relation"] == "blueprint"
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_a_chat_that_is_launched_from_a_triage_chat(tmp_path):
+    """The service says so, whatever the page asks for (ON-047)."""
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, FakeAdapter(asks_helpers=True))
+        for name, tools in (("sorter", "  bridge_tools: triage\n"), ("plain", "")):
+            mgr.blueprints.save(f"---\nname: {name}\ndescription: d\nbridge:\n  harness: fake\n{tools}  starter_prompt: Go.\n---\nBe brief.\n")
+        triage, _ = await mgr.launch_blueprint("library:sorter", repo, auto_send=False)
+        plain, _ = await mgr.launch_blueprint("library:plain", repo, auto_send=False)
+        assert (triage.relation, triage.prompted) == (None, False)  # it is no such chat itself
+
+        async def _made(parent, relation, **more):
+            chat = await mgr.create(repo, "fake", {}, parent_session_id=parent, relation=relation, **more)
+            return chat.relation, chat.prompted
+
+        assert await _made(triage.session_id, "handoff") == ("offer", True) == await _made(triage.session_id, "blueprint") == await _made(triage.session_id, None)
+        assert await _made(plain.session_id, "handoff") == ("handoff", False) and await _made("gone", "blueprint") == ("blueprint", False)
+        helper = {"question": "x", "kind": "folder", "lead": triage.session_id, "open": True}
+        assert await _made(triage.session_id, "helper", helper=helper) == ("helper", False)
+
+        chat, sent = await mgr.launch_blueprint("library:plain", repo, parent_session_id=triage.session_id, relation="blueprint", auto_send=False, session_id="chosenbefore")
+        assert (chat.session_id, chat.relation, chat.prompted, sent) == ("chosenbefore", "offer", True, False)
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_an_agent_that_needs_the_tools(tmp_path):
+    """Bridge's own tools go only to a harness that takes them, and not beside a limited list of tools (ON-047)."""
+    agent = "---\nname: b1\ndescription: d\nbridge:\n  harness: fake\n  bridge_tools: triage\n---\nBe brief.\n"
+    refused = pytest.raises(Refused, match=re.escape("This agent needs Bridge's own tools. Only Claude Code gets them, and only without a limited tool list."))
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        without = _make_manager(tmp_path / "without", FakeAdapter())
+        without.blueprints.save(agent)
+        with refused:
+            await without.launch_blueprint("library:b1", repo)
+
+        mgr = _make_manager(tmp_path / "with", FakeAdapter(asks_helpers=True))
+        mgr.blueprints.save(agent)
+        mgr.blueprints.save(agent.replace("name: b1", "name: b2").replace("description: d", "description: d\ntools: Read"))
+        for name, options in (("b1", {"tools": "Read, Grep"}), ("b2", {})):
+            with refused:
+                await mgr.launch_blueprint(f"library:{name}", repo, options=options)
+        assert without.summaries() == [] == mgr.summaries()
+
+        session, _sent = await mgr.launch_blueprint("library:b2", repo, options={"tools": ""})
+        assert session.blueprint["bridge_tools"] == ["triage"] and "tools" not in session.options
         await mgr.stop_all()
 
     asyncio.run(run())

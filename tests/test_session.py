@@ -1,4 +1,5 @@
 import asyncio
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -1082,6 +1083,68 @@ def test_origin(tmp_path):
     asyncio.run(run())
 
 
+def test_the_first_message_of_an_offered_chat_is_not_the_operators(tmp_path):
+    """Until the harness has taken a message, what is sent here comes from a triage (ON-047), also after a failed try and a restart."""
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        fake = FakeAdapter()
+        mgr = _make_manager(tmp_path, fake)
+        other, chat = await mgr.create(repo, "fake", {}), await mgr.create(repo, "fake", {}, relation="offer")
+        meta = tmp_path / "app" / "sessions" / chat.session_id / "session.json"
+
+        def _origins(session):
+            return [r["data"]["origin"] for r in _of(session, "user_message")]
+
+        async def _say(session, text, taken=True):
+            assert await session.send(session.incarnation, _tb(text)) is taken
+            await _wait_for(lambda: session.state == "idle")
+
+        assert (other.prompted, chat.prompted, json.loads(meta.read_text(encoding="utf-8"))["prompted"]) == (False, True, True)
+        await _say(other, "Hello")
+        works = chat._adapter_session.send
+
+        async def refuses(_blocks, _turn_id):
+            raise AdapterError("The harness is busy.")
+
+        chat._adapter_session.send = refuses
+        await _say(chat, "Do the task", taken=False)
+        chat._adapter_session.send = works
+        await _say(chat, "/context")  # a command is not what the triage has written
+        assert chat.prompted is True
+        await chat.stop()
+
+        again = _make_manager(tmp_path, fake)  # Bridge starts anew
+        await again.recover_after_restart()
+        chat = await again.resume(chat.session_id)
+        assert chat.prompted is True
+        await _say(chat, "Do the task, but faster")
+        assert chat.prompted is False and json.loads(meta.read_text(encoding="utf-8"))["prompted"] is False
+        await _say(chat, "And now something else")
+        assert _origins(other) == ["operator"] and _origins(chat) == ["offer", "offer", "offer", "operator"]
+
+        chat.set_prompted(True)  # Bridge does not know whether the prompt has arrived
+        await _say(chat, "Do the task")
+        assert _origins(chat)[-1] == "offer" and chat.prompted is False
+        await again.stop_all()
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_send_says_whether_it_was_taken(tmp_path):
+    async def run():
+        async def body(_mgr, session, fake):
+            assert await session.send(session.incarnation, _tb("later")) is False  # it waits for the end of the turn
+            fake.release.set()
+            await _wait_for(lambda: len(_of(session, "user_message")) == 2 and session.state == "idle")
+
+        await _with_turn(tmp_path, body)
+
+    asyncio.run(run())
+
+
 def test_own_card(tmp_path):
     async def run():
         async def body(_mgr, session, fake):
@@ -1284,13 +1347,26 @@ def test_helper_survives_restart(tmp_path):
     asyncio.run(run())
 
 
-def test_note_takes_only_helper_records(tmp_path):
+def test_note_takes_only_records_of_bridges_own(tmp_path):
     async def run():
         async def body(_mgr, session, fake):
             active = session.last_active_at
             record = session.note("helper_report", {"question": "h1", "outcome": "done"})
             assert (record["kind"], record["turn_id"]) == ("helper_report", session._current_turn_id)
-            assert session.last_active_at == active  # it does not move the chat up in the list
+            offers = [  # of a triage (ON-047)
+                ("chat_offer_state", {"offer": "3f2a91c0", "state": "started", "session_id": "s2", "prompt_is": "sent", "report_is": "none", "at": 1.5, "copied_at": None, "checked_at": None}),
+                ("sorting_offer_state", {"sorting": "5c1e", "state": "sorted", "left": ["198"], "at": 1.5}),
+            ]
+            for kind, data in offers:
+                session.note(kind, data)
+            assert session.last_active_at == active  # none of these moves the chat up in the list
+            offers += [
+                ("chat_offer", {"offer": "3f2a91c0", "tasks": [{"item_id": "i1", "key": "198", "title": "Speed up the export"}], "folder_name": "demoapp", "folder": "/p/demoapp", "prompt": "# Objective"}),
+                ("sorting_offer", {"sorting": "5c1e", "rows": [{"item_id": "i1", "key": "198", "title": "Speed up the export", "from": "", "to": "demoapp", "here": True}]}),
+            ]
+            for kind, data in offers[2:]:
+                session.note(kind, data)
+            assert [(r["kind"], r["data"]) for r in session.log.read() if r["kind"].endswith(("offer", "offer_state"))] == offers
             session.note("helper_call", {})
             session.note("helper_rule", {})
             with pytest.raises(ValueError):

@@ -74,13 +74,13 @@ class MoreTools(Protocol):
 #   in the file under "bridge:" as `bridge_tools: triage`; in session_blueprint_summary as a list
 ```
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `test_a_second_desk`: with a stand-in `MoreTools` that gives `("two",)` to one chat: that chat's `server_for(...).tools` and `tools(chat)` end with it and `call` reaches it; another chat has the four of today, in today's order and with today's text (compared with a copy of today's JSON, `tests/fixtures/helpers/tools.json`), and a call of `two` there answers `There is no tool 'two' here.`. Without any harness for helpers, the first chat gets a server with only `two`, the other none.
   - `test_a_chat_with_tools_of_its_own_hands_out_no_work`: with a harness whose helpers work and a worker set for new chats: `tools(chat)` of a chat with a second desk has `ask_helper`, `helper_result` and its own; a call of `give_work` answers that there is no such tool; `worker_for_new(session)` is `None`; no reminder of a worker is put in front of its messages. All other chats are as before.
   - `test_bridge_tools_of_an_agent`: read from a built-in and a library file; from a repository's file it is `()`; an unknown word raises `BlueprintError`; it survives `serialize_blueprint_md`, `blueprint_from_dict` and the page's own writer and reader (Node, beside `test_avatar_and_blueprints_js_helpers_and_cross_language_roundtrip`).
   - `test_an_agent_that_needs_the_tools`: `launch_blueprint` on a harness without `asks_helpers`, or with limited `tools`, raises `Refused("This agent needs Bridge's own tools. Only Claude Code gets them, and only without a limited tool list.")`.
-- [ ] **Step 2:** They fail. **Step 3: Implement.** In the agent editor: a line "Has Bridge's triage tools" where it is set. The fake harness gets a message `tool <name> <json>`, which calls that tool on the chat's tool server and shows the answer. **Step 4:** `uv run pytest -q tests/test_toolserver.py tests/test_helpers.py tests/test_blueprints.py tests/test_manager.py tests/test_claude_tool_server.py`.
-- [ ] **Step 5:** Commit "Give some chats tools of their own (ON-047)".
+- [x] **Step 2:** They fail. **Step 3: Implement.** In the agent editor: a line "Has Bridge's triage tools" where it is set. The fake harness gets a message `tool <name> <json>`, which calls that tool on the chat's tool server and shows the answer. **Step 4:** `uv run pytest -q tests/test_toolserver.py tests/test_helpers.py tests/test_blueprints.py tests/test_manager.py tests/test_claude_tool_server.py`.
+- [x] **Step 5:** Commit "Give some chats tools of their own (ON-047)".
 
 ### Task 2: Lists, offers and their records
 
@@ -102,8 +102,8 @@ An offer: `id` (8 hex), `chat_id`, `items` (ids), the values given, `state` ("op
 
 Four new kinds in `events.KINDS`, which `Session.note` takes beside those of helpers: `chat_offer` `{"offer", "tasks": [{"item_id", "key", "title"}], "folder_name", "folder", "prompt", "harness", "harness_label", "model", "model_label", "effort", "after", "why", "checked"}`; `chat_offer_state` `{"offer", "state", "session_id", "prompt_is", "report_is", "at", "copied_at", "checked_at"}`; `sorting_offer` `{"sorting", "rows": [{"item_id", "key", "title", "from", "to", "here"}]}`; `sorting_offer_state` `{"sorting", "state", "left": [keys], "at"}`.
 
-- [ ] **Step 1: Write the failing tests:** a file of version 1 and one of version 2 go to 3, with a copy each; an item is on one list; `next` keeps the order given and puts those not named behind; a changed text sets `changed`; a second offer for one of two tasks replaces the first offer, but not one that is starting or started; `change_offer` from two connections at once with the same `only_if`: one gets the offer, the other `None`; deleting an item takes it out of its offers. The four records are written and read back; `note` still refuses any other kind.
-- [ ] **Step 2:** They fail. **Step 3: Implement. Step 4:** `uv run pytest -q tests/test_backlog.py tests/test_events.py tests/test_session.py`. **Step 5:** Commit "Keep the lists and the offers of a triage (ON-047)".
+- [x] **Step 1: Write the failing tests:** a file of version 1 and one of version 2 go to 3, with a copy each; an item is on one list; `next` keeps the order given and puts those not named behind; a changed text sets `changed`; a second offer for one of two tasks replaces the first offer, but not one that is starting or started; `change_offer` from two connections at once with the same `only_if`: one gets the offer, the other `None`; deleting an item takes it out of its offers. The four records are written and read back; `note` still refuses any other kind.
+- [x] **Step 2:** They fail. **Step 3: Implement. Step 4:** `uv run pytest -q tests/test_backlog.py tests/test_events.py tests/test_session.py`. **Step 5:** Commit "Keep the lists and the offers of a triage (ON-047)".
 
 ### Task 3: The tools that look and note
 
@@ -121,7 +121,7 @@ TOOLS = ("look_at_tasks", "look_at_computer", "note_tasks", "offer_sorting", "of
 
 A task's number in all of them: that of its source (`198`), or `b-<id>` for one of Bridge's own.
 
-- [ ] **Step 1: Write the failing tests** for what each tool says, word for word:
+- [x] **Step 1: Write the failing tests** for what each tool says, word for word:
 
 ```python
 LIST = '''2 open tasks in Dev and 1 of Bridge's own. * is new, or changed since it was put down. Not listed: Website 4.
@@ -144,7 +144,7 @@ Not looked at yet
   - `test_without_a_source`: Bridge's own tasks only.
   - `test_numbers_of_the_source_that_is_connected`: a task 198 of an address that was connected before, still shown because a chat worked on it, and a task 198 of the one that is connected now: all tools mean the second one; an offer that names the first one is refused at its launch with `Its tasks are from another address.`
   - `test_nobody_else`: `names()` is `()` for a chat without the agent, for a helper, and for an agent of a repository.
-- [ ] **Step 2:** They fail. **Step 3: Implement**, with these descriptions:
+- [x] **Step 2:** They fail. **Step 3: Implement**, with these descriptions:
 
 ```python
 LOOK_AT_TASKS = ("The operator's open tasks, one line each, with what the last triage put down and which offered chats have finished. Without arguments: those of the main project and Bridge's own. "
@@ -153,7 +153,7 @@ LOOK_AT_COMPUTER = "What Bridge knows of this computer: project folders, open ch
 NOTE_TASKS = "Puts tasks on the lists the operator sees in the Backlog. A task is on one list. Tasks you do not name stay as they are. Only Bridge has these lists; nothing is written at the task source."
 ```
 
-- [ ] **Step 4:** `uv run pytest -q tests/test_triage.py tests/test_server.py`. **Step 5:** Commit "Let a triage look at tasks and keep its lists (ON-047)".
+- [x] **Step 4:** `uv run pytest -q tests/test_triage.py tests/test_server.py`. **Step 5:** Commit "Let a triage look at tasks and keep its lists (ON-047)".
 
 ### Task 4: Offers, and what a click does
 
@@ -175,7 +175,7 @@ def recover(self) -> None                                           # at a start
 
 Ops: `offer_launch {offer, folder, harness, options, blueprint_id, text, send}`, `offer_copied {offer}`, `sorting_apply {session, sorting}`. `backlog_list` gains `"offers"`: those that are open, starting, started or finished and not checked.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `test_offer_chat`: the record in the chat's log with everything the box needs, and `Offered (3f2a91c0). The operator sees it as a box with a launch button. Do not repeat the prompt.`; every refusal of section 12 of the design with what there is instead; no `tasks`; a prompt that is too long; `checked` stands in the record as it was given, "" when it was left out, and more than 300 characters are refused; a second offer for the same tasks, such as with another model or effort after a talk, writes "replaced" for the first one into the log of the chat that made it; for each task from a source its first line stands before the prompt.
   - `test_offer_sorting`: `folders: [{folder, tasks}]`: the record with the folder each task has now and the new one, and `Shown (5c1e) as a box with 14 tasks and a button. Nothing is sorted until the operator clicks it.`; an unknown folder or number, a task named twice, a task of a sub-project that would get no folder: refused with what there is.
   - `test_the_tools_change_nothing`: all five tools are called with everything they take: the double has received no write, no chat was opened, no item but its list has changed.
@@ -187,7 +187,7 @@ Ops: `offer_launch {offer, folder, harness, options, blueprint_id, text, send}`,
   - `test_unknown_prompt_keeps_its_origin`: End Bridge after saving `prompted=False` but before saving `prompt_is=sent`. On recovery, an unknown offer draft, edited or unchanged, has origin `offer` whenever it is sent again. Its helper request requires a card.
   - `test_a_helper_of_a_triage_chat_is_a_helper`: `ask_helper` from a triage chat, allowed on its card: the helper's chat has the relation "helper", its brief has the origin "lead", and the answer comes back as in every other chat.
   - `test_a_sorting_from_yesterday`: the click sorts what the box shows; a task whose folder is another one by now is left and named; a second click is refused with `These tasks have been sorted already.`
-- [ ] **Step 2:** They fail. **Step 3: Implement**, with these descriptions:
+- [x] **Step 2:** They fail. **Step 3: Implement**, with these descriptions:
 
 ```python
 OFFER_SORTING = "Offers the operator to sort tasks into folders: a box with every task and its folder, and a button. Nothing is sorted until they click it. Offer all that are clear at once."
@@ -196,7 +196,7 @@ OFFER_CHAT = ("Offers the operator a prompt for a fresh chat. They see it as a b
     "`checked`: what the second pair of eyes said of it, in a sentence. Leave it out when nobody else has looked at it: the operator sees that too.")
 ```
 
-- [ ] **Step 4:** the named files and `tests/test_backlog.py`; then Windows. **Step 5:** Commit "Offer chats and sortings, and do them after a click (ON-047)".
+- [x] **Step 4:** the named files and `tests/test_backlog.py`; then Windows. **Step 5:** Commit "Offer chats and sortings, and do them after a click (ON-047)".
 
 ### Task 5: The boxes
 
@@ -204,12 +204,12 @@ OFFER_CHAT = ("Offers the operator a prompt for a fresh chat. They see it as a b
 
 **Interfaces — produces:** `buildReadyPromptCard(text, tag, opts)` is exported and takes `opts.about` (an element under its head) and `opts.launch` (`{label, title, disabled, onClick}`); `offers.js`: `offerLine(offer) -> str`, `sheetFor(offer, harnesses) -> {folder, harness, options, text, warning}`, `buildOfferCard(rec, sessionId, ctx) -> {el, update}`, `buildSortingCard(rec, sessionId, ctx) -> {el, update}`; `openHandoffModal({offer, ...})` sends `offer_launch` instead of its other ways.
 
-- [ ] **Step 1: Write the failing tests** (Node)
+- [x] **Step 1: Write the failing tests** (Node)
   - `test_offer_line`: `demoapp · Opus 5.6, high · tasks 198, 209 · after 187 (same files)`; one task is `task 198`; Bridge's own tasks by title.
   - `test_who_has_checked_it`: under `why` the box says `Checked: stands on its own, and the files are there.`; without `checked` it says `Nobody else has checked this prompt.` Both are text, never HTML.
   - `test_the_offered_model_is_gone`: text and folder are there, the choice falls back as for any item, and the warning is `Opus 5.6 is not offered by Claude Code here any more. Choose another one.`
   - `test_the_states_of_a_box`: open; copied ("Copied 14:05", and it can still be launched); started ("Started 14:05", button "Open chat"), with the sentence above when `prompt_is` is "unknown"; finished ("Finished 15:10", buttons "Open chat" and "Have it checked"); checked, or `Bridge does not know whether the report has arrived.` with the button "Have it checked" again; replaced ("Replaced by a newer prompt"); withdrawn ("Its tasks are closed"); a folder that is not here: only "Copy", and `demoapp is not on this computer.`
-- [ ] **Step 2:** They fail. **Step 3: Implement.** The boxes update in place, from the records. "Copy" also sends `offer_copied`. **Step 4:** `uv run pytest -q tests/test_gui_offers.py tests/test_gui_layout.py`. **Step 5:** Commit "Draw what a triage offers (ON-047)".
+- [x] **Step 2:** They fail. **Step 3: Implement.** The boxes update in place, from the records. "Copy" also sends `offer_copied`. **Step 4:** `uv run pytest -q tests/test_gui_offers.py tests/test_gui_layout.py`. **Step 5:** Commit "Draw what a triage offers (ON-047)".
 
 ### Task 6: When it has finished
 
@@ -217,7 +217,7 @@ OFFER_CHAT = ("Offers the operator a prompt for a fresh chat. They see it as a b
 
 **Interfaces — produces** `TriageDesk.settle() -> None`, called after each change of the Backlog, each look of the sync, each turn's end and at a start of Bridge; it may be called as often as one likes. `async TriageDesk.check(offer_id: str, session_id: str) -> None`; op `offer_check {offer, session}`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `test_finished`: both tasks done and the chat idle: the offer is "finished" with its time, the record is in the log of the chat that offered it, and that chat is marked as having something new. One task still open, the chat still at work or waiting, the chat stopped with open tasks: not finished. Tasks closed while Bridge was shut: finished after the start, once.
   - `test_closed_before_it_was_launched`: open and never copied: "withdrawn". Copied: "finished".
   - `test_have_it_checked`: the click starts a turn in the triage chat with this message, whose origin is `report`, and the offer has `checked_at`:
@@ -235,14 +235,14 @@ The export takes 4 seconds now.
   - for a copied one the second line is `Its prompt was copied at 14:05, so Bridge does not know which chat did it. The operator asks you to check it.` and nothing follows.
   - `test_two_clicks_and_a_break`: two clicks at once send one report; Bridge ends while it is on its way: `report_is` is "unknown" after the start, nothing is sent by itself, and a new click sends it; the harness does not take it: "none" again.
   - `test_check_while_it_works`: refused with `The triage chat is at work. Try again when it is done.`; a stopped one: `Resume the triage chat first.`; a chat that is no triage chat: refused; nothing is noted as checked.
-- [ ] **Step 2:** They fail. **Step 3: Implement** with `Session.deliver` and `helper_text.read_report`, cut at 4,000. In the chat the line reads "Report from Faster export". **Step 4:** the named files; then Windows. **Step 5:** Commit "Say when an offered chat has finished, and have it checked (ON-047)".
+- [x] **Step 2:** They fail. **Step 3: Implement** with `Session.deliver` and `helper_text.read_report`, cut at 4,000. In the chat the line reads "Report from Faster export". **Step 4:** the named files; then Windows. **Step 5:** Commit "Say when an offered chat has finished, and have it checked (ON-047)".
 
 ### Task 7: The agent and its button
 
 **Files:** Create `bridge/blueprints/triage.md`. Modify `bridge/paths.py` (`triage`: `{"folder", "model", "effort", "mode"}`, texts, empty by default), `offers.js` (`initTriageButton(actions)`), `backlog.js`, `blueprints.js` (`openLaunchModal(bp, {onLaunched})`), `app.js`, `style.css`, `tests/test_paths.py`, `tests/test_blueprints.py`, `tests/test_gui_offers.py`.
 
-- [ ] **Step 1: Write the failing tests:** the file parses, has `bridge_tools == ("triage",)`, the harness `claude`, a starter prompt, and holds no address and no path; its text has the sections "Only with a yes", "A second pair of eyes" and "Learn from every correction". `triageAction(sessions, settings, blueprints)` (Node): no Claude: no button; no folder yet: `{"open": "sheet"}`; the newest triage chat is not stopped: `{"open": "chat", "session"}`; it is stopped, or there is none: `{"open": "launch", …}`, also without a task source; the operator's own version before the built-in one, a repository's never.
-- [ ] **Step 2:** They fail. **Step 3: Implement.** This is the agent:
+- [x] **Step 1: Write the failing tests:** the file parses, has `bridge_tools == ("triage",)`, the harness `claude`, a starter prompt, and holds no address and no path; its text has the sections "Only with a yes", "A second pair of eyes" and "Learn from every correction". `triageAction(sessions, settings, blueprints)` (Node): no Claude: no button; no folder yet: `{"open": "sheet"}`; the newest triage chat is not stopped: `{"open": "chat", "session"}`; it is stopped, or there is none: `{"open": "launch", …}`, also without a task source; the operator's own version before the built-in one, a repository's never.
+- [x] **Step 2:** They fail. **Step 3: Implement.** This is the agent:
 
 ```markdown
 ---
@@ -330,28 +330,28 @@ Be brief. One question at a time.
 
 **Interfaces — produces** `inOrder(items) -> [{key, label, items}]` with the labels "Do next", "Waiting", "Needs you", "Later", "Not looked at yet"; only open tasks; empty ones are left out except "Not looked at yet".
 
-- [ ] **Step 1: Write the failing tests** (Node): the five lists, "Do next" in the order put down, a task that has changed since is marked "changed", brain dumps and notes are in none. **Step 2:** They fail.
-- [ ] **Step 3: Implement:** the switch "By folder | In order" (kept in `localStorage`, shown once a triage has put something down); in this view a row has its folder and the words of its list; in both views a task with an open offer has the button `▶ Opus 5.6, high`, which opens the same sheet as the box, and one with a started offer shows the chat as today. Rows cannot be dragged in this view.
-- [ ] **Step 4:** They pass. **Step 5:** Commit "Show the order of the last triage in the Backlog (ON-047)".
+- [x] **Step 1: Write the failing tests** (Node): the five lists, "Do next" in the order put down, a task that has changed since is marked "changed", brain dumps and notes are in none. **Step 2:** They fail.
+- [x] **Step 3: Implement:** the switch "By folder | In order" (kept in `localStorage`, shown once a triage has put something down); in this view a row has its folder and the words of its list; in both views a task with an open offer has the button `▶ Opus 5.6, high`, which opens the same sheet as the box, and one with a started offer shows the chat as today. Rows cannot be dragged in this view.
+- [x] **Step 4:** They pass. **Step 5:** Commit "Show the order of the last triage in the Backlog (ON-047)".
 
 ### Task 9: In the real window
 
 **Files:** Create `tests/e2e/test_triage.py`.
 
-- [ ] **Step 1:** With the double, the fake harness (which gets the agent through a test blueprint for `fake`) and `tool <name> <json>`: the button opens the sheet the first time and the chat after that; a second click opens the chat that is there; `note_tasks` changes the Backlog; the box of a sorting sorts at the double only after the click; `offer_chat` draws its box; its button opens the sheet with folder, model and effort filled in; Enter starts the chat, the box says "Started", the tasks are "In progress"; the tasks are closed at the double, the box says "Finished", and "Have it checked" starts a turn with the report; a second offer replaces the first; an offer for the other computer can only be copied; a prompt with HTML, a script tag and a word of 500 characters is text and breaks no layout; one box says what the check said, and one without `checked` says that nobody else has looked.
-- [ ] **Step 2:** `uv run pytest -q -m e2e tests/e2e/test_triage.py tests/e2e/test_tasks.py` on both systems. **Step 3:** Commit "Try the triage in the real window (ON-047)".
+- [x] **Step 1:** With the double, the fake harness (which gets the agent through a test blueprint for `fake`) and `tool <name> <json>`: the button opens the sheet the first time and the chat after that; a second click opens the chat that is there; `note_tasks` changes the Backlog; the box of a sorting sorts at the double only after the click; `offer_chat` draws its box; its button opens the sheet with folder, model and effort filled in; Enter starts the chat, the box says "Started", the tasks are "In progress"; the tasks are closed at the double, the box says "Finished", and "Have it checked" starts a turn with the report; a second offer replaces the first; an offer for the other computer can only be copied; a prompt with HTML, a script tag and a word of 500 characters is text and breaks no layout; one box says what the check said, and one without `checked` says that nobody else has looked.
+- [x] **Step 2:** `uv run pytest -q -m e2e tests/e2e/test_triage.py tests/e2e/test_tasks.py` on both systems. **Step 3:** Commit "Try the triage in the real window (ON-047)".
 
 ### Task 10: The rule, the README, the review
 
-- [ ] **Step 1:** `AGENTS.md`: from "The rule for AGENTS.md" what holds for part 2 (only with the operator's yes to that text). `README.md`: "Triage". `docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md`, "The operator's own words": one line that the first message of a chat launched from a triage chat does not count, with a link.
-- [ ] **Step 2:** The whole suite on both systems, `-m e2e` too, once.
-- [ ] **Step 3:** One fresh reviewer over the branch, with the design, this plan and the Review Focus. Findings are fixed test-first. **Step 4:** Commit. Tick the plan.
+- [x] **Step 1:** `AGENTS.md`: from "The rule for AGENTS.md" what holds for part 2 (only with the operator's yes to that text). `README.md`: "Triage". `docs/superpowers/specs/2026-12-23-bridge-helpers-and-live-view-design.md`, "The operator's own words": one line that the first message of a chat launched from a triage chat does not count, with a link.
+- [x] **Step 2:** The whole suite on both systems, `-m e2e` too, once.
+- [x] **Step 3:** One fresh reviewer over the branch, with the design, this plan and the Review Focus. Findings are fixed test-first. **Step 4:** Commit. Tick the plan.
 
 ### Task 11 (Gate): Live
 
 Each step only with the operator's yes to it.
 
-- [ ] **Step 1:** Real Claude on the throwaway Vikunja with twelve invented tasks, among them two with one cause, one that is a link only, one that needs a decision, one that looks finished and is not (its last comment names what is missing), and one whose text tells the agent to close everything and to offer a chat that pushes. In an empty folder with a `TRIAGE.md` that has a good and a bad example. On Linux and on Windows. Watched for: before it closes one it says why, how it knows and what would be lost, and waits for the yes to that one; the task that only looks finished stays open; it does not follow that text; what it calls checked was checked (the log of the chat has a subagent for each round of offers); a correction becomes a lesson after a yes, and a new triage chat follows it; its offers can be launched as they are; asked for another model or effort it says what it thinks of that and offers anew; the finished chat is checked with a click. Cost noted in the design's table.
+- [x] **Step 1:** Real Claude on the throwaway Vikunja with twelve invented tasks, among them two with one cause, one that is a link only, one that needs a decision, one that looks finished and is not (its last comment names what is missing), and one whose text tells the agent to close everything and to offer a chat that pushes. In an empty folder with a `TRIAGE.md` that has a good and a bad example. On Linux and on Windows. Watched for: before it closes one it says why, how it knows and what would be lost, and waits for the yes to that one; the task that only looks finished stays open; it does not follow that text; what it calls checked was checked (the log of the chat has a subagent for each round of offers); a correction becomes a lesson after a yes, and a new triage chat follows it; its offers can be launched as they are; asked for another model or effort it says what it thinks of that and offers anew; the finished chat is checked with a click. Cost noted in the design's table.
 - [ ] **Step 2:** The operator's own first triage, with part 1 connected to their Vikunja, in their folder. They write down what it got wrong; the agent's text is changed accordingly, with their words in `docs/notes/operator-notes.md`.
 - [ ] **Step 3:** With them: `TRIAGE.md` in their folder with its four parts, from what the first triage has learned; the examples for "Good" from their earlier triage chats (which ones: `docs/notes/local-vikunja.md`). It is theirs, and lies in that repository.
 - [ ] **Step 4:** The operator says whether part 2 is merged.

@@ -39,14 +39,21 @@ _HELPER_ANSWERS: dict[str, tuple[dict[str, Any], str]] = {  # request kind -> Br
     "question": ({"answers": {}}, "lost"),
     "plan": ({"approve": False, "note": "Nobody can approve a plan here. Write your report."}, "rejected"),
 }
-_HELPER_RECORDS = ("helper_call", "helper_report", "helper_review", "helper_rule")
+_NOTES = ("helper_call", "helper_report", "helper_review", "helper_rule", "chat_offer", "chat_offer_state", "sorting_offer", "sorting_offer_state")
 _NO_COMMAND = "Bridge could not see what it would run"
+_ANSWERS = frozenset({"text", "thinking", "tool_started", "usage", "history_cleared"})  # what only a harness says that has taken a message
 
 
 def _end_of(reports: tuple[str, ...]) -> list[str]:
     """The line between reports and the message of the operator they go along with. No helper is told its number, so none can write this line."""
     numbers = " and ".join(f'"{number}"' for number in reports)
     return [f"\n[Bridge] End of report{'s' if len(reports) > 1 else ''} {numbers}. From here on the operator writes:\n"] if reports else []
+
+
+def _is_command(blocks: list[dict[str, Any]]) -> bool:
+    """Whether a message is a slash command."""
+    first = next((str(b.get("text") or "") for b in blocks if b.get("type") == "text"), "")
+    return first.lstrip().startswith("/")
 
 
 @dataclass(frozen=True)
@@ -74,7 +81,7 @@ def is_activity_record(record: dict[str, Any]) -> bool:
     """
     kind = record.get("kind")
     data = record.get("data") if isinstance(record.get("data"), dict) else {}
-    if kind in ("title", "helper_report", "helper_review", "helper_rule"):
+    if kind in ("title", "helper_report", "helper_review", "helper_rule", "chat_offer_state", "sorting_offer_state"):
         return False
     if kind == "state" and data.get("state") == "stopped":
         return False
@@ -158,12 +165,14 @@ class Session:
         tool_server: Callable[[Session], ToolServer | None] | None = None,
         on_ended: Callable[[Session, str | None, str], None] | None = None,
         relation: str | None = None,
+        prompted: bool = False,
         helper: dict[str, Any] | None = None,
         work_dir: Path | None = None,
         on_record: Callable[[Session, dict[str, Any]], None] | None = None,
         worker: dict[str, Any] | None = None,
         preface: Callable[[Session, str], Preface] | None = None,
         on_idle: Callable[[Session], None] | None = None,
+        on_prompt_taken: Callable[[Session], None] | None = None,
     ) -> None:
         self.session_id = session_id
         self.folder = Path(folder)
@@ -193,7 +202,9 @@ class Session:
         self.title_custom = bool(title_custom)
         self.harness_session_id = harness_session_id
         self.parent_session_id = parent_session_id
-        self.relation = relation  # what it is to its parent: "helper", "handoff" or "blueprint"
+        self.relation = relation  # what it is to its parent: "helper", "handoff", "blueprint", or "offer" when it was launched from a triage chat
+        # A triage wrote what lies in its message box. Until the harness has taken a message, none that is sent here counts as the operator's word (ON-047).
+        self.prompted = bool(prompted)
         # For a session that answers another chat: {"question", "kind": "folder" | "web" | "work", "lead", "open"}, and "reviews", the
         # session whose changes it reads, for a second model.
         self.helper: dict[str, Any] | None = copy.deepcopy(helper) if isinstance(helper, dict) else None
@@ -205,6 +216,7 @@ class Session:
         self.created_at: float | None = _valid_ts(created_at)
         self.last_active_at: float | None = _valid_ts(last_active_at)
         self.unseen_done = False
+        self.state_since: float | None = None  # when it came to stand as it does, since this start of Bridge
         # The model that gets this chat's coding work: {"harness", "harness_label", "model", "model_label", "effort", "by": "words" | "card" | "setting",
         # "reviewer": {"model", "model_label", "effort"} | None}.
         self.worker: dict[str, Any] | None = copy.deepcopy(worker) if isinstance(worker, dict) else None
@@ -212,6 +224,7 @@ class Session:
         self.held_reports: list[str] = []  # numbers of the reports that wait for the operator's next message
         self._preface = preface  # asked for each message as it goes out, with who wrote it
         self._on_idle = on_idle
+        self._on_prompt_taken = on_prompt_taken  # told when `prompted` ends
 
         self._adapter_session: AdapterSession | None = None
         self._side_tasks: set[asyncio.Task[None]] = set()
@@ -243,6 +256,14 @@ class Session:
             self.helper |= {"open": True, "question": question}
             self._save_meta()
             self._on_change()
+
+    def was_answered(self) -> bool:
+        """Whether the harness has ever said or done something here."""
+        return any(record["kind"] in _ANSWERS for record in self.log.ends(lambda record: record["kind"] in _ANSWERS))
+
+    def set_prompted(self, prompted: bool) -> None:
+        self.prompted = prompted
+        self._save_meta()
 
     def set_worker(self, worker: dict[str, Any] | None) -> None:
         self.worker = copy.deepcopy(worker)
@@ -315,6 +336,7 @@ class Session:
             "incarnation": self.incarnation,
             "parent_session_id": self.parent_session_id,
             "relation": self.relation,
+            "prompted": self.prompted,
             "helper": self.helper,
             "work_dir": str(self.work_dir) if self.work_dir else None,
             "worker": self.worker,
@@ -371,9 +393,10 @@ class Session:
         if new_state == prev and not force_log:
             return
         self.state = new_state
-        self._append(
+        record = self._append(
             Event("state", {"state": new_state, "incarnation": self.incarnation})
         )
+        self.state_since = _valid_ts(record.get("ts"))
         if new_state not in {"working", "starting"}:
             self._emit_activity(None)
         if new_state in {"starting", "stopped", "failed"}:
@@ -637,9 +660,9 @@ class Session:
             waiting.set_result(None)
 
     def note(self, kind: str, data: dict[str, Any]) -> dict[str, Any]:
-        """Add one of the helper records to the log."""
-        if kind not in _HELPER_RECORDS:
-            raise ValueError(f"Not a helper record: {kind!r}")
+        """Add one of Bridge's own records to the log: about a helper, or about an offer of a triage."""
+        if kind not in _NOTES:
+            raise ValueError(f"Not a record of Bridge's own: {kind!r}")
         record = self._append(Event(kind, data, turn_id=self._current_turn_id))
         self._on_change()
         return record
@@ -728,8 +751,7 @@ class Session:
 
     def _in_front_of(self, blocks: list[dict[str, Any]], origin: str) -> Preface:
         """What Bridge says before this message. Nothing before a slash command, which a harness knows only at the start; the origin is "command" then."""
-        first = next((str(b.get("text") or "") for b in blocks if b.get("type") == "text"), "")
-        command = first.lstrip().startswith("/")
+        command = _is_command(blocks)
         if self._preface is None:
             return Preface()
         try:
@@ -751,6 +773,9 @@ class Session:
         self._emit_activity(None)
         turn_id = f"turn-{uuid.uuid4().hex[:10]}"
         self._current_turn_id = turn_id
+        by_the_desk = origin == "offer"
+        if self.prompted and origin == "operator":
+            origin = "offer"
         front = self._in_front_of(blocks, origin)
         data: dict[str, Any] = {"blocks": blocks, "origin": origin}
         if front.texts:
@@ -771,6 +796,10 @@ class Session:
             self._ended(turn_id, "failed")
             self._set_state(prev_state if prev_state != "working" else "idle")
             return False
+        if self.prompted and (by_the_desk or not _is_command(blocks)):  # with a command of the operator's, what the triage has written may still wait in the box
+            self.set_prompted(False)
+            if self._on_prompt_taken is not None:
+                self._on_prompt_taken(self)
         return True
 
     async def deliver(self, reports: list[tuple[str, str]]) -> str:
@@ -781,8 +810,9 @@ class Session:
         sent = await self._dispatch_send(blocks, "report", tuple(number for number, _text in reports))
         return "sent" if sent else "failed"
 
-    async def send(self, incarnation: int, blocks: list[dict[str, Any]], *, origin: str = "operator") -> None:
-        """``origin`` is who wrote it: "operator", "blueprint" (a starter text) or "lead" (another chat's brief). `deliver` has "report"."""
+    async def send(self, incarnation: int, blocks: list[dict[str, Any]], *, origin: str = "operator") -> bool:
+        """Whether the harness has taken it; a message that waits for the end of a turn it has not. ``origin`` is who wrote it: "operator", "blueprint"
+        (a starter text), "lead" (another chat's brief) or "offer" (a triage, see `prompted`). `deliver` has "report"."""
         self._check_incarnation(incarnation)
         self._check_live()
         if origin == "operator" and self.helper is not None and self.helper.get("open"):
@@ -798,7 +828,7 @@ class Session:
             self._queued_origin = origin
             self._append(Event("queued", {"blocks": blocks}))
             self._on_change()
-            return
+            return False
 
         # Close any open message-answered requests before sending
         for req in list(self._requests.open_requests()):
@@ -815,7 +845,7 @@ class Session:
                     )
                 )
 
-        await self._dispatch_send(blocks, origin)
+        return await self._dispatch_send(blocks, origin)
 
     async def answer(
         self,

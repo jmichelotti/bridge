@@ -544,6 +544,7 @@ const complexBp = {{
   mode: "plan",
   read_only: true,
   output_kind: "report",
+  bridge_tools: ["triage"],
   inputs: [
     {{ name: "scope", label: "Scope", type: "textarea", required: false, default: "", placeholder: "git diff" }},
     {{ name: "level", label: "Level", type: "select", required: true, default: "strict", choices: ["quick", "strict"] }},
@@ -558,6 +559,13 @@ if (reparsed.name !== "release-auditor" || reparsed.avatar.kind !== "image" || r
 }}
 if (reparsed.inputs[1].choices.join(",") !== "quick,strict") {{
   throw new Error("JS input choices lost: " + JSON.stringify(reparsed.inputs));
+}}
+if (reparsed.bridge_tools.join(",") !== "triage") {{
+  throw new Error("JS bridge tools lost: " + JSON.stringify(reparsed));
+}}
+const plain = bpMod.serializeBlueprintToMd({{ name: "plain", title: "Plain" }});
+if (plain.includes("bridge_tools") || bpMod.parseBlueprintMdClient(plain).bridge_tools.length !== 0) {{
+  throw new Error("An agent without Bridge's tools got some: " + plain);
 }}
 console.log(JSON.stringify({{ rawMd }}));
 """
@@ -577,6 +585,7 @@ console.log(JSON.stringify({{ rawMd }}));
     assert py_bp.tagline == "Check releases: tags & docs"
     assert py_bp.description == "Audits release readiness #1 before tagging"
     assert py_bp.tools == ("Read", "Grep", "Glob", "Bash")
+    assert py_bp.bridge_tools == ("triage",)
     assert py_bp.avatar.kind == "image"
     assert py_bp.avatar.value == "assets/release.gif"
     assert py_bp.avatar.color == "rose"
@@ -1182,6 +1191,7 @@ class El {{
     if (this.children.length === 0) return this._text;
     return this.children.map((c) => c.textContent).join("");
   }}
+  append(...all) {{ all.forEach((c) => this.appendChild(c)); }}
   appendChild(c) {{
     if (c.isFrag) {{
       for (const ch of c.children) this.appendChild(ch);
@@ -1624,6 +1634,7 @@ class El {{
     if (this.children.length === 0) return this._text;
     return this.children.map((c) => c.nodeType === 3 ? c.nodeValue : c.textContent).join("");
   }}
+  append(...all) {{ all.forEach((c) => this.appendChild(c)); }}
   appendChild(c) {{
     if (c.isFrag) {{
       for (const ch of c.children) this.appendChild(ch);
@@ -4408,6 +4419,7 @@ class El {{
     if (this.children.length === 0) return this._text;
     return this.children.map((c) => c.nodeType === 3 ? c.nodeValue : c.textContent).join("");
   }}
+  append(...all) {{ all.forEach((c) => this.appendChild(c)); }}
   appendChild(c) {{
     if (c.isFrag) {{
       for (const ch of c.children) this.appendChild(ch);
@@ -5246,6 +5258,7 @@ class El {{
     if (this.children.length === 0) return this._text;
     return this.children.map((c) => c.nodeType === 3 ? c.nodeValue : c.textContent).join("");
   }}
+  append(...all) {{ all.forEach((c) => this.appendChild(c)); }}
   appendChild(c) {{
     if (c.isFrag) {{ for (const ch of c.children) this.appendChild(ch); return c; }}
     if (c.parentNode) c.remove();

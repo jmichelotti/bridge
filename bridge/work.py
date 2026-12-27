@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from bridge.foldershot import Changes, is_test
-from bridge.helper_text import REPORT_CHARS, cost, count, last_words, span, with_full_stop
+from bridge.helper_text import REPORT_CHARS, as_message, cost, count, last_words, span, theirs, with_full_stop
 from bridge.worker_rules import may_run
 
 WORK_SECONDS = 3600.0
@@ -252,14 +252,6 @@ def _one_line(text: str, limit: int) -> str:
     return text if len(text) <= limit else f"{text[: limit - 1].rstrip()}…"
 
 
-_LIKE_OURS = re.compile(r"(?mi)^([\s>*#`_~-]*)\[\s*bridge\s*\]")
-
-
-def _theirs(text: str) -> str:
-    """What the helper or a program wrote. No line of it may look like one of Bridge's: the operator's message may follow, set apart by such a line."""
-    return _LIKE_OURS.sub(r"\1(Bridge)", text)
-
-
 def report_message(call: dict[str, Any], report: dict[str, Any], changes: Changes | str) -> str:
     """The message with which the chat hears of a piece of work, from the two records in its log. ``changes`` is a text when nothing was recorded, and says why."""
     who = f"{call['model_label']}{f', {call["effort"]}' if call.get('effort') else ''}"
@@ -310,8 +302,8 @@ def report_message(call: dict[str, Any], report: dict[str, Any], changes: Change
 
     parts = ["\n".join(lines)]
     if report.get("check") == "failed" and report.get("check_output"):
-        parts.append(f"The end of its output:\n\n{_theirs(report['check_output'])}")
-    parts.append(_theirs(report.get("text") or "") or "The helper wrote no report.")
+        parts.append(f"The end of its output:\n\n{theirs(report['check_output'])}")
+    parts.append(theirs(report.get("text") or "") or "The helper wrote no report.")
     if report.get("cut") and report["outcome"] == "done":
         parts.append(f"(Bridge cut the report here, at {REPORT_CHARS:,} characters.)")
     if not isinstance(changes, str) and changes.code:
@@ -321,4 +313,4 @@ def report_message(call: dict[str, Any], report: dict[str, Any], changes: Change
             parts.append(f"Changes to the code:\n\n{changes.code}")
     if tests:
         parts.append(f'Changed tests, not shown (helper_result with changes "tests" has them): {_named(tests)}')
-    return "\n\n".join(parts)
+    return as_message(parts)

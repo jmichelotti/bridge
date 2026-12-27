@@ -13,6 +13,7 @@ from bridge.toolserver import MAX_BODY, MAX_CALLS, add_tool_routes
 RECORDED = Path(__file__).resolve().parent.parent / "docs" / "spikes" / "helpers" / "mcp-requests-2026-12-23.jsonl"
 KEYS = {"c1": "k1-secret", "c2": "k2-secret", "recorded": "KEY"}
 TOOL = {"name": "ask_helper", "description": "Ask", "inputSchema": {"type": "object", "properties": {}}}
+OF_ITS_OWN = {"name": "two", "description": "Two", "inputSchema": {"type": "object", "properties": {}}}
 
 
 class Backend:
@@ -30,8 +31,8 @@ class Backend:
     def listed(self, chat_id: str) -> None:
         self.seen.append(chat_id)
 
-    def tools(self) -> list[dict[str, Any]]:
-        return [TOOL]
+    def tools(self, chat_id: str) -> list[dict[str, Any]]:
+        return [TOOL] if chat_id != "c2" else [TOOL, OF_ITS_OWN]
 
     async def call(self, chat_id: str, name: str, args: dict[str, Any], meta: dict[str, Any], say: Any) -> tuple[str, bool]:
         self.calls.append((chat_id, name, args, meta))
@@ -74,6 +75,15 @@ def _messages(text: str) -> list[dict[str, Any]]:
 
 async def _post(client: Any, body: Any, chat: str = "c1", key: str = "k1-secret", **headers: str) -> Any:
     return await client.post(f"/tools/{chat}", json=body, headers=_auth(key) | headers)
+
+
+def test_each_chat_has_a_list_of_its_own():
+    async def body(client, backend):
+        for chat, key, names in (("c1", "k1-secret", ["ask_helper"]), ("c2", "k2-secret", ["ask_helper", "two"])):
+            reply = await (await _post(client, _rpc("tools/list"), chat, key)).json()
+            assert [tool["name"] for tool in reply["result"]["tools"]] == names
+
+    _run(body)
 
 
 def test_initialize_list_call():

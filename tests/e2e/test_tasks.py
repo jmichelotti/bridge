@@ -511,8 +511,9 @@ def test_a_project_is_left_out_in_settings(app, run, there, folders) -> None:
         await app.click("#btn-settings-save")
         await app.wait_until("document.querySelector('#settings-modal').hidden")
         await _until(app, "To sort", "Speed up the export")
-        shown = await _sections(app)
-        assert not {"Archive", "Old things", "Dev"} & set(shown) and re.fullmatch(r"Vikunja · \d.*", await app.text(HEAD))
+        # The tasks are written one after another, so for a moment some still stand where they were.
+        gone = json.dumps(["Archive", "Old things", "Dev"])
+        await app.wait_until(f"![...document.querySelectorAll('.backlog-project-name')].some((name) => {gone}.includes(name.textContent)) && /^Vikunja · \\d/.test(document.querySelector('{HEAD}').textContent)")
         everything = "window.__bridge.store.backlogItems.filter((i) => i.title.startsWith('Put aside')).length"
         assert await app.eval(everything) == 0
         counted, listed = await app.eval("[window.__bridge.store.backlogCounts.open_tasks, window.__bridge.store.backlogItems.filter((i) => i.kind === 'task' && ['backlog', 'ready', 'in_progress'].includes(i.status)).length]")

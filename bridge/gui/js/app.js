@@ -313,6 +313,27 @@ export async function boot() {
     }
   }
 
+  /** Open a chat that has just been made beside the others, or in the pane that `placementOpts` names. The number of its pane. */
+  async function showNewChat(sid, placementOpts = {}) {
+    const listRes = await ws.call("list");
+    setSessions(listRes.sessions);
+    const placement = placementOpts.placement || "split";
+    let targetPane;
+    if (placement === "split" && store.panes.length < 4) {
+      splitPane(sid);
+      targetPane = store.focusedPane;
+    } else {
+      targetPane =
+        typeof placementOpts.targetPaneIndex === "number"
+          ? Math.max(0, Math.min(store.panes.length - 1, placementOpts.targetPaneIndex))
+          : store.focusedPane;
+      setPaneSession(targetPane, sid);
+    }
+    await ensureSubscribed(sid, 1);
+    syncSubscriptions();
+    return targetPane;
+  }
+
   const actions = {
     get ws() {
       return ws;
@@ -427,6 +448,7 @@ export async function boot() {
         items: res?.items || [],
         counts: res?.counts,
         source: res?.source,
+        offers: res?.offers,
       });
       return res;
     },
@@ -618,26 +640,16 @@ export async function boot() {
       if (params?.folder) saveLastFolder(params.folder);
       const relation = params?.parent_session_id ? { relation: "blueprint" } : {};
       const res = await ws.call("launch_blueprint", { ...params, ...relation });
-      const sid = res.session_id;
-      const listRes = await ws.call("list");
-      setSessions(listRes.sessions);
-
-      const placement = placementOpts.placement || "split";
-      let targetPane;
-      if (placement === "split" && store.panes.length < 4) {
-        splitPane(sid);
-        targetPane = store.focusedPane;
-      } else {
-        targetPane =
-          typeof placementOpts.targetPaneIndex === "number"
-            ? Math.max(0, Math.min(store.panes.length - 1, placementOpts.targetPaneIndex))
-            : store.focusedPane;
-        setPaneSession(targetPane, sid);
-      }
-
-      await ensureSubscribed(sid, 1);
-      syncSubscriptions();
-      focusComposerNow(targetPane);
+      focusComposerNow(await showNewChat(res.session_id, placementOpts));
+      return res;
+    },
+    /** What a triage has offered (handoff.js has filled the sheet). The service opens the chat, links the tasks to it, puts the
+     * prompt into its message box and sends it; whatever does not work of that, the text is still there. */
+    async launchOffer({ offer, folder, harness, options, blueprintId, promptText, sendNow }, placementOpts = {}) {
+      if (folder) saveLastFolder(folder);
+      const res = await ws.call("offer_launch", { offer, folder, harness, options, blueprint_id: blueprintId, text: promptText, send: sendNow });
+      focusComposerNow(await showNewChat(res.session_id, placementOpts));
+      if (res.error) showToast(`The prompt was not sent: ${res.error}`, "error");
       return res;
     },
     openHandoffModal(context = {}) {
@@ -677,24 +689,7 @@ export async function boot() {
 
       const sid = res.session_id;
       const incarnation = res.incarnation;
-      const listRes = await ws.call("list");
-      setSessions(listRes.sessions);
-
-      const placement = placementOpts.placement || "split";
-      let targetPane;
-      if (placement === "split" && store.panes.length < 4) {
-        splitPane(sid);
-        targetPane = store.focusedPane;
-      } else {
-        targetPane =
-          typeof placementOpts.targetPaneIndex === "number"
-            ? Math.max(0, Math.min(store.panes.length - 1, placementOpts.targetPaneIndex))
-            : store.focusedPane;
-        setPaneSession(targetPane, sid);
-      }
-
-      await ensureSubscribed(sid, 1);
-      syncSubscriptions();
+      const targetPane = await showNewChat(sid, placementOpts);
 
       if (sendNow) {
         const trimmed = promptText.trim();

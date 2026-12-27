@@ -38,7 +38,7 @@ from bridge.one_bridge import take_place
 from bridge.opencode_limits import OpencodeLimits
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings
-from bridge.server import DESK, MAILBOX, Hooks, build_app, make_manager, serve
+from bridge.server import DESK, MAILBOX, TRIAGE, Hooks, build_app, make_manager, serve
 from bridge.updates import Updates, find_uv
 from bridge.usage import Counter
 from bridge.vibe_limits import VibeLimits
@@ -508,6 +508,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 app[MAILBOX].load()
                 app[DESK].recover()
+                app[TRIAGE].recover()
                 runner, port = await serve(app, hooks, port=0)
                 state["manager"] = manager
                 state["runner"] = runner

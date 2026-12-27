@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -7,17 +8,29 @@ import re
 import sqlite3
 import time
 import uuid
+from collections.abc import Collection, Mapping
 from datetime import datetime
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
-SCHEMA_VERSION = 2  # 2: a task from elsewhere is there only once (ON-047)
+SCHEMA_VERSION = 3  # 2: a task from elsewhere is there only once. 3: the lists and the offers of a triage (ON-047)
 
 VALID_KINDS = frozenset({"task", "brain_dump", "note"})
 VALID_STATUSES = frozenset({"backlog", "ready", "in_progress", "done", "archived"})
 ACTIVE_STATUSES = frozenset({"backlog", "ready", "in_progress"})
 VALID_PRIORITIES = frozenset({"low", "medium", "high", "urgent"})
 VALID_SESSION_ROLES = frozenset({"work", "promptify", "review"})
+
+LISTS = ("next", "waiting", "needs_you", "later")  # where a triage puts a task (ON-047)
+_ON_THE_WAY = frozenset({"none", "sending", "sent", "unknown"})
+_OFFER_VALUES: dict[str, frozenset[str] | None] = {  # what of an offer can change, and the words there are for it
+    "state": frozenset({"open", "starting", "started", "finished", "replaced", "withdrawn"}),
+    "prompt_is": _ON_THE_WAY,
+    "report_is": _ON_THE_WAY,
+    **dict.fromkeys(("session_id", "launched", "copied_at", "started_at", "finished_at", "checked_at")),
+}
+_STAMPED = {"started": "started_at", "finished": "finished_at"}
 
 _DEFAULT_KEYS = frozenset(
     {
@@ -60,7 +73,7 @@ _UNSET: Any = object()
 # project that the operator has left out is so without exception (ON-048).
 _IN_SIGHT = (
     "(external_source IS NULL OR external_source IS ? OR EXISTS (SELECT 1 FROM item_sessions WHERE item_id = items.id)) "
-    "AND NOT (external_key IS NOT NULL AND external_source IS ? AND COALESCE(json_extract(external_meta_json, '$.there.place'), '') IN (SELECT value FROM json_each(?)))"
+    "AND NOT (external_key IS NOT NULL AND external_source IS ? AND EXISTS (SELECT 1 FROM json_each(?) WHERE value IN (json_extract(external_meta_json, '$.there.place'), json_extract(external_meta_json, '$.out_by'))))"
 )
 
 
@@ -202,6 +215,20 @@ def _fmt_ts(ts: float | None) -> str:
         return "—"
 
 
+def fingerprint(title: str, body: str) -> str:
+    """Tells whether the text of a task is still the one it had."""
+    return hashlib.sha256(f"{title}\0{body}".encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
+def _triage(row: sqlite3.Row) -> dict[str, Any] | None:
+    """Where the last triage put an item, and whether its text has changed since."""
+    put = _parse_external_meta(row["triage_json"])
+    if put is None:
+        return None
+    seen = put.pop("seen", None)
+    return {**put, "changed": seen != fingerprint(str(row["title"]), str(row["body"] or ""))}
+
+
 class BacklogStore:
     """SQLite-backed store for Bridge's per-project Backlog & Tasklist."""
 
@@ -255,10 +282,13 @@ class BacklogStore:
                     external_meta_json TEXT,
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL,
-                    completed_at REAL
+                    completed_at REAL,
+                    triage_json TEXT
                 )
                 """
             )
+            if "triage_json" not in {row["name"] for row in conn.execute("PRAGMA table_info(items)")}:
+                conn.execute("ALTER TABLE items ADD COLUMN triage_json TEXT")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS item_sessions (
@@ -269,6 +299,39 @@ class BacklogStore:
                     PRIMARY KEY (item_id, session_id)
                 )
                 """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS offers (
+                    id TEXT PRIMARY KEY,
+                    chat_id TEXT NOT NULL,
+                    offered_json TEXT NOT NULL,
+                    launched_json TEXT,
+                    session_id TEXT,
+                    state TEXT NOT NULL DEFAULT 'open',
+                    prompt_is TEXT NOT NULL DEFAULT 'none',
+                    report_is TEXT NOT NULL DEFAULT 'none',
+                    created_at REAL NOT NULL,
+                    copied_at REAL,
+                    started_at REAL,
+                    finished_at REAL,
+                    checked_at REAL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS offer_items (
+                    offer_id TEXT NOT NULL REFERENCES offers(id) ON DELETE CASCADE,
+                    item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+                    place INTEGER NOT NULL,
+                    PRIMARY KEY (offer_id, item_id)
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_offer_items_item "
+                "ON offer_items (item_id)"
             )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_items_folder_pos "
@@ -453,6 +516,7 @@ class BacklogStore:
                         float(r["completed_at"]) if r["completed_at"] is not None else None
                     ),
                     "sessions": sessions_by_item.get(iid, []),
+                    "triage": _triage(r),
                 }
             )
         return out
@@ -1221,3 +1285,153 @@ class BacklogStore:
         tmp.write_text(markdown, encoding="utf-8")
         os.replace(tmp, dest)
         return dest
+
+    # ---- what a triage puts down, and what it offers (ON-047) ----
+
+    def put_on_lists(self, lists: dict[str, list[tuple[str, str]]], *, read: Mapping[str, str] = MappingProxyType({}), now: float | None = None) -> None:
+        """Put items on lists, each with its words and in the order given; those that stand on such a list already come behind. All of it or nothing.
+
+        An item is on one list. It is no change of the item, so its time stays. `read` has the `fingerprint` of each item as it was when
+        whoever puts it down has read it. Without that it counts as read as it is now.
+        """
+        ts = float(now) if now is not None else time.time()
+        unknown = set(lists) - set(LISTS)
+        if unknown:
+            raise BacklogError(f"Unknown list(s): {sorted(unknown)}; there are {list(LISTS)}.")
+        named = [item_id for entries in lists.values() for item_id, _words in entries]
+        if len(set(named)) < len(named):
+            raise BacklogError("A task can stand on one list only, and once.")
+
+        def _put(item_id: str, **put: Any) -> None:
+            conn.execute("UPDATE items SET triage_json = ? WHERE id = ?", (json.dumps(put, ensure_ascii=False), item_id))
+
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            texts = {row["id"]: fingerprint(row["title"], row["body"] or "") for row in conn.execute("SELECT id, title, body FROM items")}
+            missing = next((item_id for item_id in named if item_id not in texts), None)
+            if missing is not None:
+                raise BacklogError(f"Backlog item not found: {missing!r}")
+            stood = [(row["id"], _parse_external_meta(row["triage_json"]) or {}) for row in conn.execute("SELECT id, triage_json FROM items WHERE triage_json IS NOT NULL")]
+            for name, entries in lists.items():
+                for order, (item_id, words) in enumerate(entries, start=1):
+                    _put(item_id, list=name, order=order, words=words, at=ts, seen=read.get(item_id, texts[item_id]))
+                behind = sorted(((item_id, put) for item_id, put in stood if put.get("list") == name and item_id not in named), key=lambda entry: entry[1]["order"])
+                for order, (item_id, put) in enumerate(behind, start=len(entries) + 1):
+                    _put(item_id, **{**put, "order": order})
+            conn.commit()
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _hydrate_offers(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
+        items: dict[str, list[str]] = {}
+        for offer_id, item_id in conn.execute("SELECT offer_id, item_id FROM offer_items ORDER BY offer_id, place"):
+            items.setdefault(offer_id, []).append(item_id)
+        return [
+            {
+                "id": row["id"],
+                "chat_id": row["chat_id"],
+                "items": items.get(row["id"], []),
+                **json.loads(row["offered_json"]),
+                "state": row["state"],
+                "session_id": row["session_id"],
+                "launched": _parse_external_meta(row["launched_json"]),
+                **{name: row[name] for name in ("prompt_is", "report_is", "created_at", "copied_at", "started_at", "finished_at", "checked_at")},
+            }
+            for row in rows
+        ]
+
+    def add_offer(
+        self,
+        *,
+        chat_id: str,
+        item_ids: list[str],
+        folder_name: str,
+        folder: str | None,
+        prompt: str,
+        harness: str,
+        harness_label: str,
+        model: str,
+        model_label: str,
+        effort: str | None,
+        after: str,
+        why: str,
+        checked: str,
+        now: float | None = None,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """A chat that a triage offers for these tasks, and the open offers whose place it takes: a task has one open offer at most."""
+        ts = float(now) if now is not None else time.time()
+        if not item_ids:
+            raise BacklogError("An offer needs at least one task.")
+        offered = {
+            "folder_name": folder_name, "folder": folder, "prompt": prompt, "harness": harness, "harness_label": harness_label,
+            "model": model, "model_label": model_label, "effort": effort, "after": after, "why": why, "checked": checked,
+        }  # fmt: skip
+        offer_id, marks = uuid.uuid4().hex[:8], ",".join("?" for _ in item_ids)
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            there = {row["id"] for row in conn.execute(f"SELECT id FROM items WHERE id IN ({marks})", item_ids)}
+            missing = next((item_id for item_id in item_ids if item_id not in there), None)
+            if missing is not None:
+                raise BacklogError(f"Backlog item not found: {missing!r}")
+            replaced = [
+                row["id"]
+                for row in conn.execute(f"SELECT id FROM offers WHERE state = 'open' AND id IN (SELECT offer_id FROM offer_items WHERE item_id IN ({marks})) ORDER BY created_at", item_ids)
+            ]
+            conn.executemany("UPDATE offers SET state = 'replaced' WHERE id = ?", [(old,) for old in replaced])
+            conn.execute("INSERT INTO offers (id, chat_id, offered_json, created_at) VALUES (?, ?, ?, ?)", (offer_id, chat_id, json.dumps(offered, ensure_ascii=False), ts))
+            conn.executemany("INSERT INTO offer_items (offer_id, item_id, place) VALUES (?, ?, ?)", [(offer_id, item_id, place) for place, item_id in enumerate(item_ids)])
+            conn.commit()
+            return self._offer_in(conn, offer_id), [self._offer_in(conn, old) for old in replaced]
+        finally:
+            conn.close()
+
+    def _offer_in(self, conn: sqlite3.Connection, offer_id: str) -> dict[str, Any]:
+        rows = conn.execute("SELECT * FROM offers WHERE id = ?", (offer_id,)).fetchall()
+        if not rows:
+            raise BacklogError(f"There is no offer {offer_id!r}.")
+        return self._hydrate_offers(conn, rows)[0]
+
+    def offer(self, offer_id: str) -> dict[str, Any]:
+        conn = self._connect()
+        try:
+            return self._offer_in(conn, offer_id)
+        finally:
+            conn.close()
+
+    def offers(self, *, states: Collection[str] = (), limit: int | None = None) -> list[dict[str, Any]]:
+        """The offers, the newest first. `states`: only those that stand so."""
+        where = f"WHERE state IN ({','.join('?' for _ in states)})" if states else ""
+        conn = self._connect()
+        try:
+            rows = conn.execute(f"SELECT * FROM offers {where} ORDER BY created_at DESC, rowid DESC LIMIT ?", [*states, -1 if limit is None else limit]).fetchall()
+            return self._hydrate_offers(conn, rows)
+        finally:
+            conn.close()
+
+    def change_offer(self, offer_id: str, values: dict[str, Any], *, only_if: dict[str, Collection[Any]], now: float | None = None) -> dict[str, Any] | None:
+        """Change an offer in one step, and only if each field in `only_if` has one of these values. None when not: somebody else was quicker."""
+        unknown = {*values, *only_if} - set(_OFFER_VALUES)
+        if unknown or not values:
+            raise BacklogError(f"An offer has nothing to change in {sorted(unknown)}.")
+        for name, words in _OFFER_VALUES.items():
+            if words is not None and name in values and values[name] not in words:
+                raise BacklogError(f"Invalid {name} {values[name]!r}; expected one of {sorted(words)}.")
+        stamp = _STAMPED.get(values.get("state", ""))
+        if stamp is not None:
+            values = {stamp: float(now) if now is not None else time.time(), **values}
+        columns = {("launched_json" if name == "launched" else name): (json.dumps(value, ensure_ascii=False) if name == "launched" and value is not None else value) for name, value in values.items()}
+        conditions = [f"({' OR '.join(f'{name} IS ?' for _ in allowed) or '0'})" for name, allowed in only_if.items()]
+        conn = self._connect()
+        try:
+            changed = conn.execute(
+                f"UPDATE offers SET {', '.join(f'{column} = ?' for column in columns)} WHERE {' AND '.join(['id = ?', *conditions])}",
+                [*columns.values(), offer_id, *(value for allowed in only_if.values() for value in allowed)],
+            ).rowcount
+            offer = self._offer_in(conn, offer_id) if changed else None
+            conn.commit()
+            return offer
+        finally:
+            conn.close()

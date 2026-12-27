@@ -100,6 +100,7 @@ export function serializeBlueprintToMd(bp) {
   const mode = String(bp?.mode || "").trim();
   const readOnly = Boolean(bp?.read_only);
   const outputKind = String(bp?.output_kind || "").trim().toLowerCase();
+  const bridgeTools = Array.isArray(bp?.bridge_tools) ? bp.bridge_tools : [];
   const inputs = Array.isArray(bp?.inputs) ? bp.inputs : [];
   const starterPrompt = String(bp?.starter_prompt || "").replace(/\r\n/g, "\n").replace(/\n+$/, "");
 
@@ -124,6 +125,7 @@ export function serializeBlueprintToMd(bp) {
       mode ||
       readOnly ||
       outputKind ||
+      bridgeTools.length > 0 ||
       inputs.length > 0 ||
       starterPrompt
   );
@@ -144,6 +146,7 @@ export function serializeBlueprintToMd(bp) {
     if (mode) lines.push(`  mode: ${formatYamlScalar(mode)}`);
     if (readOnly) lines.push("  read_only: true");
     if (outputKind) lines.push(`  output_kind: ${formatYamlScalar(outputKind)}`);
+    if (bridgeTools.length > 0) lines.push(`  bridge_tools: ${bridgeTools.join(", ")}`);
     if (inputs.length > 0) {
       lines.push("  inputs:");
       for (const inp of inputs) {
@@ -539,13 +542,9 @@ export function parseBlueprintMdClient(rawText, fallbackName = "") {
     throw new Error(`Invalid blueprint name "${name}" (use lowercase letters, numbers, - or _).`);
   }
 
-  const rawTools = fm.tools;
-  let tools = [];
-  if (Array.isArray(rawTools)) {
-    tools = rawTools.map((t) => String(t).trim()).filter(Boolean);
-  } else if (typeof rawTools === "string" && rawTools.trim()) {
-    tools = rawTools.split(",").map((t) => t.trim()).filter(Boolean);
-  }
+  const namesIn = (raw) =>
+    (Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(",") : []).map((t) => String(t).trim()).filter(Boolean);
+  const tools = namesIn(fm.tools);
 
   const bridgeCfg = fm.bridge && typeof fm.bridge === "object" && !Array.isArray(fm.bridge) ? fm.bridge : {};
   const rawAvatar = bridgeCfg.avatar;
@@ -605,6 +604,7 @@ export function parseBlueprintMdClient(rawText, fallbackName = "") {
     mode: String(bridgeCfg.mode ?? "").trim(),
     read_only: Boolean(bridgeCfg.read_only),
     output_kind: String(bridgeCfg.output_kind ?? "").trim().toLowerCase(),
+    bridge_tools: namesIn(bridgeCfg.bridge_tools),
     inputs,
     starter_prompt: String(bridgeCfg.starter_prompt ?? "").replace(/\n+$/, ""),
     instructions: body,
@@ -760,6 +760,7 @@ function makeBlankBlueprint() {
     mode: "",
     read_only: false,
     output_kind: "",
+    bridge_tools: [],
     inputs: [],
     starter_prompt: "",
     instructions: "",
@@ -1280,6 +1281,7 @@ export function initBlueprints(viewEl, actions) {
       mode: initialBp.mode || "",
       read_only: Boolean(initialBp.read_only),
       output_kind: initialBp.output_kind || "",
+      bridge_tools: Array.isArray(initialBp.bridge_tools) ? [...initialBp.bridge_tools] : [],
       inputs: Array.isArray(initialBp.inputs)
         ? initialBp.inputs.map((inp) => ({
             name: inp.name || "",
@@ -1828,6 +1830,12 @@ export function initBlueprints(viewEl, actions) {
       roLabel.appendChild(roChk);
       roLabel.appendChild(roText);
       secExec.appendChild(roLabel);
+      if (draft.bridge_tools.includes("triage")) {
+        const own = document.createElement("div");
+        own.className = "settings-help";
+        own.textContent = "Has Bridge's triage tools: it can look at your tasks, keep the lists of a triage, and offer you chats. Only Claude Code gets them, and only without a limited tool list.";
+        secExec.appendChild(own);
+      }
 
       let toolsInput;
       const toolsRow = document.createElement("div");
@@ -2781,6 +2789,7 @@ export function initBlueprints(viewEl, actions) {
     launchBackdrop.textContent = "";
   }
 
+  /** `context.options` go before what the agent asks for, and `context.onLaunched` hears what was chosen. */
   async function openLaunchModal(bp, context = {}) {
     if (!launchBackdrop) return;
     closeQuickPicker();
@@ -2882,8 +2891,9 @@ export function initBlueprints(viewEl, actions) {
     grid.appendChild(optsHost);
 
     const currentOptions = {};
+    const wanted = Object.fromEntries(Object.entries(context.options || {}).filter(([, value]) => value));
     const applyBlueprintOptDefaults = (hName) => {
-      const defaults = computeBlueprintLaunchDefaults(bp, hName);
+      const defaults = computeBlueprintLaunchDefaults({ ...bp, ...wanted }, hName);
       for (const k of Object.keys(currentOptions)) delete currentOptions[k];
       Object.assign(currentOptions, defaults);
     };
@@ -3152,6 +3162,7 @@ export function initBlueprints(viewEl, actions) {
           { placement, targetPaneIndex: context.targetPaneIndex }
         );
         closeLaunchModal();
+        context.onLaunched?.({ folder: targetFolder, harness: chosenHarness, options: { ...currentOptions } });
       } catch (err) {
         errEl.textContent = err?.message || "Could not launch blueprint.";
         errEl.hidden = false;

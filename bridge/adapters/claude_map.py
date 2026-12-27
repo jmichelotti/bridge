@@ -316,10 +316,25 @@ def _tool_title(name: str, norm: dict[str, Any]) -> str:
     return name
 
 
+def _triage_step(tool: str, given: dict[str, Any]) -> str | None:
+    """The title of a call to one of the triage's tools (ON-047)."""
+    if tool == "look_at_tasks":
+        tasks, place = given.get("tasks"), given.get("place")
+        if isinstance(tasks, list) and tasks:
+            return f"Read {'task' if len(tasks) == 1 else 'tasks'} {', '.join(map(str, tasks))}"
+        return "Look at the tasks" if not place else "Look at all tasks" if str(place).lower() == "all" else f"Look at the tasks in {place}"
+    if tool == "offer_chat":
+        return f"Offer a chat with {given['model']}" if given.get("model") else "Offer a chat"
+    return {"look_at_computer": "Look at the computer", "note_tasks": "Put the tasks in order", "offer_sorting": "Offer to sort tasks"}.get(tool)
+
+
 def _own_tool_step(name: str, tool_input: dict[str, Any]) -> tuple[str, str] | None:
     """Name and title of a call to Bridge's own tool server; None for any other tool."""
     if not name.startswith(_OWN_TOOLS):
         return None
+    of_triage = _triage_step(name.rsplit("__", 1)[-1], tool_input)
+    if of_triage is not None:
+        return "Triage", of_triage
     if name.endswith("__helper_result"):
         return "Helper", "Wait for the answer"
     model = tool_input.get("model")

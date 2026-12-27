@@ -188,15 +188,46 @@ by project folder, and start a chat from each. On two computers both show the sa
 - A prompt for a task begins with a line that you set in Settings, for instance how your chats take and finish a task. The
   task itself follows as a quotation, so nothing in it counts as your own words.
 
+## Triage
+
+The button **Triage** in the Backlog starts a chat that goes through your open tasks with you: what each one asks, what could
+be closed, where it belongs, and what comes next. It works with tasks from Vikunja and with those you wrote in Bridge, and it
+needs Claude Code.
+
+1. The first click asks for a folder, a model and an effort, and remembers them. Take the folder from which you look after your
+   projects: the chat reads the instructions that lie there. From then on a click opens the triage chat that is there, or starts
+   a new one when that has ended. The arrow beside the button starts another one, or another folder, model and effort.
+2. The chat brings up one matter at a time. It is told to close, merge, archive or change **no task without your yes to that very
+   task**, and to say first why, how it knows, and what would be lost. The same holds for comments, unless you allow them once and
+   for all. For that it uses what your other chats use too, such as a script of yours. Bridge itself closes nothing, and a task
+   that you wrote in Bridge you tick off yourself.
+3. It puts the tasks into an order. The Backlog shows it under **In order**: Do next, Waiting, Needs you, Later, and what it has
+   not looked at yet. The next triage goes on from there.
+4. It shows two kinds of boxes, and nothing happens before you click. **Sort them** puts tasks into folders. **Launch fresh
+   session…** opens the launch sheet with the prompt, the folder, the model and the effort filled in, and you can change all of
+   it. A task with such an offer has the button in the Backlog too.
+5. When all tasks of a launched chat are closed, its box says **Finished**. With **Have it checked** the triage looks at the work
+   itself and goes on with the order.
+
+- **A second pair of eyes:** the agent has a fresh subagent judge its prompts, and what it wants to close, before you see them.
+  Each box says what came of that, or that nobody else has checked it.
+- **It learns:** when you correct it, it suggests a rule and writes it into the page `TRIAGE.md` in its folder after your yes.
+  Every triage reads that page first. Your projects, your standing rules and examples of good work belong there too.
+- These are instructions to a model, and Bridge cannot see what a command does. What Bridge makes sure of: it begins no turn of a
+  triage chat by itself, the chat cannot hand out work to other models, and its boxes do nothing before you click.
+- A chat that you launch from a triage does not begin with your own words. If it wants to ask another model, you get a card.
+- To change the agent, press **Customize** at it under **Blueprints**. The button then takes your version.
+
 ## Where app data lives
 
 All Bridge data is stored under `%LOCALAPPDATA%\Bridge`, on Linux under `~/.local/share/bridge` (overridable via `--data-dir` or the
 `BRIDGE_DATA_DIR` environment variable):
 
 - `settings.json` — preferences including `default_harness`, `hidden_commands`, `saved_folders`, `backlog_order`,
-  `file_openers` (`default` + `by_extension`), `show_statusline`, `monthly_spend_cap`, optional
-  friendly `model_aliases`, `deck_look`, `look_for_updates`, `other_computer` and `task_source`.
-- `backlog.sqlite` — the Backlog. `backlog.v1.sqlite` is a copy from before it could hold tasks from elsewhere.
+  `backlog_view`, `file_openers` (`default` + `by_extension`), `show_statusline`, `monthly_spend_cap`, optional
+  friendly `model_aliases`, `deck_look`, `look_for_updates`, `other_computer`, `task_source` and `triage`.
+- `backlog.sqlite` — the Backlog, with what a triage has put down and offered. `backlog.v1.sqlite` and `backlog.v2.sqlite` are
+  copies from before a newer Bridge changed how it is kept.
 - `sources\vikunja.json` — the address of your Vikunja and Bridge's key for it, readable by you only.
 - `blueprints\*.md` — your personal Global Library of reusable Agent Blueprints (and overrides of
   built-in blueprints).

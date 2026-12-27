@@ -70,6 +70,10 @@ def test_kinds_contains_all_spec_kinds():
         "helper_report",
         "helper_review",
         "helper_rule",
+        "chat_offer",
+        "chat_offer_state",
+        "sorting_offer",
+        "sorting_offer_state",
         "task_started",
         "task_ended",
     }
@@ -105,6 +109,7 @@ def test_load_settings_missing_and_corrupt_return_defaults(tmp_path):
         "default_harness": "claude",
         "saved_folders": [],
         "backlog_order": [],
+        "backlog_view": "folders",
         "file_openers": {
             "default": "vscode",
             "by_extension": {
@@ -121,6 +126,7 @@ def test_load_settings_missing_and_corrupt_return_defaults(tmp_path):
         "look_for_updates": False,
         "other_computer": "",
         "task_source": {"on": False, "kind": "vikunja", "place": "", "left_out": [], "first_line": "Take {source} task {key}."},
+        "triage": {"folder": "", "model": "", "effort": "", "mode": ""},
     }
     (tmp_path / "settings.json").write_text("{not json", encoding="utf-8")
     assert load_settings(tmp_path) == defaults

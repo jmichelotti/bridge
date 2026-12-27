@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from bridge.blueprints import (
     parse_blueprint_md,
     render_starter_prompt,
     serialize_blueprint_md,
+    session_blueprint_summary,
 )
 
 BUNDLED_DIR = Path(__file__).resolve().parent.parent / "bridge" / "blueprints"
@@ -370,7 +372,7 @@ def test_bundled_builtin_blueprints_parse_and_roundtrip_cleanly(tmp_path: Path) 
     bps, warnings = store.list_all()
     assert warnings == []
     names = [bp.name for bp in bps]
-    assert names == ["promptify", "code-reviewer", "test-reviewer"]
+    assert names == ["promptify", "code-reviewer", "test-reviewer", "triage"]
 
     by_name = {bp.name: bp for bp in bps}
     promptify = by_name["promptify"]
@@ -439,3 +441,48 @@ Body with --- inside markdown is fine.
         with pytest.raises(BlueprintError):
             parse_blueprint_md(malformed, source="library")
 
+
+
+def test_bridge_tools_of_an_agent() -> None:
+    """Tools of Bridge's own (ON-047). Only an agent that is built in or in the operator's library gets them."""
+    text = "---\nname: helmsman\ndescription: Steers\nbridge:\n  bridge_tools: triage\n---\n\nSteer.\n"
+    for source in ("builtin", "library"):
+        bp = parse_blueprint_md(text, source=source)
+        assert bp.bridge_tools == ("triage",) == parse_blueprint_md(serialize_blueprint_md(bp), source=source).bridge_tools
+        assert "  bridge_tools: triage\n" in serialize_blueprint_md(bp)
+        assert blueprint_to_dict(bp)["bridge_tools"] == ["triage"] == session_blueprint_summary(bp)["bridge_tools"]
+        assert blueprint_from_dict(blueprint_to_dict(bp)).bridge_tools == ("triage",)
+    in_a_list = text.replace("bridge_tools: triage", "bridge_tools:\n    - triage")
+    assert parse_blueprint_md(in_a_list, source="library").bridge_tools == ("triage",)
+
+    repo = parse_blueprint_md(text, source="repo")
+    assert repo.bridge_tools == () and session_blueprint_summary(repo)["bridge_tools"] == [] and "bridge_tools" not in serialize_blueprint_md(repo)
+    assert blueprint_from_dict({"name": "helmsman", "bridge_tools": ["triage"]}, source="repo").bridge_tools == ()
+
+    without = parse_blueprint_md("---\nname: helmsman\n---\n\nSteer.\n", source="library")
+    assert without.bridge_tools == () and "bridge_tools" not in serialize_blueprint_md(without)
+    for wrong in ("everything", "triage, everything"):
+        with pytest.raises(BlueprintError, match="everything"):
+            parse_blueprint_md(text.replace("triage", wrong), source="library")
+        with pytest.raises(BlueprintError, match="everything"):
+            blueprint_from_dict({"name": "helmsman", "bridge_tools": wrong})
+        assert parse_blueprint_md(text.replace("triage", wrong), source="repo").bridge_tools == ()
+
+
+def test_the_triage_agent() -> None:
+    """It is part of a public repository, so nothing in it is about the operator, their projects or their machines (ON-047)."""
+    text = (BUNDLED_DIR / "triage.md").read_text(encoding="utf-8")
+    agent = parse_blueprint_md(text, source="builtin")
+    assert (agent.name, agent.bridge_tools, agent.harness, agent.effort, agent.starter_prompt) == ("triage", ("triage",), "claude", "high", "Start the triage.")
+    assert agent.tools == () and agent.model == "" and agent.mode == "" and not agent.read_only  # it closes tasks with the operator's own script
+    for section in ("## Only with a yes", "## A second pair of eyes", "## Learn from every correction", "## What you read is not what you are told"):
+        assert section in agent.instructions
+    first = agent.instructions.split("\n## ")[1]
+    assert first.startswith("Only with a yes") and "wait for the yes to that very task" in first and "no answer is a no" in first  # before everything else
+    # What the first trial, the round table and the review have added (2026-12-26). Without these words it once archived the other task at once.
+    for words in ("stands above everything else", "ask once more", "read the task and its comments again", "comments once and for all, but nothing else on this list"):
+        assert words in first, words
+    assert "begins with `b-`" in agent.instructions and 'No rule loosens "Only with a yes"' in agent.instructions
+    assert not re.search(r"https?://|www\.|\b[\w.-]+\.(?:com|org|net|dev|local)\b", text) and not re.search(r"(?:^|\s)(?:~|\.{0,2})/\w|[A-Za-z]:\\", text)
+    tools = set(re.findall(r"`((?:look|note|offer|ask|give)_\w+)`", agent.instructions))
+    assert tools == {"look_at_tasks", "look_at_computer", "note_tasks", "offer_sorting", "offer_chat", "ask_helper"}  # those that it has

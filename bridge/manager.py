@@ -18,6 +18,7 @@ from bridge.background import waits_for
 from bridge.blueprints import (
     BlueprintError,
     BlueprintStore,
+    has_bridge_tools,
     render_starter_prompt,
     session_blueprint_summary,
 )
@@ -111,6 +112,8 @@ class Manager:
         # What Bridge puts in front of a message, and word of every session that has nothing to do now (ON-039).
         self.preface: Callable[[Session, str], Preface] | None = None
         self.on_session_idle: Callable[[Session], None] | None = None
+        # Told when a harness has taken the first message of a chat that was launched from a triage chat, whoever has sent it.
+        self.on_prompt_taken: Callable[[Session], None] | None = None
         # Told every record of every session as it is logged (ON-039).
         self.on_record: Callable[[Session, dict[str, Any]], None] | None = None
         # Who does the coding work in a chat that is just being opened, by the operator's setting (ON-039).
@@ -275,6 +278,14 @@ class Manager:
         if self.on_session_idle is not None:
             self.on_session_idle(session)
 
+    def _on_prompt_taken(self, session: Session) -> None:
+        if self.on_prompt_taken is None:
+            return
+        try:
+            self.on_prompt_taken(session)
+        except Exception:  # the message is on its way, whatever becomes of the note about it
+            logger.exception("Bridge could not note that a prompt was sent")
+
     def _on_session_turn_done(self, session: Session) -> None:
         self._schedule_branch_refresh(session.folder, force=True)
 
@@ -298,6 +309,9 @@ class Manager:
             raise Refused(f"Unknown harness: {harness}")
 
         session_id = session_id or uuid.uuid4().hex[:12]
+        parent = self._sessions.get(parent_session_id or "")
+        if helper is None and parent is not None and has_bridge_tools(parent.blueprint, "triage"):
+            relation = "offer"  # whatever the page calls it: what is written there comes from a triage, and is not the operator's word (ON-047)
         sess_dir = self._data_dir / "sessions" / session_id
         log = EventLog(sess_dir / "events.jsonl")
         cleaned_title = title.strip() if isinstance(title, str) and title.strip() else None
@@ -321,7 +335,9 @@ class Manager:
             on_ended=self._on_ended,
             preface=self._preface,
             on_idle=self._on_idle,
+            on_prompt_taken=self._on_prompt_taken,
             relation=relation,
+            prompted=relation == "offer",
             helper=helper,
             work_dir=work_dir,
             incarnation=1,
@@ -355,6 +371,7 @@ class Manager:
         auto_send: bool = True,
         title: str | None = None,
         relation: str | None = None,
+        session_id: str | None = None,
     ) -> tuple[Session, bool]:
         target_folder = Path(folder)
         try:
@@ -407,6 +424,8 @@ class Manager:
             merged_opts["append_system_prompt"] = bp.instructions
         if bp.tools and "tools" not in override_opts:
             merged_opts["tools"] = ",".join(bp.tools)
+        if bp.bridge_tools and (merged_opts.get("tools") or not self._adapters[chosen_harness].capabilities().asks_helpers):
+            raise Refused("This agent needs Bridge's own tools. Only Claude Code gets them, and only without a limited tool list.")
 
         bp_summary = session_blueprint_summary(bp)
         folder_label = target_folder.name or str(target_folder)
@@ -425,6 +444,7 @@ class Manager:
             started_by_tool_id=started_by_tool_id,
             blueprint=bp_summary,
             relation=relation,
+            session_id=session_id,
         )
 
         sent_starter = False
@@ -445,7 +465,8 @@ class Manager:
         session.unseen_done = False
         self._schedule_branch_refresh(session.folder, force=True)
         self._session_signatures[session_id] = self._options_signature(session.harness)
-        await session.start(dict(session.options), resume_id=session.harness_session_id)
+        # Where nobody has answered yet there is nothing to go on with. Claude Code knows no such conversation then, and does not start.
+        await session.start(dict(session.options), resume_id=session.harness_session_id if session.was_answered() else None)
         return session
 
     def rename(self, session_id: str, title: str) -> str:
@@ -478,24 +499,22 @@ class Manager:
     def get(self, session_id: str) -> Session:
         return self._sessions[session_id]
 
+    def totals(self, session: Session) -> dict[str, Any]:
+        """The turns of a chat and what they cost. Where it counts against a plan, `quota_dollars` says how much of that."""
+        if self._ledger is None:
+            return {"dollars": None, "unknown_turns": 0, "turns": 0}
+        if session.harness == "codex":
+            # Codex's rows come from its own logs, so they carry its session id, not Bridge's.
+            return self._ledger.thread_totals("codex", session.harness_session_id or "")
+        on_plan = session.harness == "vibe" or (session.harness == "opencode" and "opencode" in self._adapters)
+        return self._ledger.session_totals(session.session_id, with_quota=on_plan)
+
     def summaries(self) -> list[dict[str, Any]]:
         result: list[dict[str, Any]] = []
         for s in self._sessions.values():
             adapter = self._adapters.get(s.harness)
             caps = adapter.capabilities() if adapter is not None else None
-            has_quota = False
-            if self._ledger is not None:
-                has_quota = s.harness in ("codex", "vibe") or (s.harness == "opencode" and adapter is not None)
-                if s.harness == "codex":
-                    # Codex's rows come from its own logs, so they carry its session id, not Bridge's.
-                    totals = self._ledger.thread_totals("codex", s.harness_session_id or "")
-                else:
-                    totals = self._ledger.session_totals(s.session_id, with_quota=has_quota)
-                session_dollars = totals["dollars"]
-                session_unknown = totals["unknown_turns"]
-            else:
-                session_dollars = None
-                session_unknown = 0
+            totals = self.totals(s)
             item = {
                 "session_id": s.session_id,
                 "folder": str(s.folder),
@@ -508,8 +527,8 @@ class Manager:
                 "model": s.options.get("model", ""),
                 "effort": s.options.get("effort", ""),
                 "git_branch": self._git_cache.peek(s.folder),
-                "session_dollars": session_dollars,
-                "session_unknown_turns": session_unknown,
+                "session_dollars": totals["dollars"],
+                "session_unknown_turns": totals["unknown_turns"],
                 "parent_session_id": s.parent_session_id,
                 "relation": s.relation,
                 "helper": copy.deepcopy(s.helper),
@@ -524,7 +543,7 @@ class Manager:
                 "created_at": s.created_at,
                 "last_active_at": s.last_active_at,
             }
-            if has_quota:
+            if "quota_dollars" in totals:
                 item["session_quota_dollars"] = totals["quota_dollars"]
             result.append(item)
         busy = {
@@ -629,7 +648,9 @@ class Manager:
                     on_ended=self._on_ended,
                     preface=self._preface,
                     on_idle=self._on_idle,
+                    on_prompt_taken=self._on_prompt_taken,
                     relation=raw.get("relation"),
+                    prompted=bool(raw.get("prompted", False)),
                     helper=raw.get("helper"),
                     work_dir=Path(raw["work_dir"]) if raw.get("work_dir") else None,
                     worker=raw.get("worker"),

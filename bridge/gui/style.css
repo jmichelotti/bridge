@@ -2735,6 +2735,78 @@ details.thinking-block summary:hover {
   font-size: 12px;
 }
 
+/* What a triage offers (offers.js): what the chat would run with, who has looked at the prompt, and how the offer stands */
+.offer-about {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 14px;
+  border-bottom: var(--border-w) solid var(--hairline);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.offer-about[hidden],
+.offer-line-text[hidden] {
+  display: none;
+}
+
+.offer-facts {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--md-heading);
+}
+
+.offer-why { color: var(--text); }
+.offer-checked,
+.offer-note { color: var(--text-soft); }
+.offer-state { font-weight: 700; color: var(--accent); }
+.offer-card[data-state="finished"] .offer-state { color: var(--ok); }
+
+.offer-card[data-state="replaced"],
+.offer-card[data-state="withdrawn"] {
+  border-color: var(--hairline-strong);
+  box-shadow: none;
+}
+
+.offer-card[data-state="replaced"] .md-prompt-body,
+.offer-card[data-state="withdrawn"] .md-prompt-body { opacity: 0.6; }
+
+.offer-card[data-state="replaced"] .offer-state,
+.offer-card[data-state="withdrawn"] .offer-state { color: var(--text-soft); }
+
+.sorting-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  max-height: 440px;
+  overflow-y: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.sorting-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 170px) minmax(0, 1fr);
+  gap: 2px 14px;
+  flex-shrink: 0;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.sorting-folder {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--md-heading);
+}
+
+.sorting-card .offer-about {
+  border-bottom: 0;
+  border-top: var(--border-w) solid var(--hairline);
+}
+
 /* Handoff modal */
 .handoff-modal {
   width: min(680px, calc(100vw - 32px));
@@ -6077,6 +6149,42 @@ textarea.settings-input {
   gap: 6px;
 }
 
+/* "Triage" and the arrow beside it (offers.js) */
+.triage-button {
+  position: relative;
+  display: inline-flex;
+}
+
+.triage-button[hidden],
+.triage-menu[hidden] {
+  display: none;
+}
+
+.triage-main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.triage-arrow {
+  padding: 0 8px;
+  margin-left: -1px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.triage-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 60;
+  min-width: 200px;
+  padding: 4px;
+  border-radius: var(--radius-m);
+  background: var(--panel-solid);
+  border: var(--border-w) solid var(--pane-focus-border);
+  box-shadow: var(--shadow-pop);
+}
+
 .backlog-link-folder-bar {
   display: flex;
   align-items: center;
@@ -6228,6 +6336,8 @@ textarea.settings-input {
   flex-shrink: 0;
 }
 
+.backlog-view-switch { align-self: flex-start; }
+
 .backlog-list-scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -6343,6 +6453,42 @@ textarea.settings-input {
   background: var(--panel-solid);
   color: var(--muted);
   flex-shrink: 0;
+}
+
+/* The lists of the last triage (ON-047) */
+.backlog-triage-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 2px 0;
+}
+
+.backlog-triage-head h2 {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.backlog-triage-section[data-list="needs_you"] h2 { color: var(--needs); }
+
+.backlog-triage-section[data-list="later"] h2,
+.backlog-triage-section[data-list="new"] h2 { color: var(--text-soft); }
+
+.backlog-item-put {
+  padding-left: 16px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.backlog-item-put-folder {
+  margin-right: 8px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
 }
 
 .backlog-project-actions {
@@ -6765,6 +6911,23 @@ textarea.settings-input {
   color: var(--backlog-dump);
   border-color: var(--backlog-dump);
   background: var(--backlog-dump-soft);
+}
+
+.backlog-offer-btn {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 99px;
+  border: var(--border-w) solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.backlog-offer-btn:hover {
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
 
 .backlog-row-session-chip {
