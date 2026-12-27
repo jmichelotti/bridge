@@ -211,3 +211,88 @@ export function buildSortingCard(rec, sessionId, ctx) {
   update();
   return { el, update };
 }
+
+// ---- the button in the head of the Backlog ----
+
+const isTriage = (agent) => ["builtin", "library"].includes(agent?.source) && (agent.bridge_tools || []).includes("triage");
+
+/** What a click on "Triage" does: open the newest triage chat, start one as the operator has chosen, or ask for folder, model
+ * and effort first ("sheet"). null: there is no Claude Code here, and only its chats have Bridge's tools. */
+export function triageAction(sessions, settings, blueprints, harnesses) {
+  const agents = (blueprints || []).filter(isTriage);
+  // The operator's own version comes before the built-in one.
+  const agent = agents.find((a) => a.id === "library:triage") || agents.find((a) => a.source === "library") || agents[0];
+  const harness = agent?.harness || "claude";
+  if (!agent || !harnesses?.[harness]) return null;
+  const newest = sessions.filter((s) => !s.helper && isTriage(s.blueprint)).sort((a, b) => (b.created_at || 0) - (a.created_at || 0))[0];
+  if (newest && !["stopped", "failed"].includes(newest.state)) return { open: "chat", session: newest.session_id };
+  const { folder = "", model = "", effort = "", mode = "" } = settings?.triage || {};
+  const start = { agent, harness, folder, options: { model, effort, mode: mode || "auto" } };
+  const isThere = !model || defaultOptionsForHarness(harness, { model }).model === model;
+  return { open: folder && isThere ? "launch" : "sheet", ...start };
+}
+
+/** "Triage", and beside it a small menu: a new chat although one is open, and another folder, model or effort. */
+export function initTriageButton(actions) {
+  const el = make("div", "triage-button");
+  const action = () => triageAction(Array.from(store.sessions.values()), store.settings, store.blueprints, store.harnesses);
+  const placement = () => {
+    const empty = store.panes.findIndex((p) => !p.session);
+    return empty === -1 ? { placement: store.panes.length < 4 ? "split" : "current" } : { placement: "current", targetPaneIndex: empty };
+  };
+
+  function openSheet({ agent, folder, options }) {
+    const onLaunched = (chosen) => {
+      const { model = "", effort = "", mode = "" } = chosen.options;
+      return actions.saveSettings({ triage: { folder: chosen.folder, model, effort, mode } });
+    };
+    actions.openBlueprintLaunch(agent, { folder, options, onLaunched, ...placement() });
+  }
+
+  async function launch({ agent, harness, folder, options }) {
+    const given = Object.fromEntries(Object.entries(options).filter(([, value]) => value));
+    await actions.launchBlueprint({ blueprint_id: agent.id, folder, harness, options: given, auto_send: true }, placement());
+  }
+
+  async function run(what) {
+    if (what?.open === "chat") actions.openSessionInFocusedPane(what.session);
+    else if (what?.open === "launch") await launch(what);
+    else if (what) openSheet(what);
+  }
+
+  /** What there would be to do if no triage chat were open. */
+  const anew = () => triageAction([], store.settings, store.blueprints, store.harnesses);
+  const main = button("btn triage-main", "Triage", () => run(action()));
+  const arrow = button("btn triage-arrow", "▾", () => show(menu.hidden));
+  arrow.setAttribute("aria-label", "More ways to start a triage");
+  arrow.setAttribute("aria-haspopup", "menu");
+  const menu = make("div", "triage-menu");
+  menu.setAttribute("role", "menu");
+  menu.append(
+    button("row-menu-item", "New triage chat", () => (show(false), run(anew()))),
+    button("row-menu-item", "Folder, model and effort…", () => (show(false), openSheet(anew())))
+  );
+  el.append(main, arrow, menu);
+
+  function show(on) {
+    menu.hidden = !on;
+    arrow.setAttribute("aria-expanded", String(on));
+  }
+
+  document.addEventListener("click", (e) => {
+    if (!menu.hidden && !el.contains(e.target)) show(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") show(false);
+  });
+
+  function update() {
+    const what = action();
+    el.hidden = !what;
+    main.title = what?.open === "chat" ? "Open the triage chat" : "Start a chat that goes through your open tasks with you";
+  }
+
+  show(false);
+  update();
+  return { el, update };
+}

@@ -1191,6 +1191,7 @@ class El {{
     if (this.children.length === 0) return this._text;
     return this.children.map((c) => c.textContent).join("");
   }}
+  append(...all) {{ all.forEach((c) => this.appendChild(c)); }}
   appendChild(c) {{
     if (c.isFrag) {{
       for (const ch of c.children) this.appendChild(ch);
@@ -1633,6 +1634,7 @@ class El {{
     if (this.children.length === 0) return this._text;
     return this.children.map((c) => c.nodeType === 3 ? c.nodeValue : c.textContent).join("");
   }}
+  append(...all) {{ all.forEach((c) => this.appendChild(c)); }}
   appendChild(c) {{
     if (c.isFrag) {{
       for (const ch of c.children) this.appendChild(ch);
@@ -4417,6 +4419,7 @@ class El {{
     if (this.children.length === 0) return this._text;
     return this.children.map((c) => c.nodeType === 3 ? c.nodeValue : c.textContent).join("");
   }}
+  append(...all) {{ all.forEach((c) => this.appendChild(c)); }}
   appendChild(c) {{
     if (c.isFrag) {{
       for (const ch of c.children) this.appendChild(ch);
@@ -5255,6 +5258,7 @@ class El {{
     if (this.children.length === 0) return this._text;
     return this.children.map((c) => c.nodeType === 3 ? c.nodeValue : c.textContent).join("");
   }}
+  append(...all) {{ all.forEach((c) => this.appendChild(c)); }}
   appendChild(c) {{
     if (c.isFrag) {{ for (const ch of c.children) this.appendChild(ch); return c; }}
     if (c.parentNode) c.remove();

@@ -2789,6 +2789,7 @@ export function initBlueprints(viewEl, actions) {
     launchBackdrop.textContent = "";
   }
 
+  /** `context.options` go before what the agent asks for, and `context.onLaunched` hears what was chosen. */
   async function openLaunchModal(bp, context = {}) {
     if (!launchBackdrop) return;
     closeQuickPicker();
@@ -2890,8 +2891,9 @@ export function initBlueprints(viewEl, actions) {
     grid.appendChild(optsHost);
 
     const currentOptions = {};
+    const wanted = Object.fromEntries(Object.entries(context.options || {}).filter(([, value]) => value));
     const applyBlueprintOptDefaults = (hName) => {
-      const defaults = computeBlueprintLaunchDefaults(bp, hName);
+      const defaults = computeBlueprintLaunchDefaults({ ...bp, ...wanted }, hName);
       for (const k of Object.keys(currentOptions)) delete currentOptions[k];
       Object.assign(currentOptions, defaults);
     };
@@ -3160,6 +3162,7 @@ export function initBlueprints(viewEl, actions) {
           { placement, targetPaneIndex: context.targetPaneIndex }
         );
         closeLaunchModal();
+        context.onLaunched?.({ folder: targetFolder, harness: chosenHarness, options: { ...currentOptions } });
       } catch (err) {
         errEl.textContent = err?.message || "Could not launch blueprint.";
         errEl.hidden = false;

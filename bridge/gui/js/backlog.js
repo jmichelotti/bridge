@@ -15,6 +15,7 @@ import {
 } from "./store.js";
 import { renderMarkdown } from "./markdown.js";
 import { EXAMPLE_FOLDER } from "./system.js";
+import { initTriageButton } from "./offers.js";
 import {
   ELSEWHERE,
   SECTION_HINTS,
@@ -649,6 +650,8 @@ export function initBacklog(rootEl, actions) {
   btnBackPanes.dataset.action = "back-to-panes";
   btnBackPanes.textContent = "Back to Panes";
 
+  const triageButton = initTriageButton(actions);
+  topRight.appendChild(triageButton.el);
   topRight.appendChild(btnNewTask);
   topRight.appendChild(btnNewDump);
   topRight.appendChild(btnNewNote);
@@ -3152,6 +3155,7 @@ export function initBacklog(rootEl, actions) {
     const openTasks = Number(store.backlogCounts?.open_tasks || 0);
     const total = Number(store.backlogCounts?.total || 0);
     topSummary.textContent = `${openTasks} open ${openTasks === 1 ? "task" : "tasks"} · ${total} ${total === 1 ? "item" : "items"}`;
+    triageButton.update();
     syncSourceLine();
 
     renderList();

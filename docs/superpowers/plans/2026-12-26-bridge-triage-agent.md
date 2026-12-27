@@ -241,8 +241,8 @@ The export takes 4 seconds now.
 
 **Files:** Create `bridge/blueprints/triage.md`. Modify `bridge/paths.py` (`triage`: `{"folder", "model", "effort", "mode"}`, texts, empty by default), `offers.js` (`initTriageButton(actions)`), `backlog.js`, `blueprints.js` (`openLaunchModal(bp, {onLaunched})`), `app.js`, `style.css`, `tests/test_paths.py`, `tests/test_blueprints.py`, `tests/test_gui_offers.py`.
 
-- [ ] **Step 1: Write the failing tests:** the file parses, has `bridge_tools == ("triage",)`, the harness `claude`, a starter prompt, and holds no address and no path; its text has the sections "Only with a yes", "A second pair of eyes" and "Learn from every correction". `triageAction(sessions, settings, blueprints)` (Node): no Claude: no button; no folder yet: `{"open": "sheet"}`; the newest triage chat is not stopped: `{"open": "chat", "session"}`; it is stopped, or there is none: `{"open": "launch", …}`, also without a task source; the operator's own version before the built-in one, a repository's never.
-- [ ] **Step 2:** They fail. **Step 3: Implement.** This is the agent:
+- [x] **Step 1: Write the failing tests:** the file parses, has `bridge_tools == ("triage",)`, the harness `claude`, a starter prompt, and holds no address and no path; its text has the sections "Only with a yes", "A second pair of eyes" and "Learn from every correction". `triageAction(sessions, settings, blueprints)` (Node): no Claude: no button; no folder yet: `{"open": "sheet"}`; the newest triage chat is not stopped: `{"open": "chat", "session"}`; it is stopped, or there is none: `{"open": "launch", …}`, also without a task source; the operator's own version before the built-in one, a repository's never.
+- [x] **Step 2:** They fail. **Step 3: Implement.** This is the agent:
 
 ```markdown
 ---

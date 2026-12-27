@@ -277,3 +277,83 @@ def test_the_box_of_a_sorting() -> None:
     assert said["calls"] == [["sorting_apply", {"session": "triage", "sorting": "5c1e"}]]
     assert said["then"] == {"lines": [f"Sorted {said['when']}", "Left as they are, because somebody else has sorted or closed them since: 198, A new <b>icon</b>"], "buttons": []}
     assert _run(code, rows=ROWS[:1], left=[], at=FIVE_PAST_TWO)["then"]["lines"] == [f"Sorted {said['when']}"]
+
+
+# ---- the button ----
+
+BUILT_IN = {"id": "builtin:triage", "name": "triage", "source": "builtin", "bridge_tools": ["triage"], "harness": "claude", "effort": "high"}
+OWN = {**BUILT_IN, "id": "library:triage", "source": "library", "overrides_builtin": True}
+SAVED = {"triage": {"folder": "/p/fleet", "model": "opus", "effort": "high", "mode": ""}}
+
+
+def _chat(number: str, state: str, made: float, **other: Any) -> dict[str, Any]:
+    return {"session_id": number, "state": state, "created_at": made, "helper": None, "blueprint": {"source": "builtin", "bridge_tools": ["triage"]}, **other}
+
+
+def _action(*chats: dict[str, Any], settings: Any = SAVED, agents: Any = (BUILT_IN,), harnesses: Any = HARNESSES) -> Any:
+    code = "m.store.harnesses = given.harnesses; const a = m.triageAction(given.chats, given.settings, given.agents, given.harnesses); return a && { ...a, agent: a.agent?.id };"
+    return _run(code, chats=chats, settings=settings, agents=agents, harnesses=harnesses)
+
+
+def test_what_the_button_does() -> None:
+    launch = {"open": "launch", "agent": "builtin:triage", "harness": "claude", "folder": "/p/fleet", "options": {"model": "opus", "effort": "high", "mode": "auto"}}
+    assert _action() == launch
+    assert _action(harnesses={"opencode": {}}) is None and _action(agents=[]) is None  # only the chats of Claude Code get the tools
+    assert _action(settings={"triage": {"folder": ""}})["open"] == "sheet" == _action(settings={})["open"]
+
+    stopped, idle, other = _chat("a", "stopped", 1.0), _chat("b", "working", 2.0), _chat("c", "idle", 3.0, blueprint=None)
+    helper, of_a_repo = _chat("d", "idle", 4.0, helper={"lead": "b"}), _chat("e", "idle", 5.0, blueprint={"source": "repo", "bridge_tools": ["triage"]})
+    assert _action(stopped, other, idle, helper, of_a_repo) == {"open": "chat", "session": "b"}
+    assert _action(stopped, idle, other, settings={}) == {"open": "chat", "session": "b"}
+    assert _action(idle, _chat("f", "stopped", 9.0)) == launch == _action(idle, _chat("f", "failed", 9.0))  # the newest one counts
+
+    assert _action(agents=[BUILT_IN, OWN])["agent"] == "library:triage"
+    mine = {**OWN, "id": "library:my-triage", "name": "my-triage", "overrides_builtin": False}
+    assert _action(agents=[mine, BUILT_IN])["agent"] == "library:my-triage" and _action(agents=[mine, OWN])["agent"] == "library:triage"
+    assert _action(agents=[{**BUILT_IN, "id": "repo:triage", "source": "repo"}]) is None
+    assert _action(agents=[{**OWN, "id": "library:helmsman", "bridge_tools": []}, BUILT_IN])["agent"] == "builtin:triage"
+
+    gone = _action(settings={"triage": {**SAVED["triage"], "model": "opus-4"}})
+    assert gone["open"] == "sheet" and (gone["folder"], gone["options"]) == ("/p/fleet", {"model": "opus-4", "effort": "high", "mode": "auto"})  # the sheet shows what there is instead
+
+
+def test_the_button_and_its_menu() -> None:
+    code = """
+    m.store.harnesses = given.harnesses;
+    m.store.panes = [{ session: "x" }];
+    const did = [];
+    const actions = {
+      openSessionInFocusedPane: (s) => did.push(["open", s]),
+      openBlueprintLaunch: (agent, context) => { did.push(["sheet", agent.id, context.folder, context.options]); context.onLaunched({ folder: "/p/new", options: { model: "sonnet", effort: "low", mode: "plan" } }); },
+      launchBlueprint: async (params, place) => did.push(["launch", params, place]),
+      saveSettings: async (patch) => did.push(["save", patch]),
+    };
+    const button = m.initTriageButton(actions);
+    button.update();
+    const hiddenFirst = button.el.hidden;  // no agent is loaded yet
+    Object.assign(m.store, { blueprints: given.agents, settings: {} });
+    button.update();
+    const labels = () => button.el.querySelectorAll("button").filter((b) => !b.hidden && !b.parentNode.hidden).map((b) => b.textContent);
+    const first = labels();
+    await click(button.el, "Triage");
+    m.store.settings = given.settings;
+    await click(button.el, "Triage");
+    m.store.sessions.set("t", given.chat);
+    await click(button.el, "Triage");
+    await click(button.el, "▾");
+    const open = labels();
+    await click(button.el, "New triage chat");
+    const closed = labels();
+    await click(button.el, "▾");
+    await click(button.el, "Folder, model and effort…");
+    return { hiddenFirst, shown: !button.el.hidden, first, open, closed, did };
+    """
+    said = _run(code, harnesses=HARNESSES, agents=[BUILT_IN], settings=SAVED, chat=_chat("t", "idle", 1.0))
+    assert (said["hiddenFirst"], said["shown"], said["first"], said["closed"]) == (True, True, ["Triage", "▾"], ["Triage", "▾"])
+    assert said["open"] == ["Triage", "▾", "New triage chat", "Folder, model and effort…"]
+    kept = ["save", {"triage": {"folder": "/p/new", "model": "sonnet", "effort": "low", "mode": "plan"}}]
+    launch = ["launch", {"blueprint_id": "builtin:triage", "folder": "/p/fleet", "harness": "claude", "options": {"model": "opus", "effort": "high", "mode": "auto"}, "auto_send": True}, {"placement": "split"}]
+    assert said["did"] == [
+        ["sheet", "builtin:triage", "", {"model": "", "effort": "", "mode": "auto"}], kept, launch, ["open", "t"], launch,
+        ["sheet", "builtin:triage", "/p/fleet", {"model": "opus", "effort": "high", "mode": "auto"}], kept,
+    ]  # fmt: skip

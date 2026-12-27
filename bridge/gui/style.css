@@ -6149,6 +6149,42 @@ textarea.settings-input {
   gap: 6px;
 }
 
+/* "Triage" and the arrow beside it (offers.js) */
+.triage-button {
+  position: relative;
+  display: inline-flex;
+}
+
+.triage-button[hidden],
+.triage-menu[hidden] {
+  display: none;
+}
+
+.triage-main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.triage-arrow {
+  padding: 0 8px;
+  margin-left: -1px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.triage-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 60;
+  min-width: 200px;
+  padding: 4px;
+  border-radius: var(--radius-m);
+  background: var(--panel-solid);
+  border: var(--border-w) solid var(--pane-focus-border);
+  box-shadow: var(--shadow-pop);
+}
+
 .backlog-link-folder-bar {
   display: flex;
   align-items: center;

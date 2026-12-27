@@ -248,3 +248,17 @@ def test_the_task_source(tmp_path):
         assert said in str(problem.value)
     (tmp_path / "settings.json").write_text(json.dumps({"task_source": {"on": True, "kind": "jira", "place": 3, "left_out": [4, "5"], "first_line": "Go"}}), encoding="utf-8")
     assert load_settings(tmp_path)["task_source"] == {"on": False, "kind": "vikunja", "place": "", "left_out": ["5"], "first_line": "Go"}  # one that only a newer Bridge knows is off here
+
+
+def test_where_a_triage_starts(tmp_path):
+    """Folder, model, effort and mode of the triage chat, as the operator chose them the first time (ON-047)."""
+    empty = {"folder": "", "model": "", "effort": "", "mode": ""}
+    assert load_settings(tmp_path)["triage"] == empty
+    chosen = {"folder": " /home/me/dev/fleet ", "model": "opus", "effort": "high", "mode": "auto"}
+    assert save_settings(tmp_path, {"triage": chosen})["triage"] == {**chosen, "folder": "/home/me/dev/fleet"}
+    assert save_settings(tmp_path, {"triage": {"effort": ""}})["triage"] == {**chosen, "folder": "/home/me/dev/fleet", "effort": ""}
+    for wrong, said in (("opus", "triage must be an object"), ({"model": 3}, "triage.model must be a string"), ({"folder": None}, "triage.folder must be a string")):
+        with pytest.raises(ValueError, match=said):
+            save_settings(tmp_path, {"triage": wrong})
+    (tmp_path / "settings.json").write_text(json.dumps({"triage": {"folder": "/p", "model": 3, "more": "x"}}), encoding="utf-8")
+    assert load_settings(tmp_path)["triage"] == {**empty, "folder": "/p"}

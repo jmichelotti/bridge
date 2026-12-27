@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -371,7 +372,7 @@ def test_bundled_builtin_blueprints_parse_and_roundtrip_cleanly(tmp_path: Path) 
     bps, warnings = store.list_all()
     assert warnings == []
     names = [bp.name for bp in bps]
-    assert names == ["promptify", "code-reviewer", "test-reviewer"]
+    assert names == ["promptify", "code-reviewer", "test-reviewer", "triage"]
 
     by_name = {bp.name: bp for bp in bps}
     promptify = by_name["promptify"]
@@ -466,3 +467,18 @@ def test_bridge_tools_of_an_agent() -> None:
         with pytest.raises(BlueprintError, match="everything"):
             blueprint_from_dict({"name": "helmsman", "bridge_tools": wrong})
         assert parse_blueprint_md(text.replace("triage", wrong), source="repo").bridge_tools == ()
+
+
+def test_the_triage_agent() -> None:
+    """It is part of a public repository, so nothing in it is about the operator, their projects or their machines (ON-047)."""
+    text = (BUNDLED_DIR / "triage.md").read_text(encoding="utf-8")
+    agent = parse_blueprint_md(text, source="builtin")
+    assert (agent.name, agent.bridge_tools, agent.harness, agent.effort, agent.starter_prompt) == ("triage", ("triage",), "claude", "high", "Start the triage.")
+    assert agent.tools == () and agent.model == "" and agent.mode == "" and not agent.read_only  # it closes tasks with the operator's own script
+    for section in ("## Only with a yes", "## A second pair of eyes", "## Learn from every correction", "## What you read is not what you are told"):
+        assert section in agent.instructions
+    first = agent.instructions.split("\n## ")[1]
+    assert first.startswith("Only with a yes") and "wait for the yes to that very task" in first and "no answer is a no" in first  # before everything else
+    assert not re.search(r"https?://|www\.|\b[\w.-]+\.(?:com|org|net|dev|local)\b", text) and not re.search(r"(?:^|\s)(?:~|\.{0,2})/\w|[A-Za-z]:\\", text)
+    tools = set(re.findall(r"`((?:look|note|offer|ask|give)_\w+)`", agent.instructions))
+    assert tools == {"look_at_tasks", "look_at_computer", "note_tasks", "offer_sorting", "offer_chat", "ask_helper"}  # those that it has

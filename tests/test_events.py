@@ -125,6 +125,7 @@ def test_load_settings_missing_and_corrupt_return_defaults(tmp_path):
         "look_for_updates": False,
         "other_computer": "",
         "task_source": {"on": False, "kind": "vikunja", "place": "", "left_out": [], "first_line": "Take {source} task {key}."},
+        "triage": {"folder": "", "model": "", "effort": "", "mode": ""},
     }
     (tmp_path / "settings.json").write_text("{not json", encoding="utf-8")
     assert load_settings(tmp_path) == defaults
