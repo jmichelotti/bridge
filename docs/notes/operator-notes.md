@@ -1418,3 +1418,15 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - 2026-12-27, on the operator's yes: the check with 16 more chats is dropped, because it would only have judged one line that can be deleted at any time. The sentence is now a rule of the operator's own for every Claude session on this computer (`~/.claude/rules/code.md`; a new session was asked and quotes it).
     The agent "Ponytail" is a private file in Bridge's library on this computer (`blueprints/ponytail.md` in the data folder), read-only, for a whole project or a part of it: `ponytail-audit` of 5.4.0 word for word, with its licence, and three sentences in front that keep it to reading. A sandboxed window lists it and
     launches it. Nothing of it is in this repository.
+  - 2026-12-27, the agent's one trial, over the Backlog's code (Opus 5.6 at high effort, in a clone, launched by Bridge's own code): 4.4 minutes, $3.69, 12 findings and about 370 of 5,700 lines that could go by its own estimate. All 12 were checked against the code, 1 to 5 and 8 also by running them in a
+    sandboxed window or on the store. All are true; two matter less than it says. Whether Ponytail's text is the reason is open: Bridge's Code Reviewer did not see the same code. Nothing is fixed yet; that needs the operator's yes:
+    1. `backlog.js` `flushPendingSave`, `selectItem`: when saving fails and goes on failing (a full disk), choosing another item drops the unsaved text. A single failure is made good, because leaving the field and choosing the item each save. `wouldLose` (`losable.js`) does not count such a text.
+    2. `backlog.js` `openItemRowMenu`: "Delete" in a row's menu deletes at once, also a long note. The button in the editor asks.
+    3. Closed sections, the list's width and the last launch choices lie in the page's own storage, and that is empty after each start, because Bridge's address has a new port (known since ON-048). It is not only the Backlog: the theme, the sidebar's width (ON-001) and the earlier messages (ON-009) are
+       forgotten as well (tried).
+    4. `backlog.js` `submitQuickAdd`: the line is emptied before the service has answered, so a refused title is gone.
+    5. `backlog.js`, the count of child tasks: the page counts archived ones, the service does not. One done and one archived: "1/2 tasks".
+    6. No test lets a save fail.
+    7. Each save has the whole list read about three times. True, but it takes 2 ms with today's 103 items, and about 40 ms with 2,000.
+    8. `backlog.py` `write_markdown_snapshot`: "Open snapshot" leaves a file in `backlog_exports/`, and it stays there with its text when the note is deleted or gets another title.
+    9. to 12. Tidying: helpers that stand in two to four files of the page, about 45 lines that nobody calls (`backlog_get`, `refresh`, the where-from fields in `update`, the parent in `get_detail`), one INSERT written twice, and four lines per element where `make` would do.
