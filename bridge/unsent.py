@@ -6,6 +6,9 @@ would not do: it belongs to one port, which is another one at every start, and i
 
 A text is kept under the id of its chat. The box for a chat that does not exist yet has an id of
 its own, made up by the page ("new:<id>"), which stays with it when panes move or close.
+
+What the page itself remembers, such as its theme, is kept in the same way in a file of its own
+(`page.json`, ON-049).
 """
 
 from __future__ import annotations
@@ -64,4 +67,4 @@ class Unsent:
             tmp.write_text(json.dumps(self._texts, indent=1) + "\n", encoding="ascii")
             os.replace(tmp, self._path)
         except OSError as exc:
-            logger.warning("Unsent text could not be saved: %s", exc)
+            logger.warning("%s could not be saved: %s", self._path.name, exc)

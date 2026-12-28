@@ -13,6 +13,7 @@ import {
   normalizeFolderKey,
   showToast,
 } from "./store.js";
+import { remember } from "./kept.js";
 import { renderMarkdown } from "./markdown.js";
 import { EXAMPLE_FOLDER } from "./system.js";
 import { initTriageButton, offerButton, offersAt, openOffers } from "./offers.js";
@@ -37,6 +38,7 @@ import {
 export const BACKLOG_ITEM_MIME = "application/x-bridge-backlog-item";
 const SECTION_MIME = "application/x-bridge-backlog-section";
 export const BACKLOG_AUTOSAVE_MS = 500;
+const BACKLOG_TRY_AGAIN_MS = 10000; // after a save that failed
 const DRAG_PATIENCE_MS = 20000;
 const SLIP_PX = 8; // a section that was moved less than this is let go where it was
 const STALE_SECONDS = 30; // so old may the last look at a source be when the Backlog is opened
@@ -346,9 +348,7 @@ function loadSplitWidth() {
 }
 
 function saveSplitWidth(w) {
-  try {
-    localStorage.setItem(BACKLOG_SPLIT_KEY, String(clampSplitWidth(w)));
-  } catch (_) {}
+  remember(BACKLOG_SPLIT_KEY, String(clampSplitWidth(w)));
 }
 
 function loadCollapsedSections() {
@@ -365,9 +365,7 @@ function loadCollapsedSections() {
 }
 
 function saveCollapsedSections(set) {
-  try {
-    localStorage.setItem(BACKLOG_COLLAPSED_KEY, JSON.stringify(Array.from(set)));
-  } catch (_) {}
+  remember(BACKLOG_COLLAPSED_KEY, JSON.stringify(Array.from(set)));
 }
 
 function collapseToken(folderKey) {
@@ -556,10 +554,13 @@ export function initBacklog(rootEl, actions) {
 
   // Active editor & autosave state
   let activeItemId = null;
-  let pendingPatch = {};
+  // What is typed and not saved yet: item id -> { field: value }, a new object with every key. It stays until Bridge has that very
+  // object, so a save that fails loses nothing, whichever item is open by then.
+  const unsaved = new Map();
+  const onTheWay = new Map(); // item id -> { typed, done }: its last save, while that is not answered
+  const failed = new Set(); // the items whose last save failed
+  let tryAgainTimer = null;
   let autosaveTimer = null;
-  let dirtyVersion = 0;
-  let saveState = "saved"; // "saved" | "unsaved" | "saving" | "error"
   let editorMode = "edit"; // "edit" | "preview"
   let defaultsOpen = false;
   let extractOpen = false;
@@ -1242,8 +1243,8 @@ export function initBacklog(rootEl, actions) {
   // Save status & autosave engine
   // -------------------------------------------------------------------------
 
+  /** "saved" | "unsaved" | "saving" | "error" */
   function setSaveStatus(nextState, labelOverride = null) {
-    saveState = nextState;
     saveStatusEl.classList.remove("is-saved", "is-unsaved", "is-saving", "is-error");
     if (nextState === "unsaved") {
       saveStatusEl.classList.add("is-unsaved");
@@ -1262,8 +1263,7 @@ export function initBacklog(rootEl, actions) {
 
   function queueAutosave(field, value) {
     if (!activeItemId) return;
-    pendingPatch[field] = value;
-    dirtyVersion += 1;
+    unsaved.set(activeItemId, { ...unsaved.get(activeItemId), [field]: value });
     setSaveStatus("unsaved");
     clearTimeout(autosaveTimer);
     autosaveTimer = setTimeout(() => {
@@ -1275,41 +1275,31 @@ export function initBacklog(rootEl, actions) {
   function flushPendingSave() {
     clearTimeout(autosaveTimer);
     autosaveTimer = null;
+    return saveItem(activeItemId);
+  }
 
-    const targetId = activeItemId;
-    if (!targetId) {
-      pendingPatch = {};
+  function saveItem(itemId) {
+    const typed = unsaved.get(itemId);
+    const going = onTheWay.get(itemId);
+    if (going && going.typed === typed) return going.done; // this very text is on its way
+
+    const patch = { ...typed };
+    if ("title" in patch) {
+      patch.title = String(patch.title || "").trim();
+      if (!patch.title) delete patch.title; // BacklogStore rejects an empty title
+    }
+    if (Object.keys(patch).length === 0) {
+      forgetTyped(itemId);
+      if (itemId === activeItemId) setSaveStatus("saved");
       return Promise.resolve(null);
     }
+    if (!actions?.ws?.call) return Promise.resolve(null);
 
-    const patchToSend = { ...pendingPatch };
-    pendingPatch = {};
-
-    // Guard against sending a blank title (BacklogStore rejects empty title)
-    if ("title" in patchToSend) {
-      const trimmed = String(patchToSend.title || "").trim();
-      if (!trimmed) {
-        delete patchToSend.title;
-      } else {
-        patchToSend.title = trimmed;
-      }
-    }
-
-    if (Object.keys(patchToSend).length === 0) {
-      if (saveState === "unsaved") setSaveStatus("saved");
-      return Promise.resolve(null);
-    }
-
-    const version = dirtyVersion;
-    setSaveStatus("saving");
-
-    if (!actions?.ws?.call) {
-      return Promise.resolve(null);
-    }
-
-    return actions.ws
-      .call("backlog_update", { item_id: targetId, patch: patchToSend })
+    if (itemId === activeItemId) setSaveStatus("saving");
+    const done = actions.ws
+      .call("backlog_update", { item_id: itemId, patch })
       .then((res) => {
+        if (unsaved.get(itemId) === typed) forgetTyped(itemId); // else more was typed since, and goes with the next save
         if (res && res.item) {
           mergeItemsIntoStore([res.item]);
           if (store.view === "backlog") {
@@ -1317,21 +1307,53 @@ export function initBacklog(rootEl, actions) {
             renderList();
           }
         }
-        if (targetId === activeItemId && dirtyVersion === version && Object.keys(pendingPatch).length === 0) {
-          setSaveStatus("saved");
-        }
+        if (itemId === activeItemId && !unsaved.has(itemId)) setSaveStatus("saved");
         return res?.item || null;
       })
       .catch((err) => {
-        if (targetId === activeItemId) {
-          for (const [k, v] of Object.entries(patchToSend)) {
-            if (!(k in pendingPatch)) pendingPatch[k] = v;
-          }
-          setSaveStatus("error");
+        if (!unsaved.has(itemId)) return null; // a later save has brought it, or it was given up meanwhile
+        const why = err?.message || "Bridge did not take it";
+        const item = findItemById(itemId);
+        if (!item) {
+          forgetTyped(itemId); // it was deleted meanwhile, so there is no place for it
+          showToast(why, "error");
+          return null;
         }
-        showToast(err?.message || "Could not save backlog item", "error");
+        if (!failed.has(itemId)) showToast(`"${item.title}" is not saved yet: ${why}`, "error");
+        setFailed(itemId, true);
+        if (itemId === activeItemId) setSaveStatus("error");
+        tryAgainTimer ??= setTimeout(() => {
+          tryAgainTimer = null;
+          saveAll();
+        }, BACKLOG_TRY_AGAIN_MS);
         return null;
+      })
+      .finally(() => {
+        if (onTheWay.get(itemId)?.typed === typed) onTheWay.delete(itemId);
       });
+    onTheWay.set(itemId, { typed, done });
+    return done;
+  }
+
+  function saveAll() {
+    for (const itemId of Array.from(unsaved.keys())) saveItem(itemId);
+  }
+
+  function setFailed(itemId, has) {
+    if (has) failed.add(itemId);
+    else failed.delete(itemId);
+    if (failed.size > 0) {
+      rootEl.dataset.unsaved = "true"; // losable.js asks for it
+      return;
+    }
+    delete rootEl.dataset.unsaved;
+    clearTimeout(tryAgainTimer);
+    tryAgainTimer = null;
+  }
+
+  function forgetTyped(itemId) {
+    unsaved.delete(itemId);
+    setFailed(itemId, false);
   }
 
   /** Have the service change an item, and show it as it is then, also when it refuses. */
@@ -1474,11 +1496,15 @@ export function initBacklog(rootEl, actions) {
     }
   }
 
-  async function deleteItemWithConfirm(item, { bypassConfirm = false } = {}) {
+  function worthAsking(item) {
+    const body = unsaved.get(item.id)?.body ?? item.body;
+    return Boolean(String(body || "").trim()) || Number(item.children_count || 0) > 0;
+  }
+
+  /** `asked`: the operator has said yes already. */
+  async function deleteItemWithConfirm(item, { asked = false } = {}) {
     if (!item || !actions?.ws?.call) return;
-    const needsConfirm =
-      !bypassConfirm && (Boolean(String(item.body || "").trim()) || Number(item.children_count || 0) > 0);
-    if (needsConfirm && deleteArmedForId !== item.id) {
+    if (!asked && worthAsking(item) && deleteArmedForId !== item.id) {
       deleteArmedForId = item.id;
       clearTimeout(deleteArmTimer);
       deleteArmTimer = setTimeout(() => {
@@ -1492,10 +1518,10 @@ export function initBacklog(rootEl, actions) {
     if (item.id === activeItemId) {
       clearTimeout(autosaveTimer);
       autosaveTimer = null;
-      pendingPatch = {};
     }
     try {
       await actions.ws.call("backlog_delete", { item_id: item.id });
+      forgetTyped(item.id);
       removeItemFromStore(item.id);
       if (activeItemId === item.id) {
         activeItemId = null;
@@ -1979,8 +2005,9 @@ export function initBacklog(rootEl, actions) {
     }
     childrenPanelEl.hidden = false;
 
-    const doneCount = children.filter((c) => c.status === "done").length;
-    const pct = Math.round((doneCount / children.length) * 100);
+    const counted = children.filter((c) => c.status !== "archived"); // as the service does it
+    const doneCount = counted.filter((c) => c.status === "done").length;
+    const pct = counted.length > 0 ? Math.round((doneCount / counted.length) * 100) : 0;
 
     const head = document.createElement("div");
     head.className = "backlog-context-head";
@@ -1989,7 +2016,7 @@ export function initBacklog(rootEl, actions) {
     hTitle.textContent = "Extracted Tasks";
     const prog = document.createElement("span");
     prog.className = "backlog-children-progress";
-    prog.textContent = `${doneCount}/${children.length} done`;
+    prog.textContent = `${doneCount}/${counted.length} done`;
     head.appendChild(hTitle);
     head.appendChild(prog);
 
@@ -2141,18 +2168,15 @@ export function initBacklog(rootEl, actions) {
 
     const titleFocused = document.activeElement === titleInput;
     const bodyFocused = document.activeElement === bodyTextarea;
-    const titleDirty = "title" in pendingPatch;
-    const bodyDirty = "body" in pendingPatch;
+    const typed = unsaved.get(item.id) || {};
+    const title = typed.title ?? (item.title || "");
+    const body = typed.body ?? (item.body || "");
 
-    if (force || (!titleFocused && !titleDirty)) {
-      if (titleInput.value !== (item.title || "")) {
-        titleInput.value = item.title || "";
-      }
+    if (force || (!titleFocused && !("title" in typed))) {
+      if (titleInput.value !== title) titleInput.value = title;
     }
-    if (force || (!bodyFocused && !bodyDirty)) {
-      if (bodyTextarea.value !== (item.body || "")) {
-        bodyTextarea.value = item.body || "";
-      }
+    if (force || (!bodyFocused && !("body" in typed))) {
+      if (bodyTextarea.value !== body) bodyTextarea.value = body;
     }
 
     typeButtons.forEach((b) => b.classList.toggle("active", b.dataset.kind === item.kind));
@@ -2190,6 +2214,12 @@ export function initBacklog(rootEl, actions) {
     }
   }
 
+  function openInEditor(itemId) {
+    activeItemId = itemId;
+    setSaveStatus(failed.has(itemId) ? "error" : unsaved.has(itemId) ? "saving" : "saved");
+    setEditorMode("edit");
+  }
+
   function selectItem(itemId, { focusTitle = false, focusBody = false } = {}) {
     const nextId = itemId ? String(itemId) : null;
     const switched = activeItemId !== nextId;
@@ -2199,10 +2229,7 @@ export function initBacklog(rootEl, actions) {
         resetDeleteArm();
         closeExtractPanel();
       }
-      activeItemId = nextId;
-      pendingPatch = {};
-      setSaveStatus("saved");
-      setEditorMode("edit");
+      openInEditor(nextId);
     }
 
     selectBacklogItem(nextId);
@@ -2225,8 +2252,9 @@ export function initBacklog(rootEl, actions) {
   // Left-column Project Sections & Item Rows
   // -------------------------------------------------------------------------
 
-  function openItemRowMenu(anchorBtn, item) {
+  function openItemRowMenu(anchorBtn, drawn) {
     closeRowMenu();
+    const item = findItemById(drawn.id) || drawn; // its row may be older than its text
     const pop = document.createElement("div");
     pop.className = "row-menu-pop backlog-row-menu";
 
@@ -2272,9 +2300,8 @@ export function initBacklog(rootEl, actions) {
     addAction("Export .md", () => handleExportItemMd(item));
     addAction("Open snapshot", () => handleOpenItemSnapshot(item));
     if (!outside) {
-      addAction("Delete", () => deleteItemWithConfirm(item, { bypassConfirm: true }), {
-        danger: true,
-      });
+      const ask = () => !worthAsking(item) || window.confirm(`Delete "${item.title}" from the Backlog?\n\nThere is no way to get it back.`);
+      addAction("Delete", () => ask() && deleteItemWithConfirm(item, { asked: true }), { danger: true });
     }
 
     const rect = anchorBtn.getBoundingClientRect();
@@ -2570,18 +2597,10 @@ export function initBacklog(rootEl, actions) {
       pr.textContent = PRIORITY_LABELS[item.priority] || item.priority;
       metaBadges.push(pr);
     }
-    const inMemoryChildren = (store.backlogItems || []).filter(
-      (it) => it && it.parent_id === item.id
-    );
-    const totalChildren = Math.max(Number(item.children_count || 0), inMemoryChildren.length);
-    const doneChildren =
-      inMemoryChildren.length > 0
-        ? inMemoryChildren.filter((c) => c.status === "done").length
-        : Number(item.children_done_count || 0);
-    if (totalChildren > 0) {
+    if (item.children_count > 0) {
       const ch = document.createElement("span");
       ch.className = "backlog-child-count-chip";
-      ch.textContent = `${doneChildren}/${totalChildren} tasks`;
+      ch.textContent = `${item.children_done_count}/${item.children_count} tasks`;
       metaBadges.push(ch);
     }
 
@@ -2832,12 +2851,18 @@ export function initBacklog(rootEl, actions) {
       const chosenKind = qaKind.value || "task";
       quickAddDrafts.set(section.key, { kind: chosenKind, text: "" });
       qaInput.value = "";
-      await createItem({
+      const made = await createItem({
         title,
         kind: chosenKind,
         folder: section.isGeneral ? null : section.folder,
         focusBody: chosenKind !== "task",
       });
+      if (!made) {
+        const since = quickAddDrafts.get(section.key).text; // typed meanwhile, or another one that was refused
+        quickAddDrafts.set(section.key, { kind: chosenKind, text: since ? `${since}; ${title}` : title });
+        lastListRenderSig = "";
+        renderList();
+      }
     };
 
     qaInput.addEventListener("keydown", (e) => {
@@ -3060,7 +3085,9 @@ export function initBacklog(rootEl, actions) {
     const item = findItemById(activeItemId);
     if (item && !titleInput.value.trim()) {
       titleInput.value = item.title || "";
-      delete pendingPatch.title;
+      const typed = { ...unsaved.get(item.id) };
+      delete typed.title;
+      unsaved.set(item.id, typed);
     }
     flushPendingSave();
   });
@@ -3240,9 +3267,7 @@ export function initBacklog(rootEl, actions) {
     }
   });
 
-  window.addEventListener("beforeunload", () => {
-    flushPendingSave();
-  });
+  window.addEventListener("beforeunload", saveAll);
 
   if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
     window.addEventListener("dragend", clearAllDropIndicators);
@@ -3292,10 +3317,7 @@ export function initBacklog(rootEl, actions) {
         resetDeleteArm();
         closeExtractPanel();
       }
-      activeItemId = storeSel;
-      pendingPatch = {};
-      setSaveStatus("saved");
-      setEditorMode("edit");
+      openInEditor(storeSel);
       syncEditorFromItem(findItemById(activeItemId), { force: true });
     } else {
       syncEditorFromItem(findItemById(activeItemId), { force: false });

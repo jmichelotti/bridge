@@ -226,6 +226,7 @@ All Bridge data is stored under `%LOCALAPPDATA%\Bridge`, on Linux under `~/.loca
 - `settings.json` — preferences including `default_harness`, `hidden_commands`, `saved_folders`, `backlog_order`,
   `backlog_view`, `file_openers` (`default` + `by_extension`), `show_statusline`, `monthly_spend_cap`, optional
   friendly `model_aliases`, `deck_look`, `look_for_updates`, `other_computer`, `task_source` and `triage`.
+- `page.json` — how the window looks and what it remembers: the theme, widths, what is folded, and your last messages for the up arrow.
 - `backlog.sqlite` — the Backlog, with what a triage has put down and offered. `backlog.v1.sqlite` and `backlog.v2.sqlite` are
   copies from before a newer Bridge changed how it is kept.
 - `sources\vikunja.json` — the address of your Vikunja and Bridge's key for it, readable by you only.

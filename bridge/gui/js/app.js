@@ -41,6 +41,7 @@ import { initSessions } from "./sessions.js";
 import { initPanes, registerPaneSlots } from "./panes.js";
 import { mountChat } from "./chat.js";
 import { mountComposer, mountDraftComposer } from "./composer.js";
+import { startRemembering } from "./kept.js";
 import { watchTyping, wouldLose } from "./losable.js";
 import { leftovers, newChatKey, startUnsent, takeLeftover, unsentElsewhere, unsentText, windowId } from "./unsent.js";
 import { mountHeader, mountDraftHeader } from "./header.js";
@@ -1147,6 +1148,7 @@ export async function boot() {
       ws.call("unsent", { boxes: store.panes.map((p) => p.box), window: windowId() }).catch(() => ({ texts: {} })),
     ]);
     startUnsent(unsentInfo.texts, (key, text) => ws.call("keep_unsent", { key, text }));
+    startRemembering((key, text) => ws.call("keep_page", { key, text }));
     setHarnesses(harnessesInfo);
     setSessions(listInfo.sessions);
     if (settingsInfo && settingsInfo.settings) {

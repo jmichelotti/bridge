@@ -400,6 +400,19 @@ def test_markdown_export_and_safe_snapshot(tmp_path: Path):
     assert snap.read_text(encoding="utf-8") == md
 
 
+def test_a_snapshot_goes_with_its_item(tmp_path):
+    store, exports = BacklogStore(tmp_path / "backlog.sqlite"), tmp_path / "backlog_exports"
+    note, other = store.create(title="Bank", body="a secret", kind="note"), store.create(title="Bank", kind="note")
+    store.drop_snapshots(note["id"], exports)  # there are none yet, not even the folder
+    old = store.write_markdown_snapshot(note["id"], exports)
+    kept = store.write_markdown_snapshot(other["id"], exports)
+    store.update(note["id"], {"title": "Bank account"})
+    new = store.write_markdown_snapshot(note["id"], exports)
+    assert new != old and sorted(exports.iterdir()) == sorted([new, kept])  # one each, under its title of now
+    store.drop_snapshots(note["id"], exports)
+    assert list(exports.iterdir()) == [kept]
+
+
 # ---- tasks from elsewhere (ON-047) ----
 
 # Word for word what Bridge made until 2026-12-26.

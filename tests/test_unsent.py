@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 from aiohttp import test_utils
 
@@ -134,5 +135,30 @@ def test_the_text_of_a_new_chat_belongs_to_its_window_until_that_is_gone(tmp_pat
                     break
                 await asyncio.sleep(0.02)
             assert got == {"new:b0": "in the window"}  # left over: some box has to show it
+
+    _with_two_pages(tmp_path, scenario)
+
+
+def test_bridge_keeps_for_the_page_what_its_own_storage_loses(tmp_path):
+    async def scenario(client, ws, _sid, data):
+        async def page(address="/?token=secret-token"):
+            return await (await client.get(address)).text()
+
+        (tmp_path / "gui" / "index.html").write_text("<html><head></head><body></body></html>", encoding="utf-8")
+        assert "__kept" not in await page()  # nothing yet, so the page is as it is
+        history = json.dumps([{"text": "</script><script>alert(1)</script>", "folder": ""}])
+        for n, (key, text) in enumerate((("bridge.theme", "paper"), ("bridge.promptHistory", history))):
+            ok, _ = await _ws_call(ws, "keep_page", f"k{n}", key=key, text=text)
+            assert ok["ok"] is True, ok
+        for n, (key, text) in enumerate((("bridge.layout", "{}"), ("other", "x"), ("bridge.theme", 5), ("bridge.promptHistory", "x" * (MAX_CHARS + 1)))):
+            refused, _ = await _ws_call(ws, "keep_page", f"r{n}", key=key, text=text)
+            assert refused["ok"] is False, (key, text[:20] if isinstance(text, str) else text)
+
+        body = await page()
+        assert body.count("<script>") == 1 and body.count("</script>") == 1  # what was typed stays a text
+        said = body[body.index("window.__kept = ") + len("window.__kept = ") : body.index(";</script>")]
+        assert json.loads(said) == {"bridge.theme": "paper", "bridge.promptHistory": history}
+        assert "__kept" not in await page("/") and "__kept" not in await page("/?token=wrong")  # whoever has no key gets the bare page
+        assert Unsent(data / "page.json").in_chats({"bridge.theme"}) == {"bridge.theme": "paper"}
 
     _with_two_pages(tmp_path, scenario)

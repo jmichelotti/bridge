@@ -43,6 +43,7 @@ def _say(script: str):
         ({".card-input": "  "}, None),
         ({".composer-attachments": True}, "an attached file or picture"),
         ({".modal-backdrop": True}, "what is in the open dialog"),
+        ({"[data-unsaved]": True}, "a text in the Backlog that could not be saved"),
         ({".card-input": "because"}, "an answer or a text that is not sent"),
         ({".question-options .selected": True}, "an answer or a text that is not sent"),
         ({".backlog-extract-panel .backlog-extract-textarea": "- one"}, "an answer or a text that is not sent"),
@@ -91,3 +92,4 @@ def test_the_page_uses_the_names_that_are_asked_for():
     for name in ("composer-attachments", "modal-backdrop", "card-input", "question-options", "backlog-extract-panel", "backlog-extract-input", "backlog-extract-textarea", "backlog-quick-add-input"):
         assert f'"{name}' in script or f" {name}" in script, name
     assert script.count("whileSending(") >= 2  # a first message, and every other one
+    assert "dataset.unsaved = " in script

@@ -14,6 +14,7 @@ import {
   showToast,
 } from "./store.js";
 import { renderAvatar, isActiveAgentState } from "./avatar.js";
+import { remember } from "./kept.js";
 import { helperName, helpersOf, openHelpersOf, waitingLabel } from "./helpers.js";
 
 const AGENTS_SHELF_COLLAPSED_KEY = "bridge.agentsShelfCollapsed";
@@ -1406,9 +1407,7 @@ export function initSessions(actions) {
   /* ---- Collapsible draggable Agents shelf ---- */
   function toggleAgentsShelf() {
     agentsShelfCollapsed = !agentsShelfCollapsed;
-    try {
-      localStorage.setItem(AGENTS_SHELF_COLLAPSED_KEY, agentsShelfCollapsed ? "1" : "0");
-    } catch (_) {}
+    remember(AGENTS_SHELF_COLLAPSED_KEY, agentsShelfCollapsed ? "1" : "0");
     lastShelfSig = "";
     renderAgentsShelf();
   }

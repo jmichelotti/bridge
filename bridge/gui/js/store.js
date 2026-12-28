@@ -1,5 +1,6 @@
 // Central reactive client store + event log folding + localStorage persistence.
 
+import { remember } from "./kept.js";
 import { folderKey as normalizeFolderKey } from "./system.js";
 
 export { normalizeFolderKey };
@@ -10,6 +11,7 @@ const LAST_FOLDER_KEY = "bridge.lastFolder";
 const SIDEBAR_KEY = "bridge.sidebar";
 const PROMPT_HISTORY_KEY = "bridge.promptHistory";
 const PROMPT_HISTORY_MAX = 100;
+const PROMPT_HISTORY_MAX_CHARS = 190000; // of the newest as many as Bridge takes (MAX_CHARS in bridge/unsent.py)
 const BACKLOG_LAST_LAUNCH_KEY = "bridge.backlogLastLaunch";
 const VALID_THEMES = new Set(["bridge", "dark", "light", "paper", "hacker", "colorblind"]);
 
@@ -480,7 +482,14 @@ export function recordPromptHistory(text, folder = "") {
     list.splice(0, list.length - PROMPT_HISTORY_MAX);
   }
   store.promptHistory = list;
-  writeStorage(PROMPT_HISTORY_KEY, JSON.stringify(list));
+  let room = PROMPT_HISTORY_MAX_CHARS;
+  const kept = [...list].reverse().filter((entry) => {
+    const size = JSON.stringify(entry).length + 1;
+    if (size > room) return false;
+    room -= size;
+    return true;
+  });
+  remember(PROMPT_HISTORY_KEY, JSON.stringify(kept.reverse()));
 }
 
 export function getPromptHistory(folder = "") {
@@ -538,7 +547,7 @@ export function applySidebarDomState() {
 }
 
 export function saveSidebar() {
-  writeStorage(
+  remember(
     SIDEBAR_KEY,
     JSON.stringify({
       collapsed: Boolean(store.sidebar?.collapsed),
@@ -1081,7 +1090,7 @@ export function saveBacklogLastLaunch(prefs) {
       next[key] = val.trim();
     }
   }
-  writeStorage(BACKLOG_LAST_LAUNCH_KEY, JSON.stringify(next));
+  remember(BACKLOG_LAST_LAUNCH_KEY, JSON.stringify(next));
   return next;
 }
 
@@ -1123,7 +1132,7 @@ export function setTheme(name) {
   const next = VALID_THEMES.has(name) ? name : "bridge";
   store.theme = next;
   document.documentElement.dataset.theme = next;
-  writeStorage(THEME_KEY, next);
+  remember(THEME_KEY, next);
   notify();
 }
 

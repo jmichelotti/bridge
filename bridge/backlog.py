@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
@@ -1284,7 +1285,19 @@ class BacklogStore:
         tmp = dest.with_suffix(".md.tmp")
         tmp.write_text(markdown, encoding="utf-8")
         os.replace(tmp, dest)
+        for older in root.glob(f"{item['id']}-*"):
+            if older != dest:  # it had another title then
+                with contextlib.suppress(OSError):  # open in another program; it goes with the next one, or with the item
+                    older.unlink()
         return dest
+
+    def drop_snapshots(self, item_id: str, exports_dir: Path) -> None:
+        """Take away what `write_markdown_snapshot` has left of an item. `BacklogError` when a file cannot go."""
+        for path in Path(exports_dir).glob(f"{self.get(item_id)['id']}-*"):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as exc:
+                raise BacklogError(f"Its snapshot {path.name} cannot be deleted. Close it where it is open, and try again. ({exc.strerror or exc})") from exc
 
     # ---- what a triage puts down, and what it offers (ON-047) ----
 

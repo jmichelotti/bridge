@@ -34,6 +34,7 @@ export function wouldLose(places = [document]) {
   if (sending > 0) return { what: "a message that is being sent", passing: true };
   if (find(".composer-attachments:not([hidden])").length) return { what: "an attached file or picture", passing: false };
   if (find(".modal-backdrop:not([hidden])").length) return { what: "what is in the open dialog", passing: false };
+  if (find("[data-unsaved]").length) return { what: "a text in the Backlog that could not be saved", passing: false };
   if (find(CHOICES).length || find(FIELDS).some((el) => String(el.value || "").trim())) {
     return { what: "an answer or a text that is not sent", passing: false };
   }

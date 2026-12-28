@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import re
 import secrets
@@ -41,7 +42,7 @@ from bridge.tasksource import SOURCES, Entered, KeyProblem, Keys, SourceError, T
 from bridge.tasksync import TaskSync
 from bridge.toolserver import add_tool_routes
 from bridge.triage import TriageDesk
-from bridge.unsent import Unsent, is_new_chat
+from bridge.unsent import MAX_CHARS, Unsent, is_new_chat
 from bridge.updates import Offer, UpdateError, Updates
 from bridge.usage import Counter
 from bridge.vibe_limits import VibeLimits
@@ -69,6 +70,10 @@ SWAP_SECONDS = 600.0  # usage, with the other computer
 # These wait for another computer, so they are answered whenever that is done. All others are answered one after another.
 _SLOW_OPS = frozenset({"tasks_connect"})
 _WHERE_FROM = ("external_source", "external_key", "external_url", "external_meta")
+# What the page keeps in its own storage and Bridge keeps for it, because that is a new one at every start (gui/js/kept.js).
+_PAGE_KEEPS = frozenset(
+    f"bridge.{name}" for name in ("theme", "sidebar", "promptHistory", "agentsShelfCollapsed", "backlogSplit", "backlogCollapsed", "backlogLastLaunch")
+)
 
 _SAFE_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -280,9 +285,13 @@ def make_manager(
     return mgr
 
 
-def _check_token(request: web.Request, token: str) -> None:
+def _has_token(request: web.Request, token: str) -> bool:
     given = request.query.get("token", "")
-    if not given or not secrets.compare_digest(given, token):
+    return bool(given) and secrets.compare_digest(given, token)
+
+
+def _check_token(request: web.Request, token: str) -> None:
+    if not _has_token(request, token):
         raise web.HTTPForbidden(text="Invalid token")
 
 
@@ -330,7 +339,9 @@ def build_app(
         opencode=opencode,
     )
     backlog_store = backlog if backlog is not None else BacklogStore(data_root / "backlog.sqlite")
+    exports_dir = data_root / "backlog_exports"
     unsent = Unsent(data_root / "unsent.json")
+    page_keeps = Unsent(data_root / "page.json")  # kept in the same way, by the name each has in the page's storage
 
     async def _push_backlog_changed() -> None:
         if not hooks.sockets:
@@ -857,6 +868,13 @@ def build_app(
                 unsent.keep(key, text)
                 return {}, None
 
+            if op == "keep_page":
+                name, text = str(msg["key"]), msg["text"]
+                if name not in _PAGE_KEEPS or not isinstance(text, str) or len(text) > MAX_CHARS:
+                    raise Refused("Bridge does not keep that for the page.")
+                page_keeps.keep(name, text)
+                return {}, None
+
             if op == "get_settings":
                 return {"settings": load_settings(data_root)}, None
 
@@ -1145,6 +1163,7 @@ def build_app(
                     if backlog_store.get(item_id)["external_key"]:  # it stays where it comes from, so here it is only hidden
                         backlog_store.update(item_id, {"status": "archived"})
                         return {"hidden": True}, _schedule_backlog_changed
+                    backlog_store.drop_snapshots(item_id, exports_dir)  # first, so that nothing of it is left when it is gone
                     backlog_store.delete(item_id)
                 except BacklogError as exc:
                     raise Refused(str(exc)) from exc
@@ -1221,9 +1240,7 @@ def build_app(
                 item_id = str(msg["item_id"])
                 settings = load_settings(data_root)
                 try:
-                    snap_path = backlog_store.write_markdown_snapshot(
-                        item_id, data_root / "backlog_exports"
-                    )
+                    snap_path = backlog_store.write_markdown_snapshot(item_id, exports_dir)
                     res = await asyncio.to_thread(
                         open_file_uri, snap_path.as_uri(), settings["file_openers"]
                     )
@@ -1326,10 +1343,14 @@ def build_app(
         index_path = gui_root / "index.html"
         if not index_path.is_file():
             raise web.HTTPNotFound()
-        if system.NAME == "windows":
-            return web.FileResponse(index_path)
-        # The page must not ask the browser which system it is: in time the two can be on different machines.
-        page = index_path.read_bytes().replace(b'data-theme="bridge">', f'data-theme="bridge" data-system="{system.NAME}">'.encode(), 1)
+        page = index_path.read_bytes()
+        if system.NAME != "windows":
+            # The page must not ask the browser which system it is: in time the two can be on different machines.
+            page = page.replace(b'data-theme="bridge">', f'data-theme="bridge" data-system="{system.NAME}">'.encode(), 1)
+        kept = page_keeps.in_chats(_PAGE_KEEPS)
+        if kept and _has_token(request, token):  # the page itself is no secret, but the operator's messages are
+            said = json.dumps(kept).replace("<", "\\u003c")  # or a message could end the script
+            page = page.replace(b"<head>", f"<head>\n  <script>window.__kept = {said};</script>".encode(), 1)
         return web.Response(body=page, content_type="text/html", charset="utf-8", headers={"Cache-Control": "no-cache"})
 
     async def handle_look(request: web.Request) -> web.StreamResponse:

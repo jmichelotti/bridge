@@ -1100,6 +1100,19 @@ def test_backlog_ws_ops_enrichment_broadcast_and_open_md(tmp_path, monkeypatch):
                     assert len(opened_calls) == 1
                     assert (data_dir / "backlog_exports").is_dir()
 
+                    # A note's snapshot goes with it, or the note stays: nothing of it is left behind unsaid (ON-049)
+                    r_note, _ = await _ws_call(ws1, "backlog_create", "b11a", title="Bank", kind="note", body="a secret")
+                    note_id = r_note["result"]["item"]["id"]
+                    await _ws_call(ws1, "backlog_open_md", "b11b", item_id=note_id)
+                    assert [p.name for p in (data_dir / "backlog_exports").glob(f"{note_id}-*")] == [f"{note_id}-bank.md"]
+                    with pytest.MonkeyPatch.context() as held:
+                        held.setattr(Path, "unlink", lambda *_a, **_k: (_ for _ in ()).throw(PermissionError("in use")))
+                        r_held, _ = await _ws_call(ws1, "backlog_delete", "b11c", item_id=note_id)
+                    assert r_held["ok"] is False and "bank.md" in r_held["error"]
+                    r_gone, _ = await _ws_call(ws1, "backlog_delete", "b11d", item_id=note_id)
+                    assert r_gone["ok"] is True
+                    assert list((data_dir / "backlog_exports").glob(f"{note_id}-*")) == []
+
                     # 8. Validation error surfaces as clean WS refusal
                     r_bad, _ = await _ws_call(
                         ws1, "backlog_create", "b12", title="Bad", kind="invalid"

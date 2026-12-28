@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="style.css">
   <script>
     try {
+      Object.entries(window.__kept || {}).forEach(function (e) { localStorage.setItem(e[0], e[1]); }); // js/kept.js
       var t = localStorage.getItem("bridge.theme");
       if (t) document.documentElement.dataset.theme = t;
       var sb = JSON.parse(localStorage.getItem("bridge.sidebar") || "null");
