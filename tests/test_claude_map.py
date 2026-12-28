@@ -1673,3 +1673,116 @@ def test_a_task_updated_only_ends_with_its_status():
         {"subtype": "background_tasks_changed", "tasks": []}, {"subtype": "task_notification", "task_id": "a", "status": "stopped"},
     ])
     assert [(e.kind, e.data.get("status")) for e in events] == [("task_started", None), ("task_ended", "stopped")]  # once
+
+
+# A used-up plan limit, as Claude Code tells it: the event, then a made-up reply of its own, then the failed result.
+_LIMIT_SENTENCE = "You've hit your 5-hour limit · resets 3:00pm (Etc/UTC) · out of usage credits"
+
+
+def _limit_wire(status: str = "rejected", **info: Any) -> dict[str, Any]:
+    given = {"status": status, "resetsAt": 1900000000, "rateLimitType": "five_hour", "isUsingOverage": False} | info
+    given = {key: value for key, value in given.items() if value is not None}
+    return {"type": "rate_limit_event", "rate_limit_info": given, "uuid": "u-1", "session_id": "s-1"}
+
+
+def _refusal_wire(text: str = _LIMIT_SENTENCE, error: str = "rate_limit", parent: str | None = None) -> dict[str, Any]:
+    message = {"id": "m-limit", "role": "assistant", "model": "<synthetic>", "content": [{"type": "text", "text": text}]}
+    return {"type": "assistant", "message": message, "parent_tool_use_id": parent, "error": error}
+
+
+def _failed_wire(text: str = _LIMIT_SENTENCE) -> dict[str, Any]:
+    return {"type": "result", "subtype": "success", "is_error": True, "result": text, "session_id": "s-1"}
+
+
+def _limit_objects() -> list[Any]:
+    from claude_agent_sdk import AssistantMessage, RateLimitEvent, RateLimitInfo, TextBlock
+
+    wire = _limit_wire()["rate_limit_info"]
+    return [
+        RateLimitEvent(RateLimitInfo(status="rejected", resets_at=wire["resetsAt"], rate_limit_type="five_hour", raw=wire), uuid="u-1", session_id="s-1"),
+        AssistantMessage(content=[TextBlock(_LIMIT_SENTENCE)], model="<synthetic>", error="rate_limit", message_id="m-limit"),
+        ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=True, num_turns=1, session_id="s-1", result=_LIMIT_SENTENCE),
+    ]
+
+
+@pytest.mark.parametrize("messages", [[_limit_wire(), _refusal_wire(), _failed_wire()], _limit_objects()], ids=["dicts", "objects"])
+def test_a_used_up_plan_limit_is_said_once_and_without_raw_data(messages):
+    events, _ = _map_all(messages, "t1")
+
+    assert [e.kind for e in events] == ["error", "usage", "turn_done"]
+    assert events[0].data == {"message": "Your Claude 5-hour limit is used up.", "limit": {"type": "five_hour", "resets_at": 1900000000}}
+    assert events[-1].data == {"ended": "failed", "limit": True}
+
+
+@pytest.mark.parametrize(
+    ("info", "message", "limit"),
+    [
+        ({"rateLimitType": "seven_day"}, "Your Claude weekly limit is used up.", {"type": "seven_day", "resets_at": 1900000000}),
+        ({"rateLimitType": "seven_day_opus"}, "Your Claude weekly Opus limit is used up.", {"type": "seven_day_opus", "resets_at": 1900000000}),
+        ({"rateLimitType": "overage"}, "Your Claude usage credits are used up.", {"type": "overage", "resets_at": 1900000000}),
+        ({"rateLimitType": None}, "Your Claude plan limit is used up.", {"type": None, "resets_at": 1900000000}),
+        ({"rateLimitType": ["odd"]}, "Your Claude plan limit is used up.", {"type": None, "resets_at": 1900000000}),
+        ({"resetsAt": None}, "Your Claude 5-hour limit is used up.", {"type": "five_hour", "resets_at": None}),
+        ({"resetsAt": "soon"}, "Your Claude 5-hour limit is used up.", {"type": "five_hour", "resets_at": None}),
+        ({"resetsAt": float("inf")}, "Your Claude 5-hour limit is used up.", {"type": "five_hour", "resets_at": None}),
+        ({"isUsingOverage": True}, "Your Claude 5-hour limit is used up. Claude goes on with your usage credits.", {"type": "five_hour", "resets_at": 1900000000}),
+    ],
+)
+def test_the_limit_is_named_and_what_is_missing_is_left_out(info, message, limit):
+    events, _ = _map_all([_limit_wire(**info)], "t1")
+
+    assert [(e.kind, e.data) for e in events] == [("error", {"message": message, "limit": limit})]
+
+
+@pytest.mark.parametrize("status", ["allowed", "allowed_warning"])
+def test_a_limit_that_is_only_near_says_nothing(status):
+    events, _ = _map_all([_limit_wire(status)], "t1")
+
+    assert events == []
+
+
+def test_one_limit_is_said_once_a_turn_and_again_in_the_next_turn():
+    state = MapState()
+    turn = [_limit_wire(), _limit_wire(), _refusal_wire(parent="tool-1"), _refusal_wire(), _failed_wire()]
+
+    for turn_id in ("t1", "t2"):
+        events, _ = _map_all(turn, turn_id, state)
+        assert [e.kind for e in events] == ["error", "usage", "turn_done"]
+
+
+@pytest.mark.parametrize(
+    ("before", "error"),
+    [
+        ([], "rate_limit"),  # no plan limit was named: the service holds requests back for another reason
+        ([_limit_wire("allowed_warning")], "rate_limit"),
+        ([_limit_wire()], "server_error"),
+        ([_limit_wire(isUsingOverage=True)], "rate_limit"),
+    ],
+    ids=["no-limit", "near-limit", "other-error", "on-credits"],
+)
+def test_other_errors_of_claude_stay(before, error):
+    events, _ = _map_all([*before, _refusal_wire("Something else", error), _failed_wire("Something else")], "t1")
+
+    said = [e.data["message"] for e in events if e.kind == "error" and "limit" not in e.data]
+    assert said == [f"Claude assistant error: {error}", "Something else"]
+    assert [e.data["text"] for e in events if e.kind == "text"] == ["Something else"]
+    assert events[-1].data == {"ended": "failed"}
+
+
+def test_a_turn_that_fails_for_another_reason_after_the_limit_still_says_why():
+    events, _ = _map_all([_limit_wire(), _refusal_wire(), _failed_wire("Reached the maximum number of turns")], "t1")
+
+    assert [e.data["message"] for e in events if e.kind == "error"] == ["Your Claude 5-hour limit is used up.", "Reached the maximum number of turns"]
+    assert events[-1].data == {"ended": "failed"}
+
+
+@pytest.mark.parametrize("phase", ["queued", "started", "completed", "cancelled"])
+def test_command_lifecycle_says_nothing(phase):
+    """Claude Code's note on where a prompt of its queue stands; the SDK's own parser drops it, so there is no object of it."""
+    from claude_agent_sdk._internal.message_parser import parse_message
+
+    wire = {"type": "command_lifecycle", "command_uuid": "c-1", "state": phase, "uuid": "u-1", "session_id": "s-1"}
+
+    assert map_message(wire, "t1", MapState()) == []
+    assert map_message(wire, None, MapState()) == []
+    assert parse_message(wire) is None

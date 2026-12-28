@@ -1486,3 +1486,31 @@ def test_the_usage_of_two_computers(app, run):
         await app.wait_until("document.querySelector('#btn-nav-usage').title === ''", timeout=5.0)
 
     run(scenario())
+
+
+def test_a_used_up_claude_limit_is_one_calm_message(app, run):
+    async def scenario():
+        sid, turn = await app.send("limit", folder=app.paths.work)
+        assert await app.wait_turn_done(turn) == "failed"
+        await _wait_chat(app, sid, "Your Claude 5-hour limit is used up.")
+
+        pane = json.dumps(_pane(sid))
+        cards = await app.eval(
+            f"[...document.querySelector({pane}).querySelectorAll('.chat-scroll .error-card')].map((c) => ({{"
+            "text: c.textContent, raw: !!c.querySelector('.error-raw'), border: getComputedStyle(c).borderTopColor}))"
+        )
+        assert len(cards) == 1 and not cards[0]["raw"]
+        assert cards[0]["text"].startswith("Plan limit") and "It starts anew at " in cards[0]["text"]
+        assert await app.eval(f"document.querySelector({pane}).querySelectorAll('.turn-note').length") == 0
+        danger = await app.eval("(() => { const e = document.createElement('i'); e.style.color = 'var(--danger)'; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; })()")
+        assert cards[0]["border"] != danger
+
+        # Once the limit starts anew the chat is used as before: resumed, then written to.
+        await app.click_text("Resume", within=_pane(sid))
+        await app.wait_until(f"{_state(sid)} === 'idle'")
+        await app.click(f"{_pane(sid)} .composer-textarea")
+        _, again = await app.send("after the limit")
+        assert await app.wait_turn_done(again) == "normal"
+        await _wait_chat(app, sid, "echo: after the limit")
+
+    run(scenario())

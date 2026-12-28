@@ -78,6 +78,14 @@ _IGNORED_SYSTEM_SUBTYPES = frozenset(
     }
 )
 
+# What a used-up plan limit is called, by Claude Code's `rateLimitType`.
+_LIMIT_NAMES = {
+    "five_hour": "5-hour limit",
+    "seven_day": "weekly limit",
+    "seven_day_opus": "weekly Opus limit",
+    "seven_day_sonnet": "weekly Sonnet limit",
+}
+
 _OWN_TOOLS = f"mcp__{SERVER_NAME}__"
 
 _KNOWN_STREAM_EVENTS = frozenset(
@@ -116,6 +124,10 @@ class MapState:
     inflight_tasks: set[str] = field(default_factory=set)
     open_tasks: dict[str, dict[str, Any]] = field(default_factory=dict)  # task id -> its `task_started`
     task_statuses: dict[str, str] = field(default_factory=dict)
+    # A used-up plan limit, this turn: what has been said, whether requests are refused for it, and Claude Code's own words about it.
+    limits_said: set[tuple[Any, ...]] = field(default_factory=set)
+    limit_refused: bool = False
+    limit_words: set[str] = field(default_factory=set)
 
 
 def normalise_tool(name: str, tool_input: dict[str, Any]) -> dict[str, Any]:
@@ -421,6 +433,28 @@ def _build_diff(
     return diff
 
 
+def _map_limit(info: Any, turn_id: str | None, state: MapState) -> list[Event]:
+    """A `rate_limit_event`: nothing while the limit is only near, and once a turn in plain words when it is used up."""
+    if not isinstance(info, dict) or info.get("status") != "rejected":
+        return []
+    kind = info.get("rateLimitType")
+    kind = kind if isinstance(kind, str) else None
+    at = info.get("resetsAt")
+    resets_at = at if isinstance(at, (int, float)) and not isinstance(at, bool) and 0 < at < 1e11 else None
+    on_credits = info.get("isUsingOverage") is True  # the turn goes on, so what Claude says about errors is about something else
+    state.limit_refused = state.limit_refused or not on_credits
+    if (kind, resets_at, on_credits) in state.limits_said:
+        return []
+    state.limits_said.add((kind, resets_at, on_credits))
+    if kind == "overage":
+        message = "Your Claude usage credits are used up."
+    else:
+        message = f"Your Claude {_LIMIT_NAMES.get(kind, 'plan limit')} is used up."
+    if on_credits:
+        message += " Claude goes on with your usage credits."
+    return [Event("error", {"message": message, "limit": {"type": kind, "resets_at": resets_at}}, turn_id=turn_id)]
+
+
 def _map_stream_event(
     ev: dict[str, Any],
     api_message_id: str | None,
@@ -504,7 +538,9 @@ def _map_assistant(
 
     mid = message_id or f"m-{turn_id or '0'}"
 
-    if error:
+    # After a refusal for a used-up limit Claude Code says so again, as an error and as a reply of its own. Once is enough.
+    about_limit = error == "rate_limit" and state.limit_refused
+    if error and not about_limit:
         events.append(
             Event(
                 "error",
@@ -552,7 +588,9 @@ def _map_assistant(
             continue
 
         if btype == "text":
-            if not had_streamed_text and text:
+            if about_limit:
+                state.limit_words.add(text)
+            elif not had_streamed_text and text:
                 events.append(
                     Event(
                         "text",
@@ -1064,15 +1102,19 @@ def _map_result(
             )
         )
 
+    done: dict[str, Any] = {"ended": ended}
     if ended == "failed":
         err_msg = (
             "; ".join(str(e) for e in errors if e)
             if errors
             else (result_text or subtype or "Claude turn failed")
         )
-        events.append(Event("error", {"message": err_msg}, turn_id=turn_id))
+        if err_msg in state.limit_words:
+            done["limit"] = True  # the limit's own message has said why
+        else:
+            events.append(Event("error", {"message": err_msg}, turn_id=turn_id))
 
-    events.append(Event("turn_done", {"ended": ended}, turn_id=turn_id))
+    events.append(Event("turn_done", done, turn_id=turn_id))
 
     # Reset per-turn state
     state.saw_interrupt = False
@@ -1081,6 +1123,9 @@ def _map_result(
     state.stream_msg_id.clear()
     state.streamed_text_ids.clear()
     state.streamed_thinking_ids.clear()
+    state.limits_said.clear()
+    state.limit_refused = False
+    state.limit_words.clear()
     return events
 
 
@@ -1226,16 +1271,7 @@ def map_message(message: Any, turn_id: str | None, state: MapState) -> list[Even
             )
 
         if msg_type == "rate_limit_event":
-            info = message.get("rate_limit_info") or {}
-            if isinstance(info, dict) and info.get("status") == "rejected":
-                return [
-                    Event(
-                        "error",
-                        {"message": "Claude rate limit reached", "raw": message},
-                        turn_id=turn_id,
-                    )
-                ]
-            return []
+            return _map_limit(message.get("rate_limit_info"), turn_id, state)
 
         if msg_type == "conversation_reset":
             state.prev_total_cost = 0.0
@@ -1243,7 +1279,8 @@ def map_message(message: Any, turn_id: str | None, state: MapState) -> list[Even
             state.inflight_tasks.clear()
             return []
 
-        if msg_type == "tool_progress":
+        # Where a prompt of Claude Code's queue stands: "queued", "started", "completed" or "cancelled".
+        if msg_type in ("tool_progress", "command_lifecycle"):
             return []
 
         return [
@@ -1303,18 +1340,9 @@ def map_message(message: Any, turn_id: str | None, state: MapState) -> list[Even
         )
 
     if isinstance(message, RateLimitEvent):
-        if message.rate_limit_info.status == "rejected":
-            return [
-                Event(
-                    "error",
-                    {
-                        "message": "Claude rate limit reached",
-                        "raw": message.rate_limit_info.raw,
-                    },
-                    turn_id=turn_id,
-                )
-            ]
-        return []
+        info = message.rate_limit_info
+        said = {**info.raw, "status": info.status, "resetsAt": info.resets_at, "rateLimitType": info.rate_limit_type}
+        return _map_limit(said, turn_id, state)
 
     if isinstance(message, ConversationResetMessage):
         state.prev_total_cost = 0.0

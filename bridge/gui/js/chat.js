@@ -4,6 +4,7 @@ import {
   store,
   folderName,
   formatElapsed,
+  formatWhen,
   getIncarnation,
   hasBlockingRequest,
   showToast,
@@ -666,17 +667,19 @@ function buildToolItem(record, activity = null) {
 }
 
 function buildErrorEl(record) {
+  const limit = record.data?.limit; // a used-up plan limit: something to wait for, nothing that broke
   const card = document.createElement("div");
-  card.className = "error-card";
+  card.className = limit ? "error-card limit-card" : "error-card";
 
   const title = document.createElement("div");
   title.className = "error-title";
-  title.textContent = "Error";
+  title.textContent = limit ? "Plan limit" : "Error";
   card.appendChild(title);
 
   const msg = document.createElement("div");
   msg.className = "error-msg";
   msg.textContent = record.data?.message || "Unknown error";
+  if (limit?.resets_at) msg.textContent += ` It starts anew at ${formatWhen(limit.resets_at)}.`;
   card.appendChild(msg);
 
   if (record.data && record.data.raw !== undefined && record.data.raw !== null) {
@@ -711,6 +714,7 @@ function buildDividerEl(record) {
 function buildTurnNoteEl(record) {
   const div = document.createElement("div");
   const ended = record.data?.ended || "normal";
+  if (record.data?.limit) return null; // the limit's own card has said why the turn ended
   div.className = "turn-note" + (ended === "failed" ? " failed" : "");
   div.textContent = ended === "interrupted" ? "Turn interrupted." : "Turn failed.";
   return div;

@@ -78,6 +78,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-047](#on-047--tasks-from-vikunja-and-other-sources-in-the-backlog) | 2026-12-26 | `open` | Tasks from Vikunja, and later from other sources, in the backlog |
 | [ON-048](#on-048--leave-projects-out-of-the-backlog-and-put-its-sections-in-an-order-of-ones-own) | 2026-12-26 | `done` | Leave projects such as Archive out of the Backlog, and put its sections in an order of one's own |
 | [ON-049](#on-049--instructions-against-bloated-ai-code-worth-having-and-where) | 2026-12-27 | `done` | Instructions against bloated AI code (Ponytail, pstack, a strict review): worth having, and where |
+| [ON-050](#on-050--a-used-up-claude-limit-shows-as-three-errors) | 2026-12-28 | `in-progress` | A used-up Claude plan limit shows as three red errors with raw data |
 
 ---
 
@@ -1443,3 +1444,16 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     - A second reader found six rare cases in the first version of these fixes, such as a text that was taken back while its save was on the way. Each was reproduced by a test and is fixed. All tests pass on Linux and on Windows, those in the real window too.
   - 2026-12-27, closed on the operator's word. What came of it: one sentence as a rule for Claude, an agent that looks over a whole project (both on the operator's computer only), and seven faults of Bridge fixed. The operator has a task of their own for what was left for another time: a worker's reviewer that also asks
     what can go, pstack as a whole against superpowers, and the rule and the agent on their other computer.
+
+### ON-050 — A used-up Claude limit shows as three errors
+
+- **Captured:** 2026-12-28
+- **Status:** `in-progress`
+- **Operator (verbatim, the report "Claude Errors" in Bridge's Backlog; the raw payload that followed is left out, as it holds ids):**
+  > First Error seems to be from usage limit reached:
+- **Agent notes:**
+  - Wanted (from the prompt for this work): one message in plain words that says which limit is used up and when it starts anew, without raw data and nothing twice, and the chat usable as before once the limit starts anew. Other errors stay as visible as they are.
+  - Cause: one refusal reached the chat three times through `bridge/adapters/claude_map.py`: the `rate_limit_event`, the error of Claude Code's own reply (whose text was also drawn as a reply) and the failed result.
+  - Fixed on the branch `claude-limit-cards`: the event gives one "Plan limit" card, the two repeats and the "Turn failed." line are left out. Without a refusal by the plan, a `rate_limit` error shows as before. The chat still ends as "failed" and is resumed, as after any failed turn.
+  - Found in the same records and fixed with it, not reported by the operator: `command_lifecycle`, Claude Code's note on where a prompt of its queue stands, showed as an unrecognised message. It is ignored now, as in ON-006.
+  - Tried with made-up messages of the recorded shape and the sandboxed window, on Linux only. Not tried with a real used-up limit, and not on Windows. Not merged.

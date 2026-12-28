@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import json
 import re
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import replace
@@ -241,6 +242,8 @@ class FakeAdapterSession:
             await self._run_background(turn_id, done=text == "background done")
         elif text == "crash":
             await self._run_crash(turn_id)
+        elif text == "limit":
+            await self._run_limit(turn_id)
         elif text == "unknown":
             await self._run_unknown(turn_id)
         elif text == "msgq":
@@ -575,6 +578,23 @@ class FakeAdapterSession:
             Event("error", {"message": "Fake harness process exited unexpectedly"}, turn_id=turn_id)
         )
         await self._emit(Event("turn_done", {"ended": "failed"}, turn_id=turn_id))
+
+    async def _run_limit(self, turn_id: str) -> None:
+        """A used-up Claude plan limit, as Claude Code tells it, put through Claude's own mapping."""
+        from bridge.adapters.claude_map import MapState, map_message  # it loads Claude's SDK
+
+        said = "You've hit your 5-hour limit · out of usage credits"
+        info = {"status": "rejected", "resetsAt": int(time.time()) + 3600, "rateLimitType": "five_hour", "isUsingOverage": False}
+        reply = {"id": f"m-{uuid.uuid4().hex[:8]}", "model": "<synthetic>", "content": [{"type": "text", "text": said}]}
+        state = MapState()
+        for wire in (
+            {"type": "rate_limit_event", "rate_limit_info": info},
+            {"type": "assistant", "message": reply, "error": "rate_limit"},
+            {"type": "result", "subtype": "success", "is_error": True, "result": said},
+        ):
+            for event in map_message(wire, turn_id, state):
+                if event.kind != "usage":  # nothing was used
+                    await self._emit(event)
 
     async def _run_unknown(self, turn_id: str) -> None:
         await self._emit(
