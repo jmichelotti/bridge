@@ -1372,6 +1372,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > ok that makes sense so for these more narrow tests/tasks we are giving individual sessions it isn't as much of a benefit but the ponytail and pstack could be more worth it as potentially a more "global" thing in Bridge where maybe we have a "Ponytail Agent" in Bridge that I can spin up as a kind of reviewer agent or something to go over the code at the end, or is Ponytail more for code that is being written in the moment instead of a review at the end?
   >
   > What do we even need the 16 more chats for at this point?
+- **Operator (verbatim, 2026-12-27, the answer to "May I do these three things: add the sentence to your Claude rules, create the Ponytail agent in Bridge on this computer, and run it once on the Backlog code?"):**
+  > yes you have my approval to do all three
 - **Agent notes:**
   - 2026-12-27: researched and planned; nothing was installed, built or run. Read at fixed versions: Ponytail 5.4.0 (`4b36f09`), and pstack 0.15.51 and thermos 1.0.0 (cursor/plugins `3f7f415`). The document, with the tests and their cost, is on the operator's
     computer only (gitignored, `docs/notes/local-bloated-code.md`), because it names machines and private projects.
@@ -1413,3 +1415,6 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     to understand this before the check on fresh tasks begins.
   - Looked up for the idea of a "Ponytail Agent": Ponytail 5.4.0 has two reviewers beside the text for writing, `ponytail-review` for a change and `ponytail-audit` for a whole repository. Both only report, and neither was in the tests. What they look for is nearly what Bridge's Code Reviewer looks for. New
     are: every finding needs a concrete case, plain words, how many lines could go, and the look at a whole repository. pstack's `interrogate` goes further: a finding counts only when a run proves it.
+  - 2026-12-27, on the operator's yes: the check with 16 more chats is dropped, because it would only have judged one line that can be deleted at any time. The sentence is now a rule of the operator's own for every Claude session on this computer (`~/.claude/rules/code.md`; a new session was asked and quotes it).
+    The agent "Ponytail" is a private file in Bridge's library on this computer (`blueprints/ponytail.md` in the data folder), read-only, for a whole project or a part of it: `ponytail-audit` of 5.4.0 word for word, with its licence, and three sentences in front that keep it to reading. A sandboxed window lists it and
+    launches it. Nothing of it is in this repository.
