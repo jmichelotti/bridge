@@ -1376,6 +1376,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > yes you have my approval to do all three
 - **Operator (verbatim, 2026-12-27, the answer to "May I fix these six in Bridge? I'd write a failing test for each one first and commit only on this computer, without pushing."):**
   > yes, fix these six and then is there anything left to do before closing this task and ending this session?
+- **Operator (verbatim, 2026-12-27, the answer to "May I do the first three now: test in a temporary folder on the Windows PC and then push Bridge to GitHub, sign out of the test folder and delete the test leftovers here, and mark task 499 as done?", and to a list of four things for another time):**
+  > are you good to go ahead and do 1-3 in the left before closing list and then add a future task for a session to investigate these "for another time" items and then I'll restart Bridge? Or anthing else left in this session?
 - **Agent notes:**
   - 2026-12-27: researched and planned; nothing was installed, built or run. Read at fixed versions: Ponytail 5.4.0 (`4b36f09`), and pstack 0.15.51 and thermos 1.0.0 (cursor/plugins `3f7f415`). The document, with the tests and their cost, is on the operator's
     computer only (gitignored, `docs/notes/local-bloated-code.md`), because it names machines and private projects.
