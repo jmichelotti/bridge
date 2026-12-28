@@ -77,7 +77,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-046](#on-046--a-chat-on-windows-gets-bridges-own-python) | 2026-12-26 | `done` | A chat on Windows gets Bridge's own Python |
 | [ON-047](#on-047--tasks-from-vikunja-and-other-sources-in-the-backlog) | 2026-12-26 | `open` | Tasks from Vikunja, and later from other sources, in the backlog |
 | [ON-048](#on-048--leave-projects-out-of-the-backlog-and-put-its-sections-in-an-order-of-ones-own) | 2026-12-26 | `done` | Leave projects such as Archive out of the Backlog, and put its sections in an order of one's own |
-| [ON-049](#on-049--instructions-against-bloated-ai-code-worth-having-and-where) | 2026-12-27 | `open` | Instructions against bloated AI code (Ponytail, pstack, a strict review): worth having, and where |
+| [ON-049](#on-049--instructions-against-bloated-ai-code-worth-having-and-where) | 2026-12-27 | `done` | Instructions against bloated AI code (Ponytail, pstack, a strict review): worth having, and where |
 
 ---
 
@@ -1307,7 +1307,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 ### ON-049 — Instructions against bloated AI code: worth having, and where
 
 - **Captured:** 2026-12-27
-- **Status:** `open`
+- **Status:** `done`
 - **Operator (verbatim; the names of two computers, a private folder and a command elided for this public repo, full text in the gitignored `attachments/local-ON-049-verbatim.md`):**
   > Take Vikunja task 499 with the vikunja-tasks skill: claim it first, and finish it there when I agree that it is done.
   >
@@ -1440,4 +1440,6 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     - "Delete" in a row's menu asks when there is a text or a child task, in the same kind of dialog as the sidebar.
     - What is typed in the Backlog is kept for its item until Bridge has it, whichever item is open. It tries again every ten seconds, says once why it cannot save, and counts as something a reload would lose. On the way another fault went: a save that failed late could bring an older text back.
     - A refused quick title goes back into its line. Archived child tasks do not count. A snapshot goes with its item, and an older one when the title changes; if its file cannot be deleted, the item stays and Bridge says so.
-    - A second reader found six rare cases in the first version of these fixes, such as a text that was taken back while its save was on the way. Each was reproduced by a test and is fixed. All tests pass on Linux; on Windows they have not run yet.
+    - A second reader found six rare cases in the first version of these fixes, such as a text that was taken back while its save was on the way. Each was reproduced by a test and is fixed. All tests pass on Linux and on Windows, those in the real window too.
+  - 2026-12-27, closed on the operator's word. What came of it: one sentence as a rule for Claude, an agent that looks over a whole project (both on the operator's computer only), and seven faults of Bridge fixed. The operator has a task of their own for what was left for another time: a worker's reviewer that also asks
+    what can go, pstack as a whole against superpowers, and the rule and the agent on their other computer.
