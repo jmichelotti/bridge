@@ -78,7 +78,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-047](#on-047--tasks-from-vikunja-and-other-sources-in-the-backlog) | 2026-12-26 | `open` | Tasks from Vikunja, and later from other sources, in the backlog |
 | [ON-048](#on-048--leave-projects-out-of-the-backlog-and-put-its-sections-in-an-order-of-ones-own) | 2026-12-26 | `done` | Leave projects such as Archive out of the Backlog, and put its sections in an order of one's own |
 | [ON-049](#on-049--instructions-against-bloated-ai-code-worth-having-and-where) | 2026-12-27 | `done` | Instructions against bloated AI code (Ponytail, pstack, a strict review): worth having, and where |
-| [ON-050](#on-050--a-used-up-claude-limit-shows-as-three-errors) | 2026-12-28 | `in-progress` | A used-up Claude plan limit shows as three red errors with raw data |
+| [ON-050](#on-050--a-used-up-claude-limit-shows-as-three-errors) | 2026-12-28 | `done` | A used-up Claude plan limit shows as three red errors with raw data |
 
 ---
 
@@ -1448,7 +1448,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 ### ON-050 — A used-up Claude limit shows as three errors
 
 - **Captured:** 2026-12-28
-- **Status:** `in-progress`
+- **Status:** `done`
 - **Operator (verbatim, the report "Claude Errors" in Bridge's Backlog; the raw payload that followed is left out, as it holds ids):**
   > First Error seems to be from usage limit reached:
 - **Agent notes:**
@@ -1456,4 +1456,4 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Cause: one refusal reached the chat three times through `bridge/adapters/claude_map.py`: the `rate_limit_event`, the error of Claude Code's own reply (whose text was also drawn as a reply) and the failed result.
   - Fixed on the branch `claude-limit-cards`: the event gives one "Plan limit" card, the two repeats and the "Turn failed." line are left out. Without a refusal by the plan, a `rate_limit` error shows as before. The chat still ends as "failed" and is resumed, as after any failed turn.
   - Found in the same records and fixed with it, not reported by the operator: `command_lifecycle`, Claude Code's note on where a prompt of its queue stands, showed as an unrecognised message. It is ignored now, as in ON-006.
-  - Tried with made-up messages of the recorded shape and the sandboxed window, on Linux only. Not tried with a real used-up limit, and not on Windows. Not merged.
+  - Tried on Linux with made-up messages of the recorded shape and in the sandboxed window. Not tried with a real used-up limit, and the window not on Windows. Merged and pushed on the operator's word ("yes merge and push main").
