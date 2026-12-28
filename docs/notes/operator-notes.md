@@ -1386,3 +1386,18 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Seen on the way: a Claude Code plugin that draws a band, as Ponytail 5.4.0 does, makes Bridge end each turn with the error line "Unrecognised Claude system message subtype: 'ui_status'" (Claude Code 2.1.358). Not changed, because no such plugin is installed.
   - 2026-12-27, the two more rounds: GPT 6.3 Astra found three more points and then one. The test's runner deleted a folder through a path that a chat could have changed; a score with an unexpected failed test was let in; extra runs were not strictly paired. All are repaired, and the verdict on step 1 is the same
     after each repair. What is left for the operator: to accept that the test chats can read the test sign-in in their container, and to let the half with Claude begin. GLM 5.3 was not asked: Codex's window was enough, and Bridge's card for it had timed out.
+  - 2026-12-27, step 2 (Claude Opus 5.6, the same six tasks, five ways, twice each, then `/simplify` and the thermo review on the 12 finished changes; 84 chats, $134 at list price, about 6% of a week). Against today's way, under the same rules:
+
+    | Claude with | Code | Grade (of 20) | Cost | Verdict |
+    |---|---|---|---|---|
+    | one sentence of our own | 18% less | 0.3 lower | 8% lower | worth having, and the smallest |
+    | eight of pstack's principles | 20% less | 0.1 lower | 9% higher | worth having |
+    | Ponytail's short text | 21% less | 2.8 lower | 9% lower | no |
+    | Ponytail's plugin | 18% less | 1.8 lower | 7% lower | no |
+    | `/simplify` afterwards | 2% more | 0.2 higher | 184% higher | no |
+    | the thermo review afterwards | 11% more | 0.8 lower | 77% higher | no |
+
+    All 60 changes passed every hidden test and awkward case. Two faults that the blind grader had named were run on all versions afterwards and turned up only with Ponytail's text. The thermo review twice moved something that others refer to by name.
+  - The sentence: "Write the smallest change that does the whole job: use what the project already has, add no options, layers or extras nobody asked for, and never save on checks of input, on handling errors or on tests." Proposed place: a rule file of the operator's own for Claude Code, not Bridge. Before that a
+    small check on fresh tasks, with Claude only (the operator's decision above). It needs their yes.
+  - Seen on the way, in Bridge as it is: one corrupt entry in a single Codex log (more cached than input tokens, or an absurd count) stops `CodexImporter.scan` for all logs, because all rows go into the ledger in one go behind the loop over the files (`bridge/codex_usage.py`). Not changed.
