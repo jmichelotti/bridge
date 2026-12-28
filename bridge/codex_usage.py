@@ -215,16 +215,16 @@ class CodexImporter:
                 if self._seen.get(path) == stamp:
                     continue
                 parsed = parse_log(path)
+                changed += self._ledger.import_turns([r for r in parsed.rows if r["ts"] >= since_ts])
             except FileNotFoundError:
                 continue  # codex compressed it meanwhile
             except OSError as exc:
                 logger.warning("Could not read Codex log %s: %s", path.name, exc)
                 continue
-            except (ValueError, KeyError, TypeError) as exc:
+            except (ValueError, KeyError, TypeError, OverflowError) as exc:  # the last: a count too large to store
                 logger.warning("Skipped Codex log %s: %s", path.name, exc)
                 self._seen[path] = stamp
                 continue
-            changed += self._ledger.import_turns([r for r in parsed.rows if r["ts"] >= since_ts])
             self._seen[path] = stamp
             if parsed.limits_at is not None and parsed.limits_at >= (self.latest_limits_at or 0.0):
                 self.latest_limits, self.latest_limits_at = parsed.limits, parsed.limits_at

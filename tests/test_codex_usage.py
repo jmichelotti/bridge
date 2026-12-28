@@ -209,6 +209,19 @@ def test_bad_log_does_not_stop_the_others(home, ledger):
     assert codex_row(ledger)["input"] == 10
 
 
+def test_a_count_too_large_to_store_does_not_stop_the_others(home, ledger):
+    odd = Log(home)
+    odd.turn("t1")
+    odd.tokens(10**30)
+    good = Log(home, session="00000000-0000-7000-8000-000000000002")
+    good.turn("t1")
+    good.tokens(100)
+    importer = CodexImporter(ledger, home)
+    assert importer.scan() == 1
+    assert codex_row(ledger)["input"] == 100
+    assert importer.scan() == 0
+
+
 def test_missing_home_returns_zero(home, ledger):
     assert CodexImporter(ledger, home).scan() == 0
 
