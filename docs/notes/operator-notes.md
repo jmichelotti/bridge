@@ -1374,6 +1374,8 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > What do we even need the 16 more chats for at this point?
 - **Operator (verbatim, 2026-12-27, the answer to "May I do these three things: add the sentence to your Claude rules, create the Ponytail agent in Bridge on this computer, and run it once on the Backlog code?"):**
   > yes you have my approval to do all three
+- **Operator (verbatim, 2026-12-27, the answer to "May I fix these six in Bridge? I'd write a failing test for each one first and commit only on this computer, without pushing."):**
+  > yes, fix these six and then is there anything left to do before closing this task and ending this session?
 - **Agent notes:**
   - 2026-12-27: researched and planned; nothing was installed, built or run. Read at fixed versions: Ponytail 5.4.0 (`4b36f09`), and pstack 0.15.51 and thermos 1.0.0 (cursor/plugins `3f7f415`). The document, with the tests and their cost, is on the operator's
     computer only (gitignored, `docs/notes/local-bloated-code.md`), because it names machines and private projects.
@@ -1419,7 +1421,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     The agent "Ponytail" is a private file in Bridge's library on this computer (`blueprints/ponytail.md` in the data folder), read-only, for a whole project or a part of it: `ponytail-audit` of 5.4.0 word for word, with its licence, and three sentences in front that keep it to reading. A sandboxed window lists it and
     launches it. Nothing of it is in this repository.
   - 2026-12-27, the agent's one trial, over the Backlog's code (Opus 5.6 at high effort, in a clone, launched by Bridge's own code): 4.4 minutes, $3.69, 12 findings and about 370 of 5,700 lines that could go by its own estimate. All 12 were checked against the code, 1 to 5 and 8 also by running them in a
-    sandboxed window or on the store. All are true; two matter less than it says. Whether Ponytail's text is the reason is open: Bridge's Code Reviewer did not see the same code. Nothing is fixed yet; that needs the operator's yes:
+    sandboxed window or on the store. All are true; two matter less than it says. Whether Ponytail's text is the reason is open: Bridge's Code Reviewer did not see the same code. 1 to 5 and 8 are fixed since, on the operator's yes (below):
     1. `backlog.js` `flushPendingSave`, `selectItem`: when saving fails and goes on failing (a full disk), choosing another item drops the unsaved text. A single failure is made good, because leaving the field and choosing the item each save. `wouldLose` (`losable.js`) does not count such a text.
     2. `backlog.js` `openItemRowMenu`: "Delete" in a row's menu deletes at once, also a long note. The button in the editor asks.
     3. Closed sections, the list's width and the last launch choices lie in the page's own storage, and that is empty after each start, because Bridge's address has a new port (known since ON-048). It is not only the Backlog: the theme, the sidebar's width (ON-001) and the earlier messages (ON-009) are
@@ -1430,3 +1432,10 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
     7. Each save has the whole list read about three times. True, but it takes 2 ms with today's 103 items, and about 40 ms with 2,000.
     8. `backlog.py` `write_markdown_snapshot`: "Open snapshot" leaves a file in `backlog_exports/`, and it stays there with its text when the note is deleted or gets another title.
     9. to 12. Tidying: helpers that stand in two to four files of the page, about 45 lines that nobody calls (`backlog_get`, `refresh`, the where-from fields in `update`, the parent in `get_detail`), one INSERT written twice, and four lines per element where `make` would do.
+  - 2026-12-27, the six fixes (`4b163a5`), each with a test that failed first (`tests/e2e/test_backlog.py`, `tests/test_kept.py`, `tests/test_unsent.py`, `tests/test_backlog.py`, `tests/test_server.py`):
+    - What the window remembers outlives a new start: the theme, the sidebar, the earlier messages, whether the Agents list is folded, and in the Backlog the folded sections, the list's width and the last launch choices. Bridge keeps them in `page.json` (`keep_page`, `gui/js/kept.js`) and puts them into the page
+      before it is drawn, only for whoever has the token, because the earlier messages are among them. The panes stay as they were: Bridge opens with one (ON-040). What was set before this is not carried over, so each has to be set once more.
+    - "Delete" in a row's menu asks when there is a text or a child task, in the same kind of dialog as the sidebar.
+    - What is typed in the Backlog is kept for its item until Bridge has it, whichever item is open. It tries again every ten seconds, says once why it cannot save, and counts as something a reload would lose. On the way another fault went: a save that failed late could bring an older text back.
+    - A refused quick title goes back into its line. Archived child tasks do not count. A snapshot goes with its item, and an older one when the title changes; if its file cannot be deleted, the item stays and Bridge says so.
+    - A second reader found six rare cases in the first version of these fixes, such as a text that was taken back while its save was on the way. Each was reproduced by a test and is fixed. All tests pass on Linux; on Windows they have not run yet.
