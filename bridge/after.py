@@ -21,7 +21,7 @@ from typing import Any
 
 ENDS_WITHIN_S = 90.0  # the last Bridge, which closes its chats first
 SETTLES_S = 1.0  # what had started it ends just after it, and has files of the packages open until then
-STARTS_WITHIN_S = 60.0  # one that is still there after that is taken to work
+STARTS_WITHIN_S = 90.0  # longer than `bridge` waits for its Bridge (app.py). One that is still there after that is taken to work
 BACK_WITHIN_S = 10.0  # the same for the version before, which has worked: the operator is waiting for a word
 
 

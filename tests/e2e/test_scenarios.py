@@ -1408,10 +1408,10 @@ def test_a_newer_bridge_is_offered(app, run):
             assert len(await asked("restart")) == 1
             await app.click(".composer-attachments:not([hidden]) button")
             await app.click(press("not-now"))
-            await app.eval("window.__answers.restart = 'Close Bridge and open it again. It cannot do that by itself here.'")
+            await app.eval("window.__answers.restart = 'Quit Bridge and start it again. It cannot do that by itself here.'")
             await app.wait_until("window.__bridge.wouldLose() === null", timeout=12.0)
             await app.click(press("restart"))
-            await _says(app, bar, "Close Bridge and open it again. It cannot do that by itself here.", "Restart now")
+            await _says(app, bar, "Quit Bridge and start it again. It cannot do that by itself here.", "Restart now")
         finally:
             await told(kind=None)
             await app.eval("window.__undo()")

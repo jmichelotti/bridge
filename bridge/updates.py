@@ -209,7 +209,7 @@ class Updates:
             system.start_after([str(_free_python(windowless=True)), "-I", str(program)], self._folder)
         except (OSError, RuntimeError, _CannotTell) as why:
             note.unlink(missing_ok=True)
-            raise UpdateError(f"The newest version is in place. Close Bridge and open it again: it cannot do that by itself here ({why}).") from None
+            raise UpdateError(f"The newest version is in place. Quit Bridge and start it again: it cannot do that by itself here ({why}).") from None
         until = time.monotonic() + TAKES_OVER_WITHIN_S
         while note.exists():
             if time.monotonic() > until:
@@ -217,7 +217,7 @@ class Updates:
                     note.unlink()  # one that comes late finds nothing to do
                 except FileNotFoundError:
                     return
-                raise UpdateError("The newest version is in place. Close Bridge and open it again: the program that does it did not start.")
+                raise UpdateError("The newest version is in place. Quit Bridge and start it again: the program that does it did not start.")
             time.sleep(0.05)
 
     async def _look(self) -> State:

@@ -27,7 +27,9 @@ export function connect(
   onUsageChanged,
   onDeck,
   onUnsent,
-  onUpdateState
+  onUpdateState,
+  onClosing,
+  onWentOn
 ) {
   const token = getToken();
   const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -202,6 +204,17 @@ export function connect(
 
       if (msg.type === "update_state") {
         if (onUpdateState) onUpdateState(msg);
+        return;
+      }
+
+      if (msg.type === "closing") {
+        closedByUser = true; // the next Bridge, if there is one, has another address
+        if (onClosing) onClosing(msg.why);
+        return;
+      }
+
+      if (msg.type === "went_on") {
+        if (onWentOn) onWentOn();
         return;
       }
 

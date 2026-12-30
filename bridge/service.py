@@ -37,7 +37,7 @@ from bridge.ledger import Ledger
 from bridge.one_bridge import Place
 from bridge.opencode_limits import OpencodeLimits
 from bridge.paths import data_dir as default_data_dir
-from bridge.server import DESK, MAILBOX, TRIAGE, Hooks, build_app, make_manager, serve
+from bridge.server import DESK, MAILBOX, TRIAGE, Hooks, build_app, make_manager, say_closing, serve
 from bridge.stderr_log import close_stderr_log, setup_stderr_log  # noqa: F401  (tests read them here too)
 from bridge.updates import Updates, find_uv
 from bridge.usage import Counter
@@ -49,6 +49,7 @@ PRICES = Path(__file__).with_name("prices.json")
 # What decides where the harnesses keep their data. A sign-in over ssh may not have them, and then it would count something else.
 _WHERE_THINGS_ARE = ("PATH", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "VIBE_HOME", "XDG_DATA_HOME", "BRIDGE_CLAUDE_CONFIG_DIR", "BRIDGE_CODEX_DIR", "BRIDGE_OPENCODE_DIR")
 _KNOWN_ASKS = ("window", "start", "quit")
+_ALIVE = ("starting", "working", "waiting", "idle")  # a chat whose tool runs
 
 
 @dataclass(frozen=True)
@@ -191,17 +192,19 @@ def _forget_venv() -> None:
         os.environ["PATH"] = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if Path(p) != Path(sys.executable).parent)
 
 
-def _arguments_again(wanted: Wanted) -> list[str]:
-    """The same command line for the next Bridge, without the variables of this one."""
+def _arguments_again(wanted: Wanted, window_open: bool = False) -> list[str]:
+    """The command line for the next Bridge, without the variables of this one. A background Bridge comes back with a
+    window only where one was open; with made-up tools never, for `--fake` alone is another kind of Bridge."""
     again = [flag for flag, given in (("--fake", wanted.fake), ("--offscreen", wanted.offscreen)) if given]
     if not wanted.window and wanted.until_closed:
         again.append("--browser")
-    elif not wanted.window:
-        again.append("--background")
-    elif wanted.until_closed and not (wanted.fake or wanted.offscreen):
+    elif not wanted.until_closed:
+        if not window_open or wanted.fake or wanted.offscreen:
+            again.append("--start")
+    elif not (wanted.fake or wanted.offscreen):
         again.append("--until-closed")
-    # --fake --background asks for its folder by name, the usual one too.
-    if wanted.data_path.resolve() != system.data_dir().resolve() or "--background" in again and wanted.fake:
+    # --fake --start asks for its folder by name, the usual one too.
+    if wanted.data_path.resolve() != system.data_dir().resolve() or "--start" in again and wanted.fake:
         again += ["--data-dir", str(wanted.data_path.resolve())]
     if wanted.accessibility is not None:
         again.append("--disable-webview-accessibility" if wanted.accessibility else "--enable-webview-accessibility")
@@ -232,6 +235,7 @@ def run(wanted: Wanted, place: Place) -> int:
     stopped = asyncio.Event()
     previous_signals: dict[int, Any] = {}
     code = 0
+    why = "quit"  # what the pages are told before they lose Bridge
 
     def request_stop() -> None:
         phase["name"] = "closing"
@@ -239,6 +243,10 @@ def run(wanted: Wanted, place: Place) -> int:
             loop.call_soon_threadsafe(stopped.set)  # stays said, also when the loop does not wait for it yet
         except RuntimeError:
             pass  # it is closed: there is nothing left to stop
+
+    def stop_after_the_answer() -> None:
+        phase["name"] = "closing"
+        threading.Timer(0.3, request_stop).start()  # who asked gets the answer first
 
     async def _titles_at_work() -> list[str]:
         return [str(s.get("title") or "") for s in state["manager"].summaries() if s.get("at_work")]
@@ -297,12 +305,20 @@ def run(wanted: Wanted, place: Place) -> int:
             hooks.needs_you_hook = lambda _session: state.get("host") and state["host"].needs_you()
 
         def restart_hook() -> None:
-            updates.hand_over(_arguments_again(wanted), data_path / "logs" / "update.log")
-            phase["name"] = "closing"
-            threading.Timer(0.3, request_stop).start()  # the page gets its answer first
+            nonlocal why
+            host = state.get("host")
+            updates.hand_over(_arguments_again(wanted, host is not None and host.is_open), data_path / "logs" / "update.log")
+            why = "restart"
+            stop_after_the_answer()
 
         if can_window:
             hooks.restart_hook = restart_hook
+        hooks.quit_hook = stop_after_the_answer
+
+        def note_a_closed_window() -> None:
+            """The next window says once that the chats went on, which is only true where one was alive."""
+            if any(chat["state"] in _ALIVE for chat in state["manager"].summaries()):
+                hooks.went_on = True
 
         def on_window_gone() -> None:
             nonlocal code
@@ -315,6 +331,11 @@ def run(wanted: Wanted, place: Place) -> int:
                 request_stop()
             elif wanted.until_closed:
                 request_stop()
+            elif not host.failed and host.unexplained is None:
+                try:
+                    loop.call_soon_threadsafe(note_a_closed_window)  # the chats belong to the loop's thread
+                except RuntimeError:
+                    pass  # Bridge is closing
 
         async def boot() -> None:
             ledger = Ledger(data_path / "ledger.sqlite", PRICES)
@@ -350,6 +371,7 @@ def run(wanted: Wanted, place: Place) -> int:
             with opening:
                 phase["name"] = "closing"
             try:
+                loop.run_until_complete(say_closing(hooks, why))  # while their windows are still there
                 if state.get("host") is not None:
                     state["host"].close()
                 if state.get("desk") is not None:

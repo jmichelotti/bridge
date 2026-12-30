@@ -9,6 +9,7 @@ import multiprocessing.connection as mp_connection
 import msvcrt
 import os
 import re
+import stat
 import subprocess
 import sys
 import threading
@@ -241,6 +242,18 @@ async def kill_tree(pid: int) -> None:
     await killer.wait()
 
 
+def start_detached(argv: list[str], folder: Path) -> subprocess.Popen[bytes]:
+    """A program without a console, in a process group of its own and, where the caller's job lets it, out of that job,
+    so that it does not end with whoever started it."""
+    nothing = subprocess.DEVNULL
+    how: dict[str, Any] = {"cwd": folder, "stdin": nothing, "stdout": nothing, "stderr": nothing}
+    flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    try:
+        return subprocess.Popen(argv, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **how)
+    except OSError:
+        return subprocess.Popen(argv, creationflags=flags, **how)  # the job does not allow it
+
+
 # ---- what the operator opens ----
 
 
@@ -320,6 +333,19 @@ def has_console() -> bool:
     try:
         return bool(ctypes.windll.kernel32.GetConsoleWindow())
     except (AttributeError, OSError):
+        return True
+
+
+def unheard() -> bool:
+    """Whether a sentence on stderr may reach nobody, so that it has to be shown too. A message box waits to be
+    clicked, and whoever gave a file as stderr (`after.py`) reads it and must not be held up."""
+    if sys.stderr is None:
+        return True
+    if has_console():
+        return False
+    try:
+        return not stat.S_ISREG(os.fstat(sys.stderr.fileno()).st_mode)
+    except (OSError, ValueError):
         return True
 
 

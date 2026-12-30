@@ -223,3 +223,42 @@ def test_opening_the_next_bridge_loads_nothing_any_more(tmp_path):
     """The checkout is the newer version's by then, and this Bridge would take a part of it for its own (ON-044)."""
     done = subprocess.run([sys.executable, "-c", _LOADS_NOTHING, str(tmp_path)], capture_output=True, text=True, cwd=BRIDGE.parent)
     assert done.returncode == 0 and done.stdout.startswith("started"), done.stderr
+
+
+def test_a_detached_program_has_nothing_of_the_callers(tmp_path):
+    """No terminal, no console, a session of its own: it goes on when the caller's terminal closes."""
+    said = tmp_path / "said"
+    code = "import os, sys, pathlib; pathlib.Path(sys.argv[1]).write_text(f'{os.getcwd()}|{getattr(os, \'getsid\', lambda _p: 0)(0) == os.getpid()}|{sys.stdin.read()!r}')"
+    started = system.start_detached([sys.executable, "-c", code, str(said)], tmp_path)
+    assert started.wait(30) == 0
+    folder, own_session, read = said.read_text().split("|")
+    assert Path(folder) == tmp_path and read == "''"
+    assert own_session == str(os.name != "nt")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows: the job of the caller")
+def test_it_leaves_the_callers_job_where_it_may(monkeypatch, tmp_path):
+    from bridge import system_windows
+
+    flags: list[int] = []
+
+    def popen(_argv, **kwargs):
+        flags.append(kwargs["creationflags"])
+        if len(flags) == 1:
+            raise PermissionError(13, "access is denied")
+        return "started"
+
+    monkeypatch.setattr(system_windows.subprocess, "Popen", popen)
+    assert system_windows.start_detached(["x"], tmp_path) == "started"
+    always = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    assert flags == [always | subprocess.CREATE_BREAKAWAY_FROM_JOB, always]
+
+
+def test_who_reads_what_is_said_on_stderr(monkeypatch, tmp_path):
+    """Whether a sentence has to be shown as well. A file that was given as stderr is read by whoever gave it, on Windows;
+    on Linux a desktop may give a file of its own that nobody reads."""
+    with (tmp_path / "log").open("w") as log:
+        monkeypatch.setattr(sys, "stderr", log)
+        assert system.unheard() == (os.name != "nt")
+    monkeypatch.setattr(sys, "stderr", None)
+    assert system.unheard() is True

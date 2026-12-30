@@ -304,14 +304,14 @@ def test_who_starts_it_from_the_menu_reads_what_is_missing(
 ) -> None:
     data = tmp_path / "data"
     monkeypatch.setattr(system, "has_console", lambda: False)
-    assert app_mod.main(["--data-dir", str(data)]) == 1
+    assert app_mod.main(["--until-closed", "--data-dir", str(data)]) == 1
     [log] = (data / "logs").glob("bridge_*.log")
     assert IN_WORDS in log.read_text(encoding="utf-8")
     assert IN_WORDS in _notes.read_text(encoding="utf-8")
 
     _notes.unlink()
     monkeypatch.setattr(system, "has_console", lambda: True)  # and in a terminal there
-    assert app_mod.main(["--data-dir", str(data)]) == 1
+    assert app_mod.main(["--until-closed", "--data-dir", str(data)]) == 1
     assert IN_WORDS in capfd.readouterr().err and not _notes.exists()
 
 
@@ -322,14 +322,14 @@ def test_any_other_problem_at_the_start_is_shown_with_its_log(tmp_path: Path, mo
     monkeypatch.setattr(system, "prepare_engine", fails)
     monkeypatch.setattr(system, "has_console", lambda: False)
     with pytest.raises(RuntimeError):
-        app_mod.main(["--data-dir", str(tmp_path / "data")])
+        app_mod.main(["--until-closed", "--data-dir", str(tmp_path / "data")])
     [log] = (tmp_path / "data" / "logs").glob("bridge_*.log")
     said = _notes.read_text(encoding="utf-8")
     assert "something odd" in said and str(log) in said
     _notes.unlink()
     monkeypatch.setattr(system, "has_console", lambda: True)
     with pytest.raises(RuntimeError):
-        app_mod.main(["--data-dir", str(tmp_path / "data")])
+        app_mod.main(["--until-closed", "--data-dir", str(tmp_path / "data")])
     assert not _notes.exists()  # the terminal has it
 
 

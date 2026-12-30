@@ -1,23 +1,26 @@
 // Newer versions of Bridge, and the usage of another computer (ON-044): the bar above the panes, the section "Computers"
 // in Settings, and the words that say what belongs to which computer.
 
-import { formatDollars, formatWhen, store } from "./store.js";
+import { formatDollars, formatWhen, showToast, store } from "./store.js";
 
 const UPDATE = ["install", "Update and restart"];
 const LATER = ["later", "Later"];
 
-function whatARestartCosts({ working = 0, lost = null }) {
+// What a restart, or with `what` "quit" quitting, would stop and lose.
+function whatItCosts({ what, working = 0, lost = null }) {
+  const [does, would] = what === "quit" ? ["Quitting", "Quitting would"] : ["A restart", "A restart would"];
   const parts = [];
-  if (working === 1) parts.push("1 chat is at work. A restart stops it, and you can go on with it afterwards.");
-  if (working > 1) parts.push(`${working} chats are at work. A restart stops them, and you can go on with them afterwards.`);
-  if (lost) parts.push(`${working > 0 ? "It would also" : "A restart would"} lose ${lost}.`);
+  if (working === 1) parts.push(`1 chat is at work. ${does} stops it, and you can go on with it afterwards.`);
+  if (working > 1) parts.push(`${working} chats are at work. ${does} stops them, and you can go on with them afterwards.`);
+  if (lost) parts.push(`${working > 0 ? "It would also" : would} lose ${lost}.`);
   return parts.join(" ");
 }
 
 // What the bar shows, or null when there is nothing to say. `later` is the version that was put off, and `asking` what a
 // restart would cost, until that is answered.
 export function barOf(state, { later = "", asking = null } = {}) {
-  if (asking) return { text: whatARestartCosts(asking), titles: [], buttons: [["anyway", "Restart anyway"], ["not-now", "Not now"]], busy: false };
+  const anyway = asking?.what === "quit" ? "Quit anyway" : "Restart anyway";
+  if (asking) return { text: whatItCosts(asking), titles: [], buttons: [["anyway", anyway], ["not-now", "Not now"]], busy: false };
   const of = (buttons, busy = false) => ({ text: state.said, titles: state.titles || [], buttons, busy });
   if (!state || (later && later === (state.sha || state.kind))) return null;
   if (state.kind === "ready") return of([UPDATE, LATER]);
@@ -92,7 +95,7 @@ export function initComputers(actions) {
 
   let state = null;
   let later = "";
-  let asking = null; // { what: "install" or "restart", working, lost }
+  let asking = null; // { what: "install", "restart" or "quit", working, lost }
   let agreed = null; // what the operator has said yes to, as in `asking`
   let mine = false; // this window has asked for the version, so it restarts Bridge when that is there
   let open = false; // the list of what is new
@@ -136,13 +139,15 @@ export function initComputers(actions) {
     }
     try {
       if (what === "install") mine = true;
-      const op = what === "install" ? "install_update" : "restart";
+      const op = what === "install" ? "install_update" : what;
       const res = await actions.ws.call(op, { ...(what === "install" ? { sha: state.sha } : {}), anyway: agreed?.working || 0 });
       if (res?.working) asking = { what, working: res.working, lost: null }; // one has begun in this moment
       else if (what === "restart") state = { ...state, said: "Bridge opens again in a moment." };
       render();
     } catch (err) {
-      failed(err);
+      if (what !== "quit") return failed(err);
+      showToast(err?.message || String(err), "error"); // the bar is about newer versions
+      render();
     }
   }
 
@@ -152,8 +157,8 @@ export function initComputers(actions) {
       later = state?.sha || state?.kind || "";
       render();
     } else if (what === "not-now") {
+      if (asking?.what !== "quit") mine = false;
       asking = null;
-      mine = false;
       render();
     } else if (what === "anyway") {
       agreed = { working: asking.working, lost: asking.lost };
@@ -171,11 +176,16 @@ export function initComputers(actions) {
   render();
   return {
     render,
+    // "Quit Bridge" in the sidebar: it asks as a restart does, in the same bar.
+    quit() {
+      agreed = null;
+      go("quit");
+    },
     // A frame of the service, or its answer to `update_state`.
     frame(msg) {
       const before = state?.kind;
       state = msg?.state || null;
-      if (state === null) asking = null;
+      if (state === null && asking?.what !== "quit") asking = null;
       if (state?.kind === "installed" && before !== "installed" && mine) go("restart");
       else render();
     },

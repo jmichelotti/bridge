@@ -149,5 +149,7 @@ def ring(data_dir: Path, ask: dict[str, Any], timeout: float = 2.0) -> dict[str,
     raw = _system().bell_exchange(Path(data_dir), data, max(0.0, timeout))
     if raw is None:
         return None
+    if raw == b"coming":  # a Linux Bridge of before says only that, and whoever updates under one meets it
+        return {"said": "coming"}
     reply = _decode(raw)
     return reply if isinstance(reply, dict) else None

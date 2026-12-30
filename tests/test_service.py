@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import threading
 import time
 from pathlib import Path
 
+import aiohttp
 import pytest
 
 from bridge import service, system
@@ -461,3 +463,142 @@ def test_a_bridge_whose_window_was_closed_goes_on_when_a_later_one_fails(monkeyp
         assert thread.is_alive() and result == []
     finally:
         _quit(data, thread)
+
+
+def _a_page(data: Path, hosts: list, acts):
+    """A page connected to the served Bridge: `acts(ws, next_frame)` with what the server sends it."""
+    until = time.monotonic() + 5
+    while not hosts:
+        assert time.monotonic() < until
+        time.sleep(0.02)
+
+    async def run_page():
+        async with aiohttp.ClientSession() as http, http.ws_connect(hosts[0].url.replace("/?", "/ws?")) as ws:
+
+            async def next_of(kind: str, timeout: float = 5.0) -> dict | None:
+                try:
+                    async with asyncio.timeout(timeout):
+                        async for message in ws:
+                            frame = json.loads(message.data)
+                            if frame["type"] == kind:
+                                return frame
+                except TimeoutError:
+                    pass
+                return None
+
+            async def call(op: str, **more) -> dict:
+                await ws.send_json({"id": op, "op": op, **more})
+                reply = await next_of("reply")
+                assert reply is not None and reply["ok"], reply
+                return reply["result"]
+
+            return await acts(ws, next_of, call)
+
+    return asyncio.run(run_page())
+
+
+class _Addressed(_Window):
+    def __init__(self, url, wanted, on_gone):
+        super().__init__(url, wanted, on_gone)
+        self.url = url
+
+
+@pytest.fixture
+def _served(monkeypatch, tmp_path):
+    """A background Bridge in a thread with a made-up window, whose address a test can use."""
+    monkeypatch.setattr(sys.modules[__name__], "_Window", _Addressed)
+    started: list = []
+
+    def serve(**wanted):
+        started.append(_serve(monkeypatch, tmp_path, wanted))
+        data = started[-1][0]
+        _wait_serving(data)
+        assert ring(data, {"ask": "window", "display": {}}, timeout=5.0) == {"said": "coming"}
+        return started[-1]
+
+    yield serve
+    for data, _hosts, _result, thread in started:
+        _quit(data, thread)
+
+
+@pytest.mark.parametrize("how", ["the bell", "the page"])
+def test_every_page_hears_that_bridge_quits(_served, how):
+    data, hosts, result, thread = _served()
+
+    async def acts(ws, next_of, call):
+        if how == "the bell":
+            assert await asyncio.to_thread(ring, data, {"ask": "quit", "agreed": 0}) == {"said": "quitting"}
+        else:
+            assert await call("quit") == {}
+        return await next_of("closing")
+
+    assert _a_page(data, hosts, acts) == {"type": "closing", "why": "quit"}
+    thread.join(15)
+    assert result == [0]
+
+
+@pytest.mark.parametrize("window_open", [False, True])
+def test_a_restart_tells_the_pages_and_knows_whether_a_window_is_open(_served, monkeypatch, window_open):
+    handed: list = []
+    monkeypatch.setattr(service.Updates, "hand_over", lambda _self, args, _log: handed.append(args))
+    data, hosts, result, thread = _served()
+    hosts[0].is_open = window_open
+
+    async def acts(ws, next_of, call):
+        assert await call("restart") == {}
+        return await next_of("closing")
+
+    assert _a_page(data, hosts, acts) == {"type": "closing", "why": "restart"}
+    thread.join(15)
+    [args] = handed
+    # made-up tools keep their flag and their folder, and come back without a window
+    assert args[:2] == ["--fake", "--offscreen"] and args[2:] == ["--start", "--data-dir", str(data.resolve())]
+    assert result == [0]
+
+
+def test_the_note_about_chats_that_went_on_is_sent_once(_served, tmp_path):
+    data, hosts, _result, _thread = _served()
+
+    async def nothing_alive(ws, next_of, call):
+        return await next_of("went_on", 0.5)
+
+    hosts[0].on_gone()  # a window closed over no chat at all
+    assert _a_page(data, hosts, nothing_alive) is None
+
+    async def a_chat(ws, next_of, call):
+        sid = (await call("create", folder=str(tmp_path), harness="fake", options={}))["session_id"]
+        return sid
+
+    _a_page(data, hosts, a_chat)
+    assert _a_page(data, hosts, nothing_alive) is None  # no window has been closed since
+
+    hosts[0].on_gone()
+    time.sleep(0.2)
+
+    async def hears(ws, next_of, call):
+        frame = await next_of("went_on")
+        await call("keep_page", key="bridge.wentOnTold", text="1")
+        return frame
+
+    assert _a_page(data, hosts, hears) == {"type": "went_on"}
+    hosts[0].on_gone()
+    time.sleep(0.2)
+    assert _a_page(data, hosts, nothing_alive) is None
+
+
+def test_a_window_that_never_showed_is_not_one_that_was_closed(_served, tmp_path):
+    data, hosts, _result, _thread = _served()
+
+    async def acts(ws, next_of, call):
+        await call("create", folder=str(tmp_path), harness="fake", options={})
+        hosts[0].failed = True
+        hosts[0].on_gone()
+        hosts[0].failed = False
+        await asyncio.sleep(0.2)
+
+    _a_page(data, hosts, acts)
+
+    async def hears(ws, next_of, call):
+        return await next_of("went_on", 0.5)
+
+    assert _a_page(data, hosts, hears) is None

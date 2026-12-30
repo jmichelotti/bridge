@@ -50,8 +50,9 @@ class Place:
     def held(self) -> bool:
         return self._file is not None
 
-    def take(self) -> bool:
-        """Raises OSError if the folder cannot be written; False if somebody else has the place."""
+    def take(self, *, sign: bool = True) -> bool:
+        """Raises OSError if the folder cannot be written; False if somebody else has the place. Without `sign` the file
+        is left as it is: for who only looks whether the place is free."""
         self._path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(self._path, os.O_RDWR | os.O_CREAT | system.LOCK_FLAGS, 0o666)
         file = os.fdopen(fd, "r+b", buffering=0)
@@ -60,9 +61,10 @@ class Place:
             if not system.lock(file.fileno()):
                 file.close()
                 return False
-            file.seek(0)
-            file.truncate()
-            file.write(f"{self._pid}\n".encode("ascii"))
+            if sign:
+                file.seek(0)
+                file.truncate()
+                file.write(f"{self._pid}\n".encode("ascii"))
         except BaseException:
             file.close()
             raise

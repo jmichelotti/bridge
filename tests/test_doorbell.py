@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import tempfile
+import shutil
 import logging
 import os
 import socket
@@ -254,3 +256,25 @@ def test_a_second_start_passes_on_the_foreground_and_asks(tmp_path: Path, monkey
         assert calls == ["allow", {"ask": "window", "display": {}}]
     finally:
         bell.close()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="only a Linux Bridge of before had a bell, and it spoke a word of its own")
+def test_a_bridge_of_before_is_heard(monkeypatch, tmp_path: Path) -> None:
+    """It answers every caller with `coming` and reads nothing. Somebody who updates under a running Bridge meets it."""
+    run_dir = Path(tempfile.mkdtemp(prefix="br-"))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(run_dir))
+    door = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        door.bind(str(doorbell.address(tmp_path / "data")))
+        door.listen()
+
+        def old_bell() -> None:
+            visitor, _ = door.accept()
+            with visitor:
+                visitor.sendall(b"coming\n")
+
+        threading.Thread(target=old_bell, daemon=True).start()
+        assert ring(tmp_path / "data", {"ask": "window"}) == {"said": "coming"}
+    finally:
+        door.close()
+        shutil.rmtree(run_dir, ignore_errors=True)

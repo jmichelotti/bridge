@@ -133,7 +133,7 @@ def test_bridge_is_opened_again_when_the_page_asks(tmp_path):
         async with test_utils.TestClient(test_utils.TestServer(app)) as client, client.ws_connect("/ws?token=secret-token") as ws:
             try:
                 reply, _ = await _ws_call(ws, "restart", "1")  # without a window of its own
-                assert not reply["ok"] and "Close Bridge and open it again" in reply["error"]
+                assert not reply["ok"] and "Quit Bridge and start it again" in reply["error"]
 
                 asked = []
                 hooks.restart_hook = lambda: asked.append(threading.current_thread())
@@ -164,6 +164,38 @@ def test_bridge_is_opened_again_when_the_page_asks(tmp_path):
                 hooks.restart_hook = cannot
                 reply, _ = await _ws_call(ws, "restart", "5", anyway=2)
                 assert not reply["ok"] and reply["error"] == "Nobody there."
+            finally:
+                await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_bridge_quits_when_the_page_asks_and_asks_first_when_a_chat_works(tmp_path):
+    async def run():
+        app, manager, _ledger, hooks, _data = _setup(tmp_path)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client, client.ws_connect("/ws?token=secret-token") as ws:
+            try:
+                reply, _ = await _ws_call(ws, "quit", "1")  # no service around it
+                assert not reply["ok"] and "cannot quit" in reply["error"]
+                asked: list = []
+                hooks.quit_hook = lambda: asked.append(True)
+                session = await manager.create(tmp_path, "fake", {})
+                await session.send(session.incarnation, [{"type": "text", "text": "perm"}])
+                async with asyncio.timeout(3):
+                    while session.state != "waiting":
+                        await asyncio.sleep(0.01)
+                reply, _ = await _ws_call(ws, "quit", "2")
+                assert reply["ok"] and reply["result"] == {"working": 1} and asked == []
+                another = await manager.create(tmp_path, "fake", {})
+                await another.send(another.incarnation, [{"type": "text", "text": "perm"}])
+                async with asyncio.timeout(3):
+                    while another.state != "waiting":
+                        await asyncio.sleep(0.01)
+                reply, _ = await _ws_call(ws, "quit", "2b", anyway=1)  # one more than the operator has agreed to
+                assert reply["ok"] and reply["result"] == {"working": 2} and asked == []
+                await another.stop()
+                reply, _ = await _ws_call(ws, "quit", "3", anyway=1)
+                assert reply["ok"] and reply["result"] == {} and asked == [True]
             finally:
                 await manager.stop_all()
 

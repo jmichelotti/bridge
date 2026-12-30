@@ -238,6 +238,13 @@ async def kill_tree(pid: int) -> None:
     await scopes.kill_tree(pid)
 
 
+def start_detached(argv: list[str], folder: Path) -> subprocess.Popen[bytes]:
+    """A program that has nothing of the caller's terminal and outlives it. It stays in the caller's scope until it
+    makes one of its own."""
+    nothing = subprocess.DEVNULL
+    return subprocess.Popen(argv, cwd=folder, stdin=nothing, stdout=nothing, stderr=nothing, start_new_session=True)
+
+
 # ---- what the operator opens ----
 # All of it runs outside Bridge's scope: an editor or a browser stays when Bridge closes.
 
@@ -344,6 +351,12 @@ def window_problem() -> tuple[str, str] | None:
 def has_console() -> bool:
     """From the menu there is a stderr too, but nobody reads it."""
     return sys.stderr is not None and sys.stderr.isatty()
+
+
+def unheard() -> bool:
+    """Whether a sentence on stderr may reach nobody, so that it has to be shown too. A desktop may give a program a
+    file of its own as stderr, so here only a terminal counts. Showing it does not hold anybody up."""
+    return not has_console()
 
 
 def name_app(app_id: str) -> None:

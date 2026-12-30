@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -72,7 +73,7 @@ _SLOW_OPS = frozenset({"tasks_connect"})
 _WHERE_FROM = ("external_source", "external_key", "external_url", "external_meta")
 # What the page keeps in its own storage and Bridge keeps for it, because that is a new one at every start (gui/js/kept.js).
 _PAGE_KEEPS = frozenset(
-    f"bridge.{name}" for name in ("theme", "sidebar", "promptHistory", "agentsShelfCollapsed", "backlogSplit", "backlogCollapsed", "backlogLastLaunch")
+    f"bridge.{name}" for name in ("theme", "sidebar", "promptHistory", "agentsShelfCollapsed", "backlogSplit", "backlogCollapsed", "backlogLastLaunch", "wentOnTold")
 )
 
 _SAFE_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -84,6 +85,8 @@ class Hooks:
         self.sockets: set[web.WebSocketResponse] = set()
         self.needs_you_hook: Callable[[Session], None] | None = None
         self.restart_hook: Callable[[], None] | None = None  # closes Bridge and has it opened again; an UpdateError says why it cannot
+        self.quit_hook: Callable[[], None] | None = None  # closes Bridge and every chat
+        self.went_on = False  # a window was closed over a chat; the next ones say so until the operator has read it
         self.loop: asyncio.AbstractEventLoop | None = None
         self.unavailable_harnesses: dict[str, str] = {}
         self._locks: dict[web.WebSocketResponse, asyncio.Lock] = {}
@@ -163,6 +166,16 @@ async def _send_json_locked(
     async with lock:
         if not ws.closed:
             await ws.send_json(payload)
+
+
+async def say_closing(hooks: Hooks, why: str) -> None:
+    """Tell every page that Bridge is going, so that none takes it for something that broke. `why`: "quit" or "restart"."""
+
+    async def _tell(ws: web.WebSocketResponse) -> None:
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(_send_json_locked(hooks, ws, {"type": "closing", "why": why}), 2.0)
+
+    await asyncio.gather(*(_tell(ws) for ws in list(hooks.sockets)))
 
 
 def make_manager(
@@ -603,11 +616,21 @@ def build_app(
         if working > agreed:
             return {"working": working}
         if hooks.restart_hook is None:
-            raise Refused("Close Bridge and open it again. It cannot do that by itself here.")
+            raise Refused("Quit Bridge and start it again. It cannot do that by itself here.")
         try:
             await asyncio.to_thread(hooks.restart_hook)
         except UpdateError as exc:
             raise Refused(str(exc)) from exc
+        return {}
+
+    async def _quit(agreed: int) -> dict[str, Any]:
+        """Close Bridge and every chat, asked for in the same way."""
+        working = _at_work()
+        if working > agreed:
+            return {"working": working}
+        if hooks.quit_hook is None:
+            raise Refused("Bridge cannot quit by itself here.")
+        hooks.quit_hook()
         return {}
 
     window_connected = asyncio.Event()
@@ -627,6 +650,9 @@ def build_app(
         hooks.sockets.add(ws)
         window_connected.set()
         hooks._locks[ws] = asyncio.Lock()
+        if hooks.went_on and "bridge.wentOnTold" not in page_keeps.in_chats(_PAGE_KEEPS):
+            with contextlib.suppress(Exception):  # a page that has gone already: the next one is told
+                await _send_json_locked(hooks, ws, {"type": "went_on"})
         subs: dict[str, asyncio.Task[None]] = {}
 
         async def _cancel_sub(session_id: str) -> None:
@@ -880,6 +906,9 @@ def build_app(
 
             if op == "restart":
                 return await _open_again(int(msg.get("anyway") or 0)), None
+
+            if op == "quit":
+                return await _quit(int(msg.get("anyway") or 0)), None
 
             if op == "save_settings":
                 patch = msg.get("patch")

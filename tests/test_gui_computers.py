@@ -73,6 +73,17 @@ def test_it_asks_before_something_is_stopped_or_lost() -> None:
     assert _bar(READY, asking={"working": 0, "lost": "what is in the open dialog"})["text"] == "A restart would lose what is in the open dialog."
 
 
+def test_it_asks_before_quitting_in_the_same_bar() -> None:
+    def quit_bar(working: int, lost: str | None = None) -> Any:
+        return _bar(None, asking={"what": "quit", "working": working, "lost": lost})
+
+    one = quit_bar(1)
+    assert one["text"] == "1 chat is at work. Quitting stops it, and you can go on with it afterwards."
+    assert one["buttons"] == [["anyway", "Quit anyway"], ["not-now", "Not now"]] and one["titles"] == []
+    assert quit_bar(2, "an attached file or picture")["text"] == "2 chats are at work. Quitting stops them, and you can go on with them afterwards. It would also lose an attached file or picture."
+    assert quit_bar(0, "what is in the open dialog")["text"] == "Quitting would lose what is in the open dialog."
+
+
 def test_what_a_restart_would_cost_beyond_what_was_agreed_to() -> None:
     def costs(at_work: list[bool], held: dict[str, Any] | None = None, agreed: dict[str, Any] | None = None) -> Any:
         return _say(f"m.restartCosts({json.dumps([{'at_work': one, 'state': 'idle'} for one in at_work])}, {json.dumps(held)}, {json.dumps(agreed)})")
