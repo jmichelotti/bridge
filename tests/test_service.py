@@ -119,6 +119,32 @@ def test_the_serving_bell_answers_quit_and_ends_the_service(monkeypatch, tmp_pat
     taken.leave()
 
 
+def test_what_an_earlier_service_left_is_ended_before_the_chats_are_loaded(monkeypatch, tmp_path):
+    import bridge.server as server_mod
+
+    _quiet(monkeypatch, tmp_path)
+    data = tmp_path / "data"
+    order: list[str] = []
+
+    class _Manager(server_mod.Manager):
+        async def recover_after_restart(self):
+            order.append("chats loaded")
+            await super().recover_after_restart()
+
+    monkeypatch.setattr(server_mod, "Manager", _Manager)
+    monkeypatch.setattr(system, "end_what_was_left", lambda: order.append("ended what was left"))
+    place = Place(data)
+    assert place.take()
+    result: list[int] = []
+    thread = threading.Thread(target=lambda: result.append(run(Wanted(data, True, False, False, False, None), place)), daemon=True)
+    thread.start()
+    try:
+        _wait_serving(data)
+    finally:
+        _quit(data, thread)
+    assert order == ["ended what was left", "chats loaded"] and result == [0]
+
+
 @pytest.mark.skipif(os.name == "nt", reason="Windows has no signal to send: os.kill ends the process there")
 def test_a_signal_while_loading_and_a_second_while_closing_still_end_cleanly(monkeypatch, tmp_path):
     import signal
@@ -540,6 +566,8 @@ def test_every_page_hears_that_bridge_quits(_served, how):
 @pytest.mark.parametrize("window_open", [False, True])
 def test_a_restart_tells_the_pages_and_knows_whether_a_window_is_open(_served, monkeypatch, window_open):
     handed: list = []
+    renewed: list = []
+    monkeypatch.setattr(system, "renew_desktop_variables", lambda: renewed.append(len(handed)))
     monkeypatch.setattr(service.Updates, "hand_over", lambda _self, args, _log: handed.append(args))
     data, hosts, result, thread = _served()
     hosts[0].is_open = window_open
@@ -551,6 +579,7 @@ def test_a_restart_tells_the_pages_and_knows_whether_a_window_is_open(_served, m
     assert _a_page(data, hosts, acts) == {"type": "closing", "why": "restart"}
     thread.join(15)
     [args] = handed
+    assert renewed[-1] == 0  # once more before the handing over, so that the next window finds the desktop
     # made-up tools keep their flag and their folder, and come back without a window
     assert args[:2] == ["--fake", "--offscreen"] and args[2:] == ["--start", "--data-dir", str(data.resolve())]
     assert result == [0]

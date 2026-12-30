@@ -33,6 +33,8 @@ START_WITHIN_S = 60.0
 # replace a window that hangs.
 _WINDOWLESS_S = 8.0
 _AGAIN_S = 0.1
+# How long after a unit or task was asked to start it is asked again, while nobody has the folder.
+_ASK_AGAIN_S = 5.0
 _KILL_S = 10.0
 _PACKAGE_IN = Path(__file__).resolve().parent.parent
 
@@ -57,6 +59,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--start", action="store_true", help="Start the background Bridge and open no window")
     parser.add_argument("--quit", action="store_true", help="Quit the Bridge that runs")
     parser.add_argument("--anyway", action="store_true", help="With --quit: also while chats are at work")
+    parser.add_argument("--at-login", choices=("on", "off", "state"), help="Start Bridge at the login, stop doing that, or say which it is")
     parser.add_argument("--data-dir", type=Path, default=None, help="Override app data directory")
     parser.add_argument("--check", action="store_true", help="Say what Bridge has on this computer and what it lacks, and open nothing")
     parser.add_argument("--share-usage", action="store_true", help="Print what was used on this computer for another one that asks, and open nothing")
@@ -88,6 +91,12 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
             other += [("--fake", args.fake), ("--offscreen", args.offscreen)]
         if clash := [flag for flag, on in other if on and not (args.background and flag in ("--browser", "--until-closed"))]:
             parser.error(f"{given[0]} does not go with {clash[0]}")
+    if args.at_login:
+        other = [("--start", args.start), ("--quit", args.quit), ("--background", args.background), ("--browser", args.browser), ("--until-closed", args.until_closed)]
+        other += [("--check", args.check), ("--share-usage", args.share_usage), ("--fake", args.fake), ("--offscreen", args.offscreen)]
+        other += [(flag, True) for flag in _accessibility(args)]
+        if clash := [flag for flag, on in other if on]:
+            parser.error(f"--at-login does not go with {clash[0]}")
     if args.fake and (args.background or args.start) and args.data_dir is None:
         parser.error(f"--fake with {given[0]} needs --data-dir")
     if args.background and (args.until_closed or args.browser):
@@ -160,6 +169,10 @@ def _start(args: argparse.Namespace, data_path: Path) -> int:
     def ask() -> str | None:
         return _ask_start(data_path) if args.start else system.show_window(WINDOW_TITLE, 0, data_path)
 
+    # A unit or task has a command line of its own: with more on this one, Bridge is started without it.
+    plain = not (args.fake or args.offscreen or _accessibility(args))
+    asked_at: float | None = None  # when the unit or task was last asked to start
+    first_asked: float | None = None  # and first, on the clock of process times
     started: subprocess.Popen[bytes] | None = None
     silent_since: float | None = None  # from when the folder has been held with no word of a window
     deadline = time.monotonic() + START_WITHIN_S
@@ -179,8 +192,15 @@ def _start(args: argparse.Namespace, data_path: Path) -> int:
                     return _not_started(args, data_path, f"Bridge did not start: it ended with {code}. The logs in {data_path / 'logs'} say why.")
                 if not held:  # nothing new is started beside one that has the folder
                     silent_since = None
-                    if started is None or code == 0:  # one that found another one has gone, and that one has ended since
-                        started = system.start_detached(command, _PACKAGE_IN)
+                    if asked_at is not None and time.monotonic() - asked_at < _ASK_AGAIN_S:
+                        pass  # it takes a moment to have the folder
+                    elif started is None or code == 0:  # one that found another one has gone, and that one has ended since
+                        now = time.time()
+                        if plain and system.start_background(data_path):
+                            asked_at = time.monotonic()
+                            first_asked = first_asked or now
+                        else:
+                            started = system.start_detached(command, _PACKAGE_IN)
                 elif silent_since is None:
                     silent_since = time.monotonic()
                 elif time.monotonic() - silent_since >= _WINDOWLESS_S and _ask_start(data_path) == "coming":
@@ -188,7 +208,11 @@ def _start(args: argparse.Namespace, data_path: Path) -> int:
             if time.monotonic() >= deadline:
                 break
             time.sleep(_AGAIN_S)
-        if started is not None and started.poll() is None:
+        if first_asked is not None:
+            system.end_background(data_path, first_asked)
+            if not _nobody(data_path):  # one that is not to be ended, or would not be
+                return _not_started(args, data_path, _SILENT)
+        elif started is not None and started.poll() is None:
             _end(started)
         elif not _nobody(data_path):
             return _not_started(args, data_path, _SILENT)
@@ -256,6 +280,10 @@ def main(argv: list[str] | None = None) -> int:
     one_tree = args.fake or args.offscreen or args.until_closed or args.browser
     if args.quit:
         return _quit(args.data_dir or default_data_dir(), args.anyway)
+    if args.at_login:
+        from bridge import at_login
+
+        return at_login.main(args.at_login, args.data_dir or default_data_dir())
     if args.start or not (one_tree or args.background or args.check or args.share_usage):
         return _start(args, args.data_dir or default_data_dir())
 

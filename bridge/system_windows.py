@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ctypes
-import hashlib
 import multiprocessing.connection as mp_connection
 import msvcrt
 import os
@@ -16,12 +16,12 @@ import threading
 import time
 import webbrowser
 import winreg
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from ctypes import wintypes
 from pathlib import Path
 from typing import Any
 
-from bridge import doorbell, procjob, shortcut_windows, taskbar
+from bridge import at_login, doorbell, procjob, shortcut_windows, taskbar
 from bridge.flash import find_window, flash_window, is_foreground
 from bridge.flash import show_window as _show_window
 from bridge.jobobject import assign_kill_on_close_job
@@ -93,8 +93,7 @@ def unlock(fd: int) -> None:
 
 def bell_address(data_dir: Path) -> str:
     """The named pipe of the Bridge on this data folder."""
-    key = hashlib.sha256(os.fsencode(Path(data_dir).resolve())).hexdigest()[:16]
-    return rf"\\.\pipe\bridge-{key}"
+    return rf"\\.\pipe\bridge-{at_login.folder_key(data_dir)}"
 
 
 def bell_listen(data_dir: Path) -> Any:
@@ -252,6 +251,122 @@ def start_detached(argv: list[str], folder: Path) -> subprocess.Popen[bytes]:
         return subprocess.Popen(argv, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **how)
     except OSError:
         return subprocess.Popen(argv, creationflags=flags, **how)  # the job does not allow it
+
+
+# ---- starting at the login: a task of Task Scheduler, and a shortcut in the Startup folder ----
+
+
+def _task(data_dir: Path) -> tuple[str, Path | None]:
+    """The task of this data folder, and for the usual one the shortcut that runs it at the logon."""
+    name = at_login.name_for(data_dir)
+    if name != at_login.USUAL:
+        return name, None
+    return "Bridge", at_login.startup_dir() / "Bridge.lnk"
+
+
+def _registered(name: str) -> bool:
+    return at_login.run(["schtasks", "/query", "/tn", name])[0] == 0
+
+
+def _powershell(argv: list[str], variables: Mapping[str, str]) -> None:
+    at_login.must(argv, env={**os.environ, **variables}, timeout=60.0)
+
+
+def at_login_on(data_dir: Path, uv: Path, repo: Path) -> list[str]:
+    """Register the task and, for the usual data folder, write the shortcut. Nothing is started. The sentences to say."""
+    name, link = _task(data_dir)
+    windowless = uv.with_name("uvw" + uv.suffix)
+    program = str(windowless if windowless.is_file() else uv)
+    _powershell(*at_login.task(name, program, at_login.arguments(repo, None if link else data_dir, "--background"), str(repo)))
+    if link is None:
+        return [at_login.NEXT_START.format("task"), f"The task {name} is for this data folder only and is not started at the logon."]
+    # Through `bridge --start` and not schtasks, which would flash a console.
+    shortcut_windows.write_shortcut(
+        {"path": str(link), "target": program, "arguments": subprocess.list2cmdline(at_login.arguments(repo, None, "--start")), "working_directory": str(repo), "description": "Starts Bridge"}
+    )
+    return [f"Bridge now starts at the logon. {at_login.NEXT_START.format('task')}"]
+
+
+def at_login_off(data_dir: Path) -> None:
+    """Remove the shortcut and the task. A Bridge that runs goes on: its chats are the operator's."""
+    name, link = _task(data_dir)
+    if link is not None:
+        link.unlink(missing_ok=True)
+    if _registered(name):
+        _powershell(["powershell", "-NoProfile", "-NonInteractive", "-Command", at_login.UNREGISTER], {"BRIDGE_TASK_NAME": name})
+
+
+def at_login_state(data_dir: Path) -> bool:
+    name, link = _task(data_dir)
+    return (link is None or link.exists()) and _registered(name)
+
+
+def start_background(data_dir: Path) -> bool:
+    """Run the task of this data folder. False where there is none."""
+    name, _link = _task(data_dir)
+    if not _registered(name):
+        return False
+    at_login.must(["schtasks", "/run", "/tn", name])
+    return True
+
+
+_GONE_WITHIN_S = 10.0  # for a process that was ended to let go of the folder
+
+
+@contextlib.contextmanager
+def _created(pid: int) -> Iterator[float | None]:
+    """When a process was created, as a `time.time()`; None where that cannot be read. While inside, the number stays
+    that process's: Windows gives it to no other as long as a handle is open."""
+    kernel = procjob._api()[0]
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    try:
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not handle or not kernel.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+            yield None
+        else:
+            ticks = (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+            yield ticks / 1e7 - 11644473600  # 100 ns steps since 1601 -> seconds since 1970
+    finally:
+        if handle:
+            kernel.CloseHandle(handle)
+
+
+def end_background(data_dir: Path, asked: float) -> None:
+    """End what `start_background` started and did not come to answer. Ending the task ends uv only, so the Bridge that
+    has the folder is ended by its number, and only where `at_login.may_end` says that the task can have started it."""
+    from bridge.one_bridge import LOCK_NAME, Place
+
+    name, _link = _task(data_dir)
+    if not _registered(name):
+        return
+    at_login.run(["schtasks", "/end", "/tn", name])  # it fails where the task does not run any more
+    if not (Path(data_dir) / LOCK_NAME).exists():
+        return
+    place = Place(data_dir)
+    if place.take(sign=False):
+        place.leave()
+        return
+    if not (holder := place.holder()):
+        return
+    with _created(holder) as created:
+        reply = doorbell.ring(data_dir, {"ask": "start"}) or {}
+        if not at_login.may_end(created, asked, reply.get("said")):
+            return
+        at_login.run(["taskkill", "/T", "/F", "/PID", str(holder)])
+    until = time.monotonic() + _GONE_WITHIN_S  # the lock goes a moment after the process
+    while time.monotonic() < until:
+        if place.take(sign=False):
+            place.leave()
+            return
+        time.sleep(0.05)
+
+
+def renew_desktop_variables() -> None:
+    """The task runs in the session of whoever is logged on, and has its variables."""
+
+
+def end_what_was_left() -> None:
+    """Bridge's job object has ended all of an earlier one's."""
 
 
 # ---- what the operator opens ----

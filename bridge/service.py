@@ -287,6 +287,7 @@ def run(wanted: Wanted, place: Place) -> int:
         why_not = system.cannot_hold()
         if why_not is not None:
             print(f"bridge: chats cannot start here: {why_not}", file=sys.stderr, flush=True)
+        system.end_what_was_left()  # the place is ours, and no chat is loaded yet
         if data_path == system.data_dir() and not wanted.fake and not wanted.offscreen:
             _leave_command(data_path)
 
@@ -307,6 +308,7 @@ def run(wanted: Wanted, place: Place) -> int:
         def restart_hook() -> None:
             nonlocal why
             host = state.get("host")
+            system.renew_desktop_variables()  # so that the next window finds the desktop
             updates.hand_over(_arguments_again(wanted, host is not None and host.is_open), data_path / "logs" / "update.log")
             why = "restart"
             stop_after_the_answer()

@@ -18,7 +18,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from bridge import system
+from bridge import at_login, system
 from bridge.paths import data_dir, load_settings
 from bridge.tasksource import SOURCES, Keys, SourceError, make
 
@@ -167,7 +167,15 @@ def _start_entry(home: Path, environ: Mapping[str, str]) -> Line:
     return Line("ok", "Start", "Bridge is in the menu")
 
 
-async def _bridge(ask: Ask, which: Which, home: Path, environ: Mapping[str, str]) -> list[Line]:
+def _at_login(data: Path) -> Line:
+    if at_login.name_for(data) != at_login.USUAL:
+        return Line("note", "At login", "only the usual data folder's Bridge starts at the login")
+    if system.at_login_state(data):
+        return Line("ok", "At login", "Bridge starts at the login")
+    return Line("note", "At login", "Bridge does not start at the login", "uv run bridge --at-login on")
+
+
+async def _bridge(ask: Ask, which: Which, home: Path, environ: Mapping[str, str], data: Path) -> list[Line]:
     problem, why_not, git = system.window_problem(), system.cannot_hold(), which("git")
     found = _VERSION.search((await ask([git, "--version"]))[1]) if git else None
     return [
@@ -175,6 +183,7 @@ async def _bridge(ask: Ask, which: Which, home: Path, environ: Mapping[str, str]
         Line("ok", "Chats", "can start, and end with Bridge") if why_not is None else Line("missing", "Chats", f"no chat can start: {why_not}"),
         Line("ok", "git", found[0]) if found else Line("missing", "git", "not installed", "sudo apt install git" if system.NAME == "linux" else "https://git-scm.com/downloads"),
         _start_entry(home, environ),
+        _at_login(data),
     ]
 
 
@@ -205,7 +214,7 @@ async def look(
     data: Path | None = None,
 ) -> list[Line]:
     own, tasks, *harnesses = await asyncio.gather(
-        _bridge(ask, which, home or Path.home(), environ),
+        _bridge(ask, which, home or Path.home(), environ, data or data_dir()),
         _tasks(data) if data is not None else asyncio.sleep(0, []),
         *(_look_at(harness, ask, ask_vibe, which) for harness in _harnesses()),
     )

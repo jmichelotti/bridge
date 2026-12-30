@@ -852,6 +852,7 @@ def _starter(monkeypatch, tmp_path):
     monkeypatch.delenv("BRIDGE_DATA_DIR", raising=False)
     monkeypatch.setattr(system, "data_dir", lambda: tmp_path / "usual")
     monkeypatch.setattr(system, "start_detached", start_detached)
+    monkeypatch.setattr(system, "start_background", lambda _data: False)
     monkeypatch.setattr(system, "hold_bridge", lambda: pytest.fail("it makes no scope"))
     monkeypatch.setattr(app_mod, "take_place", lambda *_a, **_k: pytest.fail("it holds no lock"))
     monkeypatch.setattr(app_mod, "setup_stderr_log", lambda _d: pytest.fail("it writes no log"))
@@ -936,6 +937,94 @@ def test_one_that_says_nothing_and_has_the_folder_is_named(monkeypatch, tmp_path
     finally:
         held.leave()
     assert "Another Bridge is already open" in capsys.readouterr().err and _starter["starts"] == []
+
+
+def test_the_unit_or_task_is_asked_once_while_it_takes_the_folder(monkeypatch, tmp_path, _starter):
+    """Many times round, and well within the five seconds after which it is asked again."""
+    import bridge.app as app_mod
+
+    asked: list = []
+    answers = [None] * 6 + ["coming"]
+    assert app_mod._ASK_AGAIN_S == 5.0
+    monkeypatch.setattr(system, "start_background", lambda data: asked.append(data) or True)
+    monkeypatch.setattr(system, "show_window", lambda *_a: answers.pop(0))
+    monkeypatch.setattr(system, "end_background", lambda *_a: pytest.fail("it came"))
+    assert app_mod.main([]) == 0
+    assert asked == [tmp_path / "usual"] and _starter["starts"] == [] and answers == []
+
+
+def test_one_that_was_asked_to_start_and_is_not_there_is_asked_again(monkeypatch, tmp_path, _starter):
+    """The unit may still be ending the Bridge before, and then a start does nothing."""
+    import bridge.app as app_mod
+
+    asked: list = []
+    monkeypatch.setattr(app_mod, "_ASK_AGAIN_S", 0.2)
+    monkeypatch.setattr(system, "start_background", lambda data: asked.append(time.monotonic()) or True)
+    monkeypatch.setattr(system, "show_window", lambda *_a: "coming" if len(asked) == 2 else None)
+    assert app_mod.main([]) == 0
+    assert len(asked) == 2 and asked[1] - asked[0] >= 0.2 and _starter["starts"] == []
+
+
+def test_a_start_of_the_unit_that_is_given_up_ends_it_once(monkeypatch, tmp_path, capsys, _starter):
+    """With the time of the first ask, on the clock of process times. No process was started here to be ended."""
+    import bridge.app as app_mod
+
+    asked: list = []
+    ended: list = []
+    monkeypatch.setattr(app_mod, "START_WITHIN_S", 0.5)
+    monkeypatch.setattr(app_mod, "_ASK_AGAIN_S", 0.2)
+    monkeypatch.setattr(app_mod.doorbell, "ring", lambda *_a, **_k: None)
+    monkeypatch.setattr(app_mod, "_end", lambda _process: pytest.fail("no process was started here"))
+    monkeypatch.setattr(system, "start_background", lambda _data: asked.append(time.time()) or True)
+    monkeypatch.setattr(system, "end_background", lambda data, since: ended.append((data, since)))
+    before = time.time()
+    assert app_mod.main(["--start"]) == 1
+    assert len(asked) >= 2 and _starter["starts"] == []
+    [(data, since)] = ended
+    assert data == tmp_path / "usual" and before <= since <= asked[0]
+    assert "did not answer" in capsys.readouterr().err
+
+
+def test_a_bridge_that_is_left_with_the_folder_is_told_of(monkeypatch, tmp_path, capsys, _starter):
+    import bridge.app as app_mod
+    from bridge.one_bridge import Place
+
+    held = Place(tmp_path)
+    monkeypatch.setattr(app_mod, "START_WITHIN_S", 0.3)
+    monkeypatch.setattr(app_mod.doorbell, "ring", lambda *_a, **_k: None)
+    monkeypatch.setattr(system, "start_background", lambda _data: held.take())
+    monkeypatch.setattr(system, "end_background", lambda *_a: None)  # it leaves it alone
+    try:
+        assert app_mod.main(["--start", "--data-dir", str(tmp_path)]) == 1
+    finally:
+        held.leave()
+    assert app_mod._SILENT in capsys.readouterr().err and _starter["starts"] == []
+
+
+def test_a_unit_that_cannot_be_started_is_told_and_not_gone_around(monkeypatch, capsys, _starter):
+    import bridge.app as app_mod
+
+    def fails(_data):
+        raise OSError("systemctl failed: it did not work")
+
+    monkeypatch.setattr(system, "start_background", fails)
+    monkeypatch.setattr(system, "show_window", lambda *_a: None)
+    monkeypatch.setattr(system, "end_background", lambda *_a: pytest.fail("nothing was started"))
+    assert app_mod.main([]) == 1
+    assert "it did not work" in capsys.readouterr().err
+    assert _starter["starts"] == [] and len(_starter["shown"]) == 1
+
+
+@pytest.mark.parametrize("given", [["--start", "--fake", "--data-dir", "d"], ["--start", "--offscreen"], ["--enable-webview-accessibility"]])
+def test_what_the_unit_cannot_carry_is_started_without_it(monkeypatch, _starter, given):
+    """Its command line is fixed: a Bridge with made-up tools must not turn into a real one."""
+    import bridge.app as app_mod
+
+    answers = [None, "coming"]
+    monkeypatch.setattr(system, "start_background", lambda _data: pytest.fail("the unit has none of this"))
+    monkeypatch.setattr(system, "show_window", lambda *_a: answers.pop(0))
+    monkeypatch.setattr(app_mod.doorbell, "ring", lambda *_a, **_k: {"said": "open"} if answers.pop(0) else None)
+    assert app_mod.main(given) == 0 and len(_starter["starts"]) == 1
 
 
 @pytest.fixture
@@ -1083,6 +1172,11 @@ def test_what_cannot_be_started_at_all_is_told(monkeypatch, capsys, _starter):
         ["--start", "--share-usage"],
         ["--background", "--check"],
         ["--fake", "--start"],
+        ["--at-login", "maybe"],
+        ["--at-login", "on", "--start"],
+        ["--at-login", "on", "--fake", "--data-dir", "d"],
+        ["--at-login", "off", "--check"],
+        ["--at-login", "on", "--enable-webview-accessibility"],
     ],
 )
 def test_flags_that_do_not_go_together_are_refused(given, capsys):
@@ -1102,11 +1196,13 @@ def test_the_small_program_loads_neither_the_service_nor_window_code(tmp_path):
 import bridge.app as app
 app.system.show_window = lambda *a: "coming"
 assert app.main(["--data-dir", sys.argv[1]]) == 0
+app.system.at_login_state = lambda data: False
+assert app.main(["--at-login", "state", "--data-dir", sys.argv[1]]) == 1
 print(json.dumps(sorted(m for m in sys.modules if m in ("bridge.service", "bridge.server", "bridge.window", "bridge.window_host", "webview") or m.startswith(("webview.", "PySide6", "bridge.adapters")))))
 """
     root = Path(__file__).resolve().parent.parent
     done = subprocess.run([sys.executable, "-c", code, str(tmp_path)], cwd=root, capture_output=True, text=True, timeout=60)
-    assert (done.returncode, done.stdout.strip()) == (0, "[]"), done.stderr
+    assert (done.returncode, done.stdout.splitlines()[-1]) == (0, "[]"), done.stderr
 
 
 def test_a_second_background_bridge_asks_start_and_goes_without_a_word(monkeypatch, tmp_path, capsys):

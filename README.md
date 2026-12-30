@@ -65,13 +65,31 @@ go on with them afterwards.
 ### Running from a terminal
 
 ```
-uv run bridge                   # the desktop window
+uv run bridge                   # start Bridge in the background if none runs, and open its window
+uv run bridge --start           # the same without a window
+uv run bridge --quit            # quit it; with --anyway also while chats are at work
+uv run bridge --at-login on     # start Bridge at every login; off, or state to ask
 uv run bridge --browser         # serve locally and open in the default browser
 uv run bridge --fake            # desktop window against the scripted fake adapter (no tokens)
 uv run bridge --data-dir PATH   # override the app data folder
 uv run bridge --check           # say what is here and what is missing, and open nothing
 uv run bridge --share-usage     # print what was used on this computer, for another one that asks
 ```
+
+### Bridge runs in the background
+
+Closing the window does not end Bridge: your chats go on, and the next start opens a window again. **Quit Bridge**, at the
+bottom of the sidebar, or `uv run bridge --quit` ends it and every chat. If chats are at work, it asks first.
+
+`uv run bridge --at-login on` sets Bridge up to start by itself, without a window. It needs no administrator and starts
+nothing right away: a Bridge that runs goes on as it is. `off` takes that back and never stops one that runs.
+
+- On Linux it is a systemd user unit, `bridge.service`. It starts with the computer if your user lingers
+  (`loginctl enable-linger`), else when you log in. On Windows it is a task in Task Scheduler and an entry in the Startup
+  folder, so Bridge starts when you log on. To end it there, quit Bridge: "End" in Task Scheduler does not.
+- After a restart of the computer your chats are in the list as stopped. The next message continues one.
+- Run `on` again after you have moved the checkout, or on Linux after a change of your `PATH`.
+- A chat that is started before you have logged on has neither your desktop nor your SSH agent.
 
 ### On Linux some things are different
 
@@ -82,7 +100,7 @@ uv run bridge --share-usage     # print what was used on this computer, for anot
   chat says why, and Read-only and Plan still work.
 - The button in the panel is marked when a chat needs you, instead of flashing.
 - Bridge draws its window without the graphics driver, so that one that fails cannot end your chats.
-- What you open from Bridge, such as VS Code or the browser, stays open when Bridge closes.
+- What you open from Bridge, such as VS Code or the browser, stays open when Bridge quits.
 
 ### Daily controls
 

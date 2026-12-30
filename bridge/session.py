@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from bridge import system
 from bridge.adapter import Adapter, AdapterError, AdapterSession, ToolServer
 from bridge.background import WAIT_SECONDS
 from bridge.eventlog import EventLog
@@ -442,6 +443,7 @@ class Session:
             if server is not None:
                 extra["tool_server"] = server
 
+        await asyncio.to_thread(system.renew_desktop_variables)
         try:
             adapter_session = await self._adapter.open(
                 self.work_dir or self.folder, dict(self.options), resume_id, _emit_for_incarnation, **extra

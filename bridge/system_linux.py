@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import fcntl
-import hashlib
+import json
 import os
 import re
 import shlex
@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from bridge import doorbell, qt_window, scopes
+from bridge import at_login, doorbell, qt_window, scopes
 from bridge.names import APP_NAME, TEST_APP_NAME, WINDOW_TITLE
 from bridge.scopes import ProcessJob
 
@@ -96,8 +96,7 @@ def unlock(fd: int) -> None:
 
 def bell_address(data_dir: Path) -> Path:
     """The socket of the Bridge on this data folder. OSError where there is no user session."""
-    key = hashlib.sha256(os.fsencode(Path(data_dir).resolve())).hexdigest()[:16]
-    return scopes.runtime_dir() / f"{key}.sock"
+    return scopes.runtime_dir() / f"{at_login.folder_key(data_dir)}.sock"
 
 
 def bell_listen(data_dir: Path) -> Any:
@@ -243,6 +242,121 @@ def start_detached(argv: list[str], folder: Path) -> subprocess.Popen[bytes]:
     makes one of its own."""
     nothing = subprocess.DEVNULL
     return subprocess.Popen(argv, cwd=folder, stdin=nothing, stdout=nothing, stderr=nothing, start_new_session=True)
+
+
+# ---- starting at the login: a systemd user unit ----
+
+_STARTS_WITHIN_S = 45.0  # a start waits for one that is still ending
+_FROM_THE_DESKTOP = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "SSH_AUTH_SOCK", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE")
+
+
+def _unit(data_dir: Path) -> tuple[str, Path]:
+    unit = f"{at_login.name_for(data_dir)}.service"
+    return unit, at_login.unit_dir() / unit
+
+
+def _systemctl(*words: str, timeout: float = 30.0) -> str:
+    return at_login.must(["systemctl", "--user", *words], timeout=timeout)
+
+
+def _enabled(unit: str) -> bool:
+    return at_login.run(["systemctl", "--user", "is-enabled", unit])[0] == 0
+
+
+def at_login_on(data_dir: Path, uv: Path, repo: Path) -> list[str]:
+    """Write the unit and, for the usual data folder, enable it. Nothing is started. The sentences to say."""
+    unit, file = _unit(data_dir)
+    usual = unit == f"{at_login.USUAL}.service"
+    own = os.environ.get("VIRTUAL_ENV", "")  # `uv run` has put this in front, for this run only
+    path = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if not own or Path(p) != Path(own) / "bin")
+    text = at_login.unit_text(unit, [str(uv), *at_login.arguments(repo, None if usual else data_dir, "--background")], path)
+    try:
+        before = file.read_bytes()
+    except FileNotFoundError:
+        before = None
+    if before != text.encode():
+        file.parent.mkdir(parents=True, exist_ok=True)
+        new = file.with_name(f"{file.name}.{os.getpid()}.tmp")
+        new.write_bytes(text.encode())
+        os.replace(new, file)
+        try:
+            _systemctl("daemon-reload")
+        except OSError:
+            # Left there, the next `on` would find the same text and never reload.
+            file.unlink() if before is None else file.write_bytes(before)
+            raise
+    if not usual:
+        return [at_login.NEXT_START.format("unit"), f"The unit {unit} is for this data folder only and is not started at the login."]
+    if not _enabled(unit):
+        _systemctl("enable", unit)
+    said = [f"Bridge now starts at the login. {at_login.NEXT_START.format('unit')}"]
+    if at_login.run(["loginctl", "show-user", str(os.getuid()), "--property=Linger", "--value"])[1].strip() == "no":
+        said.append("This user does not linger, so Bridge starts at the login and not before it. `loginctl enable-linger` changes that; run it yourself.")
+    return said
+
+
+def at_login_off(data_dir: Path) -> None:
+    """Disable and remove the unit. A Bridge that runs goes on: its chats are the operator's."""
+    unit, file = _unit(data_dir)
+    enabled = unit == f"{at_login.USUAL}.service" and _enabled(unit)
+    if not enabled and not file.exists():
+        return
+    if enabled:
+        _systemctl("disable", unit)
+    file.unlink(missing_ok=True)
+    _systemctl("daemon-reload")
+
+
+def at_login_state(data_dir: Path) -> bool:
+    unit, file = _unit(data_dir)
+    return file.exists() and (unit != f"{at_login.USUAL}.service" or _enabled(unit))
+
+
+def start_background(data_dir: Path) -> bool:
+    """Start the unit of this data folder. False where there is none."""
+    unit, file = _unit(data_dir)
+    if not file.exists():
+        return False
+    at_login.run(["systemctl", "--user", "reset-failed", unit])  # one that has failed too often would not start
+    _systemctl("start", unit, timeout=_STARTS_WITHIN_S)
+    return True
+
+
+def end_background(data_dir: Path, asked: float) -> None:
+    """End what `start_background` started and did not come to answer. A stop of the unit ends nothing else, so it does
+    not matter when it was asked."""
+    unit, file = _unit(data_dir)
+    if file.exists():
+        _systemctl("stop", unit, timeout=_STARTS_WITHIN_S)
+
+
+def renew_desktop_variables() -> None:
+    """A unit that began at boot has no desktop, and keeps an old one's variables. systemd's user manager knows the
+    ones of now. Only in the unit: a Bridge that was started on the desktop has the right ones."""
+    if not at_login.is_unit(scopes.own()):
+        return
+    code, said = at_login.run(["systemctl", "--user", "show-environment", "--output=json"], timeout=2.0)
+    if code != 0:
+        return
+    try:
+        there = json.loads(said)
+    except ValueError:
+        return
+    if not isinstance(there, dict):
+        return
+    for name in _FROM_THE_DESKTOP:
+        # Only what differs: this is a thread beside the loop's, which may be starting a program with these.
+        value = there.get(name)
+        if not isinstance(value, str):
+            if name in os.environ:
+                del os.environ[name]
+        elif os.environ.get(name) != value:
+            os.environ[name] = value
+
+
+def end_what_was_left() -> None:
+    """For the service, before it loads its chats."""
+    scopes.end_what_was_left()
 
 
 # ---- what the operator opens ----

@@ -1,4 +1,5 @@
 import asyncio
+import threading
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -7,6 +8,7 @@ import pytest
 
 from bridge import worker_rules
 from bridge.adapter import AdapterError
+from bridge import system
 from bridge.adapters.fake import FakeAdapter
 from bridge.events import Event
 from bridge.manager import Manager
@@ -1757,3 +1759,24 @@ def test_begin_helping(tmp_path):
         await _with_turn(tmp_path, body, helper={**HELPER, "kind": "work"})
 
     asyncio.run(run())
+
+
+def test_the_desktops_variables_are_renewed_before_a_chat_opens(tmp_path, monkeypatch):
+    """Not on the loop's thread: it asks a program, which may take a moment."""
+    order: list = []
+    monkeypatch.setattr(system, "renew_desktop_variables", lambda: order.append(("renew", threading.current_thread() is threading.main_thread())))
+
+    class Adapter(FakeAdapter):
+        async def open(self, *args, **kwargs):
+            order.append("open")
+            return await super().open(*args, **kwargs)
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, Adapter())
+        await mgr.create(repo, "fake", {})
+        await mgr.stop_all()
+
+    asyncio.run(run())
+    assert order == [("renew", False), "open"]

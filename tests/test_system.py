@@ -12,12 +12,13 @@ from pathlib import Path
 
 import pytest
 
-from bridge import system
+from bridge import at_login, system
 
 BRIDGE = Path(__file__).resolve().parent.parent / "bridge"
 WINDOWS, LINUX = BRIDGE / "system_windows.py", BRIDGE / "system_linux.py"
 # The files that are Windows' own, and `after.py`, which runs without the rest of Bridge. Nothing else may use these parts of Python.
 WINDOWS_ONLY = {"system_windows.py", "taskbar.py", "flash.py", "jobobject.py", "procjob.py", "webview_guard.py", "shortcut_windows.py", "after.py", "testkit/winjob.py"}
+_REAL_RUN = at_login.run  # taken before a test puts a stand-in there
 WINDOWS_PARTS = {"msvcrt", "winreg", "_winapi", "wintypes", "WinDLL", "windll", "oledll", "WINFUNCTYPE", "startfile"}
 
 
@@ -262,3 +263,83 @@ def test_who_reads_what_is_said_on_stderr(monkeypatch, tmp_path):
         assert system.unheard() == (os.name != "nt")
     monkeypatch.setattr(sys, "stderr", None)
     assert system.unheard() is True
+
+
+# ---- the desktop's variables, for a Bridge that may have started before anybody logged on ----
+
+FROM_THE_DESKTOP = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "SSH_AUTH_SOCK", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE")
+
+
+@pytest.fixture
+def _in_the_unit(monkeypatch):
+    if os.name != "nt":
+        monkeypatch.setattr("bridge.scopes._own", "bridge.service")
+    for name in FROM_THE_DESKTOP:
+        monkeypatch.setenv(name, "before")
+    monkeypatch.setenv("XDG_SESSION_ID", "before")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux: a unit that began at boot has none of them")
+def test_variables_come_and_go_with_the_desktop(monkeypatch, _in_the_unit):
+    there = {"DISPLAY": ":1", "XAUTHORITY": "/a b/$x", "SSH_AUTH_SOCK": "", "XDG_SESSION_ID": "7", "HOME": "/elsewhere"}
+    asked = []
+    monkeypatch.setattr("bridge.at_login.run", lambda argv, **how: asked.append((argv, how)) or (0, json.dumps(there)))
+    home = os.environ.get("HOME")
+    system.renew_desktop_variables()
+    assert asked == [(["systemctl", "--user", "show-environment", "--output=json"], {"timeout": 2.0})]
+    assert {n: os.environ.get(n) for n in FROM_THE_DESKTOP} == {**dict.fromkeys(FROM_THE_DESKTOP), "DISPLAY": ":1", "XAUTHORITY": "/a b/$x", "SSH_AUTH_SOCK": ""}
+    assert os.environ["XDG_SESSION_ID"] == "before" and os.environ.get("HOME") == home
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux: a unit that began at boot has none of them")
+def test_only_a_variable_that_differs_is_touched(monkeypatch, _in_the_unit):
+    """It runs on a thread of its own while another may be starting a program, and before every chat."""
+    touched = []
+
+    class Environment(dict):
+        def __setitem__(self, name, value):
+            touched.append(name)
+            super().__setitem__(name, value)
+
+        def __delitem__(self, name):
+            touched.append(name)
+            super().__delitem__(name)
+
+        def pop(self, name, *default):
+            touched.append(name)
+            return super().pop(name, *default)
+
+    there = {"DISPLAY": ":0", "XAUTHORITY": "/x"}
+    monkeypatch.setattr(os, "environ", Environment({**{n: v for n, v in os.environ.items() if n not in FROM_THE_DESKTOP}, **there}))
+    monkeypatch.setattr("bridge.at_login.run", lambda _argv, **_how: (0, json.dumps(there)))
+    system.renew_desktop_variables()
+    assert touched == []
+    there["DISPLAY"] = ":1"
+    del there["XAUTHORITY"]
+    system.renew_desktop_variables()
+    assert touched == ["DISPLAY", "XAUTHORITY"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux: a unit that began at boot has none of them")
+@pytest.mark.parametrize("answer", [(1, ""), (-1, "timed out"), (0, "DISPLAY=:1\n"), (0, "[]")])
+def test_no_answer_from_systemd_changes_nothing(monkeypatch, _in_the_unit, answer):
+    monkeypatch.setattr("bridge.at_login.run", lambda _argv, **_how: answer)
+    system.renew_desktop_variables()
+    assert all(os.environ[name] == "before" for name in FROM_THE_DESKTOP)
+
+
+@pytest.mark.parametrize("held_in", [None, "bridge-12.scope", "bridge-1-2.scope"])
+def test_a_bridge_that_was_started_on_the_desktop_keeps_its_variables(monkeypatch, _in_the_unit, held_in):
+    """It has the right ones, and one of the test kit must never get the real desktop's. `at_login.run` fails the test."""
+    if os.name != "nt":
+        monkeypatch.setattr("bridge.scopes._own", held_in)
+    system.renew_desktop_variables()
+    assert all(os.environ[name] == "before" for name in FROM_THE_DESKTOP)
+
+
+def test_a_program_that_is_run_for_what_starts_at_login_does_no_harm(tmp_path):
+    """Its exit code and what it wrote; -1 for one that is not there or does not end in time."""
+    run = _REAL_RUN  # here only for Python
+    assert run([sys.executable, "-c", "import sys; print('said'); sys.exit(3)"]) == (3, "said\n")
+    assert run([str(tmp_path / "none")])[0] == -1
+    assert run([sys.executable, "-c", "import time; time.sleep(60)"], timeout=0.5)[0] == -1

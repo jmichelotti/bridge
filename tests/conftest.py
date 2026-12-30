@@ -54,3 +54,16 @@ def _scopes_only_where_they_are_tested(request: pytest.FixtureRequest, monkeypat
     if why is not None:
         (pytest.fail if os.environ.get("BRIDGE_TESTS_NEED_SCOPES") else pytest.skip)(f"Linux: no systemd user session here: {why}")
 
+
+
+@pytest.fixture(autouse=True)
+def _nothing_that_starts_at_login(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test sees the operator's unit, task or Startup folder, and none runs a program that could change what starts
+    on this computer. A test that is about that puts a stand-in in the place of `at_login.run`."""
+
+    def real(argv: list[str], **_how: object) -> None:
+        pytest.fail(f"a real program would have been run: {argv}")
+
+    monkeypatch.setattr("bridge.at_login.run", real)
+    monkeypatch.setattr("bridge.at_login.unit_dir", lambda: tmp_path / "_units")
+    monkeypatch.setattr("bridge.at_login.startup_dir", lambda: tmp_path / "_startup")

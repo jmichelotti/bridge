@@ -89,9 +89,8 @@ class JobProcess:
 
     def _groups(self) -> list[Path]:
         """Its scope and those of the chats in it."""
-        name = self._job.name.removesuffix(".scope")
         folder = scopes.group_of("self").parent
-        return [folder / self._job.name, *folder.glob(f"{name}-*.scope")]
+        return [folder / self._job.name, *folder.glob(f"bridge-{self.pid}-*.scope")]  # Bridge names them by itself
 
     def pids(self) -> list[int]:
         return [] if self._closed else [pid for group in self._groups() for pid in scopes.members(group)]

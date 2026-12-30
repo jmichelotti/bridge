@@ -62,6 +62,7 @@ def on(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> str:
     monkeypatch.setattr(system, "cannot_hold", lambda: None)
     monkeypatch.setattr(system, "window_problem", lambda: None)
     monkeypatch.setattr(check, "_start_entry", lambda _home, _environ: Line("ok", "Start", "Bridge is in the menu"))
+    monkeypatch.setattr(system, "at_login_state", lambda _data: True)
     return request.param
 
 
@@ -179,6 +180,20 @@ def test_the_shortcut(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert check._start_entry(tmp_path, {}).state == "note"
     (tmp_path / "Bridge.lnk").touch()
     assert check._start_entry(tmp_path, {}).state == "ok"
+
+
+def test_check_says_whether_bridge_starts_at_login(on: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(system, "data_dir", lambda: tmp_path / "usual")
+
+    def said(data: Path | None = None) -> Line:
+        computer = Computer()
+        return _of(asyncio.run(look(ask=computer.ask, ask_vibe=computer.ask_vibe, which=computer.which, home=tmp_path, environ={}, data=data)), "At login")
+
+    assert said() == said(tmp_path / "usual") == Line("ok", "At login", "Bridge starts at the login")
+    monkeypatch.setattr(system, "at_login_state", lambda _data: False)
+    assert said() == Line("note", "At login", "Bridge does not start at the login", "uv run bridge --at-login on")
+    monkeypatch.setattr(system, "at_login_state", lambda _data: pytest.fail("another folder's Bridge never does"))
+    assert said(tmp_path / "other").state == "note" and said(tmp_path / "other").do == ""
 
 
 def test_the_program_that_is_asked(tmp_path: Path) -> None:
