@@ -503,8 +503,16 @@ function bindUnsent(textarea, key, autoResize, fetchLeftover = () => {}) {
     textarea.value = text;
     autoResize();
   };
-  const stop = watchUnsent(key, show);
-  const remember = () => keepUnsent(key, textarea.value, show);
+  const unwatch = watchUnsent(key, show);
+  let over = false;
+  const stop = () => {
+    over = true;
+    unwatch();
+  };
+  // A box that is gone may still be asked to size itself at the next picture: its text is not to be kept again.
+  const remember = () => {
+    if (!over) keepUnsent(key, textarea.value, show);
+  };
   function refill() {
     if (filled || !unsentIsKnown()) return;
     filled = true;

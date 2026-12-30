@@ -715,6 +715,33 @@ def test_unsent_text_for_new_chats(app, run):
     run(scenario())
 
 
+def test_a_closed_box_stays_closed_when_the_page_draws_late(app, run):
+    """A box that is filled sizes itself at the next picture. Closed before that, it must not keep its text again."""
+
+    async def scenario():
+        sid, tid = await app.send("hi", folder=app.paths.work)
+        assert await app.wait_turn_done(tid) == "normal"
+        await _reset_layout(app)
+        await app.eval(f"{_DO}.splitPane()")
+        await app.wait_until("document.querySelectorAll('.pane .composer-textarea').length === 2")
+        await _type_in(app, 1, "text C")
+        await app.eval(f"{_DO}.assignSessionToPane(1, {json.dumps(sid)})")
+        await _boxes(app, "", "")
+        await app.eval("window.__frame = window.requestAnimationFrame, window.requestAnimationFrame = (f) => setTimeout(() => window.__frame(f), 400), true")
+        try:
+            await app.eval(f"{_DO}.assignSessionToPane(1, null)")
+            await _boxes(app, "", "text C")
+            await app.eval(f"{_DO}.closePane(1)")
+            await _boxes(app, "")
+            await asyncio.sleep(1.0)
+            await app.eval(f"{_DO}.splitPane()")
+            await _boxes(app, "", "")
+        finally:
+            await app.eval("window.requestAnimationFrame = window.__frame, true")
+
+    run(scenario())
+
+
 def test_a_chat_in_two_panes_has_one_unsent_text(app, run):
     """What is sent from one of them must not stay in the other, ready to be sent again (ON-040)."""
 
