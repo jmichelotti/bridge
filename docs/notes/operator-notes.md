@@ -1475,3 +1475,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 - **Agent notes:**
   - 2026-12-30: begun on the branch `phone-channel`, with the contract and its examples first.
   - `cryptography` is a direct dependency from now on (the operator's yes is in the approved design). It was installed before, by way of the Claude SDK.
+  - 2026-12-30: the contract is in, with two sentences added on the operator's word (what `plan` and `count` are).
+  - 2026-12-30: opencode's weekly limit was used up while Task 3 was being built. On the operator's word Claude Sonnet 5.6 writes the code from then on, as a subagent, and GLM 5.3 through Vibe reviews it.
+  - 2026-12-30: **the first slice is built**: Bridge runs in the background, its window is a process of its own, "Quit Bridge", `bridge --start`, `--quit` and `--at-login`. Tried live with scratch data on both systems, on the operator's word each time (`docs/superpowers/specs/2026-12-30-background-and-phone-notes.md`). Not merged, not pushed, not in daily use yet. A reboot and a logout wait until the operator is home.
+  - Found on the way and fixed: the web engine wrote the page's address with its token, and the page with the operator's earlier messages in it, into its own folder; the text of a closed box could come back (`30fef8f`).

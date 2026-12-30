@@ -70,3 +70,26 @@ again. So quitting always goes through Bridge itself, and whether Bridge runs is
 For whoever writes tests: two processes that append to one file on Windows overwrite each other's lines.
 
 Not tried yet: logging off and on, and a window as a child of a Bridge that a task started.
+
+## Slice 1 as built, tried live (2026-12-30)
+
+`bridge --at-login on` for a scratch data folder, so with a unit and a task of their own names that are not started at the
+login. Same systems and versions as above.
+
+| Tried | Linux | Windows |
+|---|---|---|
+| `on`, `on` again, `state`, `off` | Unit written once, not enabled; the second `on` changes nothing | Task with `PT0S`, priority 5, batteries, `IgnoreNew`, no trigger; no Startup entry |
+| `--start`, and again | 0.5 s; the second finds the first | 1.0 s; the same Bridge |
+| A window of the Bridge that runs | Opens after 0.1 s of `bridge` | Not tried live; the window tests cover it |
+| `on` and `off` while Bridge runs | It goes on, and quits when told to | The same, also while the task is registered anew over itself |
+| A real Claude chat (two turns, $0.01) | In a scope bound to the unit; stopped after `systemctl restart`, continued by the next message | None |
+| What the chat gets from the desktop | All six variables as they are now; the SSH agent answers; a commit signed with an SSH key is good | The session's own |
+| `systemctl restart` with a chat open | 10 s, the time the Claude SDK takes to close; nothing left | |
+| Bridge killed | Its chats are gone after 2 s, it is there again after 5 s | |
+| `--quit` | 0.2 s with no chat open | 0.3 s |
+
+What the first start costs since the window is a process of its own: 1.13 s in place of 1.02 s, from the launch to a page that
+can be used (Linux, made-up tools, median of five).
+
+Not tried: a start at the login itself, a reboot, a logout of the desktop, the Startup entry, and an update from the
+version before this one.
