@@ -210,9 +210,9 @@ def _read_port(port_file: Path) -> int | None:
         return None
 
 
-def _newest_log(data: Path) -> Path | None:
+def _newest_log(data: Path, name: str = "bridge") -> Path | None:
     try:
-        logs = list((data / "logs").glob("bridge_*.log"))
+        logs = list((data / "logs").glob(f"{name}_*.log"))
     except OSError:
         return None
     return max(logs, key=lambda p: p.stat().st_mtime_ns, default=None)
@@ -616,6 +616,7 @@ class Sandbox:
             argv.append("--fake")
         if self._offscreen:
             argv.append("--offscreen")
+        argv.append("--until-closed")
         self._port = debugging_port()
         env = build_env(
             os.environ, claude_empty=self.paths.claude_empty if self._fake else None, port=self._port
@@ -756,14 +757,16 @@ class Sandbox:
             )
 
     def _log_tail(self, lines: int = 15) -> str:
-        log = _newest_log(self.paths.data)
-        if log is None:
-            return ""
-        try:
-            tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
-        except OSError:
-            return ""
-        return f"\n--- {log} (last {len(tail)} lines) ---\n" + "\n".join(tail)
+        said = ""
+        for log in (_newest_log(self.paths.data), _newest_log(self.paths.data, "window")):
+            if log is None:
+                continue
+            try:
+                tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
+            except OSError:
+                continue
+            said += f"\n--- {log} (last {len(tail)} lines) ---\n" + "\n".join(tail)
+        return said
 
     async def _page_target(self, port: int) -> dict | None:
         assert self._http is not None

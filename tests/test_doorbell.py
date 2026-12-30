@@ -241,10 +241,16 @@ def test_an_accept_that_fails_once_does_not_end_the_bell(
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows: the process just started may take the foreground")
-def test_a_second_start_brings_the_window_forward_itself(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_second_start_passes_on_the_foreground_and_asks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from bridge import system_windows
 
-    brought: list[tuple[str, int]] = []
-    monkeypatch.setattr(system_windows, "_show_window", lambda title, pid: brought.append((title, pid)) or True)
-    assert system.show_window("Bridge", 4711, tmp_path) == "coming"
-    assert brought == [("Bridge", 4711)]
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    calls: list[object] = []
+    monkeypatch.setattr(system_windows, "_allow_set_foreground_window", lambda: calls.append("allow"))
+    bell = Doorbell(tmp_path / "data", lambda asking: calls.append(asking) or {"said": "coming"})
+    bell.open()
+    try:
+        assert system.show_window("Bridge", 4711, tmp_path / "data") == "coming"
+        assert calls == ["allow", {"ask": "window", "display": {}}]
+    finally:
+        bell.close()

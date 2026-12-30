@@ -8,6 +8,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -25,7 +26,39 @@ from bridge.scopes import ProcessJob
 
 NAME = "linux"
 
+WINDOW_START_FLAGS = 0
+
 _ICON = Path(__file__).with_name("gui") / "bridge.png"
+_DISPLAY_VARIABLES = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_SESSION_ID")
+
+
+def own_display() -> dict[str, str]:
+    """The display variables this process has."""
+    return {name: os.environ[name] for name in _DISPLAY_VARIABLES if name in os.environ}
+
+
+def window_environment(base: Mapping[str, str], display: Mapping[str, str]) -> dict[str, str]:
+    """The service's environment with exactly the four display variables replaced by what was sent."""
+    env = dict(base)
+    for name in _DISPLAY_VARIABLES:
+        if name in display:
+            env[name] = display[name]
+        else:
+            env.pop(name, None)
+    if scopes.own():
+        env[scopes.SCOPE_ENV] = scopes.own()
+    return env
+
+
+def ended_by_somebody(returncode: int) -> bool:
+    """Whether a process ended because somebody told it to: not by its own failing, such as a crash or an abort."""
+    return -returncode in (signal.SIGTERM, signal.SIGKILL, signal.SIGINT, signal.SIGHUP)
+
+
+def join_bridge() -> None:
+    """In the window's process: it is in Bridge's scope already, and has to know it, or what it opens would end with that."""
+    if os.environ.get(scopes.SCOPE_ENV):
+        scopes.hold_bridge()
 
 
 # ---- files ----
@@ -319,7 +352,7 @@ def name_app(app_id: str) -> None:
 
 def show_window(title: str, pid: int, data_dir: Path) -> str | None:
     """Ask the other Bridge to show its window: "coming", "wait", or None when nobody answers."""
-    reply = doorbell.ring(data_dir, {"ask": "window", "display": {}})
+    reply = doorbell.ring(data_dir, {"ask": "window", "display": own_display()})
     if isinstance(reply, dict):
         said = reply.get("said")
         if said in ("coming", "wait"):
@@ -382,7 +415,7 @@ def watch_window(window: Any, url: str, data_dir: Path, storage_dir: Path, offsc
     """Between making the window and showing it: wires what has to happen to it."""
     global _window
     _window = window
-    guard = qt_window.PageGuard(window, url, data_dir, storage_dir)
+    guard = qt_window.PageGuard(window, url, data_dir)
     window.events.before_show += guard.attach  # pywebview calls this on the window's thread
     window.events.shown += qt_window.leave_no_traces
     return guard

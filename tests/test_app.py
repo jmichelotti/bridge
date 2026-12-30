@@ -9,13 +9,12 @@ from pathlib import Path
 import pytest
 from aiohttp import test_utils
 
-from bridge import system
+from bridge import service, system
 from bridge.adapters.agy import AgyAdapter
 from bridge.adapters.claude_front import ClaudeFront
 from bridge.adapters.fake import FakeAdapter
-from bridge.app import (
+from bridge.service import (
     _forget_venv,
-    _JsApi,
     close_stderr_log,
     resolve_adapters,
     resolve_claude_limits,
@@ -24,6 +23,7 @@ from bridge.app import (
     resolve_vibe_limits,
     setup_stderr_log,
 )
+from bridge.window import _JsApi
 from bridge.ledger import Ledger
 from bridge.server import Hooks, build_app, make_manager
 
@@ -125,7 +125,7 @@ def test_harnesses_op_exposes_unavailable_harnesses(tmp_path):
 
 
 def test_js_api_open_file_uses_settings_and_handles_errors(tmp_path, monkeypatch):
-    import bridge.app as app_mod
+    import bridge.window as window_mod
 
     api = _JsApi(tmp_path)
     bad = api.open_file("file://server/share/a.txt")
@@ -140,7 +140,7 @@ def test_js_api_open_file_uses_settings_and_handles_errors(tmp_path, monkeypatch
         seen.append((uri, cfg))
         return {"opener": "notepad", "path": str(sample)}
 
-    monkeypatch.setattr(app_mod, "open_file_uri", fake_open)
+    monkeypatch.setattr(window_mod, "open_file_uri", fake_open)
     good = api.open_file(sample.resolve().as_uri())
     assert good == {"ok": True, "opener": "notepad", "path": str(sample)}
     assert seen and seen[0][1]["by_extension"][".txt"] == "notepad"
@@ -290,35 +290,10 @@ def test_stamp_window_taskbar_properties_roundtrip_and_nonfatal():
         user32.DestroyWindow(hwnd)
 
 
-def test_main_sets_app_id_before_gui_initialization(monkeypatch, tmp_path):
-    import bridge.app as app_mod
-
-    order: list[str] = []
-
-    monkeypatch.setattr(system, "hold_bridge", lambda: order.append("job"))
-    monkeypatch.setattr(system, "name_app", lambda _id: order.append("app_id"))
-    monkeypatch.setattr(app_mod, "setup_stderr_log", lambda _d: None)
-    monkeypatch.setattr(app_mod, "resolve_adapters", lambda **_kw: ({}, {}))
-
-    class _StopEarly(Exception):
-        pass
-
-    def _fake_prepare_engine(*_a):
-        order.append("webview_env")
-        raise _StopEarly()
-
-    monkeypatch.setattr(system, "prepare_engine", _fake_prepare_engine)
-
-    with pytest.raises(_StopEarly):
-        app_mod.main(["--data-dir", str(tmp_path)])
-
-    assert "app_id" in order
-    assert "webview_env" in order
-    assert order.index("app_id") < order.index("webview_env")
-
-
 def _main_without_a_window(monkeypatch, order: list[str], *, stopping_takes: float = 0.0):
     """Bridge's `main` with everything real but the harnesses and the window, which ends at once."""
+    import threading
+
     import bridge.app as app_mod
     import bridge.server as server_mod
 
@@ -332,48 +307,52 @@ def _main_without_a_window(monkeypatch, order: list[str], *, stopping_takes: flo
             await super().stop_all()
             order.append("chats stopped")
 
-    class _WindowClosed(Exception):
-        pass
+    class _Host:
+        failed = False
+        unexplained = None
 
-    def _window(*_a):
-        order.append("window")
-        raise _WindowClosed
+        def __init__(self, url, wanted, on_gone):
+            self.wanted, self.on_gone = wanted, on_gone
+
+        @property
+        def is_open(self):
+            return False
+
+        def open(self, display):
+            order.append("window")
+            if self.wanted.until_closed:
+                threading.Timer(0.05, self.on_gone).start()
+
+        def needs_you(self):
+            pass
+
+        def close(self):
+            pass
 
     monkeypatch.setattr(system, "hold_bridge", lambda: None)
-    monkeypatch.setattr(system, "name_app", lambda _id: None)
+    monkeypatch.setattr(service, "_forget_venv", lambda: None)
     monkeypatch.setattr(app_mod, "setup_stderr_log", lambda _d: None)
-    monkeypatch.setattr(app_mod, "resolve_adapters", lambda **_kw: ({}, {}))
-    monkeypatch.setattr(system, "prepare_engine", _window)
+    monkeypatch.setattr(service, "resolve_adapters", lambda **_kw: ({}, {}))
     monkeypatch.setattr(server_mod, "Manager", _Manager)
+    monkeypatch.setattr(service, "WindowHost", _Host)
 
-    def run(data_dir: Path) -> int | None:
-        try:
-            return app_mod.main(["--offscreen", "--data-dir", str(data_dir)])
-        except _WindowClosed:
-            return None
+    def run(data_dir: Path) -> int:
+        return app_mod.main(["--offscreen", "--data-dir", str(data_dir)])
 
     return app_mod, run
 
 
 def test_main_keeps_its_place_until_the_last_chat_is_closed(monkeypatch, tmp_path):
-    """Also when that takes longer than closing the window waits for it: letting go then put two
-    Bridges into the same chat logs again (found by review, ON-040)."""
-    import gc
-    import time
-
+    """Also when that takes time: letting go before the last chat stops would put two Bridges into one log (ON-040)."""
     from bridge.one_bridge import Place
 
     order: list[str] = []
-    app_mod, run = _main_without_a_window(monkeypatch, order, stopping_takes=1.0)
-    monkeypatch.setattr(app_mod, "CLOSE_PATIENCE_S", 0.1)
-    assert run(tmp_path) is None
-    gc.collect()  # nothing but the thread that still closes the chats holds on to it
-    assert order == ["load the chats", "window"]
-    until = time.monotonic() + 10
-    while not Place(tmp_path).take():
-        assert time.monotonic() < until
-        time.sleep(0.02)
+    _app, run = _main_without_a_window(monkeypatch, order, stopping_takes=0.2)
+    assert run(tmp_path) == 0
     assert order == ["load the chats", "window", "chats stopped"]
+    place = Place(tmp_path)
+    assert place.take()
+    place.leave()
 
 
 def test_main_ends_what_helpers_do_before_it_stops_the_chats(monkeypatch, tmp_path):
@@ -387,7 +366,7 @@ def test_main_ends_what_helpers_do_before_it_stops_the_chats(monkeypatch, tmp_pa
         order.append("helpers ended")
 
     monkeypatch.setattr(HelperDesk, "close", close)
-    assert run(tmp_path) is None
+    assert run(tmp_path) == 0
     assert order[:4] == ["load the chats", "window", "helpers ended", "chats stopped"]
 
 
@@ -404,17 +383,24 @@ def test_main_writes_down_why_no_chat_can_start(monkeypatch, tmp_path, capsys):
 
 def test_the_next_bridge_gets_the_same_arguments(monkeypatch, tmp_path):
     """Whatever folder it is started in, and without the variables of this one."""
-    from bridge.app import _arguments_again, _parse_args
+    from bridge.app import _parse_args, _wanted
+
+    def again(given: list[str], data_path: Path) -> list[str]:
+        return service._arguments_again(_wanted(_parse_args(given), data_path))
 
     monkeypatch.setattr(system, "data_dir", lambda: tmp_path / "usual")
     monkeypatch.chdir(tmp_path)
-    assert _arguments_again(_parse_args([]), tmp_path / "usual") == []
-    assert _arguments_again(_parse_args(["--data-dir", "usual"]), Path("usual")) == []
-    assert _arguments_again(_parse_args([]), tmp_path / "from BRIDGE_DATA_DIR") == ["--data-dir", str(tmp_path / "from BRIDGE_DATA_DIR")]
+    assert again([], tmp_path / "usual") == []
+    assert again(["--data-dir", "usual"], Path("usual")) == []
+    assert again([], tmp_path / "from BRIDGE_DATA_DIR") == ["--data-dir", str(tmp_path / "from BRIDGE_DATA_DIR")]
     given = ["--fake", "--offscreen", "--data-dir", "my data", "--enable-webview-accessibility"]
-    again = ["--fake", "--offscreen", "--data-dir", str(tmp_path / "my data"), "--enable-webview-accessibility"]
-    assert _arguments_again(_parse_args(given), Path("my data")) == again == _arguments_again(_parse_args(again), tmp_path / "my data")
-    assert _arguments_again(_parse_args(["--disable-webview-accessibility"]), tmp_path / "usual") == ["--disable-webview-accessibility"]
+    then = ["--fake", "--offscreen", "--data-dir", str(tmp_path / "my data"), "--enable-webview-accessibility"]
+    assert again(given, Path("my data")) == then == again(then, tmp_path / "my data")
+    assert again(["--disable-webview-accessibility"], tmp_path / "usual") == ["--disable-webview-accessibility"]
+    assert again(["--until-closed"], tmp_path / "usual") == ["--until-closed"]
+    assert again(["--background"], tmp_path / "usual") == ["--background"]
+    # Left out where it is the usual folder, the next made-up Bridge would refuse to start.
+    assert again(["--fake", "--background", "--data-dir", "usual"], Path("usual")) == ["--fake", "--background", "--data-dir", str(tmp_path / "usual")]
 
 
 def test_main_goes_away_when_another_bridge_is_open_on_the_folder(monkeypatch, tmp_path):
@@ -429,7 +415,7 @@ def test_main_goes_away_when_another_bridge_is_open_on_the_folder(monkeypatch, t
     assert run(tmp_path) == 0
     assert shown == [("Bridge", 4711, tmp_path)] and order == []  # the chats were not touched
     other.leave()
-    assert run(tmp_path) is None  # and the next start is an ordinary one
+    assert run(tmp_path) == 0  # and the next start is an ordinary one
     assert order == ["load the chats", "window", "chats stopped"]
 
 
@@ -439,44 +425,16 @@ def test_window_placement_offscreen_and_normal():
     assert system.window_options(False) == {}
 
 
-def _run_main_to_webview_env(monkeypatch, argv):
-    import bridge.app as app_mod
+def test_the_argument_flags_for_the_background_and_until_closed(tmp_path, monkeypatch):
+    from bridge.app import _parse_args
 
-    seen: dict = {"app_ids": [], "hooks": []}
-    monkeypatch.setattr(system, "hold_bridge", lambda: None)
-    monkeypatch.setattr(system, "name_app", seen["app_ids"].append)
-    monkeypatch.setattr(app_mod, "setup_stderr_log", lambda _d: None)
-    monkeypatch.setattr(app_mod, "resolve_adapters", lambda **_kw: ({}, {}))
-
-    class _RecordingHooks(app_mod.Hooks):
-        def __init__(self, *a, **kw):
-            super().__init__(*a, **kw)
-            seen["hooks"].append(self)
-
-    monkeypatch.setattr(app_mod, "Hooks", _RecordingHooks)
-
-    class _StopEarly(Exception):
-        pass
-
-    def _stop(*_a):
-        raise _StopEarly()
-
-    monkeypatch.setattr(system, "prepare_engine", _stop)
-    with pytest.raises(_StopEarly):
-        app_mod.main(argv)
-    return seen
-
-
-def test_main_offscreen_uses_test_app_id_and_no_flash_hook(monkeypatch, tmp_path):
-    seen = _run_main_to_webview_env(monkeypatch, ["--offscreen", "--data-dir", str(tmp_path)])
-    assert seen["app_ids"] == ["Bridge.Test"]
-    assert seen["hooks"][0].needs_you_hook is None
-
-
-def test_main_without_offscreen_keeps_desktop_app_id_and_flash_hook(monkeypatch, tmp_path):
-    seen = _run_main_to_webview_env(monkeypatch, ["--data-dir", str(tmp_path)])
-    assert seen["app_ids"] == ["Bridge.Desktop"]
-    assert seen["hooks"][0].needs_you_hook is not None
+    defaults = _parse_args([])
+    assert defaults.background is False and defaults.until_closed is False
+    assert _parse_args(["--background", "--data-dir", str(tmp_path)]).background is True
+    assert _parse_args(["--until-closed"]).until_closed is True
+    for contradiction in (["--fake", "--background"], ["--background", "--until-closed"], ["--background", "--browser"]):
+        with pytest.raises(SystemExit):
+            _parse_args(contradiction)
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows: the taskbar")
@@ -595,17 +553,18 @@ def test_another_computer_asks_for_the_usage(monkeypatch, tmp_path, capsys):
     import json
 
     import bridge.app as app_mod
+    import bridge.service as service_mod
     from bridge import share
     from bridge.ledger import Ledger
 
-    monkeypatch.setattr(app_mod.shutil, "which", lambda name: f"/usr/bin/{name}" if name in ("claude", "codex") else None)
+    monkeypatch.setattr(service_mod.shutil, "which", lambda name: f"/usr/bin/{name}" if name in ("claude", "codex") else None)
     monkeypatch.setattr(app_mod, "setup_stderr_log", lambda _d: pytest.fail("it writes no log"))
     monkeypatch.setattr(app_mod, "take_place", lambda *_a, **_k: pytest.fail("it takes nobody's place"))
     imported = []
-    monkeypatch.setattr(app_mod.CodexImporter, "scan", lambda self: imported.append(1) or 0)
+    monkeypatch.setattr(service_mod.CodexImporter, "scan", lambda self: imported.append(1) or 0)
     desk, tower = tmp_path / "desk", tmp_path / "tower"
     said = {"model": "claude-x", "input": 1, "output": 1, "dollars": 2.0, "dollars_source": "reported"}
-    Ledger(tower / "ledger.sqlite", app_mod.PRICES).record("s", "/x", "claude", None, said, datetime.now().timestamp())
+    Ledger(tower / "ledger.sqlite", service_mod.PRICES).record("s", "/x", "claude", None, said, datetime.now().timestamp())
 
     def ask(data_dir: Path, given: str) -> dict:
         monkeypatch.setattr(sys, "stdin", io.StringIO(given))
@@ -635,10 +594,22 @@ def test_the_command_for_another_computer_is_left_for_the_usual_data_only(monkey
     monkeypatch.setenv("UV", "/home/op/.local/bin/uv")
     monkeypatch.setenv("CODEX_HOME", "/home/op/codex")
     monkeypatch.delenv("VIBE_HOME", raising=False)
+
+    class _Fails:
+        def __init__(self, url, wanted, on_gone):
+            pass
+
+        def open(self, display):
+            raise RuntimeError("the window that ends at once")
+
+        def close(self):
+            pass
+
     run(tmp_path / "usual")  # off-screen, as a test does it
     assert left == []
+    monkeypatch.setattr(service, "WindowHost", _Fails)
     for given in ([], ["--data-dir", str(tmp_path / "another")], ["--fake"]):
-        with pytest.raises(Exception):  # the window that ends at once
+        with pytest.raises(Exception):
             app_mod.main(given)
     [(argv, variables)] = left
     assert argv == [str(Path("/home/op/.local/bin/uv")), "run", "--no-sync", "--quiet", "--project", str(app_mod.REPO), "bridge", "--share-usage", "--data-dir", str(tmp_path / "usual")]
@@ -687,7 +658,6 @@ def test_no_place_goes_the_way_of_cannot_open(monkeypatch, tmp_path):
 def test_a_second_start_while_the_first_loads_waits_and_then_comes_forward(monkeypatch, tmp_path):
     import threading
     import time
-    from types import SimpleNamespace
 
     import bridge.app as app_mod
     import bridge.server as server_mod
@@ -699,7 +669,8 @@ def test_a_second_start_while_the_first_loads_waits_and_then_comes_forward(monke
     data_path = tmp_path / "data"
     entered = threading.Event()
     release = threading.Event()
-    closed = threading.Event()
+    opened = threading.Event()
+    hosts: list = []
 
     class _SlowManager(server_mod.Manager):
         async def recover_after_restart(self):
@@ -708,36 +679,35 @@ def test_a_second_start_while_the_first_loads_waits_and_then_comes_forward(monke
                 await asyncio.sleep(0.01)
             await super().recover_after_restart()
 
-    class _Handlers(list):
-        def __iadd__(self, fn):
-            self.append(fn)
-            return self
+    class _Host:
+        failed = False
+        unexplained = None
 
-    window = SimpleNamespace(
-        events=SimpleNamespace(before_show=_Handlers(), shown=_Handlers(), closed=_Handlers())
-    )
+        def __init__(self, url, wanted, on_gone):
+            self.on_gone = on_gone
+            hosts.append(self)
 
-    def create_window(*_args, **_kwargs):
-        return window
+        @property
+        def is_open(self):
+            return opened.is_set() and not getattr(self, "closed", False)
 
-    def start(*_args, **_kwargs):
-        for handler in window.events.shown:
-            handler()
-        closed.wait(15)
-        for handler in window.events.closed:
-            handler()
+        def open(self, display):
+            opened.set()
+
+        def needs_you(self):
+            pass
+
+        def close(self):
+            self.closed = True
 
     monkeypatch.setattr(system, "hold_bridge", lambda: None)
-    monkeypatch.setattr(system, "name_app", lambda _id: None)
+    monkeypatch.setattr(service, "_forget_venv", lambda: None)
+    monkeypatch.setattr(service, "_leave_command", lambda _p: None)
     monkeypatch.setattr(app_mod, "setup_stderr_log", lambda _d: None)
-    monkeypatch.setattr(app_mod, "resolve_adapters", lambda **_kw: ({}, {}))
+    monkeypatch.setattr(service, "resolve_adapters", lambda **_kw: ({}, {}))
     monkeypatch.setattr(system, "cannot_hold", lambda: None)
-    monkeypatch.setattr(system, "prepare_engine", lambda *_args: "the window is fake")
-    monkeypatch.setattr(system, "watch_window", lambda *_args: SimpleNamespace(stop=lambda: None))
-    monkeypatch.setattr(system, "show_own_window", lambda: True)
-    monkeypatch.setattr(app_mod.webview, "create_window", create_window)
-    monkeypatch.setattr(app_mod.webview, "start", start)
     monkeypatch.setattr(server_mod, "Manager", _SlowManager)
+    monkeypatch.setattr(service, "WindowHost", _Host)
     answers: list[str | None] = []
     real_show = system.show_window
 
@@ -772,34 +742,68 @@ def test_a_second_start_while_the_first_loads_waits_and_then_comes_forward(monke
         assert "coming" in answers and answers.index("wait") < answers.index("coming")
     finally:
         release.set()
-        closed.set()
+        if hosts:
+            hosts[0].on_gone()
         first.join(15)
     assert first_result == [0]
 
 
 def test_the_bell_does_not_answer_an_ask_it_does_not_know(monkeypatch, tmp_path):
     import threading
+    import time
 
     import bridge.app as app_mod
-    from bridge.doorbell import Doorbell, ring
+    from bridge.doorbell import ring
 
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(run_dir))
-    monkeypatch.setattr(system, "show_own_window", lambda: True)
-    ready = threading.Event()
-    bell = Doorbell(tmp_path / "data", lambda asking: app_mod._bell_answer(asking, ready))
-    bell.open()
+    monkeypatch.setattr(system, "hold_bridge", lambda: None)
+    monkeypatch.setattr(service, "_forget_venv", lambda: None)
+    monkeypatch.setattr(service, "_leave_command", lambda _p: None)
+    monkeypatch.setattr(system, "cannot_hold", lambda: None)
+    monkeypatch.setattr(app_mod, "setup_stderr_log", lambda _d: None)
+
+    class _Host:
+        def __init__(self, url, wanted, on_gone):
+            self.opened: list[dict] = []
+
+        @property
+        def is_open(self):
+            return bool(self.opened)
+
+        def open(self, display):
+            self.opened.append(dict(display))
+
+        def needs_you(self):
+            pass
+
+        def close(self):
+            pass
+
+    hosts: list[_Host] = []
+
+    def make_host(url, wanted, on_gone):
+        host = _Host(url, wanted, on_gone)
+        hosts.append(host)
+        return host
+
+    monkeypatch.setattr(service, "WindowHost", make_host)
+    data = tmp_path / "data"
+    result: list[int] = []
+    thread = threading.Thread(target=lambda: result.append(app_mod.main(["--fake", "--background", "--data-dir", str(data)])), daemon=True)
+    thread.start()
     try:
-        for asking in (
-            {"ask": "window", "display": {}},
-            {"ask": "start"},
-            {"ask": "quit", "agreed": 0},
-        ):
-            assert ring(tmp_path / "data", asking, timeout=1.0) == {"said": "wait"}
-        assert ring(tmp_path / "data", {"ask": "something else"}, timeout=1.0) is None
-        ready.set()
-        assert ring(tmp_path / "data", {"ask": "window", "display": {}}, timeout=1.0) == {"said": "coming"}
-        assert ring(tmp_path / "data", {"ask": "something else"}, timeout=1.0) is None
+        until = time.monotonic() + 15
+        while ring(data, {"ask": "start"}, timeout=0.5) != {"said": "open"}:
+            assert time.monotonic() < until
+            time.sleep(0.05)
+        assert ring(data, {"ask": "something else"}, timeout=1.0) is None
+        assert ring(data, {"ask": "window", "display": {}}, timeout=1.0) == {"said": "coming"}
+        assert ring(data, {"ask": "quit", "agreed": 0}, timeout=2.0) == {"said": "quitting"}
+        thread.join(10)
+        assert not thread.is_alive() and result == [0]
     finally:
-        bell.close()
+        if thread.is_alive():
+            ring(data, {"ask": "quit", "agreed": 99}, timeout=2.0)
+            thread.join(10)

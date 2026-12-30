@@ -110,6 +110,11 @@ def hold_bridge() -> None:
         _why_not = str(exc)
 
 
+def own() -> str | None:
+    """The scope that `hold_bridge` put this process in."""
+    return _own
+
+
 def cannot_hold() -> str | None:
     """Why no harness can be started here; None when it can."""
     return _why_not

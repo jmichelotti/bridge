@@ -16,6 +16,7 @@ import time
 import webbrowser
 import winreg
 from collections.abc import Callable, Mapping
+from ctypes import wintypes
 from pathlib import Path
 from typing import Any
 
@@ -24,11 +25,32 @@ from bridge.flash import find_window, flash_window, is_foreground
 from bridge.flash import show_window as _show_window
 from bridge.jobobject import assign_kill_on_close_job
 from bridge.names import APP_ID, WINDOW_TITLE
-from bridge.webview_guard import WebViewGuard, configure_webview_env, strip_debugging_switches
+from bridge.webview_guard import WebViewGuard, configure_webview_env, keep_user_data_folder, strip_debugging_switches
 
 NAME = "windows"
 
+WINDOW_START_FLAGS = subprocess.CREATE_NO_WINDOW
+
 _ICON = Path(__file__).with_name("gui") / "bridge.ico"
+
+
+def own_display() -> dict[str, str]:
+    """Windows has none of the display variables to pass on."""
+    return {}
+
+
+def window_environment(base: Mapping[str, str], display: Mapping[str, str]) -> dict[str, str]:
+    """On Windows nothing is replaced."""
+    return dict(base)
+
+
+def ended_by_somebody(returncode: int) -> bool:
+    """Windows has no signal that says so: a window that ends before it shows has failed."""
+    return False
+
+
+def join_bridge() -> None:
+    """The window's process is in Bridge's job as every child is."""
 
 
 # ---- files ----
@@ -306,11 +328,17 @@ def name_app(app_id: str) -> None:
     taskbar._set_app_id(app_id)
 
 
+def _allow_set_foreground_window() -> None:
+    try:
+        ctypes.windll.user32.AllowSetForegroundWindow(wintypes.DWORD(0xFFFFFFFF))  # ASFW_ANY
+    except Exception:  # whatever it is: the second start must ring
+        pass
+
+
 def show_window(title: str, pid: int, data_dir: Path) -> str | None:
-    """Bring the window of another Bridge to the front: "coming", "wait", or None."""
-    if _show_window(title, pid):
-        return "coming"
-    reply = doorbell.ring(data_dir, {"ask": "window", "display": {}})
+    """Pass on this process's foreground right, then ask the other Bridge to show its window."""
+    _allow_set_foreground_window()
+    reply = doorbell.ring(data_dir, {"ask": "window", "display": own_display()})
     if isinstance(reply, dict):
         said = reply.get("said")
         if said in ("coming", "wait"):
@@ -376,6 +404,7 @@ def watch_window(window: Any, url: str, data_dir: Path, storage_dir: Path, offsc
 
     if not offscreen:
         window.events.before_show += _stamp_window_taskbar
+    window.events.before_show += lambda: keep_user_data_folder()  # by then pywebview has loaded its engine's code
     window.events.before_show += guard.attach
     if offscreen:
         window.events.shown += _tool_window_style
@@ -403,8 +432,9 @@ def _message_box(title: str, text: str) -> None:
 def cannot_open(problem: Exception, log: Path | None) -> int | None:
     """Tell the operator why Bridge does not open. The exit code; None when the error goes on as it is."""
     from bridge.one_bridge import NoPlace
+    from bridge.window_host import WindowDied
 
-    if isinstance(problem, NoPlace):
+    if isinstance(problem, (NoPlace, WindowDied)):
         if has_console():
             print(problem, file=sys.stderr, flush=True)
         else:

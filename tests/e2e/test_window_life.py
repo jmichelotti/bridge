@@ -19,6 +19,7 @@ import pytest
 
 from bridge.testkit import Sandbox, SandboxError
 from bridge.testkit import sandbox as sb
+from bridge.doorbell import ring
 from bridge.testkit.cdp import CdpConnection, CdpError
 from bridge.testkit.job import JobProcess
 from bridge.webview_guard import seconds_connected
@@ -143,6 +144,10 @@ def _close(app: Sandbox, bridge: int) -> None:
         if "after.py" in line and app.paths.root.name in line:
             os.kill(pid, signal.SIGTERM)
     if os.name == "nt":
+        # The window's process is below Bridge, and on Windows below its own launcher too.
+        table, ours = running(), {bridge}
+        while more := {pid for pid, parent, _line in table if parent in ours} - ours:
+            ours |= more
         user32 = ctypes.WinDLL("user32")
         each = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
         user32.EnumDesktopWindows.argtypes = (wintypes.HANDLE, each, wintypes.LPARAM)
@@ -153,7 +158,7 @@ def _close(app: Sandbox, bridge: int) -> None:
             owner, title = wintypes.DWORD(), ctypes.create_unicode_buffer(20)
             user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(owner))
             user32.GetWindowTextW(wintypes.HWND(hwnd), title, 20)
-            if owner.value == bridge and title.value == "Bridge":
+            if owner.value in ours and title.value == "Bridge":
                 user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
             return True
 
@@ -368,5 +373,175 @@ def test_the_clipboard_works(run):
             assert await app.eval("navigator.clipboard.readText().then((t) => t, (e) => String(e))", timeout=5) == "from Bridge"
             refused = "new Promise((done) => navigator.geolocation.getCurrentPosition(() => done('told'), (e) => done(e.code)))"
             assert await app.eval(refused, timeout=5) == 1  # PERMISSION_DENIED
+
+    run(scenario())
+
+
+@contextlib.asynccontextmanager
+async def _background(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A background Bridge with made-up tools, in a tree of its own, with no window yet."""
+    paths = sb.make_scratch(base=tmp_path)
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(run_dir))
+    port = sb.debugging_port()
+    env = sb.build_env(os.environ, claude_empty=paths.claude_empty, port=port)
+    desktop = sb.Desktop.create() if os.name == "nt" else None
+    argv = [sys.executable, "-m", "bridge.app", "--data-dir", str(paths.data), "--fake", "--background", "--offscreen"]
+    job = JobProcess.spawn(argv, env=env, cwd=paths.root, desktop=desktop.path if desktop else None)
+    app = Sandbox(paths, fake=True, offscreen=True)
+    app._job, app._port, app._desktop = job, port, desktop
+    app._http = aiohttp.ClientSession()
+    try:
+        until = time.monotonic() + 20
+        while ring(paths.data, {"ask": "start"}, timeout=0.5) != {"said": "open"}:
+            assert time.monotonic() < until and job.alive()
+            await asyncio.sleep(0.05)
+        yield app
+    finally:
+        app.cdp = None
+        await app.close()
+
+
+def _windows_of(app: Sandbox) -> list[tuple[int, ...]]:
+    """One entry for each window: its processes, the one that has the window last. On Windows the python of a virtual
+    environment is a launcher whose child runs the module, both with the same command line."""
+    ours = set(app.pids())
+    found = {pid: parent for pid, parent, line in running() if "bridge.window" in line and pid in ours}
+    windows = []
+    for first in (pid for pid, parent in found.items() if parent not in found):
+        chain = [first]
+        while below := [pid for pid, parent in found.items() if parent == chain[-1]]:
+            chain.append(below[0])
+        windows.append(tuple(chain))
+    return windows
+
+
+def _ask_for_a_window(app: Sandbox) -> None:
+    assert ring(app.paths.data, {"ask": "window", "display": {}}, timeout=10.0) == {"said": "coming"}
+
+
+async def _until(what, seconds: float) -> None:
+    until = time.monotonic() + seconds
+    while not what():
+        assert time.monotonic() < until
+        await asyncio.sleep(0.05)
+
+
+def test_closing_the_window_leaves_the_chat_at_work(run, tmp_path, monkeypatch):
+    """A background Bridge's window is only a window: its chat goes on when that process ends."""
+
+    async def scenario():
+        async with _background(tmp_path, monkeypatch) as app:
+            _ask_for_a_window(app)
+            await app._ready()
+            sid, tid = await app.send("long", folder=app.paths.work)
+            log = app.paths.data / "sessions" / sid / "events.jsonl"
+
+            def states() -> list[str]:
+                said = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+                return [json.loads(line)["data"]["state"] for line in said if json.loads(line).get("kind") == "state"]
+
+            await _until(lambda: "working" in states(), 2)
+            [window] = _windows_of(app)
+            if os.name == "nt":
+                app._job.post_close()
+            else:
+                os.kill(window[-1], signal.SIGTERM)
+            await _until(lambda: gone(*window, within=0.01), 5)
+            assert app._job.alive()
+            assert states()[-1] == "working"
+            await _until(lambda: states()[-1] == "idle", 10)
+
+    run(scenario())
+
+
+def test_two_asks_make_one_window_and_the_next_ask_after_it_died_another(run, tmp_path, monkeypatch):
+    async def scenario():
+        async with _background(tmp_path, monkeypatch) as app:
+            assert _windows_of(app) == []
+            await asyncio.gather(*(asyncio.to_thread(_ask_for_a_window, app) for _ in range(2)))
+            await app._ready()
+            _ask_for_a_window(app)  # to the front
+            [first] = _windows_of(app)
+            os.kill(first[-1], signal.SIGTERM)
+            await _until(lambda: gone(*first, within=0.01), 10)
+            _ask_for_a_window(app)
+            await _until(lambda: len(_windows_of(app)) == 1, 10)
+            assert app._job.alive() and _windows_of(app) != [first]
+
+    run(scenario())
+
+
+def test_the_window_of_a_bridge_that_was_killed_ends_too(run, tmp_path, monkeypatch):
+    async def scenario():
+        async with _background(tmp_path, monkeypatch) as app:
+            _ask_for_a_window(app)
+            await app._ready()
+            [window] = _windows_of(app)
+            app.cdp = None
+            os.kill(_holder(app), signal.SIGTERM if os.name == "nt" else signal.SIGKILL)  # on Windows either one is a kill
+            await _until(lambda: gone(*window, within=0.01), 15)
+            await _until(lambda: not app.pids(), 15)
+
+    run(scenario())
+
+
+_KEEPS = "import('/js/store.js').then((store) => { store.setTheme('paper'); store.setSidebarWidth(333); return true; })"
+_KEPT = "[document.documentElement.dataset.theme, document.documentElement.style.getPropertyValue('--sidebar-w'), window.__bridge.store.promptHistory.map((e) => e.text)]"
+_WRITTEN = "a sentence that only its writer knows"
+
+
+def _holding(app: Sandbox, under: Path, what: bytes) -> list[str]:
+    found = []
+    for path in under.rglob("*"):
+        with contextlib.suppress(OSError):
+            if path.is_file() and what in path.read_bytes():
+                found.append(str(path.relative_to(app.paths.root)))
+    return found
+
+
+@linux
+def test_the_token_is_nowhere_but_in_the_window(run, tmp_path, monkeypatch):
+    """Not where another program of the operator's could read it: command lines, environments, files. Linux only:
+    Windows gives no environment of another process to read. Nor does the engine keep what the operator wrote in the
+    page, and what the page remembers is there in the next window all the same."""
+
+    async def scenario():
+        async with _background(tmp_path, monkeypatch) as app:
+            _ask_for_a_window(app)
+            await app._ready()
+            sid, tid = await app.send(_WRITTEN, folder=app.paths.work)
+            await app.wait_turn_done(tid)
+            assert await app.eval(_KEEPS) is True
+            await asyncio.sleep(1.0)  # the page tells Bridge in short pauses
+            token = (await app.eval("new URLSearchParams(location.search).get('token')")).encode()
+            assert len(token) > 20
+
+            def found() -> list[str]:
+                places = []
+                for pid in app.pids():
+                    for what in ("cmdline", "environ"):
+                        with contextlib.suppress(OSError):
+                            if token in Path(f"/proc/{pid}/{what}").read_bytes():
+                                places.append(f"/proc/{pid}/{what}")
+                engine = app.paths.data / "webview"
+                return places + _holding(app, app.paths.root, token) + _holding(app, engine, _WRITTEN.encode())
+
+            assert found() == []
+            # A second window loads the page with the earlier message in it.
+            [first] = _windows_of(app)
+            os.kill(first[-1], signal.SIGTERM)
+            await _until(lambda: gone(*first, within=0.01), 10)
+            app.cdp = None
+            _ask_for_a_window(app)
+            await app._ready()
+            assert await app.eval(_KEPT) == ["paper", "333px", [_WRITTEN]]
+            await asyncio.sleep(1.0)
+            assert found() == []
+            assert ring(app.paths.data, {"ask": "quit", "agreed": 0}, timeout=5.0) == {"said": "quitting"}
+            assert await asyncio.to_thread(app._job.wait_exit, 20) == 0
+            await _until(lambda: not app.pids(), 15)
+            assert found() == []  # also what the engine writes when it closes
 
     run(scenario())

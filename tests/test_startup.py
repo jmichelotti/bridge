@@ -25,7 +25,7 @@ def test_claude_sdk_is_not_loaded_for_the_start(tmp_path):
     code = """if True:
         import sys
         from pathlib import Path
-        from bridge.app import resolve_adapters, resolve_claude_limits
+        from bridge.service import resolve_adapters, resolve_claude_limits
         found = {"claude": sys.executable}.get
         data = Path(sys.argv[1])
         adapters, _ = resolve_adapters(fake=False, which=found, data_dir=data)

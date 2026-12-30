@@ -11,7 +11,8 @@ from types import SimpleNamespace
 import pytest
 
 from bridge import system
-from bridge.app import _JsApi, _parse_args
+from bridge.app import _parse_args
+from bridge.window import _JsApi
 from bridge.webview_guard import (
     DISABLE_RENDERER_ACCESSIBILITY_FLAG,
     CrashRecord,
