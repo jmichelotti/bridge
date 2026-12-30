@@ -79,8 +79,9 @@ there is none, it goes to the end. `items` come before `grow`, and an item is ne
 both. An answer with a `count` holds everything up to it, and the first push after it
 follows that count.
 
-**Counting.** `after` is the count that a push follows. A reader that holds
-another one reads the whole again. `grow` adds to the text of an item at `at`,
+**Counting.** `count` is the number of the last change to the list or the chat, not
+the number of chats or items. `after` is the count that a push follows. A reader that
+holds another one reads the whole again. `grow` adds to the text of an item at `at`,
 counted in Unicode code points; if the text held is not that long, read again.
 `alive`, every 15 seconds: `{"push":"alive","run","list":42,"chats":{"<id>":18}}`.
 Counts that do not fit mean a push was lost.
@@ -119,7 +120,9 @@ Counts that do not fit mean a push was lost.
   another message, or none.
 - **Usage**: `{"at","totals":Row,"tools":[Row],"models":[Row],"folders":[Row],"plans":[{"tool","name","at","windows":[{"name":"5 h","seconds":18000,"used":41.0,"resets":ts}]}]}`.
   **Row**: `{"key","label","turns","input","output","cached","thinking","dollars","plan","unknown"}`.
-  `unknown` counts the turns whose cost nobody knows. They are in `turns` too.
+  `dollars` is money really paid. `plan` is dollars too, at list price: what the turns that
+  a plan covered would have cost. `unknown` counts the turns whose cost nobody knows. They
+  are in `turns` too.
 
 ### A page of a chat
 
