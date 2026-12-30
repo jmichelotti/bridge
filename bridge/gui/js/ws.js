@@ -29,7 +29,8 @@ export function connect(
   onUnsent,
   onUpdateState,
   onClosing,
-  onWentOn
+  onWentOn,
+  onHarnessReady
 ) {
   const token = getToken();
   const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -215,6 +216,11 @@ export function connect(
 
       if (msg.type === "went_on") {
         if (onWentOn) onWentOn();
+        return;
+      }
+
+      if (msg.type === "harness_ready" && msg.harness && msg.ready) {
+        if (onHarnessReady) onHarnessReady(msg.harness, msg.ready);
         return;
       }
 

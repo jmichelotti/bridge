@@ -284,7 +284,7 @@ def test_from_the_offer_to_the_check(app, run, there, folders) -> None:
         assert said.startswith("Offered (") and "The operator sees it as a box with a launch button." in said
         await app.wait_until(f"!!{box}")
         assert await _seen(app, box) == {
-            "lines": [f"demoapp · fake-2, high, through fake · tasks {one}, {two} · after 187 (same files)", "Both come from the index.", "Checked: stands on its own."],
+            "lines": [f"demoapp · fake-2, high, through Fake adapter · tasks {one}, {two} · after 187 (same files)", "Both come from the index.", "Checked: stands on its own."],
             "buttons": ["Copy", "Launch fresh session…"],
         }
         before = set(await app.eval("[...window.__bridge.store.sessions.keys()]"))
@@ -330,7 +330,7 @@ def test_offers_that_differ(app, run, there, folders) -> None:
         await _tool(app, chat, "offer_chat", tasks=[menu], folder="tools", prompt="The first words for the settings.", model="fake-1")
         first = _box("The first words for the settings.")
         await app.wait_until(f"!!{first}")
-        assert await _seen(app, first) == {"lines": [f"tools · fake-1, through fake · task {menu}", "Nobody else has checked this prompt."], "buttons": ["Copy", "Launch fresh session…"]}
+        assert await _seen(app, first) == {"lines": [f"tools · fake-1, through Fake adapter · task {menu}", "Nobody else has checked this prompt."], "buttons": ["Copy", "Launch fresh session…"]}
 
         # A new prompt for the same task takes the place of the old one.
         await _tool(app, chat, "offer_chat", tasks=[menu], folder="tools", prompt="Better words for the settings.", model="fake-1", effort="low")
@@ -471,7 +471,7 @@ def test_what_the_sheet_of_an_offer_does(app, run, there, folders) -> None:
         try:
             await _press(app, box, "Launch fresh session…")
             await app.wait_until("!document.querySelector('#handoff-modal').hidden")
-            said = "fake-2 is not offered by fake here any more. Choose another one."
+            said = "fake-2 is not offered by Fake adapter here any more. Choose another one."
             assert kept and await app.eval(warning) == said
             await _choose("[data-option=mode]", "plan")
             assert await app.eval(warning) == said

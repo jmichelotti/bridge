@@ -132,7 +132,7 @@ SUMMARY = {
 
 def _status(summary: dict[str, Any]) -> dict[str, dict[str, str]]:
     """The segments of the statusline, by their kind, and the label in the sidebar."""
-    code = f"(() => {{ m.setUsageSummary({json.dumps(summary)}); const segs = m.formatStatuslineSegments({{ folder: '/x', harness: 'claude', usageSummary: m.store.usageSummary }}); return {{ segs, label: m.store.todaySpendLabel, title: m.todayByComputer(m.store.usageSummary, new Date({NOW * 1000})) }}; }})()"
+    code = f"(() => {{ m.store.absent = {{ claude: {{ name: 'Claude Code' }} }}; m.setUsageSummary({json.dumps(summary)}); const segs = m.formatStatuslineSegments({{ folder: '/x', harness: 'claude', usageSummary: m.store.usageSummary }}); return {{ segs, label: m.store.todaySpendLabel, title: m.todayByComputer(m.store.usageSummary, new Date({NOW * 1000})) }}; }})()"
     said = _say(code)
     return {**{s["kind"]: s for s in said["segs"]}, "today": {"text": said["label"], "title": said["title"]}}
 

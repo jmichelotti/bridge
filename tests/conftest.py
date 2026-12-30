@@ -67,3 +67,17 @@ def _nothing_that_starts_at_login(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr("bridge.at_login.run", real)
     monkeypatch.setattr("bridge.at_login.unit_dir", lambda: tmp_path / "_units")
     monkeypatch.setattr("bridge.at_login.startup_dir", lambda: tmp_path / "_startup")
+
+
+@pytest.fixture(autouse=True)
+def _no_sign_in_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test asks a real tool whether it is signed in. A test that is about that gives its own stand-in."""
+
+    async def nothing(_argv: list[str]) -> tuple[int, str]:
+        return -1, ""
+
+    async def no_vibe(_program: str) -> None:
+        raise OSError("no tool is asked in tests")
+
+    monkeypatch.setattr("bridge.readiness.ask_program", nothing)
+    monkeypatch.setattr("bridge.readiness.ask_vibe", no_vibe)

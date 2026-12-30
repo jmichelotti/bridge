@@ -1,7 +1,7 @@
 // Usage & Spend view: Today / 7 Days / 30 Days with By Harness, By Model, and By Folder tables.
 // Unknown-cost turns are always kept separate from dollar totals, never folded into zero.
 
-import { setView, setUsageSummary, formatDollars, formatWhen, showToast, store } from "./store.js";
+import { setView, setUsageSummary, formatDollars, formatWhen, showToast, store, toolName } from "./store.js";
 
 function rangeStartSeconds(rangeKey) {
   const now = new Date();
@@ -27,10 +27,9 @@ function formatExact(n) {
 
 const SUBTITLE =
   "Sessions run in Bridge. Claude dollars are reported; agy dollars are list-price estimates. Unknown-cost turns are never folded into zero.";
-const CODEX_NOTE =
-  " Codex rows cover every Codex session on this PC; their plan usage is a list-price estimate, not a bill.";
+const codexNote = (name) => ` ${name} rows cover every ${name} session on this PC; their plan usage is a list-price estimate, not a bill.`;
 
-const VIBE_NOTE = " Mistral Vibe's plan usage is a list-price estimate, not a bill.";
+const vibeNote = (name) => ` ${name}'s plan usage is a list-price estimate, not a bill.`;
 
 // Only the harness table knows whose plan an amount belongs to.
 function formatPlanUsage(row, byHarness) {
@@ -359,8 +358,8 @@ export function initUsage(usageEl, ctx) {
     const where = shown.length === 0 ? "on this PC" : whose === "*" ? "on all your computers" : `on ${shown[0].name}`;
     subtitle.textContent =
       SUBTITLE +
-      (has("codex") ? CODEX_NOTE.replace("on this PC", where) : "") +
-      (has("vibe") ? VIBE_NOTE : "") +
+      (has("codex") ? codexNote(toolName("codex")).replace("on this PC", where) : "") +
+      (has("vibe") ? vibeNote(toolName("vibe")) : "") +
       shown.map((c) => ` The figures of ${c.name} are as of ${formatWhen(c.at)}.`).join("");
   }
 

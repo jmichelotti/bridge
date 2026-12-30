@@ -1147,7 +1147,7 @@ def test_worker_of_a_chat(app, run):
         sid, tid = await app.send("use fake-1 here", folder=app.paths.work)
         request = await app.wait_request(tid)
         card, line = _card(sid, request), f"{_pane(sid)} .pane-worker"
-        await _says(app, card, "wants fake-1 through fake to do the coding work in this chat")
+        await _says(app, card, "wants fake-1 through Fake adapter to do the coding work in this chat")
         await _unseen(app, line)
         await app.click_text("Allow", within=card)
         assert await app.wait_turn_done(tid) == "normal"

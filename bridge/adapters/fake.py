@@ -13,6 +13,7 @@ from typing import Any
 
 import aiohttp
 
+from bridge.about_tools import About
 from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo, ToolServer
 from bridge.events import Event
 
@@ -685,6 +686,8 @@ class FakeAdapter:
         asks_helpers: bool = False,
     ) -> None:
         self.name = name
+        if name == "fake":  # under another tool's id it stands for that tool, and is described as that one
+            self.about = About("Fake adapter", "FA", None, "dollars", "Dollars", "auto", ({"mode": "auto"}, {"mode": "default"}))
         self._script = script
         self._caps = Capabilities(
             images=images, deny_note=deny_note, app_rules=app_rules, helper_kinds=helper_kinds, asks_helpers=asks_helpers
@@ -693,6 +696,9 @@ class FakeAdapter:
 
     def capabilities(self) -> Capabilities:
         return self._caps
+
+    def ready(self) -> tuple[str, str | None]:
+        return "ready", None
 
     async def list_sessions(self, folder: Path) -> list[SessionInfo]:
         return []

@@ -11,6 +11,7 @@ import {
   setSessions,
   setHarnesses,
   setHarnessOptions,
+  setHarnessReady,
   setSettings,
   setBlueprints,
   setBacklog,
@@ -991,6 +992,9 @@ export async function boot() {
     },
     () => {
       wentOnNote.hidden = false;
+    },
+    (harness, ready) => {
+      setHarnessReady(harness, ready);
     }
   );
 

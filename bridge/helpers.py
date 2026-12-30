@@ -17,7 +17,7 @@ import re
 import secrets
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Iterable, Iterator
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -25,7 +25,8 @@ from pathlib import Path
 from typing import Any
 
 from bridge import work
-from bridge.adapter import ToolServer
+from bridge.about_tools import about
+from bridge.adapter import Adapter, ToolServer
 from bridge.adapters.opencode_config import env_in_reach
 from bridge.foldershot import NO_ENV, Changes, FolderShots, NotRecorded, delete_store, from_the_top, is_test
 from bridge.gitinfo import run_git
@@ -51,7 +52,6 @@ MAX_BRIEF = 20_000
 MAX_DIFF = 100_000
 _TICK = 1.0  # how often a wait looks at the clock, so that a PC that slept is noticed
 
-HARNESS_LABELS = {"claude": "Claude Code", "codex": "Codex", "opencode": "opencode", "vibe": "Vibe", "agy": "Antigravity"}
 TOOLS = ("ask_helper", "helper_result")
 WORK_TOOLS = ("give_work", "use_for_this_chat")  # only where a harness has helpers that work
 _PLACES = ("folder", "web")
@@ -145,8 +145,8 @@ def _short(label: str) -> str:
     return label.rsplit("/", 1)[-1]
 
 
-def _harness_label(harness: str) -> str:
-    return HARNESS_LABELS.get(harness, harness)
+def _harness_label(harness: str, adapters: Mapping[str, Adapter] | None = None) -> str:
+    return about(harness, (adapters or {}).get(harness)).name
 
 
 def _listed(names: Iterable[str], last: str = "and") -> str:
@@ -171,25 +171,27 @@ def models_of(options: list[dict[str, Any]]) -> list[tuple[str, str, list[str]]]
     return [(str(c["value"]), _short(str(c.get("label") or c["value"])), _efforts(options, str(c["value"]))) for c in _choices(options, "model")]
 
 
-def harness_named(name: str, among: Iterable[str]) -> str | None:
+def harness_named(name: str, among: Iterable[str], adapters: Mapping[str, Adapter] | None = None) -> str | None:
     plain = _plain(name)
     for harness in among:
-        known = {harness, _harness_label(harness), *HARNESS_WORDS.get(harness, ())}
+        known = {harness, _harness_label(harness, adapters), *HARNESS_WORDS.get(harness, ())}
         if plain in {_plain(k) for k in known} or any(re.search(rf"\b{re.escape(k)}\b", name.lower()) for k in HARNESS_WORDS.get(harness, ())):
             return harness
     return None
 
 
-def find_target(catalogue: dict[str, list[dict[str, Any]]], harness: str, model: str, effort: str, *, work: bool = False, who: str = "helper") -> Target | str:
+def find_target(
+    catalogue: dict[str, list[dict[str, Any]]], harness: str, model: str, effort: str, *, work: bool = False, who: str = "helper", adapters: Mapping[str, Adapter] | None = None
+) -> Target | str:
     """The model a chat means, or a text that says what there is. Never a stand-in. ``who``: for a "chat" that is offered to the operator the
     one who offers it chooses; the model of a "helper" is the operator's choice."""
     chat = who == "chat"
     if not _plain(model):
         return "`model` is missing." if chat else "`model` is missing. Name the model the operator asked for."
     if harness.strip():
-        named = harness_named(harness, catalogue)
+        named = harness_named(harness, catalogue, adapters)
         if named is None:
-            there = _listed(_harness_label(h) for h in catalogue)
+            there = _listed(_harness_label(h, adapters) for h in catalogue)
             if chat:
                 return f"No chat runs on {harness!r} here. Chats run on {there}."
             return f"No helper {'that works ' if work else ''}runs on {harness!r} here. Helpers{' that work' if work else ''} run on {there}."
@@ -212,10 +214,10 @@ def find_target(catalogue: dict[str, list[dict[str, Any]]], harness: str, model:
         return _short(str(choice.get("label") or choice["value"]))
 
     if not found:
-        there = "; ".join(f"{_harness_label(h)}: {', '.join(_name(c) for c in _choices(o, 'model')) or 'none'}" for h, o in catalogue.items())
+        there = "; ".join(f"{_harness_label(h, adapters)}: {', '.join(_name(c) for c in _choices(o, 'model')) or 'none'}" for h, o in catalogue.items())
         return f"There is no model {model!r}. These there are. {there}.{'' if chat else ' If none is the one the operator meant, tell them.'}"
     if len(found) > 1:
-        several = _listed([f"{_name(c)} through {_harness_label(h)}" for h, c in found], "or")
+        several = _listed([f"{_name(c)} through {_harness_label(h, adapters)}" for h, c in found], "or")
         return f"{model!r} can be {several}. Name one of them with its harness.{'' if chat else ' If the operator did not say which, ask them.'}"
 
     [(name, choice)] = found
@@ -226,8 +228,8 @@ def find_target(catalogue: dict[str, list[dict[str, Any]]], harness: str, model:
         if given not in efforts:
             offered = f"It has: {', '.join(efforts)}." if efforts else "It has none to choose."
             choose = "" if chat else " Tell the operator and let them choose; do not choose one yourself."
-            return f"{label} has no effort {effort.strip()!r} through {_harness_label(name)}. {offered}{choose}"
-    return Target(name, _harness_label(name), value, label, given or None)
+            return f"{label} has no effort {effort.strip()!r} through {_harness_label(name, adapters)}. {offered}{choose}"
+    return Target(name, _harness_label(name, adapters), value, label, given or None)
 
 
 # ---- may it be asked? ----
@@ -623,20 +625,20 @@ class HelperDesk:
         if diff and look_in == "web":
             return "A web helper sees none of the operator's files, so it cannot get a diff. Use `look_in` \"folder\", or leave `diff` out."
         there = [h for h, a in self._manager.adapters.items() if look_in in a.capabilities().helper_kinds]
-        named = harness_named(_arg("harness"), there) if _arg("harness") else None
+        named = harness_named(_arg("harness"), there, self._manager.adapters) if _arg("harness") else None
         turn_id = lead.turn_id
         try:
             for harness in [named] if named else there:
                 await self.load_models(harness)
         except Exception as exc:
-            return f"Bridge could not load the models of {_harness_label(harness)}: {with_full_stop(str(exc))}"
+            return f"Bridge could not load the models of {_harness_label(harness, self._manager.adapters)}: {with_full_stop(str(exc))}"
         if turn_id is None:
             return "A helper can only be asked during a turn."
         if lead.turn_id != turn_id:
             return _LEAD_ENDED  # the operator stopped it while Bridge was loading, and may have written again
 
         # From here to the end nothing is awaited, so two calls at the same moment cannot both ask.
-        target = find_target({h: self._manager.cached_options(h) or [] for h in there}, _arg("harness"), _arg("model"), _arg("effort"))
+        target = find_target({h: self._manager.cached_options(h) or [] for h in there}, _arg("harness"), _arg("model"), _arg("effort"), adapters=self._manager.adapters)
         if isinstance(target, str):
             return target
         tool_id = meta.get("claudecode/toolUseId")
@@ -697,7 +699,7 @@ class HelperDesk:
             for harness in there:
                 await self.load_models(harness)
         except Exception as exc:
-            return f"Bridge could not load the models of {_harness_label(harness)}: {with_full_stop(str(exc))}"
+            return f"Bridge could not load the models of {_harness_label(harness, self._manager.adapters)}: {with_full_stop(str(exc))}"
         secrets_near = await env_in_reach(lead.folder)
         top, here = from_the_top(lead.folder)
         problem = work.check_problem(check, top, secrets_near=secrets_near, workdir=here) if check else None
@@ -763,14 +765,14 @@ class HelperDesk:
                 named |= {"harness": named["harness"] or worker["harness"], "model": worker["model"]}
             elif not named["model"]:
                 return _NAME_IT
-            found = find_target(catalogue, **named, work=True)
+            found = find_target(catalogue, **named, work=True, adapters=self._manager.adapters)
             if isinstance(found, Target) and worker is not None and (found.harness, found.model) == (worker["harness"], worker["model"]) and not named["effort"]:
-                return find_target(catalogue, found.harness, found.model, worker["effort"] or "", work=True)
+                return find_target(catalogue, found.harness, found.model, worker["effort"] or "", work=True, adapters=self._manager.adapters)
             return found
         call = goes_on[0]
         same = Target(call["harness"], call["harness_label"], call["model"], call["model_label"], call["effort"])
         if any(named.values()):
-            meant = find_target(catalogue, named["harness"] or same.harness, named["model"] or same.model, named["effort"] or same.effort or "", work=True)
+            meant = find_target(catalogue, named["harness"] or same.harness, named["model"] or same.model, named["effort"] or same.effort or "", work=True, adapters=self._manager.adapters)
             if meant != same:
                 return f"Helper {call['question']!r} is {same.model_label}{f', {same.effort}' if same.effort else ''}, through {same.harness_label}. Leave `model` out to go on with it, or `helper` to start another one."
         return same
@@ -790,10 +792,10 @@ class HelperDesk:
         name = str(args.get("reviewer") or "").strip()
         if not name:
             return None
-        found = find_target(self._catalogue(), "", name, "", work=True)
+        found = find_target(self._catalogue(), "", name, "", work=True, adapters=self._manager.adapters)
         with_effort = re.fullmatch(r"(.+?)[\s,(]+(minimal|low|medium|high|xhigh|max)\)?", name, re.I)
         if isinstance(found, str) and with_effort:
-            found = find_target(self._catalogue(), "", with_effort[1], with_effort[2], work=True)
+            found = find_target(self._catalogue(), "", with_effort[1], with_effort[2], work=True, adapters=self._manager.adapters)
         return _ITSELF if isinstance(found, Target) and (found.harness, found.model) == (target.harness, target.model) else found
 
     def _catalogue(self) -> dict[str, list[dict[str, Any]]]:
@@ -811,14 +813,14 @@ class HelperDesk:
             for harness in self._workers():
                 await self.load_models(harness)
         except Exception as exc:
-            return f"Bridge could not load the models of {_harness_label(harness)}: {with_full_stop(str(exc))}"
+            return f"Bridge could not load the models of {_harness_label(harness, self._manager.adapters)}: {with_full_stop(str(exc))}"
         if turn_id is None:
             return "A model can only be set during a turn."
         if lead.turn_id != turn_id:
             return _LEAD_ENDED
         if not _in_auto(lead):
             return NEEDS_AUTO
-        target = find_target(self._catalogue(), *(str(args.get(name) or "").strip() for name in ("harness", "model", "effort")), work=True)
+        target = find_target(self._catalogue(), *(str(args.get(name) or "").strip() for name in ("harness", "model", "effort")), work=True, adapters=self._manager.adapters)
         if isinstance(target, str):
             return target
         reviewer = self._reviewer(args, target)
@@ -845,7 +847,7 @@ class HelperDesk:
             return None
 
         def _there(named: dict[str, Any]) -> Target | None:
-            found = find_target(self._catalogue(), wanted["harness"], named["model"], named["effort"] or "", work=True)
+            found = find_target(self._catalogue(), wanted["harness"], named["model"], named["effort"] or "", work=True, adapters=self._manager.adapters)
             return found if isinstance(found, Target) and found.model == named["model"] else None
 
         target, second = _there(wanted), wanted["reviewer"]

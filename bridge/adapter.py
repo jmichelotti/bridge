@@ -51,6 +51,8 @@ class AdapterSession(Protocol):
 
 
 # `open` also gets `tool_server: ToolServer` when `capabilities().asks_helpers` is set and Bridge has one for the session.
+# An adapter may also have `about: about_tools.About`, what the tool is, and `ready() -> tuple[str, str | None]`, whether it
+# can be used now and a sentence, cheap and without waiting.
 class Adapter(Protocol):
     name: str
 

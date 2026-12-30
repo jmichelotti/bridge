@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from bridge import system
+from bridge.about_tools import about
 from bridge.adapter import Adapter
 from bridge.adapters.agy import AgyAdapter
 from bridge.adapters.claude_front import ClaudeFront
@@ -81,13 +82,13 @@ def resolve_adapters(
     if claude_path:
         adapters["claude"] = ClaudeFront(cli_path=claude_path)
     else:
-        unavailable["claude"] = "Claude Code CLI ('claude') was not found on PATH."
+        unavailable["claude"] = f"{about('claude').name} CLI ('claude') was not found on PATH."
 
     agy_path = which("agy")
     if agy_path:
         adapters["agy"] = AgyAdapter(argv=[agy_path, "acp"])
     else:
-        unavailable["agy"] = "Antigravity CLI ('agy') was not found on PATH."
+        unavailable["agy"] = f"{about('agy').name} CLI ('agy') was not found on PATH."
 
     # opencode is optional: absent means absent everywhere (never listed as unavailable).
     opencode_path = which("opencode")

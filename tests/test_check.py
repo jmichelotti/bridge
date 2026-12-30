@@ -75,7 +75,7 @@ def test_everything_is_there(on: str, tmp_path: Path) -> None:
     lines = Computer().look(tmp_path)
     assert _of(lines, "Claude Code") == Line("ok", "Claude Code", f"{TRIED['claude']}, signed in")
     assert _of(lines, "Codex") == Line("ok", "Codex", f"{TRIED['codex']}, signed in")
-    assert _of(lines, "opencode") == Line("ok", "opencode", f"{TRIED['opencode']}, signed in")
+    assert _of(lines, "OpenCode") == Line("ok", "OpenCode", f"{TRIED['opencode']}, signed in")
     assert _of(lines, "Mistral Vibe") == Line("ok", "Mistral Vibe", f"{TRIED['vibe']}, signed in")
     assert _of(lines, "git") == Line("ok", "git", "2.43.0")
     assert {line.state for line in lines if line.what != "Antigravity"} == {"ok"}
@@ -96,7 +96,7 @@ def test_another_version_is_named_and_is_no_fault(on: str, tmp_path: Path) -> No
     [
         ("Claude Code", "claude auth status", (1, '{"loggedIn": false}'), "claude"),
         ("Codex", "codex login status", (1, "Not logged in\n"), "codex login"),
-        ("opencode", "opencode auth list", (0, "┌  Credentials ~/.local/share/opencode/auth.json\n│\n└  0 credentials\n"), "opencode auth login"),
+        ("OpenCode", "opencode auth list", (0, "┌  Credentials ~/.local/share/opencode/auth.json\n│\n└  0 credentials\n"), "opencode auth login"),
     ],
 )
 def test_who_is_not_signed_in(on: str, tmp_path: Path, what: str, asked: str, answer: tuple[int, str], command: str) -> None:
@@ -120,7 +120,7 @@ def test_what_is_not_installed_has_its_command(on: str, tmp_path: Path) -> None:
     computer = Computer()
     computer.programs = {"git", "claude"}
     lines = computer.look(tmp_path)
-    for what in ("Codex", "opencode", "Mistral Vibe"):
+    for what in ("Codex", "OpenCode", "Mistral Vibe"):
         line = _of(lines, what)
         assert line.state == "note" and line.said == "not installed" and line.do
     assert _of(lines, "Codex").do == "npm install -g @openai/codex" + (" --prefix ~/.local" if on == "linux" else "")

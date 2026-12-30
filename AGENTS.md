@@ -86,6 +86,9 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   token goes to the window through a pipe only: never into a command line, the environment or a file.
 - Runtime dependencies are exactly `aiohttp`, `pywebview>=5.3`, `claude-agent-sdk>=0.2.193`, `cryptography`, and on Linux
   also `PySide6` and `QtPy`, through pywebview's `pyside6` extra. Adding one needs the operator's yes.
+- A tool describes itself (`bridge/about_tools.py`); no other file knows a tool's name, its modes' meaning or what it costs. Whether it is
+  signed in Bridge asks each tool by itself (`bridge/readiness.py`), with the free checks of `bridge --check` and never a model turn: once after
+  its start, and again when a chat of it fails or starts while that is not known.
 - App data lives under `%LOCALAPPDATA%\Bridge`, on Linux under `~/.local/share/bridge`. Tests use a temp folder and never touch it (and
   `tests/conftest.py` isolates `BRIDGE_CLAUDE_CONFIG_DIR` so unit tests never scan `~/.claude`).
 - Never use `--dangerously-skip-permissions`, `toolPermission: always-proceed`, Claude's

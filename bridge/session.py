@@ -174,6 +174,7 @@ class Session:
         preface: Callable[[Session, str], Preface] | None = None,
         on_idle: Callable[[Session], None] | None = None,
         on_prompt_taken: Callable[[Session], None] | None = None,
+        on_failed: Callable[[Session], None] | None = None,
     ) -> None:
         self.session_id = session_id
         self.folder = Path(folder)
@@ -194,6 +195,7 @@ class Session:
         # Told when a turn ends (session, turn id, "normal" | "interrupted" | "failed"), before a queued message goes
         # out, and at every stop (session, None, "stopped").
         self._on_ended = on_ended
+        self._on_failed = on_failed  # told when the chat is "failed", whether it did not start or failed later
 
         self.incarnation = incarnation
         self.state = state
@@ -406,6 +408,8 @@ class Session:
             self.unseen_done = not self.work_out
         if new_state == "waiting" and prev != "waiting":
             self._on_needs_you(self)
+        if new_state == "failed" and prev != "failed" and self._on_failed is not None:
+            self._on_failed(self)
         self._on_change()
         if new_state == "idle" and self._on_idle is not None:
             self._on_idle(self)

@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from bridge.about_tools import counts_plan_use
 from bridge.claude_limits import ClaudeLimitsTracker
 from bridge.claude_spend import ClaudeSpendCache, claude_config_dir
 from bridge.codex_tracker import CodexTracker
@@ -51,7 +52,7 @@ class Counter:
 
     def has_plan_usage(self) -> bool:
         """Whether a harness here counts against a plan rather than costing money per turn."""
-        return self._codex is not None or "opencode" in self._harnesses() or "vibe" in self._harnesses()
+        return self._codex is not None or any(counts_plan_use(name) for name in self._harnesses())
 
     async def summary(self, now: datetime | None = None) -> dict[str, Any]:
         """``now`` is a moment by this computer's clock and in its time zone."""

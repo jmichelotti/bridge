@@ -15,6 +15,7 @@ import {
   hasOpenMessageRequest,
   recordPromptHistory,
   showToast,
+  toolName,
 } from "./store.js";
 import { monthOf, partsOf } from "./computers.js";
 import { whileSending } from "./losable.js";
@@ -105,22 +106,22 @@ function strongerTone(a, b) {
 }
 
 const PLAN_MONTH_NOTES = {
-  opencode:
-    "Percent: all OpenCode Go use on your account. Dollars: Go use on this PC this month at opencode's list prices; not billed per turn",
-  codex: "Dollars: Codex use on this PC this month at OpenAI's list prices; not billed per turn on a ChatGPT plan",
-  vibe: "Percent: all Vibe use on your account. Dollars: Bridge's own Vibe turns this month at Mistral's list prices, counted against your plan",
+  opencode: (name) =>
+    `Percent: all ${name} Go use on your account. Dollars: Go use on this PC this month at ${name}'s list prices; not billed per turn`,
+  codex: (name) => `Dollars: ${name} use on this PC this month at OpenAI's list prices; not billed per turn on a ChatGPT plan`,
+  vibe: (name) =>
+    `Percent: all ${name} use on your account. Dollars: Bridge's own ${name} turns this month at Mistral's list prices, counted against your plan`,
 };
 // Two computers are counted together (computers.js): the notes speak of both, and each part is named.
 function planNotes(harness, computers) {
-  const note = PLAN_MONTH_NOTES[harness];
+  const note = PLAN_MONTH_NOTES[harness](toolName(harness));
   const parts = partsOf(computers, monthOf(harness), { field: "quota_dollars" });
   return parts ? [note.replace("on this PC", "on all your computers"), parts] : [note];
 }
 
 const PLAN_SESSION_NOTES = {
-  codex:
-    "This session at OpenAI's list prices, subagents included, counted against your Codex limits; not billed per turn",
-  vibe: "This session at Mistral's list prices, subagents included, counted against your plan's monthly allowance",
+  codex: (name) => `This session at OpenAI's list prices, subagents included, counted against your ${name} limits; not billed per turn`,
+  vibe: () => "This session at Mistral's list prices, subagents included, counted against your plan's monthly allowance",
 };
 
 // OpenCode Go, Codex and Vibe: what is used of each limit window, then this month's list-price estimate.
@@ -218,8 +219,7 @@ export function formatStatuslineSegments({
       segs.push({
         kind: "session",
         text: `session: ${formatDollars(sessionQuotaDollars)} Go${sUnkSuffix}`,
-        title:
-          "OpenCode Go usage this session at opencode's list prices, counted against your Go limits; not billed per turn",
+        title: `${toolName(harness)} Go usage this session at ${toolName(harness)}'s list prices, counted against your Go limits; not billed per turn`,
         tone: sUnk > 0 ? "warn" : "",
       });
     } else if (harness in PLAN_SESSION_NOTES && (sessionQuotaDollars != null || sUnk === 0)) {
@@ -229,7 +229,7 @@ export function formatStatuslineSegments({
         text: `session: ${
           sessionQuotaDollars == null && context ? "—" : `~${formatDollars(sessionQuotaDollars ?? 0)}`
         } plan${sUnkSuffix}`,
-        title: PLAN_SESSION_NOTES[harness],
+        title: PLAN_SESSION_NOTES[harness](toolName(harness)),
         tone: sUnk > 0 ? "warn" : "",
       });
     } else if (sessionDollars != null) {
@@ -275,7 +275,7 @@ export function formatStatuslineSegments({
       breakdownParts.push(`Bridge: ${formatDollars(claude.bridge_dollars)}`);
     }
     if (claude.external_dollars != null) {
-      breakdownParts.push(`Local Claude Code: ${formatDollars(claude.external_dollars)}`);
+      breakdownParts.push(`Local ${toolName("claude")}: ${formatDollars(claude.external_dollars)}`);
     }
     const own = breakdownParts.length > 0 ? ` (${breakdownParts.join(" · ")})` : "";
     const byComputer = partsOf(usageSummary.computers, monthOf("claude"), { note: own });

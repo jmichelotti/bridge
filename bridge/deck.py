@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePath
 from typing import Any
 
+from bridge.about_tools import about
 from bridge.background import WAIT_SECONDS, reviewer_of, waits_for
 
 YOU = "you"
@@ -297,7 +298,7 @@ class DeckFeed:
         else:
             stage, thread = str(int(turn["stage"])) if turn["stage"].isdigit() else turn["stage"], re.sub(r"^\d{4}-\d\d-\d\d-", "", turn["thread"]).replace("-", " ")
             role = turn.get("role") or "turn"
-            agent |= {"kind": "reviewer", "harness": "codex", "model": self._label("codex", turn.get("model")) or "Codex", "title": one_line(f"Round table: {thread}", MAX_DOING), "doing": f"Writing its {role}", "round": stage}
+            agent |= {"kind": "reviewer", "harness": "codex", "model": self._label("codex", turn.get("model")) or about("codex").name, "title": one_line(f"Round table: {thread}", MAX_DOING), "doing": f"Writing its {role}", "round": stage}
             brief, kind = f"Stage {stage}: {role}", "turn"
         chat.steps[str(data.get("tool_id"))] = _Step(agent, agent["doing"])
         self._say(kind, lead, agent["id"], brief, chat, record)
