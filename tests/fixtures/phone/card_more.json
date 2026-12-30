@@ -1,0 +1,11 @@
+{
+  "about": "A value Bridge has no name for is a field labelled more with code style.",
+  "card": {
+    "id": "req-4",
+    "chat": "a1b2c3d4e5f6",
+    "incarnation": 3,
+    "text": "{\"card\":1,\"id\":\"req-4\",\"kind\":\"permission\",\"tool\":\"Claude Code\",\"title\":\"Shell\",\"reasons\":[\"Network access to example.org\"],\"fields\":[{\"label\":\"command\",\"text\":\"make check\",\"style\":\"code\"},{\"label\":\"more\",\"text\":\"network: {\\\"allow\\\":true}\",\"style\":\"code\"}],\"questions\":[],\"plan\":null,\"answers\":[\"allow\",\"deny\"],\"deny_note\":true}",
+    "hash": "0a9d0a2436fac32f89edf6152e0a5e4b7e459a7e771326a05bb1b29bb568dd5d",
+    "answer_by": "request"
+  }
+}

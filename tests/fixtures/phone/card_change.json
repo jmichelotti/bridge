@@ -1,0 +1,11 @@
+{
+  "about": "A permission card for an edit shows a small unified diff with real characters in change style.",
+  "card": {
+    "id": "req-7",
+    "chat": "a1b2c3d4e5f6",
+    "incarnation": 3,
+    "text": "{\"card\":1,\"id\":\"req-7\",\"kind\":\"permission\",\"tool\":\"Claude Code\",\"title\":\"Edit\",\"reasons\":[\"The edit changes a tracked file.\"],\"fields\":[{\"label\":\"diff\",\"text\":\"--- a/notes/café.md\\n+++ b/notes/café.md\\n@@ -1 +1 @@\\n-Old line 🚀\\n+New line 🚀\\n\",\"style\":\"change\"}],\"questions\":[],\"plan\":null,\"answers\":[\"allow\",\"deny\"],\"deny_note\":true}",
+    "hash": "a997c8e9667bbe65ac618699fe72cf7883f28e38fc5c403b2338a797e32635db",
+    "answer_by": "request"
+  }
+}

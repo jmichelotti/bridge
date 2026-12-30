@@ -1,0 +1,28 @@
+{
+  "about": "With ask_more true the settings under the tool's on are put in place, so this chat starts in the mode default although its options say auto.",
+  "request": {
+    "id": 21,
+    "op": "act",
+    "args": {
+      "signed": "{\"op\":\"bridge\",\"action_id\":\"8f1c2d3e-4a5b-4c6d-8e7f-000000000002\",\"args\":{\"run\":\"0123456789abcdef0123456789abcdef\",\"act\":\"start\",\"folder\":\"1c0e2a3341a8d1de\",\"tool\":\"claude\",\"options\":{\"model\":\"claude-sonnet\",\"effort\":\"medium\",\"mode\":\"auto\"},\"ask_more\":true,\"notify\":{\"waiting\":true,\"finished\":false},\"title\":null,\"parts\":[{\"kind\":\"text\",\"text\":\"Check the folder and tell me what changed.\"}]},\"service\":\"front\"}",
+      "sig": "MEYCIQCDjCDMqqD/FRQcFhQuPsI6wXsJQdl1qIrT3GbVB7BEOQIhALa/ASaYGdOQIaKI5oTRzhA8jIoD9NduGCQDp2lK6HFL"
+    }
+  },
+  "answer": {
+    "id": 21,
+    "ok": true,
+    "result": {
+      "taken": true
+    }
+  },
+  "push": {
+    "push": "outcome",
+    "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-000000000002",
+    "state": "done",
+    "code": null,
+    "words": null,
+    "result": {
+      "chat": "e5f6a7b8c9d0"
+    }
+  }
+}

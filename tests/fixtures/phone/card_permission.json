@@ -1,0 +1,11 @@
+{
+  "about": "A permission card lists allow and deny answers and a command field.",
+  "card": {
+    "id": "req-1",
+    "chat": "a1b2c3d4e5f6",
+    "incarnation": 3,
+    "text": "{\"card\":1,\"id\":\"req-1\",\"kind\":\"permission\",\"tool\":\"Claude Code\",\"title\":\"Shell\",\"reasons\":[\"Network access to example.org\"],\"fields\":[{\"label\":\"command\",\"text\":\"make check\",\"style\":\"code\"}],\"questions\":[],\"plan\":null,\"answers\":[\"allow\",\"deny\"],\"deny_note\":true}",
+    "hash": "5355312cf940272c10a1ced0bb8e35eb08c42139ab856794bff85859d7b80156",
+    "answer_by": "request"
+  }
+}

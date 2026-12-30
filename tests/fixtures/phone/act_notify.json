@@ -1,0 +1,26 @@
+{
+  "about": "A notify act changes the waiting and finished switches from what the list shows.",
+  "request": {
+    "id": 33,
+    "op": "act",
+    "args": {
+      "signed": "{\"args\":{\"run\":\"0123456789abcdef0123456789abcdef\",\"act\":\"notify\",\"chat\":\"a1b2c3d4e5f6\",\"incarnation\":3,\"from\":{\"waiting\":true,\"finished\":false},\"to\":{\"waiting\":false,\"finished\":true}},\"service\":\"front\",\"action_id\":\"8f1c2d3e-4a5b-4c6d-8e7f-00000000000e\",\"op\":\"bridge\"}",
+      "sig": "MEYCIQDi95UYtyya9qpHZPZQM7Ojk+qoDhduahk4OZwbc2L46AIhAOzYpfnCytotUfZk6HbIoW7zYCh08CT2zkqcDl5+61Z3"
+    }
+  },
+  "answer": {
+    "id": 33,
+    "ok": true,
+    "result": {
+      "taken": true
+    }
+  },
+  "push": {
+    "push": "outcome",
+    "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-00000000000e",
+    "state": "done",
+    "code": null,
+    "words": null,
+    "result": {}
+  }
+}

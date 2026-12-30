@@ -1,0 +1,28 @@
+{
+  "about": "An answer act with kind deny refuses the permission card and may carry a note.",
+  "request": {
+    "id": 25,
+    "op": "act",
+    "args": {
+      "signed": "{\"op\":\"bridge\",\"action_id\":\"8f1c2d3e-4a5b-4c6d-8e7f-000000000006\",\"args\":{\"run\":\"0123456789abcdef0123456789abcdef\",\"act\":\"answer\",\"chat\":\"a1b2c3d4e5f6\",\"incarnation\":3,\"card\":\"req-1\",\"hash\":\"5355312cf940272c10a1ced0bb8e35eb08c42139ab856794bff85859d7b80156\",\"answer\":{\"kind\":\"deny\",\"note\":\"Do not touch the network.\"}},\"service\":\"front\"}",
+      "sig": "MEUCIQDP/Frm2HJ/8jJpgnLPvnqEOEC9RA1A4MeILtOA1+V0jwIgNpmvHc6u5d8Sk5Ej5skhzBlI7SYgKfYmvsgWB9x5UxE="
+    }
+  },
+  "answer": {
+    "id": 25,
+    "ok": true,
+    "result": {
+      "taken": true
+    }
+  },
+  "push": {
+    "push": "outcome",
+    "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-000000000006",
+    "state": "done",
+    "code": null,
+    "words": null,
+    "result": {
+      "outcome": "denied"
+    }
+  }
+}

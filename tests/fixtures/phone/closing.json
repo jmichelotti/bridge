@@ -1,0 +1,7 @@
+{
+  "about": "A closing push tells the service why the connection is about to end.",
+  "push": {
+    "push": "closing",
+    "why": "quit"
+  }
+}

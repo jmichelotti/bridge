@@ -1,0 +1,23 @@
+{
+  "about": "An outcome read returns done with the result of an act that finished.",
+  "request": {
+    "id": 40,
+    "op": "outcome",
+    "args": {
+      "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-000000000003"
+    }
+  },
+  "answer": {
+    "id": 40,
+    "ok": true,
+    "result": {
+      "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-000000000003",
+      "state": "done",
+      "code": null,
+      "words": null,
+      "result": {
+        "queued": true
+      }
+    }
+  }
+}

@@ -135,6 +135,7 @@ source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
     { name = "claude-agent-sdk" },
+    { name = "cryptography" },
     { name = "pywebview" },
     { name = "pywebview", extra = ["pyside6"], marker = "sys_platform == 'linux'" },
 ]
@@ -148,6 +149,7 @@ dev = [
 requires-dist = [
     { name = "aiohttp" },
     { name = "claude-agent-sdk", specifier = ">=0.2.193" },
+    { name = "cryptography", specifier = ">=51.0.1" },
     { name = "pywebview", specifier = ">=5.3" },
     { name = "pywebview", extras = ["pyside6"], marker = "sys_platform == 'linux'", specifier = ">=5.3" },
 ]

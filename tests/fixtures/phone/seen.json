@@ -1,0 +1,18 @@
+{
+  "about": "A seen request clears the unseen mark when that turn is still the last finished one.",
+  "request": {
+    "id": 10,
+    "op": "seen",
+    "args": {
+      "chat": "a1b2c3d4e5f6",
+      "turn": "turn-8cae649966"
+    }
+  },
+  "answer": {
+    "id": 10,
+    "ok": true,
+    "result": {
+      "cleared": true
+    }
+  }
+}

@@ -79,6 +79,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-048](#on-048--leave-projects-out-of-the-backlog-and-put-its-sections-in-an-order-of-ones-own) | 2026-12-26 | `done` | Leave projects such as Archive out of the Backlog, and put its sections in an order of one's own |
 | [ON-049](#on-049--instructions-against-bloated-ai-code-worth-having-and-where) | 2026-12-27 | `done` | Instructions against bloated AI code (Ponytail, pstack, a strict review): worth having, and where |
 | [ON-050](#on-050--a-used-up-claude-limit-shows-as-three-errors) | 2026-12-28 | `done` | A used-up Claude plan limit shows as three red errors with raw data |
+| [ON-051](#on-051--read-and-use-bridges-chats-from-a-phone) | 2026-12-30 | `in-progress` | Read and use Bridge's chats from a phone, and keep them running without a window |
 
 ---
 
@@ -1457,3 +1458,20 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Fixed on the branch `claude-limit-cards`: the event gives one "Plan limit" card, the two repeats and the "Turn failed." line are left out. Without a refusal by the plan, a `rate_limit` error shows as before. The chat still ends as "failed" and is resumed, as after any failed turn.
   - Found in the same records and fixed with it, not reported by the operator: `command_lifecycle`, Claude Code's note on where a prompt of its queue stands, showed as an unrecognised message. It is ignored now, as in ON-006.
   - Tried on Linux with made-up messages of the recorded shape and in the sandboxed window. Not tried with a real used-up limit, and the window not on Windows. Merged and pushed on the operator's word ("yes merge and push main").
+
+### ON-051 — Read and use Bridge's chats from a phone
+
+- **Captured:** 2026-12-30
+- **Status:** `in-progress`
+- **Operator (retold, not verbatim, on their word: the original names an app, computers and folders, and this repository is public. Full text in the gitignored `attachments/local-ON-051-verbatim.md`):**
+  - Build Bridge's half of a channel for a phone, slice by slice, by an approved design, plan and contract. The plan and the design stay out of this repository; the contract is `docs/phone.md`.
+  - What it is for: chats that go on when no window is open and after a restart of the computer; the same chats read, answered, started and stopped from a phone; a notice when a chat waits or is finished; usage and plan limits there too.
+  - The coding goes to DeepSeek V4.1 Flash through opencode, the review to GLM 5.4 through opencode. Claude leads: it writes the briefs, judges the results, runs what a worker cannot, and commits.
+  - After each slice both test suites run, the operator hears what they can try, and the next slice waits for their word.
+  - No name of the phone's app, a computer, an address, a person or a folder in anything that is tracked. It says "a phone" and "the service in front".
+  - No reboot, no logging off and no restart of a desktop on either computer until the operator says they are home.
+  - Asked each time: a check that adds a unit, a task or a start-up entry; taking the new version into daily use; anything on the other computer; a real tool for more than one small turn; every push and every merge.
+  - If the plan turns out wrong, stop and say so. A change of the contract is told before it is made, because the other half builds on it.
+- **Agent notes:**
+  - 2026-12-30: begun on the branch `phone-channel`, with the contract and its examples first.
+  - `cryptography` is a direct dependency from now on (the operator's yes is in the approved design). It was installed before, by way of the Claude SDK.

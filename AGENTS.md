@@ -81,7 +81,7 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   tried live on both systems, and its acceptance table has a column for each.
 - On Linux every harness process runs in a systemd scope bound to Bridge's own (`bridge/scopes.py`), so that it
   ends with its chat and with Bridge. There is no way around that: without a scope no harness starts.
-- Runtime dependencies are exactly `aiohttp`, `pywebview>=5.3`, `claude-agent-sdk>=0.2.193`, and on Linux
+- Runtime dependencies are exactly `aiohttp`, `pywebview>=5.3`, `claude-agent-sdk>=0.2.193`, `cryptography`, and on Linux
   also `PySide6` and `QtPy`, through pywebview's `pyside6` extra. Adding one needs the operator's yes.
 - App data lives under `%LOCALAPPDATA%\Bridge`, on Linux under `~/.local/share/bridge`. Tests use a temp folder and never touch it (and
   `tests/conftest.py` isolates `BRIDGE_CLAUDE_CONFIG_DIR` so unit tests never scan `~/.claude`).

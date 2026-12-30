@@ -1,0 +1,26 @@
+{
+  "about": "A queued act with do send ends the current turn and lets the waiting message go out.",
+  "request": {
+    "id": 34,
+    "op": "act",
+    "args": {
+      "signed": "{\"op\":\"bridge\",\"action_id\":\"8f1c2d3e-4a5b-4c6d-8e7f-00000000000f\",\"args\":{\"run\":\"0123456789abcdef0123456789abcdef\",\"act\":\"queued\",\"chat\":\"a1b2c3d4e5f6\",\"incarnation\":3,\"number\":2,\"do\":\"send\"},\"service\":\"front\"}",
+      "sig": "MEYCIQDqqdl6BOqkMnzPJVZhXY6uB/64DSzH3ZDsKl6A2MoSTgIhAMXzOAaZ1a0Kf/baXK3TlxVNU9/vi3Ij7L7GoG67azh4"
+    }
+  },
+  "answer": {
+    "id": 34,
+    "ok": true,
+    "result": {
+      "taken": true
+    }
+  },
+  "push": {
+    "push": "outcome",
+    "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-00000000000f",
+    "state": "done",
+    "code": null,
+    "words": null,
+    "result": {}
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "about": "This is the phone.json file Bridge writes when its door opens.",
+  "file": {
+    "version": 1,
+    "port": 40123,
+    "key": "Ia6oLkPJkmZm-nk1910ZJSBoFkzTo-WUi1liT3yfDUA",
+    "run": "0123456789abcdef0123456789abcdef",
+    "pid": 4711
+  }
+}

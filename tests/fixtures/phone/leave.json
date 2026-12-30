@@ -1,0 +1,15 @@
+{
+  "about": "A leave request ends reading this chat and has an empty result.",
+  "request": {
+    "id": 7,
+    "op": "leave",
+    "args": {
+      "chat": "a1b2c3d4e5f6"
+    }
+  },
+  "answer": {
+    "id": 7,
+    "ok": true,
+    "result": {}
+  }
+}

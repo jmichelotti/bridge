@@ -1,0 +1,28 @@
+{
+  "about": "A set act changes the main chat mode from auto to plan and returns the value read back.",
+  "request": {
+    "id": 31,
+    "op": "act",
+    "args": {
+      "signed": "{\"op\":\"bridge\",\"action_id\":\"8f1c2d3e-4a5b-4c6d-8e7f-00000000000c\",\"args\":{\"run\":\"0123456789abcdef0123456789abcdef\",\"act\":\"set\",\"chat\":\"a1b2c3d4e5f6\",\"incarnation\":3,\"name\":\"mode\",\"from\":\"auto\",\"to\":\"plan\"},\"service\":\"front\"}",
+      "sig": "MEQCIHwdM5Q8skezxJGT5wXRrRA+HQ7wDdrLp/KCeZQTkbjXAiADMADYTRJESdS90CJp/Wv6LaeLAil/q3ttOF2eeVagbw=="
+    }
+  },
+  "answer": {
+    "id": 31,
+    "ok": true,
+    "result": {
+      "taken": true
+    }
+  },
+  "push": {
+    "push": "outcome",
+    "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-00000000000c",
+    "state": "done",
+    "code": null,
+    "words": null,
+    "result": {
+      "value": "plan"
+    }
+  }
+}

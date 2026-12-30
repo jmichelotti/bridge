@@ -1,0 +1,155 @@
+{
+  "about": "A chat read returns the chat, its current items, its open cards and the counts later pushes follow; the text that still grows need not be the last item.",
+  "request": {
+    "id": 5,
+    "op": "chat",
+    "args": {
+      "chat": "a1b2c3d4e5f6"
+    }
+  },
+  "answer": {
+    "id": 5,
+    "ok": true,
+    "result": {
+      "chat": {
+        "id": "a1b2c3d4e5f6",
+        "folder": "32761f248346970a",
+        "title": "Fix the parser tests",
+        "tool": "claude",
+        "model": {
+          "value": "claude-sonnet",
+          "label": "Claude Sonnet"
+        },
+        "effort": {
+          "value": "medium",
+          "label": "Medium"
+        },
+        "mode": {
+          "value": "auto",
+          "label": "Auto"
+        },
+        "ask_more": false,
+        "state": "waiting",
+        "says": "Waiting for your answer.",
+        "since": 1767226200,
+        "last": 1767226500,
+        "unseen": "turn-8cae649966",
+        "incarnation": 3,
+        "cost": "$4.10 of plan use",
+        "branch": "main",
+        "cards": [
+          "req-1"
+        ],
+        "helpers": [
+          {
+            "chat": "d4e5f6a7b8c9",
+            "tool": "claude",
+            "model": {
+              "value": "claude-sonnet",
+              "label": "Claude Sonnet"
+            },
+            "state": "working",
+            "says": "Reading the parser."
+          }
+        ],
+        "notify": {
+          "waiting": true,
+          "finished": false
+        },
+        "more": [
+          {
+            "label": "Context",
+            "text": "43k of 200k"
+          },
+          {
+            "label": "Turns",
+            "text": "12 today"
+          }
+        ]
+      },
+      "count": 17,
+      "items": [
+        {
+          "id": "it-001",
+          "at": 1767226200,
+          "turn": "turn-46ec2de0e4",
+          "kind": "mine",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Please fix the failing parser tests and run the suite."
+            }
+          ],
+          "cut": false,
+          "from": "you"
+        },
+        {
+          "id": "it-003",
+          "at": 1767226260,
+          "turn": "turn-46ec2de0e4",
+          "kind": "thinking",
+          "text": "I will inspect the parser first.",
+          "cut": false,
+          "done": true
+        },
+        {
+          "id": "it-002",
+          "at": 1767226320,
+          "turn": "turn-46ec2de0e4",
+          "kind": "text",
+          "text": "I checked the parser and found two failing cases. 👩‍🚀 They both come from the café example.",
+          "cut": false,
+          "done": false
+        },
+        {
+          "id": "it-004",
+          "at": 1767226380,
+          "turn": "turn-46ec2de0e4",
+          "kind": "tool",
+          "name": "Bash",
+          "title": "Run the test suite",
+          "shape": "command",
+          "state": "running",
+          "input": {
+            "text": "pytest -q",
+            "cut": false,
+            "lines": 1
+          },
+          "output": null,
+          "changes": null
+        },
+        {
+          "id": "it-005",
+          "at": 1767226440,
+          "turn": "turn-46ec2de0e4",
+          "kind": "card",
+          "card": "req-1",
+          "title": "Shell",
+          "outcome": "open",
+          "by": null,
+          "note": null
+        },
+        {
+          "id": "it-006",
+          "at": 1767226500,
+          "turn": null,
+          "kind": "notice",
+          "text": "A permission request is waiting for your answer.",
+          "tone": "plain"
+        }
+      ],
+      "older": "m-17",
+      "cards": [
+        {
+          "id": "req-1",
+          "chat": "a1b2c3d4e5f6",
+          "incarnation": 3,
+          "text": "{\"card\":1,\"id\":\"req-1\",\"kind\":\"permission\",\"tool\":\"Claude Code\",\"title\":\"Shell\",\"reasons\":[\"Network access to example.org\"],\"fields\":[{\"label\":\"command\",\"text\":\"make check\",\"style\":\"code\"}],\"questions\":[],\"plan\":null,\"answers\":[\"allow\",\"deny\"],\"deny_note\":true}",
+          "hash": "5355312cf940272c10a1ced0bb8e35eb08c42139ab856794bff85859d7b80156",
+          "answer_by": "request"
+        }
+      ],
+      "queued": null
+    }
+  }
+}

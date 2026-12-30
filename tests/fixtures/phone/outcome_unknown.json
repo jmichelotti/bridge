@@ -1,0 +1,21 @@
+{
+  "about": "An outcome read returns unknown when Bridge ended after taking the act and before writing its end.",
+  "request": {
+    "id": 44,
+    "op": "outcome",
+    "args": {
+      "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-00000000005c"
+    }
+  },
+  "answer": {
+    "id": 44,
+    "ok": true,
+    "result": {
+      "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-00000000005c",
+      "state": "unknown",
+      "code": null,
+      "words": null,
+      "result": null
+    }
+  }
+}

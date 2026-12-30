@@ -1,0 +1,13 @@
+{
+  "about": "A notice push tells the service about a waiting chat and is numbered within the run.",
+  "push": {
+    "push": "notice",
+    "run": "0123456789abcdef0123456789abcdef",
+    "number": 5,
+    "at": 1767228900,
+    "chat": "a1b2c3d4e5f6",
+    "kind": "waiting",
+    "title": "notes · Fix the parser tests: waiting",
+    "text": "Shell: make check"
+  }
+}
