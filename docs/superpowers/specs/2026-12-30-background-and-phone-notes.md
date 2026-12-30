@@ -41,5 +41,32 @@ there from the moment the lock is held, before the chats are loaded. systemd mak
 `DBUS_SESSION_BUS_ADDRESS`, `SSH_AUTH_SOCK`, `XDG_CURRENT_DESKTOP` and `XDG_SESSION_TYPE` while somebody is logged on; no
 `WAYLAND_DISPLAY`, since it is X11.
 
-Not tried yet: the end of the desktop's session and a reboot, Windows, and which tools are signed in before anybody has
-logged on.
+Not tried yet: the end of the desktop's session, a reboot, and which tools are signed in before anybody has logged on.
+
+## A task without a trigger (Windows, 2026-12-30)
+
+Windows 10 (19045), Python 3.12.13, Claude Code 2.1.358, claude-haiku-5-5. The same throwaway program, started with `uvw`
+by a task of the user's own (`Register-ScheduledTask`, logon type Interactive, run level Limited, no trigger).
+
+| Tried | Seen |
+|---|---|
+| Making and removing the task | Works without administrator rights |
+| `schtasks /run` from an ssh prompt that ends then | Bridge goes on. It answers after 0.7 to 3 s and runs in the session of whoever is logged on, also while that is disconnected |
+| `schtasks /run` from a process inside a kill-on-close job, which is closed then | Bridge is not in that job and goes on |
+| Bridge ends by itself | Everything its chats had started is gone within 0.1 s, also a process that detached itself |
+| One real Claude chat of one turn ($0.009) | Runs and ends with Bridge; closing took 5 s |
+| Two starts at once (B4) | Ten rounds, each with two `schtasks /run` and two direct starts within 65 ms: one owner each time, the others gone after 0.1 s. The named pipe answers from the moment the lock is held |
+
+What the task must say, because the defaults would be wrong:
+
+1. **No time limit** (`-ExecutionTimeLimit ([TimeSpan]::Zero)`, written as `PT0S`). A task ends after 72 hours by default.
+2. **Batteries:** `-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries`. By default a laptop that is unplugged ends it.
+3. **`-Priority 5`.** The default, 7, starts Bridge below normal priority, and every chat inherits that. With 5 it is normal (tried).
+4. `-MultipleInstances IgnoreNew`.
+
+**Ending the task does not end Bridge.** `schtasks /end` ends `uvw` only; Bridge goes on, and the task counts as ready
+again. So quitting always goes through Bridge itself, and whether Bridge runs is never read from the task's state.
+
+For whoever writes tests: two processes that append to one file on Windows overwrite each other's lines.
+
+Not tried yet: logging off and on, and a window as a child of a Bridge that a task started.
