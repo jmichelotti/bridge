@@ -172,6 +172,10 @@ def test_the_pages_cache_is_in_this_bridges_folder(tmp_path: Path) -> None:
 
 
 def test_a_second_start_hears_nothing_of_a_window_that_hangs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+
+    from bridge.doorbell import Doorbell
+
     (tmp_path / "run").mkdir()
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "run"))
     came: list[Any] = []
@@ -179,15 +183,21 @@ def test_a_second_start_hears_nothing_of_a_window_that_hangs(tmp_path: Path, mon
     window = a_window(Page())
     window.events = SimpleNamespace(before_show=Handlers(), shown=Handlers(), closed=Handlers())
     system.watch_window(window, URL, tmp_path, tmp_path / "webview", False)
-    for shown in window.events.shown:
-        shown()
+    ready = threading.Event()
+    bell = Doorbell(tmp_path, lambda asking: app_mod._bell_answer(asking, ready))
+    bell.open()
     try:
-        assert system.show_window("Bridge", 1, tmp_path) is True and came == [window]
+        for shown in window.events.shown:
+            shown()
+        ready.set()
+        assert system.show_window("Bridge", 1, tmp_path) == "coming" and came == [window]
         monkeypatch.setattr(qt_window, "on_window_thread", lambda _fn: None)  # it does not get to it
-        assert system.show_window("Bridge", 1, tmp_path) is False
+        assert system.show_window("Bridge", 1, tmp_path) is None
         monkeypatch.setattr(qt_window, "on_window_thread", lambda fn: fn())
-        assert system.show_window("Bridge", 1, tmp_path) is True and len(came) == 2
+        assert system.show_window("Bridge", 1, tmp_path) == "coming" and len(came) == 2
     finally:
+        ready.clear()
+        bell.close()
         for closed in window.events.closed:
             closed()
 

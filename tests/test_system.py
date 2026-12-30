@@ -84,6 +84,46 @@ def test_name():
     assert system.NAME == ("windows" if os.name == "nt" else "linux")
 
 
+def test_the_windows_half_takes_only_names_that_multiprocessing_connection_has():
+    import multiprocessing.connection as connection
+
+    tree = ast.parse(WINDOWS.read_text(encoding="utf-8"))
+    aliases: dict[str, object] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            touched = [a for a in node.names if a.name == "multiprocessing.connection"]
+            if touched:
+                assert node in tree.body
+                for alias in touched:
+                    aliases[alias.asname or alias.name] = connection
+        elif isinstance(node, ast.ImportFrom) and node.module == "multiprocessing.connection":
+            assert node in tree.body
+            for alias in node.names:
+                assert alias.name != "*"
+                assert hasattr(connection, alias.name), alias.name
+        elif isinstance(node, ast.ImportFrom) and node.module == "multiprocessing":
+            for alias in node.names:
+                if alias.name == "connection":
+                    assert node in tree.body
+                    aliases[alias.asname or alias.name] = connection
+
+    def root_and_attrs(node: ast.AST) -> tuple[str | None, list[str]]:
+        attrs: list[str] = []
+        while isinstance(node, ast.Attribute):
+            attrs.append(node.attr)
+            node = node.value
+        return (node.id, list(reversed(attrs))) if isinstance(node, ast.Name) else (None, [])
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            root, attrs = root_and_attrs(node)
+            if root in aliases:
+                obj = aliases[root]
+                for attr in attrs:
+                    assert hasattr(obj, attr), attr
+                    obj = getattr(obj, attr)
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows: where programs keep their data")
 def test_data_folder_on_windows(monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\op\AppData\Local")

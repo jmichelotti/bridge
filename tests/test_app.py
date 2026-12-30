@@ -423,7 +423,7 @@ def test_main_goes_away_when_another_bridge_is_open_on_the_folder(monkeypatch, t
     order: list[str] = []
     app_mod, run = _main_without_a_window(monkeypatch, order)
     shown = []
-    monkeypatch.setattr(system, "show_window", lambda title, pid, data_dir: shown.append((title, pid, data_dir)) or True)
+    monkeypatch.setattr(system, "show_window", lambda title, pid, data_dir: shown.append((title, pid, data_dir)) or "coming")
     other = Place(tmp_path, pid=4711)
     assert other.take()
     assert run(tmp_path) == 0
@@ -658,3 +658,148 @@ def test_a_chat_does_not_get_bridges_own_python(monkeypatch, tmp_path):
     monkeypatch.setenv("PATH", before)
     _forget_venv()
     assert os.environ["VIRTUAL_ENV"] == str(another) and os.environ["PATH"] == before
+
+
+def test_no_place_goes_the_way_of_cannot_open(monkeypatch, tmp_path):
+    import bridge.app as app_mod
+    from bridge.one_bridge import NoPlace
+
+    sentence = "Another Bridge is already open on this folder, but it did not answer. Close it, or end its process, and start Bridge again."
+
+    def no_place(*_args, **_kwargs):
+        raise NoPlace(sentence)
+
+    monkeypatch.setattr(system, "hold_bridge", lambda: None)
+    monkeypatch.setattr(system, "name_app", lambda _id: None)
+    monkeypatch.setattr(app_mod, "setup_stderr_log", lambda _d: None)
+    monkeypatch.setattr(app_mod, "take_place", no_place)
+    told: list[tuple[BaseException, object]] = []
+
+    def cannot_open(exc, log):
+        told.append((exc, log))
+        return 1
+
+    monkeypatch.setattr(system, "cannot_open", cannot_open)
+    assert app_mod.main(["--offscreen", "--data-dir", str(tmp_path)]) == 1
+    assert len(told) == 1 and isinstance(told[0][0], NoPlace) and str(told[0][0]) == sentence and told[0][1] is None
+
+
+def test_a_second_start_while_the_first_loads_waits_and_then_comes_forward(monkeypatch, tmp_path):
+    import threading
+    import time
+    from types import SimpleNamespace
+
+    import bridge.app as app_mod
+    import bridge.server as server_mod
+    from bridge import system
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(run_dir))
+    data_path = tmp_path / "data"
+    entered = threading.Event()
+    release = threading.Event()
+    closed = threading.Event()
+
+    class _SlowManager(server_mod.Manager):
+        async def recover_after_restart(self):
+            entered.set()
+            while not release.is_set():
+                await asyncio.sleep(0.01)
+            await super().recover_after_restart()
+
+    class _Handlers(list):
+        def __iadd__(self, fn):
+            self.append(fn)
+            return self
+
+    window = SimpleNamespace(
+        events=SimpleNamespace(before_show=_Handlers(), shown=_Handlers(), closed=_Handlers())
+    )
+
+    def create_window(*_args, **_kwargs):
+        return window
+
+    def start(*_args, **_kwargs):
+        for handler in window.events.shown:
+            handler()
+        closed.wait(15)
+        for handler in window.events.closed:
+            handler()
+
+    monkeypatch.setattr(system, "hold_bridge", lambda: None)
+    monkeypatch.setattr(system, "name_app", lambda _id: None)
+    monkeypatch.setattr(app_mod, "setup_stderr_log", lambda _d: None)
+    monkeypatch.setattr(app_mod, "resolve_adapters", lambda **_kw: ({}, {}))
+    monkeypatch.setattr(system, "cannot_hold", lambda: None)
+    monkeypatch.setattr(system, "prepare_engine", lambda *_args: "the window is fake")
+    monkeypatch.setattr(system, "watch_window", lambda *_args: SimpleNamespace(stop=lambda: None))
+    monkeypatch.setattr(system, "show_own_window", lambda: True)
+    monkeypatch.setattr(app_mod.webview, "create_window", create_window)
+    monkeypatch.setattr(app_mod.webview, "start", start)
+    monkeypatch.setattr(server_mod, "Manager", _SlowManager)
+    answers: list[str | None] = []
+    real_show = system.show_window
+
+    def showing(title, pid, data_dir):
+        answer = real_show(title, pid, data_dir)
+        answers.append(answer)
+        return answer
+
+    monkeypatch.setattr(system, "show_window", showing)
+    first_result: list[int] = []
+    second_result: list[int] = []
+
+    first = threading.Thread(
+        target=lambda: first_result.append(app_mod.main(["--fake", "--offscreen", "--data-dir", str(data_path)])),
+        daemon=True,
+    )
+    first.start()
+    try:
+        assert entered.wait(5)
+        second = threading.Thread(
+            target=lambda: second_result.append(app_mod.main(["--fake", "--offscreen", "--data-dir", str(data_path)])),
+            daemon=True,
+        )
+        second.start()
+        until = time.monotonic() + 5
+        while "wait" not in answers and second.is_alive() and time.monotonic() < until:
+            time.sleep(0.02)
+        assert "wait" in answers
+        release.set()
+        second.join(10)
+        assert not second.is_alive() and second_result == [0]
+        assert "coming" in answers and answers.index("wait") < answers.index("coming")
+    finally:
+        release.set()
+        closed.set()
+        first.join(15)
+    assert first_result == [0]
+
+
+def test_the_bell_does_not_answer_an_ask_it_does_not_know(monkeypatch, tmp_path):
+    import threading
+
+    import bridge.app as app_mod
+    from bridge.doorbell import Doorbell, ring
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(run_dir))
+    monkeypatch.setattr(system, "show_own_window", lambda: True)
+    ready = threading.Event()
+    bell = Doorbell(tmp_path / "data", lambda asking: app_mod._bell_answer(asking, ready))
+    bell.open()
+    try:
+        for asking in (
+            {"ask": "window", "display": {}},
+            {"ask": "start"},
+            {"ask": "quit", "agreed": 0},
+        ):
+            assert ring(tmp_path / "data", asking, timeout=1.0) == {"said": "wait"}
+        assert ring(tmp_path / "data", {"ask": "something else"}, timeout=1.0) is None
+        ready.set()
+        assert ring(tmp_path / "data", {"ask": "window", "display": {}}, timeout=1.0) == {"said": "coming"}
+        assert ring(tmp_path / "data", {"ask": "something else"}, timeout=1.0) is None
+    finally:
+        bell.close()

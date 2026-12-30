@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -17,7 +20,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from bridge import doorbell, qt_window, scopes
-from bridge.names import APP_NAME, TEST_APP_NAME
+from bridge.names import APP_NAME, TEST_APP_NAME, WINDOW_TITLE
 from bridge.scopes import ProcessJob
 
 NAME = "linux"
@@ -53,6 +56,127 @@ def lock(fd: int) -> bool:
 
 def unlock(fd: int) -> None:
     fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+# ---- the doorbell ----
+
+
+def bell_address(data_dir: Path) -> Path:
+    """The socket of the Bridge on this data folder. OSError where there is no user session."""
+    key = hashlib.sha256(os.fsencode(Path(data_dir).resolve())).hexdigest()[:16]
+    return scopes.runtime_dir() / f"{key}.sock"
+
+
+def bell_listen(data_dir: Path) -> Any:
+    """Open the socket that callers ring, for this user only. Raises OSError when it cannot."""
+    at = bell_address(data_dir)
+    door = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        at.unlink(missing_ok=True)  # one that was killed leaves its own behind
+        door.bind(str(at))
+        at.chmod(0o600)
+        door.listen()
+    except OSError:
+        door.close()
+        raise
+    return door
+
+
+def bell_accept(listener: Any) -> Any:
+    """The next caller. Raises OSError when the listener cannot accept."""
+    visitor, _ = listener.accept()
+    return visitor
+
+
+def bell_read(visitor: Any, max_bytes: int, timeout: float) -> bytes | None:
+    """One line of at most max_bytes, without its newline. None on silence, a close, or too much."""
+    deadline = time.monotonic() + max(0.0, timeout)
+    data = bytearray()
+    try:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            room = max_bytes + 1 - len(data)
+            if room <= 0:
+                return None
+            visitor.settimeout(remaining)
+            chunk = visitor.recv(min(4096, room))
+            if not chunk:
+                return None
+            data.extend(chunk)
+            if b"\n" in data:
+                line, _, _rest = bytes(data).partition(b"\n")
+                return line if len(line) <= max_bytes else None
+            if len(data) > max_bytes:
+                return None
+    except OSError:
+        return None
+
+
+def bell_write(visitor: Any, data: bytes, timeout: float) -> None:
+    """One JSON object on one line."""
+    if timeout <= 0:
+        raise OSError("the doorbell timed out")
+    visitor.settimeout(timeout)
+    visitor.sendall(data + b"\n")
+
+
+def bell_wake(listener: Any, address: Any) -> None:
+    """Wake a thread that waits in accept."""
+    try:
+        listener.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+
+
+def bell_close(thing: Any) -> None:
+    try:
+        thing.shutdown(socket.SHUT_RDWR)  # wakes a thread that waits
+    except OSError:
+        pass
+    try:
+        thing.close()
+    except OSError:
+        pass
+
+
+def bell_remove(address: Any) -> None:
+    try:
+        Path(address).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def bell_exchange(data_dir: Path, data: bytes, timeout: float) -> bytes | None:
+    """Send one frame and get one back, all within timeout."""
+    if timeout <= 0:
+        return None
+    deadline = time.monotonic() + timeout
+    try:
+        at = bell_address(data_dir)
+        door = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    except OSError:
+        return None
+    try:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        door.settimeout(remaining)
+        door.connect(str(at))
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        door.settimeout(remaining)
+        door.sendall(data + b"\n")
+        return bell_read(door, doorbell.MAX_FRAME, max(0.0, deadline - time.monotonic()))
+    except OSError:
+        return None
+    finally:
+        try:
+            door.close()
+        except OSError:
+            pass
 
 
 # ---- processes ----
@@ -193,13 +317,35 @@ def name_app(app_id: str) -> None:
     """Qt's application has the name, from `prepare_engine` on."""
 
 
-def show_window(title: str, pid: int, data_dir: Path) -> bool:
-    """Bring the window of another Bridge to the front. False when it has none."""
-    return doorbell.ring(data_dir)
+def show_window(title: str, pid: int, data_dir: Path) -> str | None:
+    """Ask the other Bridge to show its window: "coming", "wait", or None when nobody answers."""
+    reply = doorbell.ring(data_dir, {"ask": "window", "display": {}})
+    if isinstance(reply, dict):
+        said = reply.get("said")
+        if said in ("coming", "wait"):
+            return said
+    return None
 
 
 _window: Any = None
 _COMES_WITHIN_S = 1.5  # less than a second start waits for an answer
+
+
+def show_own_window() -> bool:
+    """Bring this Bridge's window to the front. False when there is none, or it hangs."""
+    window = _window
+    if window is None:
+        return False
+    done = threading.Event()
+
+    def _bring() -> None:
+        try:
+            qt_window.bring_forward(window)
+        finally:
+            done.set()
+
+    qt_window.on_window_thread(_bring)
+    return done.wait(_COMES_WITHIN_S)
 
 
 def needs_you(title: str) -> None:
@@ -237,28 +383,23 @@ def watch_window(window: Any, url: str, data_dir: Path, storage_dir: Path, offsc
     global _window
     _window = window
     guard = qt_window.PageGuard(window, url, data_dir, storage_dir)
-
-    def _come_forward() -> bool:
-        """Whether the window's thread has seen to it. One that hangs does not, and then nobody waits for the window."""
-        done = threading.Event()
-
-        def _bring() -> None:
-            try:
-                qt_window.bring_forward(window)
-            finally:
-                done.set()
-
-        qt_window.on_window_thread(_bring)
-        return done.wait(_COMES_WITHIN_S)
-
-    bell = doorbell.Doorbell(data_dir, _come_forward)
     window.events.before_show += guard.attach  # pywebview calls this on the window's thread
     window.events.shown += qt_window.leave_no_traces
-    window.events.shown += bell.open
-    window.events.closed += bell.close
     return guard
 
 
 def cannot_open(problem: Exception, log: Path | None) -> int | None:
     """Tell the operator why Bridge does not open. The exit code; None when the error goes on as it is."""
+    from bridge.one_bridge import NoPlace
+
+    if isinstance(problem, NoPlace):
+        if log is None:
+            print(problem, file=sys.stderr, flush=True)
+        elif shutil.which("notify-send"):
+            subprocess.run(
+                ["notify-send", "--app-name", WINDOW_TITLE, "--urgency", "critical", "Bridge did not open", str(problem)],
+                check=False,
+                timeout=10,
+            )
+        return 1
     return qt_window.cannot_open(problem, log)

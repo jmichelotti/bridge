@@ -32,9 +32,10 @@ from bridge.adapters.vibe import VibeAdapter, resolve_vibe_argv
 from bridge.claude_limits import ClaudeLimitsTracker
 from bridge.codex_tracker import CodexTracker
 from bridge.codex_usage import CodexImporter
+from bridge.doorbell import Doorbell
 from bridge.ledger import Ledger
 from bridge.names import APP_ID, TEST_APP_ID, WINDOW_TITLE
-from bridge.one_bridge import take_place
+from bridge.one_bridge import Place, take_place
 from bridge.opencode_limits import OpencodeLimits
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings
@@ -203,6 +204,19 @@ def resolve_opencode_limits(
 ) -> OpencodeLimits | None:
     """Show the use of the OpenCode Go plan only where opencode is installed."""
     return OpencodeLimits() if not fake and which("opencode") else None
+
+
+def _bell_answer(asking: dict[str, Any], window_ready: threading.Event) -> dict[str, Any]:
+    what = asking.get("ask")
+    if what not in ("window", "start", "quit"):
+        raise ValueError(f"Bridge does not know the ask {what!r}")
+    if not window_ready.is_set():
+        return {"said": "wait"}
+    if what == "window":
+        if system.show_own_window():
+            return {"said": "coming"}
+        raise RuntimeError("the window did not come forward: it hangs")
+    raise ValueError(f"Bridge does not answer the ask {what!r} yet")
 
 
 class _JsApi:
@@ -444,10 +458,16 @@ def main(argv: list[str] | None = None) -> int:
         if stderr_redirect is not None:
             print(f"bridge: started (data_dir={data_path})", file=sys.stderr, flush=True)
 
-        place = take_place(data_path, show=lambda pid: system.show_window(WINDOW_TITLE, pid, data_path))
+        place = take_place(
+            data_path,
+            ask=lambda: system.show_window(WINDOW_TITLE, Place(data_path).holder(), data_path),
+        )
         if place is None:
             print("bridge: another one is open on this folder; its window is in front now", file=sys.stderr, flush=True)
             return 0
+        window_ready = threading.Event()
+        bell = Doorbell(data_path, lambda asking: _bell_answer(asking, window_ready))
+        bell.open()
         if place.waited:
             print(f"bridge: waited {place.waited:.1f} s for the last one to close", file=sys.stderr, flush=True)
         why_not = system.cannot_hold()
@@ -482,6 +502,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 _serve_until_closed()
             finally:
+                bell.close()
                 place.leave()  # not before the last chat is closed, however long that takes
 
         def _serve_until_closed() -> None:
@@ -591,6 +612,8 @@ def main(argv: list[str] | None = None) -> int:
             api.attach(window)
             guard = system.watch_window(window, url, data_path, storage_dir, offscreen)
             api.attach_guard(guard)
+            window.events.shown += window_ready.set
+            window.events.closed += window_ready.clear
 
             def _open_again() -> None:
                 """Have the next Bridge started, and close this one once somebody waits for that."""

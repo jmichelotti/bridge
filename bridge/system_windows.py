@@ -4,18 +4,22 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
+import hashlib
+import multiprocessing.connection as mp_connection
 import msvcrt
 import os
 import re
 import subprocess
 import sys
+import threading
+import time
 import webbrowser
 import winreg
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from bridge import procjob, shortcut_windows, taskbar
+from bridge import doorbell, procjob, shortcut_windows, taskbar
 from bridge.flash import find_window, flash_window, is_foreground
 from bridge.flash import show_window as _show_window
 from bridge.jobobject import assign_kill_on_close_job
@@ -59,6 +63,115 @@ def lock(fd: int) -> bool:
 
 def unlock(fd: int) -> None:
     msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+
+# ---- the doorbell ----
+
+
+def bell_address(data_dir: Path) -> str:
+    """The named pipe of the Bridge on this data folder."""
+    key = hashlib.sha256(os.fsencode(Path(data_dir).resolve())).hexdigest()[:16]
+    return rf"\\.\pipe\bridge-{key}"
+
+
+def bell_listen(data_dir: Path) -> Any:
+    """Open the pipe that callers ring. Raises OSError when it cannot."""
+    return mp_connection.Listener(bell_address(data_dir), family="AF_PIPE")
+
+
+def bell_accept(listener: Any) -> Any:
+    """The next caller. Raises OSError when the listener cannot accept."""
+    return listener.accept()
+
+
+def bell_read(visitor: Any, max_bytes: int, timeout: float) -> bytes | None:
+    """One message of at most max_bytes. None on silence, a close, or too much. Never unpickles."""
+    try:
+        if timeout <= 0 or not visitor.poll(timeout):
+            return None
+        data = visitor.recv_bytes(max_bytes)
+    except (OSError, EOFError, ValueError):
+        return None
+    if not isinstance(data, (bytes, bytearray)) or len(data) > max_bytes:
+        return None
+    return bytes(data)
+
+
+def bell_write(visitor: Any, data: bytes, timeout: float) -> None:
+    """One JSON object as bytes, never pickled."""
+    if timeout <= 0:
+        raise OSError("the doorbell timed out")
+    visitor.send_bytes(data)
+
+
+def bell_wake(listener: Any, address: Any) -> None:
+    """Wake a thread that waits in accept, with a connection of our own."""
+    done = threading.Event()
+
+    def _wake() -> None:
+        conn = None
+        try:
+            conn = mp_connection.Client(address, family="AF_PIPE")
+        except (OSError, EOFError):
+            conn = None
+        if conn is not None:
+            try:
+                conn.close()
+            except OSError:
+                pass
+        done.set()
+
+    threading.Thread(target=_wake, name="bridge-doorbell-wake", daemon=True).start()
+    done.wait(1.0)
+
+
+def bell_close(thing: Any) -> None:
+    try:
+        thing.close()
+    except OSError:
+        pass
+
+
+def bell_remove(address: Any) -> None:
+    """A named pipe leaves nothing behind."""
+    return None
+
+
+def bell_exchange(data_dir: Path, data: bytes, timeout: float) -> bytes | None:
+    """Connect, send and receive as one exchange, in a thread that ring waits for until its deadline."""
+    if timeout <= 0:
+        return None
+    deadline = time.monotonic() + timeout
+    box: list[bytes | None] = []
+    done = threading.Event()
+
+    def _exchange() -> None:
+        conn = None
+        try:
+            conn = mp_connection.Client(bell_address(data_dir), family="AF_PIPE")
+            conn.send_bytes(data)
+            remaining = deadline - time.monotonic()
+            if remaining > 0 and conn.poll(remaining):
+                got = conn.recv_bytes(doorbell.MAX_FRAME)
+                box.append(bytes(got) if isinstance(got, (bytes, bytearray)) else None)
+            else:
+                box.append(None)
+        except (OSError, EOFError, ValueError):
+            box.append(None)
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except OSError:
+                    pass
+            done.set()
+
+    threading.Thread(target=_exchange, name="bridge-doorbell-ring", daemon=True).start()
+    done.wait(timeout)
+    if not done.is_set() or not box:
+        return None
+    answer = box[0]
+    return answer if isinstance(answer, bytes) and len(answer) <= doorbell.MAX_FRAME else None
 
 
 # ---- processes ----
@@ -193,9 +306,21 @@ def name_app(app_id: str) -> None:
     taskbar._set_app_id(app_id)
 
 
-def show_window(title: str, pid: int, data_dir: Path) -> bool:
-    """Bring the window of another Bridge to the front. False when it has none."""
-    return _show_window(title, pid)
+def show_window(title: str, pid: int, data_dir: Path) -> str | None:
+    """Bring the window of another Bridge to the front: "coming", "wait", or None."""
+    if _show_window(title, pid):
+        return "coming"
+    reply = doorbell.ring(data_dir, {"ask": "window", "display": {}})
+    if isinstance(reply, dict):
+        said = reply.get("said")
+        if said in ("coming", "wait"):
+            return said
+    return None
+
+
+def show_own_window() -> bool:
+    """Bring this Bridge's window to the front. False when there is none, or it hangs."""
+    return _show_window(WINDOW_TITLE, os.getpid())
 
 
 def needs_you(title: str) -> None:
@@ -268,6 +393,21 @@ def watch_window(window: Any, url: str, data_dir: Path, storage_dir: Path, offsc
     return guard
 
 
+def _message_box(title: str, text: str) -> None:
+    try:
+        ctypes.windll.user32.MessageBoxW(0, text, title, 0x10)
+    except (AttributeError, OSError):
+        pass
+
+
 def cannot_open(problem: Exception, log: Path | None) -> int | None:
     """Tell the operator why Bridge does not open. The exit code; None when the error goes on as it is."""
+    from bridge.one_bridge import NoPlace
+
+    if isinstance(problem, NoPlace):
+        if has_console():
+            print(problem, file=sys.stderr, flush=True)
+        else:
+            _message_box("Bridge did not open", str(problem))
+        return 1
     return None
