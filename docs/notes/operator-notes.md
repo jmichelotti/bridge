@@ -1498,3 +1498,4 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Built on the branch `start-without-message`, with the example `act_start_empty.json`. The generator makes a new key each time, so the other signed examples have new signatures; nothing else in them changed.
   - A message of blanks alone is still refused at a start: there a message was meant.
   - Tried with real tools in a scratch folder: Claude Code, Codex, Mistral Vibe and OpenCode start without a message and stop; Claude Code was then continued with a first message, and its notice came.
+  - Found on the way by the reviewer and fixed in a commit of its own: where a tool's "ask more" is a setting of Bridge's (Antigravity), a chat that was to ask more and did not start had lost that when it was continued.

@@ -1206,6 +1206,24 @@ def test_a_chat_is_started_without_a_message(tmp_path):
     run(test)
 
 
+def test_a_chat_that_was_to_ask_more_and_did_not_start_asks_more_when_it_goes_on(tmp_path):
+    async def test():
+        adapter = Broken(name="agy")
+        async with Bridge(tmp_path, {"agy": adapter}) as bridge:
+            where = await ready_to_start(bridge, "agy")
+            phone = await bridge.phone()
+            adapter.broken = True
+            assert await refused(bridge, phone, "start", **starting(where, tool="agy", ask_more=True)) == "failed"
+            (session,) = bridge.manager.sessions()
+            assert session.state == "failed" and session.approval == "ask"
+            adapter.broken = False
+            await done(bridge, phone, "send", **on(session, parts=words("sandbox"), cards=[]))
+            await until(lambda: session.state == "waiting")
+            assert session.approval == "ask" and closed(session) == []
+
+    run(test)
+
+
 def test_a_chat_without_a_message_that_does_not_start_leaves_no_text(tmp_path):
     async def test():
         adapter = Broken()

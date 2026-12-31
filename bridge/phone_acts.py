@@ -457,7 +457,10 @@ class Acts:
         except Exception as exc:
             if not any(s.session_id == chat for s in self._manager.sessions()):
                 raise
-            self._manager.get(chat).set_notify(*notify)  # a chat that did not start has them too, for when it goes on
+            failed = self._manager.get(chat)  # a chat that did not start has its settings too, for when it goes on
+            failed.set_notify(*notify)
+            if approval is not None:
+                await failed.set_approval(failed.incarnation, approval)
             raise self._kept(chat, blocks, exc) from None
         return {"chat": chat}
 
