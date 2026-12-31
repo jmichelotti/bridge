@@ -114,7 +114,9 @@ def test_harnesses_op_exposes_unavailable_harnesses(tmp_path):
         async with test_utils.TestClient(test_utils.TestServer(app)) as client:
             async with client.ws_connect("/ws?token=tok") as ws:
                 await ws.send_json({"id": "1", "op": "harnesses"})
-                reply = await asyncio.wait_for(ws.receive_json(), timeout=3.0)
+                # `harness_ready` can come before the answer.
+                while (reply := await asyncio.wait_for(ws.receive_json(), timeout=3.0)).get("id") != "1":
+                    pass
                 assert reply["ok"] is True
                 res = reply["result"]
                 assert "claude" in res["harnesses"]

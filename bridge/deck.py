@@ -117,7 +117,7 @@ def turn_result(text: str) -> tuple[bool, str]:
     return True, f"Handed in. {left} objection{'' if left == 1 else 's'} still open."
 
 
-def _wants(data: dict[str, Any]) -> str:
+def wants(data: dict[str, Any]) -> str:
     """What a chat needs from the operator."""
     kind, tool = data.get("kind"), data.get("tool") if isinstance(data.get("tool"), dict) else {}
     if kind == "question":
@@ -181,7 +181,7 @@ class _Chat:
         elif kind in ("text", "thinking", "tool_started") and record.get("parent_id") is None:
             self.trouble = ""  # it went on
         elif kind == "request_opened":
-            self.asks[str(data.get("request_id"))], self.seq = _wants(data), record["seq"]
+            self.asks[str(data.get("request_id"))], self.seq = wants(data), record["seq"]
         elif kind == "request_closed":
             self.asks.pop(str(data.get("request_id")), None)
         elif kind == "state" and data.get("state") == "working" and not self.at_work:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import secrets
 import shutil
@@ -38,12 +39,15 @@ from bridge.ledger import Ledger
 from bridge.one_bridge import Place
 from bridge.opencode_limits import OpencodeLimits
 from bridge.paths import data_dir as default_data_dir
-from bridge.server import DESK, MAILBOX, TRIAGE, Hooks, build_app, make_manager, say_closing, serve
+from bridge.phone_door import PHONE_JSON, PhoneDoor, keys_from
+from bridge.server import COUNTER, DESK, MAILBOX, READINESS, TRIAGE, Hooks, build_app, make_manager, say_closing, serve
 from bridge.stderr_log import close_stderr_log, setup_stderr_log  # noqa: F401  (tests read them here too)
 from bridge.updates import Updates, find_uv
 from bridge.usage import Counter
 from bridge.vibe_limits import VibeLimits
 from bridge.window_host import WindowDied, WindowHost
+
+logger = logging.getLogger(__name__)
 
 REPO = Path(__file__).resolve().parent.parent
 PRICES = Path(__file__).with_name("prices.json")
@@ -61,6 +65,7 @@ class Wanted:
     window: bool
     until_closed: bool
     accessibility: bool | None
+    phone_keys: Path | None = None  # another key file for a phone, with made-up tools only
 
 
 def resolve_adapters(
@@ -207,6 +212,8 @@ def _arguments_again(wanted: Wanted, window_open: bool = False) -> list[str]:
     # --fake --start asks for its folder by name, the usual one too.
     if wanted.data_path.resolve() != system.data_dir().resolve() or "--start" in again and wanted.fake:
         again += ["--data-dir", str(wanted.data_path.resolve())]
+    if wanted.phone_keys is not None:
+        again += ["--phone-keys", str(wanted.phone_keys.resolve())]
     if wanted.accessibility is not None:
         again.append("--disable-webview-accessibility" if wanted.accessibility else "--enable-webview-accessibility")
     return again
@@ -220,6 +227,36 @@ def _tell_of_a_dead_window(data_path: Path, returncode: int) -> None:
         system.cannot_open(WindowDied(said), None if system.has_console() else data_path / "logs")
     except Exception as exc:  # the telling must not keep Bridge from going on, or from ending
         print(f"bridge: that could not be shown: {exc}", file=sys.stderr, flush=True)
+
+
+async def _open_door(wanted: Wanted, manager: Any, ledger: Ledger, app: Any, hooks: Hooks) -> PhoneDoor | None:
+    """The door for a phone, where the key file is (docs/phone.md). Looked at once, here. Whatever goes wrong, Bridge
+    goes on without it."""
+    data_path = Path(wanted.data_path)
+    try:
+        (data_path / PHONE_JSON).unlink(missing_ok=True)  # one that a killed Bridge left
+        # A Bridge with made-up tools has a door only where it is given a file, and looks at no other.
+        path = wanted.phone_keys if wanted.fake else system.phone_keys_path()
+        if path is None or not os.path.exists(path):
+            return None
+        keys = keys_from(path, guarded=not wanted.fake)
+        if not keys:
+            return None
+        door = PhoneDoor(manager, ledger, app[COUNTER], data_path, keys, secrets.token_hex(16), readiness=app[READINESS])
+        await door.open()
+    except Exception:
+        logger.exception("Bridge could not open its door for a phone")
+        return None
+    before = manager.on_record
+
+    def _on_record(session: Any, record: dict[str, Any]) -> None:
+        door.on_record(session, record)  # it keeps its own errors
+        if before is not None:
+            before(session, record)
+
+    manager.on_record = _on_record
+    hooks.phone = door
+    return door
 
 
 def run(wanted: Wanted, place: Place) -> int:
@@ -366,6 +403,7 @@ def run(wanted: Wanted, place: Place) -> int:
             url = f"http://127.0.0.1:{port}/?token={token}"
             host = WindowHost(url, wanted, on_window_gone) if can_window else None
             state.update(runner=runner, host=host, url=url)
+            state["door"] = await _open_door(wanted, manager, ledger, app, hooks)
 
         def by_signal(_signum: int, _frame: Any) -> None:
             request_stop()
@@ -374,6 +412,9 @@ def run(wanted: Wanted, place: Place) -> int:
             with opening:
                 phase["name"] = "closing"
             try:
+                if state.get("door") is not None:
+                    hooks.phone = None
+                    loop.run_until_complete(state["door"].close(why))  # first, with the word that the pages get
                 loop.run_until_complete(say_closing(hooks, why))  # while their windows are still there
                 if state.get("host") is not None:
                     state["host"].close()

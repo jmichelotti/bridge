@@ -4,6 +4,7 @@ import asyncio
 import copy
 import json
 import logging
+import os
 import shutil
 import time
 import uuid
@@ -36,6 +37,10 @@ logger = logging.getLogger(__name__)
 # Key in options_cache.json beside the per-harness lists: harness -> the CLI
 # build (Adapter.options_signature) its cached options came from.
 _SIGNATURES_KEY = "_signatures"
+
+
+# Back to the last turn that ended; or to what a turn that never did said, so that a long log is not read whole.
+_END_OF_TURN = frozenset({"turn_done", "user_message", "text", "thinking", "tool_started"})
 
 
 # Harnesses where tools given at launch cannot go beyond the blueprint's list.
@@ -258,6 +263,10 @@ class Manager:
             self.on_record(session, record)
         except Exception:  # a picture of a chat must never stop the chat
             logger.exception("Following a chat for the deck failed")
+
+    def branch(self, folder: Path) -> str | None:
+        """The git branch of a folder, as far as it has been looked up."""
+        return self._git_cache.peek(folder)
 
     def changed(self) -> None:
         """Something that the windows show of a session is different now."""
@@ -587,6 +596,34 @@ class Manager:
             session.unseen_done = False
             self._on_change()
 
+    def last_chats(self) -> dict[str, Session]:
+        """The chat that was started last in each folder, by its normalised path."""
+        found: dict[str, Session] = {}
+        for session in sorted(self._sessions.values(), key=lambda s: s.created_at or 0.0):
+            if session.helper is None:
+                found[os.path.normcase(os.path.abspath(session.folder))] = session
+        return found
+
+    def new_chat(self, folder: Path, *, preset: str | None = None, last_chats: dict[str, Session] | None = None) -> dict[str, str | None]:
+        """What a chat that is started in this folder from elsewhere begins with: tool, model and effort of the last one
+        there, as far as they are still offered. The mode is the tool's usual one (`about_tools`). Who asks about many
+        folders gives the settings' tool and `last_chats` along."""
+        last = (self.last_chats() if last_chats is None else last_chats).get(os.path.normcase(os.path.abspath(folder)))
+        if preset is None:
+            preset = str(load_settings(self._data_dir).get("default_harness") or "")
+        tool = next((t for t in ((last.harness if last else ""), preset) if t in self._adapters), next(iter(self._adapters), ""))
+        options = {str(o.get("name")): o for o in self.cached_options(tool) or []}
+        had = last.options if last is not None and last.harness == tool else {}
+
+        def _pick(name: str, model: str | None) -> str | None:
+            option = options.get(name) or {}
+            choices = (option.get("choices_by_model") or {}).get(model) or option.get("choices") or []
+            offered = [str(c.get("value")) for c in choices]
+            return next((v for v in (had.get(name), option.get("value")) if v is not None and str(v) in offered), None)
+
+        model = _pick("model", None)
+        return {"tool": tool, "model": model, "effort": _pick("effort", model)}
+
     def cached_options(self, harness: str) -> list[dict[str, Any]] | None:
         cached = self._options_cache.get(harness)
         return list(cached) if cached is not None else None
@@ -636,7 +673,7 @@ class Manager:
                     continue
                 log = EventLog(meta_path.with_name("events.jsonl"))
                 # Not all of it: the chats of some months are a hundred megabytes (ON-043).
-                records = log.ends(is_activity_record, lambda rec: rec["kind"] == "state")
+                records = log.ends(is_activity_record, lambda rec: rec["kind"] == "state", lambda rec: rec["kind"] in _END_OF_TURN)
                 created_at, last_active_at = derive_session_timestamps(
                     records, raw, meta_path
                 )
@@ -682,6 +719,7 @@ class Manager:
                     created_at=created_at,
                     last_active_at=last_active_at,
                 )
+                session.last_turn = next((rec.get("turn_id") for rec in reversed(records) if rec["kind"] == "turn_done"), None)
                 # Record a stopped state if the log ended in a non-stopped state
                 last_state = None
                 for rec in reversed(records):

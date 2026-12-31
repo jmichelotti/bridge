@@ -60,6 +60,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--quit", action="store_true", help="Quit the Bridge that runs")
     parser.add_argument("--anyway", action="store_true", help="With --quit: also while chats are at work")
     parser.add_argument("--at-login", choices=("on", "off", "state"), help="Start Bridge at the login, stop doing that, or say which it is")
+    parser.add_argument("--phone-keys", type=Path, default=None, help="With --fake: another key file for a phone")
     parser.add_argument("--data-dir", type=Path, default=None, help="Override app data directory")
     parser.add_argument("--check", action="store_true", help="Say what Bridge has on this computer and what it lacks, and open nothing")
     parser.add_argument("--share-usage", action="store_true", help="Print what was used on this computer for another one that asks, and open nothing")
@@ -80,6 +81,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     parser.set_defaults(disable_webview_accessibility=None)
     args = parser.parse_args(argv)
+    if args.phone_keys is not None and not args.fake:
+        parser.error("--phone-keys goes with --fake")
     if args.anyway and not args.quit:
         parser.error("--anyway goes with --quit")
     given = [flag for flag, on in (("--start", args.start), ("--quit", args.quit), ("--background", args.background)) if on]
@@ -113,7 +116,8 @@ def _wanted(args: argparse.Namespace, data_path: Path) -> Wanted:
         until_closed = args.until_closed or ((args.fake or args.offscreen) and not args.background)
     from bridge.service import Wanted
 
-    return Wanted(data_path, args.fake, args.offscreen, window, until_closed, args.disable_webview_accessibility)
+    keys = None if args.phone_keys is None else args.phone_keys.resolve()
+    return Wanted(data_path, args.fake, args.offscreen, window, until_closed, args.disable_webview_accessibility, keys)
 
 
 def _accessibility(args: argparse.Namespace) -> list[str]:
@@ -164,6 +168,8 @@ def _start(args: argparse.Namespace, data_path: Path) -> int:
     command += [flag for flag, on in (("--fake", args.fake), ("--offscreen", args.offscreen)) if on]
     if args.data_dir is not None or os.environ.get("BRIDGE_DATA_DIR"):
         command += ["--data-dir", str(data_path.resolve())]  # it starts in another folder
+    if args.phone_keys is not None:
+        command += ["--phone-keys", str(args.phone_keys.resolve())]  # it starts in another folder
     command += _accessibility(args)
 
     def ask() -> str | None:

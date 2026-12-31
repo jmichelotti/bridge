@@ -69,6 +69,28 @@ def data_dir() -> Path:
     return (Path(share) if os.path.isabs(share) else Path.home() / ".local" / "share") / "bridge"
 
 
+def phone_keys_path() -> Path:
+    """The phones' public keys (docs/phone.md)."""
+    return Path("/etc/bridge/phone-keys")
+
+
+def could_change(path: Path) -> str | None:
+    """Why this user could change the file, replace it, or give themself the right to; None when they could not."""
+    try:
+        real = Path(os.path.realpath(path, strict=True))
+        # Whoever can write where a link lies puts another file in its place, and there may be many links on the way.
+        if os.path.normcase(real) != os.path.normcase(os.path.abspath(path)):
+            return "it is reached through a link"
+        for each in (real, *real.parents):
+            if os.stat(each).st_uid == os.geteuid():
+                return f"{each} belongs to Bridge's own user"
+            if os.access(each, os.W_OK, effective_ids=True):
+                return f"Bridge's own user can write {each}"
+    except OSError as exc:
+        return f"it cannot be told who can write it ({exc})"
+    return None
+
+
 def full_name(folder: Path) -> Path:
     """Windows has short names for folders, which some programs refuse. Linux has none."""
     return folder

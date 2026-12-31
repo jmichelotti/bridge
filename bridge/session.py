@@ -219,6 +219,9 @@ class Session:
         self.created_at: float | None = _valid_ts(created_at)
         self.last_active_at: float | None = _valid_ts(last_active_at)
         self.unseen_done = False
+        self.last_turn: str | None = None  # the last one that ended
+        self.queue_number = 0  # rises whenever what waits is another message, or none
+        self._card_data: dict[str, dict[str, Any]] = {}  # what was logged of each request, for its card on a phone
         self.state_since: float | None = None  # when it came to stand as it does, since this start of Bridge
         # The model that gets this chat's coding work: {"harness", "harness_label", "model", "model_label", "effort", "by": "words" | "card" | "setting",
         # "reviewer": {"model", "model_label", "effort"} | None}.
@@ -277,6 +280,22 @@ class Session:
     def activity(self) -> dict[str, Any] | None:
         return dict(self._activity) if isinstance(self._activity, dict) else None
 
+    @property
+    def queued_blocks(self) -> list[dict[str, Any]] | None:
+        return self._queued_blocks
+
+    def open_cards(self) -> list[dict[str, Any]]:
+        """What was logged of each request that is open, with how it is answered, the oldest first."""
+        return [self._card_data[r.request_id] | {"answer_by": r.answer_by} for r in self._requests.open_requests()]
+
+    def seen(self, turn: str) -> bool:
+        """Clear "not seen", if that turn is still the last one that ended. Whether it did."""
+        if not self.unseen_done or turn != self.last_turn:
+            return False
+        self.unseen_done = False
+        self._on_change()
+        return True
+
     def report_activity(self, activity: dict[str, Any]) -> None:
         """Say what this session is doing, for the windows. It is not logged."""
         self._emit_activity(activity)
@@ -314,6 +333,8 @@ class Session:
 
     def _append(self, event: Event) -> dict[str, Any]:
         record = self.log.append(event)
+        if event.kind in ("queued", "unqueued"):
+            self.queue_number += 1
         ts = _valid_ts(record.get("ts"))
         if ts is not None:
             if self.created_at is None:
@@ -420,6 +441,7 @@ class Session:
         if self._adapter is None:
             raise Refused(f"Harness '{self.harness}' is not available.")
         self._requests = RequestBook()
+        self._card_data = {}
         self._current_turn_id = None
         self._send_queued_after_interrupt_turn_id = None
         self.options.update(options)
@@ -607,6 +629,7 @@ class Session:
                     )
                 return
 
+        self._card_data[req_id] = completed
         self._requests.open(req_id, kind, answer_by, payload)
         if answer_by == "request":
             self._set_state("waiting")
@@ -644,6 +667,7 @@ class Session:
         data = {"request_id": request_id, "kind": "permission", "answer_by": "bridge", "tool": tool, "outside_sandbox": False}
         payload = request_payload(data)
         self._append(Event("request_opened", {**data, "input_hash": input_hash(payload)}, turn_id=self._current_turn_id))
+        self._card_data[request_id] = data
         self._requests.open(request_id, "permission", "bridge", payload)
         waiting: asyncio.Future[dict[str, Any] | None] = asyncio.get_running_loop().create_future()
         self._own_cards[request_id] = waiting
@@ -679,6 +703,7 @@ class Session:
         self._on_change()
 
     def _ended(self, turn_id: str | None, how: str) -> None:
+        self.last_turn = turn_id or self.last_turn
         if self._on_ended is not None:
             self._on_ended(self, turn_id, how)
 

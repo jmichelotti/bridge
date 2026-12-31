@@ -62,6 +62,51 @@ def data_dir() -> Path:
     return Path(local) / "Bridge" if local else Path.home() / "AppData" / "Local" / "Bridge"
 
 
+def phone_keys_path() -> Path:
+    """The phones' public keys (docs/phone.md)."""
+    return Path(r"C:\ProgramData\Bridge\phone-keys")
+
+
+# What would let somebody change a file, or a folder on the way to it, or give themself the right to. Each right is
+# asked for by itself: a generic one is refused as soon as one of its parts is, and would hide the others.
+_WRITE_DATA, _APPEND_DATA = 0x0002, 0x0004  # on a folder: ADD_FILE and ADD_SUBDIRECTORY
+_DELETE_CHILD, _DELETE, _WRITE_DAC, _WRITE_OWNER = 0x0040, 0x00010000, 0x00040000, 0x00080000
+_FILE_RIGHTS = (_WRITE_DATA, _APPEND_DATA, _DELETE, _WRITE_DAC, _WRITE_OWNER)
+_ABOVE_RIGHTS = (_DELETE_CHILD, _DELETE, _WRITE_DAC, _WRITE_OWNER)
+# New things may be made in a folder further up, as in C:\\ProgramData; not in the file's own.
+_PARENT_RIGHTS = (_WRITE_DATA, _APPEND_DATA, *_ABOVE_RIGHTS)
+
+
+def _denied(path: str, right: int) -> bool:
+    """Whether the system refuses to open this with that right. Opening changes nothing."""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    # Share everything, only what is there, and folders as well.
+    handle = kernel32.CreateFileW(path, right, 0x7, None, 3, 0x02000000, None)
+    if handle == ctypes.c_void_p(-1).value:
+        return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED; anything else does not tell
+    kernel32.CloseHandle(handle)
+    return False
+
+
+def could_change(path: Path) -> str | None:
+    """Why this user could change the file, replace it, or give themself the right to; None when they could not. What
+    cannot be told is "could"."""
+    try:
+        real = Path(os.path.realpath(path, strict=True))
+        if os.path.normcase(real) != os.path.normcase(os.path.abspath(path)):
+            return "it is reached through a link"
+        for up, each in enumerate((real, *real.parents)):
+            for right in _FILE_RIGHTS if up == 0 else _PARENT_RIGHTS if up == 1 else _ABOVE_RIGHTS:
+                if not _denied(str(each), right):
+                    return f"Bridge's own user could change {each} (right {right:#x})"
+    except OSError as exc:
+        return f"it cannot be told who can write it ({exc})"
+    return None
+
+
 def full_name(folder: Path) -> Path:
     """The folder without Windows short names: codex's sandbox refuses to write in ``LONGNA~1``."""
     if "~" not in str(folder):

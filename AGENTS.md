@@ -84,6 +84,10 @@ reads it through `CLAUDE.md`; agy and others read it directly).
 - Bridge may run without its window, in the background, and does so from its first start on (ON-051). The service is
   `bridge/service.py`, the window a process of its own (`bridge/window.py`). The service loads no window code, and the page's
   token goes to the window through a pipe only: never into a command line, the environment or a file.
+- Bridge has a channel for a phone only where the key file is there (ON-051); `docs/phone.md` is its contract, with the examples
+  in `tests/fixtures/phone/`, and nothing acts there without a signature. The door is `bridge/phone_door.py`, a port of its own beside
+  the page's, with a key of its own. A key file that Bridge's own user could change is not used. With `--fake` there is a door only
+  with `--phone-keys FILE`. A phone knows no tool: what it shows comes from `bridge/about_tools.py` and `bridge/card_text.py`.
 - Runtime dependencies are exactly `aiohttp`, `pywebview>=5.3`, `claude-agent-sdk>=0.2.193`, `cryptography`, and on Linux
   also `PySide6` and `QtPy`, through pywebview's `pyside6` extra. Adding one needs the operator's yes.
 - A tool describes itself (`bridge/about_tools.py`); no other file knows a tool's name, its modes' meaning or what it costs. Whether it is

@@ -37,6 +37,7 @@ from bridge.ledger import Ledger
 from bridge.mailbox import Mailbox
 from bridge.manager import Manager
 from bridge.opencode_limits import OpencodeLimits
+from bridge.phone_door import PhoneDoor
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings, save_settings
 from bridge.readiness import Readiness
@@ -56,6 +57,7 @@ DESK: web.AppKey[HelperDesk] = web.AppKey("desk", HelperDesk)
 MAILBOX: web.AppKey[Mailbox] = web.AppKey("mailbox", Mailbox)
 TRIAGE: web.AppKey[TriageDesk] = web.AppKey("triage", TriageDesk)
 READINESS: web.AppKey[Readiness] = web.AppKey("readiness", Readiness)
+COUNTER: web.AppKey[Counter] = web.AppKey("counter", Counter)
 
 DECK_SECONDS = 0.15  # changes on the deck are collected for this long
 
@@ -96,6 +98,7 @@ class Hooks:
         self._push_scheduled: bool = False
         self.codex_turn_done = asyncio.Event()
         self.deck: DeckWindows | None = None
+        self.phone: PhoneDoor | None = None  # the door for a phone, where there is one
 
 
 class DeckWindows:
@@ -220,6 +223,8 @@ def make_manager(
     def on_change() -> None:
         if hooks.deck is not None:
             hooks.deck.touch()
+        if hooks.phone is not None:
+            hooks.phone.on_change()
         if hooks._push_scheduled:
             return
         try:
@@ -246,6 +251,8 @@ def make_manager(
                 pass
 
     def on_activity(session: Session, activity: dict[str, Any] | None) -> None:
+        if hooks.phone is not None:
+            hooks.phone.on_change()
         if not hooks.sockets:
             return
         try:
@@ -355,6 +362,7 @@ def build_app(
         vibe=vibe,
         opencode=opencode,
     )
+    app[COUNTER] = counter
     backlog_store = backlog if backlog is not None else BacklogStore(data_root / "backlog.sqlite")
     exports_dir = data_root / "backlog_exports"
     unsent = Unsent(data_root / "unsent.json")

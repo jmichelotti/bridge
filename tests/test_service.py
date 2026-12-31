@@ -478,9 +478,17 @@ def test_a_bridge_whose_window_was_closed_goes_on_when_a_later_one_fails(monkeyp
     thread.start()
     try:
         _wait_serving(data)
-        started[0].wait(10)
+
+        def window(number: int) -> None:  # the bell answers before the window's process is started
+            until = time.monotonic() + 10
+            while len(started) <= number:
+                assert time.monotonic() < until
+                time.sleep(0.02)
+            started[number].wait(10)
+
+        window(0)
         assert ring(data, {"ask": "window", "display": {}}, timeout=5.0) == {"said": "coming"}
-        started[1].wait(10)
+        window(1)
         until = time.monotonic() + 5
         while not told:
             assert time.monotonic() < until

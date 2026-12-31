@@ -81,3 +81,9 @@ def _no_sign_in_checks(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr("bridge.readiness.ask_program", nothing)
     monkeypatch.setattr("bridge.readiness.ask_vibe", no_vibe)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_key_file_for_a_phone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test looks at this computer's key file. A Bridge with made-up tools looks at none by itself."""
+    monkeypatch.setattr("bridge.system.phone_keys_path", lambda: tmp_path / "_no_phone_keys")
