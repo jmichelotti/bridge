@@ -41,7 +41,8 @@ def test_each_built_in_tool_says_what_it_is() -> None:
     assert seen("vibe") == ("Mistral Vibe", "MV", None, "allowance", "Monthly allowance", "accept-edits", [{"mode": "accept-edits"}, {"mode": "ask"}])
     assert seen("agy") == ("Antigravity", "AG", None, "dollars", "Dollars", "default", [{"mode": "default", "approval": "auto"}, {"mode": "default", "approval": "ask"}])
     assert dict(about("opencode").mode_notes) == {"build": "Runs commands and edits files without asking."}
-    assert all(not about(h).mode_notes for h in NAMES if h != "opencode")
+    assert set(about("agy").mode_notes) == {"native-auto"}
+    assert all(not about(h).mode_notes for h in NAMES if h not in {"opencode", "agy"})
     assert all((about(h).files, about(h).queue) == (False, True) for h in NAMES)
 
 
@@ -55,12 +56,19 @@ def _offered_modes() -> dict[str, set[str]]:
                 return {o["value"] for o in json.loads(found[1])}
         raise AssertionError(f"no modes in {name}")
 
+    from bridge.adapters.agy_map import options_from_session
+
+    # 1.6.7 adds native Auto to the 1.5.29 recording.
+    modes = recorded("agy/session_open.jsonl") | {"auto"}
+    mode, = options_from_session({"configOptions": [
+        {"id": "mode", "options": [{"value": value} for value in modes]}
+    ]})
     return {
         "claude": {v for v, _ in claude_map.ALLOWED_MODES},
         "codex": set(codex_options.MODES),
         "vibe": set(vibe_options.MODES),
         "opencode": recorded("opencode/handshake.jsonl"),
-        "agy": recorded("agy/session_open.jsonl"),
+        "agy": {choice["value"] for choice in mode["choices"]},
     }
 
 

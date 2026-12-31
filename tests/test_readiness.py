@@ -90,7 +90,20 @@ def test_what_cannot_be_told_is_unknown_and_not_ready(answer: tuple[int, str]) -
     for harness in adapters:
         asyncio.run(ready.look(harness))
         assert ready.of(harness) == UNKNOWN, harness
-    assert not any(asked.startswith("agy") for asked in computer.asked)  # nothing can tell
+    assert "agy login --status" in computer.asked
+
+
+@pytest.mark.parametrize("answer, state", [
+    ((0, "signed in"), "ready"),
+    ((1, "Error: not signed in"), "signed_out"),
+    ((1, "unknown flag"), "unknown"),
+])
+def test_agy_login_status(answer, state):
+    computer = Computer()
+    computer.answers["agy login --status"] = answer
+    ready = computer.readiness({"agy": Plain()})
+    asyncio.run(ready.look("agy"))
+    assert ready.of("agy")[0] == state
 
 
 def test_a_check_that_fails_leaves_unknown() -> None:

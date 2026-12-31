@@ -49,6 +49,7 @@ from bridge.triage import TriageDesk
 from bridge.unsent import MAX_CHARS, Unsent, is_new_chat
 from bridge.updates import Offer, UpdateError, Updates
 from bridge.usage import Counter
+from bridge.agy_limits import AgyLimits
 from bridge.vibe_limits import VibeLimits
 
 logger = logging.getLogger(__name__)
@@ -341,6 +342,7 @@ def build_app(
     codex: CodexTracker | None = None,
     claude_limits: ClaudeLimitsTracker | None = None,
     vibe: VibeLimits | None = None,
+    agy: AgyLimits | None = None,
     opencode: OpencodeLimits | None = None,
     updates: Updates | None = None,
     readiness: Readiness | None = None,
@@ -357,6 +359,7 @@ def build_app(
         codex=codex,
         claude_limits=claude_limits,
         vibe=vibe,
+        agy=agy,
         opencode=opencode,
         model_label=manager.model_label,
     )
@@ -1571,7 +1574,7 @@ def build_app(
             each.cancel()
         await asyncio.gather(task, *looks_again, *ready_pushes, return_exceptions=True)
 
-    async def _limits_loop(name: str, tracker: ClaudeLimitsTracker | CodexTracker | VibeLimits | OpencodeLimits) -> None:
+    async def _limits_loop(name: str, tracker: AgyLimits | ClaudeLimitsTracker | CodexTracker | VibeLimits | OpencodeLimits) -> None:
         await quiet_over.wait()
         while True:
             # A phone that reads the usage counts as an open window here. It has no event to wake this, so look again soon.
@@ -1586,6 +1589,13 @@ def build_app(
             except Exception:
                 logger.exception("Reading %s limits failed", name)
             await asyncio.sleep(LIMITS_SECONDS)
+
+    async def _watch_agy_limits(_app: web.Application) -> AsyncIterator[None]:
+        assert agy is not None
+        task = asyncio.create_task(_limits_loop(about("agy").name, agy))
+        yield
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
     async def _watch_claude_limits(_app: web.Application) -> AsyncIterator[None]:
         assert claude_limits is not None
@@ -1658,6 +1668,8 @@ def build_app(
     app.cleanup_ctx.append(_watch_other_computer)
     app.cleanup_ctx.append(_watch_tasks)
     app.cleanup_ctx.append(_watch_readiness)
+    if agy is not None:
+        app.cleanup_ctx.append(_watch_agy_limits)
     if claude_limits is not None:
         app.cleanup_ctx.append(_watch_claude_limits)
     if codex is not None:

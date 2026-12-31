@@ -773,3 +773,11 @@ def test_the_deck_of_a_real_session(tmp_path):
             await mgr.stop_all()
 
     asyncio.run(run())
+
+
+def test_native_auto_does_not_become_the_next_chats_default(tmp_path):
+    manager = _make_manager(tmp_path, FakeAdapter(name="agy"))
+    options = [{"name": "mode", "value": "native-auto"}]
+    manager._record_options("agy", options)
+    assert manager.cached_options("agy")[0]["value"] == "default"
+    assert options[0]["value"] == "native-auto"

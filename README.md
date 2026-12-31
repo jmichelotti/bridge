@@ -22,7 +22,7 @@ per-turn token usage.
 | Codex | `codex` | `codex login` | a file, which it renews by itself | sign in again, for the same reason |
 | OpenCode Go | `opencode` | `opencode auth login` | a key in `auth.json` | the key may be copied |
 | Mistral Vibe | `vibe-app-server` | `vibe --setup` | the system's keyring | sign in again |
-| Antigravity | `agy` | `agy` | | |
+| Antigravity | `agy` | `agy login` | system keyring | sign in again |
 
 ### Setup
 
@@ -298,7 +298,11 @@ or `bypassPermissions`.
 - **Claude Code sessions** use Claude Code's own permission modes (`auto` by default, plus `default`,
   `acceptEdits`, and `plan`), changeable in the pane header. Bridge never auto-answers a Claude
   request — every permission prompt, question, or plan approval Claude sends is shown to you.
-- **Antigravity (`agy`) sessions** have a per-session approval setting in the pane header:
+- **Antigravity Native Auto** appears in the Mode menu when `agy` offers it. The CLI decides which
+  actions to run, including some outside its sandbox. Bridge shows you every permission request
+  the CLI still sends. Bridge’s rules cannot veto commands that run without a request. Resuming a
+  chat restores Native Auto. Selecting it leaves the default for new chats unchanged.
+- **Antigravity with Bridge approvals** uses the Default mode and the approval menu in the pane header:
   **`auto`** (default) or **`ask everything`**. Under `auto`, Bridge answers **Allow** on your
   behalf only when **all** of these fail-closed checks pass (otherwise the card is shown to you):
   1. **Known tool shape**: the tool is recognised as a shell command, file edit, or file read with
@@ -356,9 +360,11 @@ PATH and has no turns this month.
 
 - **Claude Code** turns in Bridge store exact per-turn token counts and dollar deltas reported by
   Claude Code; external local Claude transcripts are estimated read-only from token counts.
-- **Antigravity (`agy`)** dollar figures are **list-price estimates** computed from
-  [`bridge/prices.json`](bridge/prices.json), **not** what the shared org credit pool is actually
-  charged.
+- **Antigravity** shows account-wide five-hour and weekly usage by model group in Usage & Spend.
+  Bridge asks `agy usage --json` about every five minutes while the window or phone is using Bridge.
+  A dash means the percentage is unknown. The date and computer filters apply to the token tables,
+  which count Bridge turns only. Dollar figures use [list prices](bridge/prices.json) and may differ
+  from what you pay on a subscription.
 - **Codex, Mistral Vibe and OpenCode Go** are plans. The statusline shows how much of each limit is used, for the whole account, and
   what this month's use comes to at list prices (`~`), which nobody bills. For OpenCode Go the percentages come from
   [opencode's usage meter](https://opencode.ai/docs/go/), which Bridge asks about every half hour with the Go key from opencode's

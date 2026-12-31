@@ -519,7 +519,9 @@ export function mountHeader(headerEl, sessionId, getPaneIndex, ctx) {
     }
 
     // 5. Approval dropdown (shown only when summary.app_rules is true)
+    const nativeAuto = opts.some((o) => o.name === "mode" && o.value === "native-auto");
     const approvalSig = JSON.stringify([
+      nativeAuto,
       Boolean(summary?.app_rules),
       summary?.approval || "auto",
       isDisabled,
@@ -528,7 +530,11 @@ export function mountHeader(headerEl, sessionId, getPaneIndex, ctx) {
     if (approvalSig !== lastApprovalSig) {
       lastApprovalSig = approvalSig;
       approvalWrap.textContent = "";
-      if (summary && summary.app_rules) {
+      if (summary?.app_rules && nativeAuto) {
+        approvalWrap.textContent = "Native approvals";
+        approvalWrap.title = store.harnesses[summary.harness]?.about?.mode_notes?.["native-auto"] || "";
+      } else if (summary && summary.app_rules) {
+        approvalWrap.title = "";
         const field = document.createElement("div");
         field.className = "hdr-field";
 

@@ -44,6 +44,7 @@ from bridge.server import COUNTER, DESK, MAILBOX, READINESS, TRIAGE, Hooks, buil
 from bridge.stderr_log import close_stderr_log, setup_stderr_log  # noqa: F401  (tests read them here too)
 from bridge.updates import Updates, find_uv
 from bridge.usage import Counter
+from bridge.agy_limits import AgyLimits
 from bridge.vibe_limits import VibeLimits
 from bridge.window_host import WindowDied, WindowHost
 
@@ -390,6 +391,7 @@ def run(wanted: Wanted, place: Place) -> int:
             manager = make_manager(data_path, adapters, ledger, hooks)
             state["manager"] = manager
             await manager.recover_after_restart()
+            agy_path = None if wanted.fake else shutil.which("agy")
             app = build_app(
                 manager,
                 ledger,
@@ -400,6 +402,7 @@ def run(wanted: Wanted, place: Place) -> int:
                 codex=resolve_codex_tracker(ledger, fake=wanted.fake),
                 claude_limits=resolve_claude_limits(data_path, fake=wanted.fake),
                 vibe=vibe_limits,
+                agy=AgyLimits(agy_path) if agy_path else None,
                 opencode=resolve_opencode_limits(fake=wanted.fake),
                 updates=updates,
             )

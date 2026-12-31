@@ -264,3 +264,20 @@ def test_load_rules_reads_write_dirs(tmp_path):
     assert load_rules(path).write_dirs == (r"E:\dev\evidence",)
     path.write_text('{"ask": [], "unsandboxed": []}', encoding="utf-8")
     assert load_rules(path).write_dirs == ()
+
+
+@pytest.mark.parametrize("command", [
+    "ls -la", "pwd", "cat README.md", "rg -n usage bridge", "grep -n value file",
+    "find . -type f", "wc -l README.md", "git diff | head", "uv run pytest -q",
+    "uv run ruff check", "python -m pytest", "git log --oneline",
+])
+def test_routine_linux_commands_in_the_sandbox(tmp_path, command):
+    assert decide(_cmd(command), False, tmp_path, [], _rules(tmp_path), tmp_path / "app").allow
+
+
+@pytest.mark.parametrize("command", [
+    "find . -exec sh {} +", "rg --pre sh pattern", "git diff | sh", "uv run ruff check",
+    "git push", "git merge feature", "git reset --hard",
+])
+def test_linux_commands_still_need_permission_outside_the_sandbox(tmp_path, command):
+    assert not decide(_cmd(command), True, tmp_path, [], _rules(tmp_path), tmp_path / "app").allow

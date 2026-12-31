@@ -34,7 +34,8 @@ BUILT_IN: dict[str, About] = {
     "opencode": About("OpenCode", "OC", None, "plan", "Plan use", "build", mode_notes={"build": "Runs commands and edits files without asking."}, plan_name="OpenCode Go"),
     "vibe": About("Mistral Vibe", "MV", None, "allowance", "Monthly allowance", "accept-edits", ({"mode": "accept-edits"}, {"mode": "ask"}), plan_name="Mistral Vibe allowance"),
     # Under Bridge's own approval rules: the mode alone would leave Bridge answering for the operator.
-    "agy": About("Antigravity", "AG", None, "dollars", "Dollars", "default", ({"mode": "default", "approval": "auto"}, {"mode": "default", "approval": "ask"})),
+    "agy": About("Antigravity", "AG", None, "dollars", "Dollars", "default", ({"mode": "default", "approval": "auto"}, {"mode": "default", "approval": "ask"}),
+                 mode_notes={"native-auto": "Antigravity approves actions itself. Bridge shows any remaining requests."}),
 }
 
 # A new chat of these starts in the usual mode, whatever the last one used: Auto-review, say, must be chosen each time.

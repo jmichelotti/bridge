@@ -1111,6 +1111,7 @@ export function normalizeModeForHarness(harness, mode) {
   const h = String(harness || "").trim().toLowerCase();
   const m = String(mode || "").trim();
   if (!m) return "";
+  if (m === "native-auto" && h !== "agy") return normalizeModeForHarness(h, "ask");
   if (h === "vibe") {
     if (m === "plan") return "read-only"; // it has no plan mode
     return m === "ask" || m === "read-only" ? m : "accept-edits";
@@ -1177,7 +1178,7 @@ function expireLimits() {
   clearTimeout(limitsExpiryTimer);
   const now = Date.now() / 1000;
   let next = Infinity;
-  for (const harness of ["claude", "opencode", "codex", "vibe"]) {
+  for (const harness of ["claude", "opencode", "codex", "vibe", "agy"]) {
     const month = store.usageSummary.month_by_harness?.[harness];
     if (!month?.limits) continue;
     const windows = month.limits.windows.map((w) =>
@@ -1226,6 +1227,7 @@ export function setUsageSummary(summary) {
     };
     if (rawAgy && typeof rawAgy === "object") {
       monthByHarness.agy = norm(rawAgy);
+      if (Array.isArray(rawAgy.limits?.windows)) monthByHarness.agy.limits = rawAgy.limits;
     }
     for (const harness of ["opencode", "codex", "vibe"]) {
       const raw = summary.month_by_harness[harness];

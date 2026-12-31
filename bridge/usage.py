@@ -20,6 +20,7 @@ from bridge.claude_spend import ClaudeSpendCache, claude_config_dir
 from bridge.codex_tracker import CodexTracker
 from bridge.ledger import Ledger
 from bridge.opencode_limits import OpencodeLimits
+from bridge.agy_limits import AgyLimits
 from bridge.vibe_limits import VibeLimits
 
 
@@ -42,11 +43,13 @@ class Counter:
         codex: CodexTracker | None = None,
         claude_limits: ClaudeLimitsTracker | None = None,
         vibe: VibeLimits | None = None,
+        agy: AgyLimits | None = None,
         opencode: OpencodeLimits | None = None,
         model_label: Callable[[str, str], str] = lambda _harness, model: model,
     ) -> None:
         self._ledger, self._harnesses, self._open_claude_chats, self._claude_dir = ledger, harnesses, open_claude_chats, claude_dir
         self._codex, self._claude_limits, self._vibe, self._opencode = codex, claude_limits, vibe, opencode
+        self._agy = agy
         self.model_label = model_label  # as the tool's options name it, else the value itself
         self._spend = ClaudeSpendCache(ttl_seconds=60.0, store=Path(data_dir) / "claude_spend.sqlite")
 
@@ -59,7 +62,7 @@ class Counter:
 
     def plans(self, now: float) -> list[dict[str, Any]]:
         """Each tool's limits as they were last read; nothing is asked. A tool without a reading is not among them."""
-        trackers = (("claude", self._claude_limits), ("codex", self._codex), ("vibe", self._vibe), ("opencode", self._opencode))
+        trackers = (("claude", self._claude_limits), ("codex", self._codex), ("vibe", self._vibe), ("agy", self._agy), ("opencode", self._opencode))
         plans = []
         for harness, tracker in trackers:
             reading = tracker.limits(now) if tracker is not None else None
@@ -88,6 +91,8 @@ class Counter:
         agy = ledger.range_totals(month_ts, harness="agy")
         # Without agy on this machine, leave it out unless it has spend to show.
         if "agy" in there or agy["turns"]:
+            if self._agy is not None:
+                agy["limits"] = self._agy.limits(time.time())
             by_harness["agy"] = agy
         today = ledger.range_totals(today_ts, with_quota=quota)
         month = ledger.range_totals(month_ts, with_quota=quota)

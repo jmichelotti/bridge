@@ -55,6 +55,7 @@ CONFIG_OPTS = [
         "currentValue": "default",
         "options": [
             {"value": "default", "name": "Default"},
+            {"value": "auto", "name": "Auto"},
             {"value": "plan", "name": "Plan"},
         ],
     },
@@ -132,6 +133,9 @@ for line in sys.stdin:
             by_name = {o["name"]: o["value"] for o in last_opts}
             assert by_name["model"] == "gemini-4-hydrogen"
             assert by_name["effort"] == "low"
+            await sess.set_option("mode", "native-auto")
+            changed = [e for e in events if e.kind == "options"][-1].data["options"]
+            assert next(o["value"] for o in changed if o["name"] == "mode") == "native-auto"
         finally:
             await sess.close()
 
@@ -143,6 +147,7 @@ for line in sys.stdin:
         }
         set_calls = [c["params"] for c in calls if c.get("method") == "session/set_config_option"]
         assert {"sessionId": "sid-1", "configId": "thought_level", "value": "low"} in set_calls
+        assert {"sessionId": "sid-1", "configId": "mode", "value": "auto"} in set_calls
         assert {"sessionId": "sid-1", "configId": "model", "value": "gemini-4-hydrogen"} in set_calls
 
     asyncio.run(run())
@@ -718,3 +723,26 @@ for line in sys.stdin:
     asyncio.run(run())
 
 
+
+
+def test_native_auto_is_distinct_from_legacy_bridge_auto():
+    from bridge.adapters.agy import _normalise_agy_mode
+    from bridge.adapters.agy_map import options_from_session
+
+    mode, = options_from_session({"configOptions": [
+        {"id": "mode", "currentValue": "auto", "options": [{"value": "auto"}]}
+    ]})
+    assert mode["choices"] == [{"value": "native-auto", "label": "Native Auto"}]
+    assert mode["value"] == "native-auto"
+    assert _normalise_agy_mode(mode["value"]) == "auto"
+    assert _normalise_agy_mode("auto") == "default"
+
+
+def test_cli_replacement_refreshes_the_cached_mode_list(tmp_path):
+    program = tmp_path / "agy"
+    adapter = AgyAdapter(argv=[str(program), "acp"])
+    assert adapter.options_signature() is None
+    program.write_bytes(b"older")
+    old = adapter.options_signature()
+    program.write_bytes(b"new with native auto")
+    assert old and old != adapter.options_signature()

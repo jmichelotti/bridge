@@ -652,6 +652,7 @@ class Session:
             and self._adapter is not None
             and self._adapter.capabilities().app_rules
             and self.approval == "auto"
+            and self.options.get("mode") != "native-auto"
         ):
             rules = self._get_rules()
             decision = decide(

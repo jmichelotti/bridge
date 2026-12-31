@@ -1558,3 +1558,47 @@ def test_a_used_up_claude_limit_is_one_calm_message(app, run):
         await _wait_chat(app, sid, "echo: after the limit")
 
     run(scenario())
+
+
+def test_agy_quota_windows(app, run):
+    async def scenario():
+        await app.eval("""(() => {
+          const ws = window.__bridge.actions.ws, call = ws.call;
+          window.__undo = () => { ws.call = call; };
+          ws.call = async (op, ...args) => {
+            const result = await call.call(ws, op, ...args);
+            if (op === "usage_summary") result.month_by_harness.agy = {
+              limits: {source: "live", as_of: Date.now()/1000, windows: [
+                {label: "Gemini Models · 5h", used_percent: 25, resets_at: Date.now()/1000 + 3600},
+                {label: "Gemini Models · weekly", used_percent: null, resets_at: null}
+              ]}
+            };
+            return result;
+          };
+        })()""")
+        try:
+            await app.click("#btn-nav-usage")
+            await _says(app, "#usage-agy-limits", "Gemini", "25% used", "Resets", "weekly", "—")
+            assert await app.eval("document.querySelector('#usage-agy-limits').offsetHeight > 0")
+        finally:
+            await app.eval("window.__undo()")
+            await app.click("#btn-nav-usage")
+    run(scenario())
+
+
+def test_native_approval_header(app, run):
+    async def scenario():
+        sid, tid = await app.send("hi", folder=app.paths.work)
+        await app.wait_turn_done(tid)
+        pane = _pane(sid)
+        selector = json.dumps(pane + ' [data-control="approval"]')
+        await app.wait_until(f"!!document.querySelector({selector})")
+        await app.eval(
+            "(async () => { const {store, notify} = await import('./js/store.js');"
+            "const log = store.logs.get(" + json.dumps(sid) + ");"
+            "log.options = [{name:'mode', value:'native-auto', midsession:true,"
+            "choices:[{value:'native-auto',label:'Native Auto'}]}]; notify(); })()"
+        )
+        await _says(app, pane + " .pane-approval-group", "Native approvals")
+        assert await app.eval(f"!document.querySelector({selector})")
+    run(scenario())

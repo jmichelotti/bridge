@@ -147,12 +147,13 @@ def test_permission_auto_allowed_when_rule_allows(tmp_path):
     asyncio.run(run())
 
 
-def test_permission_never_auto_when_app_rules_false(tmp_path):
+@pytest.mark.parametrize("app_rules, mode", [(False, "default"), (True, "native-auto")])
+def test_permission_passed_on_when_bridge_rules_are_inactive(tmp_path, app_rules, mode):
     async def run():
         repo = tmp_path / "repo"
         repo.mkdir()
-        mgr = _make_manager(tmp_path, FakeAdapter(app_rules=False))
-        session = await mgr.create(repo, "fake", {})
+        mgr = _make_manager(tmp_path, FakeAdapter(app_rules=app_rules))
+        session = await mgr.create(repo, "fake", {"mode": mode})
         await session.send(session.incarnation, _tb("sandbox"))
         await _wait_for(lambda: session.state == "waiting")
 

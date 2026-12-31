@@ -4219,6 +4219,8 @@ details.thinking-block summary:hover {
   border: var(--border-w) solid var(--warn);
 }
 
+#usage-agy-limits[hidden] { display: none; }
+
 .usage-section {
   display: flex;
   flex-direction: column;

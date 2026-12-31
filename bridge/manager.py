@@ -221,7 +221,9 @@ class Manager:
     ) -> None:
         if harness == "opencode":
             options = _merge_effort_choices_by_model(self._options_cache.get(harness), options)
-        if harness in NEW_CHAT_IN_USUAL_MODE:
+        if harness in NEW_CHAT_IN_USUAL_MODE or (
+            harness == "agy" and any(o.get("name") == "mode" and o.get("value") == "native-auto" for o in options)
+        ):
             usual = about(harness, self._adapters.get(harness)).usual_mode
             options = [{**o, "value": usual} if o.get("name") == "mode" else o for o in options]
         self._options_cache[harness] = list(options)

@@ -91,7 +91,18 @@ The initial mode was `default`. Bridge currently translates an agy mode of `auto
 `default` and handles automatic approvals separately. Whether native auto sends the
 same permission requests is unverified. The model list included `gemini-4-neon`
 (low through xhigh) and `gemini-4-hydrogen`. This release also supports
-`agy login --status` and `agy usage --json`. No model turn was sent.
+`agy login --status` and `agy usage --json`. No model turn was sent during discovery.
+
+### Four-turn check (ON-055)
+
+| Check | Linux agy 1.6.7 | Windows |
+| --- | --- | --- |
+| Native Auto with Hydrogen low | File edit and local tag succeeded without a Bridge card, including an outside-sandbox retry | Not tried on 1.6.7 |
+| Default after switching from native Auto | The model reported that the sandbox parameter on a push was invalid. No permission request arrived. The scratch repo had no remote. | 1.5.29 presented a card and accepted denial |
+| Compact and resume | Native Auto and Hydrogen low restored, four usage records and none duplicated on load | Not tried on 1.6.7 |
+| Quotas | `agy usage --json` returned weekly and five-hour buckets per group | Not tried on 1.6.7 |
+
+A request that never reaches Bridge cannot be approved or denied by its rules.
 
 ## What the spikes proved (2026-12-11, this laptop)
 

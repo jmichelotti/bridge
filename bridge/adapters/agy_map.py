@@ -158,6 +158,11 @@ def _effort_choices_from_available_models(
     }
 
 
+def _option_value(name: str, value: str) -> str:
+    # Old blueprints use "auto" for Bridge's approvals in default mode.
+    return "native-auto" if name == "mode" and value == "auto" else value
+
+
 def options_from_session(
     result: dict[str, Any],
     *,
@@ -187,12 +192,13 @@ def options_from_session(
                 lbl = _EFFORT_LABELS[val]
             else:
                 lbl = str(raw_choice.get("name") or raw_choice.get("label") or val)
-            choices.append({"value": val, "label": lbl})
+            val = _option_value(name, val)
+            choices.append({"value": val, "label": "Native Auto" if val == "native-auto" else lbl})
         mapped.append(
             {
                 "name": name,
                 "label": label,
-                "value": str(item.get("currentValue") or ""),
+                "value": _option_value(name, str(item.get("currentValue") or "")),
                 "choices": choices,
                 "midsession": True,
             }
@@ -624,6 +630,7 @@ def map_update(
     if kind == "current_mode_update":
         mode_id = update.get("currentModeId")
         if isinstance(mode_id, str) and mode_id and state.latest_options:
+            mode_id = _option_value("mode", mode_id)
             updated_opts: list[dict[str, Any]] = []
             changed = False
             for item in state.latest_options:

@@ -245,6 +245,7 @@ export async function boot() {
     }
     sidebarUsageMeta.textContent = store.todaySpendLabel;
     btnNavUsage.title = todayByComputer(store.usageSummary);
+    usageCtrl?.renderLimits?.();
     if (computersCtrl) computersCtrl.render();
     if (sessionsCtrl) sessionsCtrl.render();
     if (panesCtrl) panesCtrl.render();

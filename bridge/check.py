@@ -30,7 +30,7 @@ _AGAIN = "uv run python tools/make_shortcut.py"
 _VERSION = re.compile(r"\d+\.\d+(?:\.\d+)?[\w.+-]*")
 
 # The versions of the last live check, in the acceptance tables of the designs.
-TRIED = {"claude": "2.1.358", "codex": "0.179.0", "opencode": "1.19.5", "vibe": "3.1.0", "agy": "1.5.29"}
+TRIED = {"claude": "2.1.358", "codex": "0.179.0", "opencode": "1.19.5", "vibe": "3.1.0", "agy": "1.6.7"}
 
 Ask = Callable[[list[str]], Awaitable[tuple[int, str]]]
 Which = Callable[[str], str | None]
@@ -87,6 +87,13 @@ async def _claude(program: str, ask: Ask) -> bool | None:
     return said.get("loggedIn") if isinstance(said.get("loggedIn"), bool) else None
 
 
+async def _agy(program: str, ask: Ask) -> bool | None:
+    code, out = await ask([program, "login", "--status"])
+    if code == 0:
+        return True
+    return False if "not signed in" in out.lower() else None
+
+
 async def _codex(program: str, ask: Ask) -> bool | None:
     code, out = await ask([program, "login", "status"])
     return True if code == 0 else False if "not logged in" in out.lower() else None
@@ -118,7 +125,7 @@ def _harnesses() -> list[Tool]:
         Tool("codex", about("codex").name, "codex", "codex", npm.format("@openai/codex"), "codex login", _codex),
         Tool("opencode", about("opencode").name, "opencode", "opencode", npm.format("opencode-ai"), "opencode auth login", _opencode),
         Tool("vibe", about("vibe").name, "vibe-app-server", "vibe", "uv tool install mistral-vibe", "vibe --setup"),
-        Tool("agy", about("agy").name, "agy", "agy", "", "agy"),
+        Tool("agy", about("agy").name, "agy", "agy", "", "agy login", _agy),
     ]
 
 
@@ -127,7 +134,7 @@ def tool_of(harness: str) -> Tool | None:
 
 
 def can_tell(tool: Tool) -> bool:
-    """Whether anything says who is signed in. Antigravity has no command for it."""
+    """Whether anything says who is signed in."""
     return tool.signed_in is not None or tool.name == "vibe"
 
 
@@ -162,7 +169,7 @@ async def _look_at(harness: Tool, ask: Ask, ask_vibe: AskVibe, which: Which) -> 
         return Line("note", harness.label, f"{version}, could not tell whether it is signed in", harness.sign_in)
     if not signed_in:
         return Line("note", harness.label, f"{version}, not signed in", harness.sign_in)
-    said = f"{version}, signed in" if harness.name != "agy" else version
+    said = f"{version}, signed in"
     return Line("ok", harness.label, said if version == tried else f"{said} (Bridge was tried with {tried})")
 
 

@@ -26,6 +26,8 @@ _OPTION_APPLY_ORDER = ("model", "effort", "mode")
 def _normalise_agy_mode(mode: str) -> str:
     if mode == "acceptEdits":
         return "accept-edits"
+    if mode == "native-auto":
+        return "auto"
     if mode == "auto":
         return "default"
     return mode
@@ -419,6 +421,15 @@ class AgyAdapter:
 
     async def list_sessions(self, folder: Path) -> list[SessionInfo]:
         return []
+
+    def options_signature(self) -> str | None:
+        """Refresh cached models and modes after the CLI is replaced."""
+        try:
+            path = Path(self._resolve_argv()[0])
+            stat = path.stat()
+        except (AdapterError, OSError):
+            return None
+        return f"{path}|{stat.st_size}|{stat.st_mtime_ns}"
 
     def _resolve_argv(self) -> list[str]:
         if self._argv is not None:

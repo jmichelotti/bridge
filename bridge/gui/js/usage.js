@@ -151,7 +151,7 @@ export function initUsage(usageEl, ctx) {
   const kpiGrid = document.createElement("div");
   kpiGrid.className = "kpi-grid";
 
-  function makeKpi(label) {
+  function makeKpi(label, grid = kpiGrid) {
     const card = document.createElement("div");
     card.className = "kpi-card";
     const lbl = document.createElement("span");
@@ -165,7 +165,7 @@ export function initUsage(usageEl, ctx) {
     card.appendChild(lbl);
     card.appendChild(val);
     card.appendChild(sub);
-    kpiGrid.appendChild(card);
+    grid.appendChild(card);
     return { val, sub };
   }
 
@@ -174,6 +174,34 @@ export function initUsage(usageEl, ctx) {
   const kpiInput = makeKpi("Input / Cached");
   const kpiOutput = makeKpi("Output + Thinking");
   usageEl.appendChild(kpiGrid);
+
+  const quota = document.createElement("section");
+  quota.id = "usage-agy-limits";
+  quota.className = "usage-section";
+  quota.hidden = true;
+  usageEl.appendChild(quota);
+  let lastLimits;
+
+  function renderLimits() {
+    const limits = store.usageSummary.month_by_harness?.agy?.limits;
+    if (limits === lastLimits) return;
+    lastLimits = limits;
+    quota.textContent = "";
+    quota.hidden = !limits?.windows?.length;
+    if (quota.hidden) return;
+    const heading = document.createElement("h2");
+    const status = limits.source === "log" ? "Last known" : "As of";
+    heading.textContent = `${toolName("agy")} · Account limits · ${status} ${new Date(limits.as_of * 1000).toLocaleString()}`;
+    quota.appendChild(heading);
+    const grid = document.createElement("div");
+    grid.className = "kpi-grid";
+    for (const w of limits.windows) {
+      const { val, sub } = makeKpi(w.label, grid);
+      val.textContent = w.used_percent == null ? "—" : `${w.used_percent}% used`;
+      sub.textContent = w.resets_at ? `Resets ${new Date(w.resets_at * 1000).toLocaleString()}` : "Reset time unavailable";
+    }
+    quota.appendChild(grid);
+  }
 
   const planHeaders = [];
 
@@ -403,6 +431,7 @@ export function initUsage(usageEl, ctx) {
 
   return {
     refresh,
+    renderLimits,
     refreshSidebarSummary,
   };
 }
