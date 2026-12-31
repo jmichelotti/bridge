@@ -1029,6 +1029,30 @@ def test_the_other_acts_and_outcomes_fit_their_examples(tmp_path):
     run(test)
 
 
+def test_a_tool_that_does_not_say_what_it_offers_is_not_asked_again_and_again(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(phone_door, "LOOK_S", 0.02)
+    asked = []
+
+    async def probe(tool):
+        asked.append(tool)
+        raise RuntimeError("no answer")
+
+    async def test():
+        async with Bridge(tmp_path) as bridge:
+            monkeypatch.setattr(bridge.manager, "probe", probe)
+            monkeypatch.setattr(bridge.door._list, "_ready", lambda _tool: ("ready", None))
+            phone = await bridge.phone()
+            await phone.ask("list")
+            await asyncio.sleep(0.2)
+            assert asked == []  # only for a phone that has asked for the tools
+            await phone.ask("tools")
+            await asyncio.sleep(0.3)
+            assert asked == ["fake"]
+
+    run(test)
+    assert "could not learn what fake offers" in caplog.text
+
+
 # ---- the made-up tool ----
 
 
@@ -1049,8 +1073,13 @@ def test_acme_is_listed_and_loads_with_its_words(tmp_path):
             acme = next(t for t in tools if t["id"] == "acme")
             assert (acme["name"], acme["short"], acme["costs"]) == ("Acme Coder", "AC", {"kind": "nothing", "words": "Costs nothing"})
             assert acme["ready"] == {"state": "loading", "says": "Loading its model"} and acme["ask_more"] is None
-            assert [o["name"] for o in acme["options"]] in ([], ["model"])  # none until a chat has said them
-            assert await phone.push("tools", timeout=15) == {"push": "tools"}
+            assert acme["options"] == []  # it was never used here, and is not asked before it is ready
+            while not acme["options"]:  # then Bridge asks it by itself, and there is no chat for that
+                assert await phone.push("tools", timeout=15) == {"push": "tools"}
+                acme = next(t for t in (await phone.ask("tools"))["tools"] if t["id"] == "acme")
+            assert acme["ready"]["state"] == "ready"
+            assert [(o["name"], [c["label"] for c in o["choices"]]) for o in acme["options"]] == [("model", ["Acme One"])]
+            assert (await phone.ask("list"))["chats"] == []
             phone.close()
 
         asyncio.run(test())

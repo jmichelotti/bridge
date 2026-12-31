@@ -52,6 +52,7 @@ PUSHES, PUSH_BYTES = 200, 2 * 1024 * 1024  # what may wait for a viewer
 WAITING_BYTES = 8 * 1024 * 1024  # of everything that waits: past this no further line is read
 ALIVE_S = 15
 PACE_S = 0.25
+PROBE_AGAIN_S = 600  # after a tool did not say what it offers
 LOOK_S = 1.0  # for what changes without a word: tools' readiness, a folder that was deleted
 _FLUSH_S = 2.0
 _FIRST_LOOK_S = 3.0
@@ -261,6 +262,7 @@ class PhoneDoor:
         self._due: dict[str, asyncio.TimerHandle] = {}
         self._loading: dict[str, list[list[dict[str, Any]]]] = {}  # records that come while a chat's log is read
         self._tasks: set[asyncio.Task[None]] = set()
+        self._probed: dict[str, float] = {}  # when a tool was last asked what it offers
         self._closing = False
         self.sleep: Callable[[float], Awaitable[None]] = asyncio.sleep  # between two signs of life
         self._ops: dict[str, Callable[[_Viewer, dict[str, Any]], Awaitable[dict[str, Any]]]] = {
@@ -716,6 +718,24 @@ class PhoneDoor:
             except Exception:
                 logger.exception("The door for a phone could not give its sign of life")
 
+    def _ask_what_is_offered(self, tools: dict[str, Any]) -> None:
+        """A tool that was never used here has told nothing of its models. Ask it, as the window does; no message is sent."""
+        now = asyncio.get_running_loop().time()
+        for tool in tools["tools"]:
+            name = tool["id"]
+            if self._manager.cached_options(name) is not None or tool["ready"]["state"] != "ready" or now - self._probed.get(name, -PROBE_AGAIN_S) < PROBE_AGAIN_S:
+                continue
+            self._probed[name] = now
+            task = asyncio.create_task(self._probe(name))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+
+    async def _probe(self, tool: str) -> None:
+        try:
+            await self._manager.probe(tool)  # the next look sees what came of it, and pushes
+        except Exception as exc:
+            logger.warning("Bridge could not learn what %s offers: %s", tool, exc)
+
     async def _look_loop(self) -> None:
         while True:
             await asyncio.sleep(LOOK_S)
@@ -724,9 +744,11 @@ class PhoneDoor:
                 viewer = self._viewer
                 if viewer is None:
                     continue
-                if viewer.tools is not None and (tools := self._list.tools()) != viewer.tools:
-                    viewer.tools = tools
-                    viewer.outbox.answer(_line({"push": "tools"}))
+                if viewer.tools is not None:
+                    if (tools := self._list.tools()) != viewer.tools:
+                        viewer.tools = tools
+                        viewer.outbox.answer(_line({"push": "tools"}))
+                    self._ask_what_is_offered(tools)
                 self._soon("list")
             except Exception:
                 logger.exception("The door for a phone could not look for changes")
