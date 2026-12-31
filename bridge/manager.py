@@ -726,6 +726,7 @@ class Manager:
                     created_at=created_at,
                     last_active_at=last_active_at,
                 )
+                session.notify_waiting, session.notify_finished = raw.get("notify_waiting") is True, raw.get("notify_finished") is True
                 session.last_turn = next((rec.get("turn_id") for rec in reversed(records) if rec["kind"] == "turn_done"), None)
                 # Record a stopped state if the log ended in a non-stopped state
                 last_state = None

@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import secrets
+import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -25,6 +26,7 @@ from bridge.phone_acts import CAN as ACTS
 from bridge.phone_acts import Acts, Bad
 from bridge.phone_items import WHOLE_BYTES, Items, cut, cut_parts, gather, of_item, parts_of, place
 from bridge.phone_list import PhoneList
+from bridge.phone_notices import Notices
 from bridge.phone_record import PhoneRecord
 
 if TYPE_CHECKING:
@@ -180,6 +182,7 @@ class _Viewer:
         self.folders: list[dict[str, Any]] = []
         self.tools: dict[str, Any] | None = None
         self.chats: dict[str, _Watch] = {}
+        self.caught_up = False  # it has had the notices that were there, and gets each new one at once
 
     async def read(self, reader: asyncio.StreamReader, limit: int) -> bytes | None:
         """The next line. None at the end, and when it is longer than the limit."""
@@ -238,10 +241,12 @@ class PhoneDoor:
         run: str,
         *,
         readiness: Readiness | None = None,
+        delivering: Callable[[Session], bool],
     ) -> None:
         self._manager, self._data_dir, self.run = manager, Path(settings), run
         self._acts = Acts(manager, PhoneRecord(self._data_dir / "phone.sqlite"), keys, run, self._data_dir, self._tell)
         self._list = PhoneList(manager, self._data_dir, readiness)
+        self._notices = Notices(run, self._notice, delivering)
         self._key = secrets.token_urlsafe(32)
         self._commit: str | None = None
         self._asked_git = False
@@ -354,6 +359,10 @@ class PhoneDoor:
                     if viewer.stopped:
                         break
                     await self._answer(viewer, line)
+                    if not viewer.caught_up:  # right after its first answer
+                        viewer.caught_up = True
+                        for notice in self._notices.offered(time.time()):
+                            viewer.outbox.answer(_line(notice))
                 await viewer.outbox.room.wait()  # a service that does not read its answers is not read either
         except (ConnectionError, OSError, TimeoutError):
             pass
@@ -580,6 +589,7 @@ class PhoneDoor:
 
     def on_record(self, session: Session, record: dict[str, Any]) -> None:
         try:
+            self._notices_on(self._notices.on_record, session, record)
             self._list.on_record(session, record)
             for meanwhile in self._loading.get(session.session_id, ()):
                 meanwhile.append(record)
@@ -590,6 +600,21 @@ class PhoneDoor:
             self._soon("list")
         except Exception:
             logger.exception("The door for a phone could not follow a chat")
+
+    def on_ended(self, session: Session, turn_id: str | None, how: str) -> None:
+        self._notices_on(self._notices.on_ended, session, turn_id, how)
+
+    @staticmethod
+    def _notices_on(follow: Callable[..., None], *given: Any) -> None:
+        try:
+            follow(*given)
+        except Exception:
+            logger.exception("The door for a phone could not tell what became of a chat")
+
+    def _notice(self, notice: dict[str, Any]) -> None:
+        """Like an answer it is never given up for being one too many."""
+        if self._viewer is not None and self._viewer.caught_up:
+            self._viewer.outbox.answer(_line(notice))
 
     def on_change(self) -> None:
         try:
@@ -694,6 +719,7 @@ class PhoneDoor:
     async def _look_loop(self) -> None:
         while True:
             await asyncio.sleep(LOOK_S)
+            self._notices_on(self._notices.look)  # also with nobody there: a notice is kept for who comes
             try:
                 viewer = self._viewer
                 if viewer is None:

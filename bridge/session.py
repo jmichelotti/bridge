@@ -225,6 +225,7 @@ class Session:
         )
         self.created_at: float | None = _valid_ts(created_at)
         self.last_active_at: float | None = _valid_ts(last_active_at)
+        self.notify_waiting = self.notify_finished = False  # whether a phone is told (bridge/phone_notices.py)
         self.unseen_done = False
         self.last_turn: str | None = None  # the last one that ended
         self.queue_number = 0  # rises whenever what waits is another message, or none
@@ -280,6 +281,13 @@ class Session:
     def set_prompted(self, prompted: bool) -> None:
         self.prompted = prompted
         self._save_meta()
+
+    def set_notify(self, waiting: bool, finished: bool) -> None:
+        if (waiting, finished) == (self.notify_waiting, self.notify_finished):
+            return
+        self.notify_waiting, self.notify_finished = waiting, finished
+        self._save_meta()
+        self._on_change()
 
     def set_worker(self, worker: dict[str, Any] | None) -> None:
         self.worker = copy.deepcopy(worker)
@@ -402,6 +410,8 @@ class Session:
             "parent_session_id": self.parent_session_id,
             "relation": self.relation,
             "prompted": self.prompted,
+            "notify_waiting": self.notify_waiting,
+            "notify_finished": self.notify_finished,
             "helper": self.helper,
             "work_dir": str(self.work_dir) if self.work_dir else None,
             "worker": self.worker,

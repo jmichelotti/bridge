@@ -461,7 +461,7 @@ def test_a_line_that_is_no_request_is_answered_and_one_too_long_closes(tmp_path)
             assert (await phone.answer("chat", chat="nobody"))["error"]["code"] == "not_here"
             assert (await phone.ask("hello"))["can"] == [
                 "hello", "list", "tools", "chat", "older", "leave", "detail", "outcome", "seen",
-                "act", "start", "send", "answer", "interrupt", "stop", "set", "queued", "rename",
+                "act", "start", "send", "answer", "interrupt", "stop", "set", "notify", "queued", "rename",
             ]
             assert await phone.ask("outcome", action_id="x") == {"state": "not_here"}
             await phone.send(b"x" * (1024 * 1024 + 10) + b"\n")
@@ -986,7 +986,9 @@ def test_the_other_acts_and_outcomes_fit_their_examples(tmp_path):
             await until(lambda: session.state == "idle")
             await act("act_set.json")
             await act("act_set_ask_more.json")
-            await act("act_notify.json", **{"from": {"waiting": False, "finished": False}, "to": {"waiting": False, "finished": False}})
+            session.set_notify(True, False)  # what the example says stood there
+            await act("act_notify.json")
+            session.set_notify(False, False)
 
             for name in ("act_queued_send.json", "act_queued_replace.json"):
                 await until(lambda: session.state == "idle")
@@ -1001,9 +1003,7 @@ def test_the_other_acts_and_outcomes_fit_their_examples(tmp_path):
             await until(lambda: session.state == "waiting")
             await act("act_send_past_a_card.json", cards=[{"id": c["id"], "hash": c["hash"]} for c in session.cards()])
 
-            # A switch that is on is not offered yet (Task 10), so both examples are given with their switches off.
-            off = {"waiting": False, "finished": False}
-            new = {"folder": folder_id(where), "tool": "fake", "options": {}, "notify": off}
+            new = {"folder": folder_id(where), "tool": "fake", "options": {}}
             await act("act_start.json", **new)
             await act("act_start_ask_more.json", **new)
 

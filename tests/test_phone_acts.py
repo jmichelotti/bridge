@@ -837,9 +837,11 @@ def test_rename_and_notify(tmp_path):
             assert await done(bridge, phone, "rename", **on(session, title=" Fixed ")) == {"title": "Fixed"}
             off, on_ = {"waiting": False, "finished": False}, {"waiting": True, "finished": False}
             assert await refused(bridge, phone, "notify", **on(session, **{"from": on_, "to": off})) == "value_changed"
-            assert await refused(bridge, phone, "notify", **on(session, **{"from": off, "to": on_})) == "not_offered"
-            assert await refused(bridge, phone, "notify", **on(session, **{"from": off, "to": {"waiting": False, "finished": True}})) == "not_offered"
-            assert await done(bridge, phone, "notify", **on(session, **{"from": off, "to": off})) == {}
+            assert await done(bridge, phone, "notify", **on(session, **{"from": off, "to": on_})) == {}
+            assert (session.notify_waiting, session.notify_finished) == (True, False)
+            assert await refused(bridge, phone, "notify", **on(session, **{"from": off, "to": off})) == "value_changed"
+            assert await done(bridge, phone, "notify", **on(session, **{"from": on_, "to": off})) == {}
+            assert (session.notify_waiting, session.notify_finished) == (False, False)
 
     run(test)
 
@@ -1109,8 +1111,6 @@ def test_a_chat_is_started(tmp_path):
         ({"options": {"helper": "work"}}, "not_offered"),
         ({"options": {"tools": "Bash"}}, "not_offered"),
         ({"ask_more": True, "options": {"mode": "plan"}}, "does_not_fit"),
-        ({"notify": {"waiting": True, "finished": False}}, "not_offered"),
-        ({"notify": {"waiting": False, "finished": True}}, "not_offered"),
         ({"parts": [{"kind": "picture"}]}, "part_unknown"),
         ({"parts": words("  ")}, "does_not_fit"),
         ({"parts": []}, "does_not_fit"),

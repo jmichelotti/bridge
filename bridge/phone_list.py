@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -31,6 +32,17 @@ _TOTALS_S = 60.0  # Codex's costs come from its own logs, which no record here t
 def folder_id(path: Path | str) -> str:
     normal = os.path.normcase(os.path.abspath(path))
     return hashlib.sha256(normal.encode("utf-8", errors="surrogatepass")).hexdigest()[:16]
+
+
+def without_path(said: str, folder: Path) -> str:
+    """With the folder's name wherever its path stands: what goes to a phone holds no path."""
+    path = str(folder)
+    if len(path) <= 1:
+        return said
+    name = folder.name or "the folder"
+    spellings = "|".join(re.escape(spelling) for spelling in (path, folder.as_posix()))
+    any_case = os.path.normcase("A") != "A"  # as this system compares paths
+    return re.sub(spellings, lambda _found: name, said, flags=re.IGNORECASE if any_case else 0)
 
 
 def ask_more_of(manager: Manager, session: Session) -> bool | None:
@@ -218,10 +230,7 @@ class PhoneList:
             said = heard.get("error")
         if not said:
             return None
-        folder = str(session.folder)
-        if len(folder) > 1:  # never a path
-            said = str(said).replace(folder, session.folder.name or "the folder")
-        return clean(one_line(said, _SAYS_CHARS))
+        return clean(one_line(without_path(str(said), session.folder), _SAYS_CHARS))
 
     def _cost(self, session: Session) -> str | None:
         known = about(session.harness, self._manager.adapters.get(session.harness))
@@ -294,7 +303,7 @@ class PhoneList:
             "branch": _try("branch", lambda: self._manager.branch(session.folder)),
             "cards": _try("cards", lambda: [str(c["request_id"]) for c in session.open_cards()], []),
             "helpers": _try("helpers", lambda: [self._helper(h) for h in helpers], []),
-            "notify": {"waiting": False, "finished": False},
+            "notify": {"waiting": session.notify_waiting, "finished": session.notify_finished},
             "more": _try("more", lambda: self._more(session), []),
         }
 

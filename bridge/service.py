@@ -242,7 +242,7 @@ async def _open_door(wanted: Wanted, manager: Any, ledger: Ledger, app: Any, hoo
         keys = keys_from(path, guarded=not wanted.fake)
         if not keys:
             return None
-        door = PhoneDoor(manager, ledger, app[COUNTER], data_path, keys, secrets.token_hex(16), readiness=app[READINESS])
+        door = PhoneDoor(manager, ledger, app[COUNTER], data_path, keys, secrets.token_hex(16), readiness=app[READINESS], delivering=app[MAILBOX].about_to_deliver)
         await door.open()
     except Exception:
         logger.exception("Bridge could not open its door for a phone")
@@ -255,6 +255,14 @@ async def _open_door(wanted: Wanted, manager: Any, ledger: Ledger, app: Any, hoo
             before(session, record)
 
     manager.on_record = _on_record
+    before_ended = manager.on_session_ended
+
+    def _on_session_ended(session: Any, turn_id: str | None, how: str) -> None:
+        door.on_ended(session, turn_id, how)  # it keeps its own errors
+        if before_ended is not None:
+            before_ended(session, turn_id, how)
+
+    manager.on_session_ended = _on_session_ended
     hooks.phone = door
     return door
 

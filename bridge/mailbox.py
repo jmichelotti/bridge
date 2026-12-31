@@ -93,6 +93,11 @@ class Mailbox:
         box.held, box.chain = False, 0
         self._show(session)
 
+    def about_to_deliver(self, session: Session) -> bool:
+        """Whether a report is about to start a turn here: some wait, and they are not held."""
+        box = self._boxes.get(session.session_id)
+        return box is not None and bool(box.waiting) and not box.held
+
     # ---- one chat ----
 
     def _chat(self, session_id: str) -> Session | None:

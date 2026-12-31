@@ -24,7 +24,7 @@ from bridge.about_tools import about
 from bridge.adapter import AdapterError
 from bridge.events import clean
 from bridge.paths import load_settings
-from bridge.phone_list import ask_more_of, folder_id
+from bridge.phone_list import ask_more_of, folder_id, without_path
 from bridge.session import _HELPER_BUSY, _HELPER_FIXED, Refused, Session
 
 if TYPE_CHECKING:
@@ -35,8 +35,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# What `hello` names. "notify" is taken already; it is named once a switch can be turned on.
-CAN = ["start", "send", "answer", "interrupt", "stop", "set", "queued", "rename"]
+# What `hello` names.
+CAN = ["start", "send", "answer", "interrupt", "stop", "set", "notify", "queued", "rename"]
 SETTLE_S = 3.0  # how long a tool has to say that a setting has changed
 _WORDS_CHARS = 1000
 _SIG_CHARS = 200  # a P-256 signature is under 100
@@ -236,9 +236,7 @@ class Acts:
 
     def _words(self, said: str) -> str:
         for session in self._manager.sessions():  # never a path
-            folder = str(session.folder)
-            if len(folder) > 1:
-                said = said.replace(folder, session.folder.name or "the folder")
+            said = without_path(said, session.folder)
         return clean(said)[:_WORDS_CHARS] or "That did not work."
 
     def _session(self, args: dict[str, Any]) -> Session:
@@ -305,11 +303,11 @@ class Acts:
         return {"title": self._manager.rename(session.session_id, args["title"])}
 
     async def _do_notify(self, args: dict[str, Any]) -> dict[str, Any]:
-        self._session(args)
-        if args["from"]["waiting"] or args["from"]["finished"]:  # no switch can be on yet
+        session = self._session(args)
+        was, to = args["from"], args["to"]
+        if (was["waiting"], was["finished"]) != (session.notify_waiting, session.notify_finished):
             raise Refused("The switches have changed since.", "value_changed")
-        if args["to"]["waiting"] or args["to"]["finished"]:
-            raise Refused("This Bridge sends no notices yet.", "not_offered")
+        session.set_notify(to["waiting"], to["finished"])
         return {}
 
     async def _do_queued(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -446,18 +444,19 @@ class Acts:
         if tool not in self._manager.adapters:
             raise Refused("That tool is not here.", "not_offered")
         options, approval = self._settings_for(tool, folder, args["options"], args["ask_more"])
-        if args["notify"]["waiting"] or args["notify"]["finished"]:
-            raise Refused("This Bridge sends no notices yet.", "not_offered")
+        notify = args["notify"]["waiting"], args["notify"]["finished"]
         blocks = _blocks(args["parts"])
         chat = uuid.uuid4().hex[:12]  # made here, so that the text has a box even when the chat does not start
         try:
             session = await self._manager.create(folder, tool, options, title=args["title"], session_id=chat)
+            session.set_notify(*notify)
             if approval is not None:
                 await session.set_approval(session.incarnation, approval)
             await session.send_from_phone(blocks, [])
         except Exception as exc:
             if not any(s.session_id == chat for s in self._manager.sessions()):
                 raise
+            self._manager.get(chat).set_notify(*notify)  # a chat that did not start has them too, for when it goes on
             raise self._kept(chat, blocks, exc) from None
         return {"chat": chat}
 
