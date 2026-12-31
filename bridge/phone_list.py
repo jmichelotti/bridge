@@ -33,6 +33,15 @@ def folder_id(path: Path | str) -> str:
     return hashlib.sha256(normal.encode("utf-8", errors="surrogatepass")).hexdigest()[:16]
 
 
+def ask_more_of(manager: Manager, session: Session) -> bool | None:
+    """Whether the chat asks more, or None where its tool has no such pair of settings."""
+    pair = about(session.harness, manager.adapters.get(session.harness)).ask_more
+    if pair is None:
+        return None
+    now = {"mode": session.options.get("mode"), "approval": session.approval}
+    return all(now.get(name) == value for name, value in pair[1].items())
+
+
 def _money(amount: float) -> str:
     return f"${amount:.4f}" if 0 < amount < 0.01 else f"${amount:.2f}"
 
@@ -230,13 +239,6 @@ class PhoneList:
         said = _money(amount) + {"plan": " of plan use", "allowance": " of the monthly allowance"}.get(known.costs, "")
         return f"{said}, and {unknown} of unknown cost" if unknown else said
 
-    def _ask_more(self, session: Session) -> bool | None:
-        pair = about(session.harness, self._manager.adapters.get(session.harness)).ask_more
-        if pair is None:
-            return None
-        now = {"mode": session.options.get("mode"), "approval": session.approval}
-        return all(now.get(name) == value for name, value in pair[1].items())
-
     def _more(self, session: Session) -> list[dict[str, str]]:
         facts = []
         used, size = self._heard.get(session.session_id, {}).get("context") or (None, None)
@@ -281,7 +283,7 @@ class PhoneList:
             "model": _try("model", lambda: self._model(session)),
             "effort": _try("effort", lambda: self._choice(session.harness, "effort", session.options.get("effort"), model)),
             "mode": _try("mode", lambda: self._choice(session.harness, "mode", session.options.get("mode"))),
-            "ask_more": _try("ask_more", lambda: self._ask_more(session)),
+            "ask_more": _try("ask_more", lambda: ask_more_of(self._manager, session)),
             "state": session.state,
             "says": _try("says", lambda: self._says(session)),
             "since": _try("since", lambda: None if since is None else int(since)),

@@ -1,8 +1,9 @@
-"""The door for a phone (docs/phone.md): a second loopback port beside the page's server, for reading only.
+"""The door for a phone (docs/phone.md): a second loopback port beside the page's server, for reading and for acting.
 
 There is one only where the key file is. The service in front connects with the key from `phone.json`, one at a time,
-and asks in lines of JSON. What it reads it then holds: each change is pushed with a count, and nothing is missed
-without that showing. An error here is logged and never reaches a chat or a window.
+and asks in lines of JSON; what acts is signed besides (phone_acts.py). What it reads it then holds: each change is
+pushed with a count, and nothing is missed without that showing. An error here is logged and never reaches a chat or a
+window.
 """
 
 from __future__ import annotations
@@ -20,8 +21,11 @@ from typing import TYPE_CHECKING, Any
 from bridge import system
 from bridge.events import clean
 from bridge.gitinfo import run_git
+from bridge.phone_acts import CAN as ACTS
+from bridge.phone_acts import Acts, Bad
 from bridge.phone_items import WHOLE_BYTES, Items, cut, cut_parts, gather, of_item, parts_of, place
 from bridge.phone_list import PhoneList
+from bridge.phone_record import PhoneRecord
 
 if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
@@ -49,7 +53,7 @@ PACE_S = 0.25
 LOOK_S = 1.0  # for what changes without a word: tools' readiness, a folder that was deleted
 _FLUSH_S = 2.0
 _FIRST_LOOK_S = 3.0
-_CAN = ["hello", "list", "tools", "chat", "older", "leave", "detail", "outcome", "seen"]
+_OPS = ["hello", "list", "tools", "chat", "older", "leave", "detail", "outcome", "seen", "act"]
 
 
 def keys_from(path: Path, *, guarded: bool = True) -> list[EllipticCurvePublicKey]:
@@ -88,12 +92,6 @@ def keys_from(path: Path, *, guarded: bool = True) -> list[EllipticCurvePublicKe
 
 def _line(frame: dict[str, Any]) -> bytes:
     return (clean(json.dumps(frame, ensure_ascii=False, separators=(",", ":"))) + "\n").encode("utf-8")
-
-
-class Bad(Exception):
-    def __init__(self, code: str, words: str) -> None:
-        super().__init__(words)
-        self.code, self.words = code, words
 
 
 class Outbox:
@@ -242,7 +240,7 @@ class PhoneDoor:
         readiness: Readiness | None = None,
     ) -> None:
         self._manager, self._data_dir, self.run = manager, Path(settings), run
-        self.keys = keys  # for acts, which are not there yet
+        self._acts = Acts(manager, PhoneRecord(self._data_dir / "phone.sqlite"), keys, run, self._data_dir, self._tell)
         self._list = PhoneList(manager, self._data_dir, readiness)
         self._key = secrets.token_urlsafe(32)
         self._commit: str | None = None
@@ -261,13 +259,14 @@ class PhoneDoor:
         self._closing = False
         self.sleep: Callable[[float], Awaitable[None]] = asyncio.sleep  # between two signs of life
         self._ops: dict[str, Callable[[_Viewer, dict[str, Any]], Awaitable[dict[str, Any]]]] = {
-            name: getattr(self, f"_op_{name}") for name in _CAN
+            name: getattr(self, f"_op_{name}") for name in _OPS
         }
 
     # ---- opening and closing ----
 
     async def open(self) -> int:
         self._loop = asyncio.get_running_loop()
+        self._acts.record.recover()  # before anybody can ask how an act ended
         # Not waited for: Bridge's window is opened after this. What needs it waits.
         self._first_look = asyncio.create_task(self._look_at_disk())
         self._server = await asyncio.start_server(self._serve, "127.0.0.1", 0)
@@ -300,6 +299,10 @@ class PhoneDoor:
         for timer in self._due.values():
             timer.cancel()
         self._due.clear()
+        try:
+            await self._acts.close()
+        except Exception:
+            logger.exception("Bridge could not end what it did for a phone")
         viewer, self._viewer = self._viewer, None
         try:
             if viewer is not None:
@@ -423,7 +426,7 @@ class PhoneDoor:
         if not self._asked_git:
             code, commit = await run_git(REPO, ["rev-parse", "--short", "HEAD"], timeout=2.0)
             self._commit, self._asked_git = commit if code == 0 else None, True
-        return {"version": 1, "run": self.run, "bridge": self._commit, "can": list(_CAN), "alive_every": ALIVE_S}
+        return {"version": 1, "run": self.run, "bridge": self._commit, "can": [*_OPS, *ACTS], "alive_every": ALIVE_S}
 
     async def _op_list(self, viewer: _Viewer, _args: dict[str, Any]) -> dict[str, Any]:
         await self._looked()
@@ -524,9 +527,17 @@ class PhoneDoor:
             text, was_cut = text[: len(text) // 2], True
         return {"text": text, "cut": was_cut}
 
+    async def _op_act(self, _viewer: _Viewer, args: dict[str, Any]) -> dict[str, Any]:
+        return await self._acts.act(args.get("signed"), args.get("sig"))
+
     async def _op_outcome(self, _viewer: _Viewer, args: dict[str, Any]) -> dict[str, Any]:
-        self._text(args, "action_id")
-        return {"state": "not_here"}  # no act is taken yet, so none has ever been
+        found = await asyncio.to_thread(self._acts.record.of, self._text(args, "action_id"))
+        return found or {"state": "not_here"}
+
+    def _tell(self, outcome: dict[str, Any]) -> None:
+        """How an act ended, to the viewer there is now. Like an answer it is never given up for being one too many."""
+        if self._viewer is not None:
+            self._viewer.outbox.answer(_line({"push": "outcome", **outcome}))
 
     async def _op_seen(self, _viewer: _Viewer, args: dict[str, Any]) -> dict[str, Any]:
         session = self._session(args)

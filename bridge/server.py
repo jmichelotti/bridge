@@ -407,6 +407,17 @@ def build_app(
         for sock in list(hooks.sockets):
             asyncio.create_task(_send_unsent(sock, chat, text))
 
+    def _keep_in_box(chat: str, text: str) -> bool:
+        """Behind what stands there, never in its place. False when the box would be too long to be kept at all."""
+        before = unsent.in_chats({chat}).get(chat, "")
+        both = f"{before}\n\n{text}" if before else text
+        if len(both) > MAX_CHARS:
+            return False
+        _put_in_the_box(chat, both)
+        return True
+
+    manager.keep_in_box = _keep_in_box
+
     # What a triage chat can do beyond any other chat (ON-047).
     triage = app[TRIAGE] = TriageDesk(
         manager,
@@ -423,6 +434,13 @@ def build_app(
     desk = app[DESK] = HelperDesk(manager, ledger, data_root, mailbox, more=triage)
     triage.load_models = desk.load_models
     manager.tool_server_for = desk.server_for
+
+    async def _stop_chat(chat: str) -> None:
+        if not desk.stop(chat):  # a helper that is on its way has no chat yet
+            await manager.get(chat).stop()
+        _settle()
+
+    manager.stop_chat = _stop_chat
 
     def _on_session_idle(session: Session) -> None:
         mailbox.on_idle(session)
@@ -882,9 +900,7 @@ def build_app(
                 return {"title": new_title}, None
 
             if op == "stop":
-                if not desk.stop(str(msg["session"])):  # a helper that is on its way has no chat yet
-                    await manager.get(str(msg["session"])).stop()
-                _settle()
+                await _stop_chat(str(msg["session"]))
                 return {}, None
 
             if op == "delete_session":

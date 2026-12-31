@@ -8,7 +8,7 @@ import os
 import shutil
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -125,6 +125,13 @@ class Manager:
         self.on_record: Callable[[Session, dict[str, Any]], None] | None = None
         # Who does the coding work in a chat that is just being opened, by the operator's setting (ON-039).
         self.worker_for: Callable[[Session], dict[str, Any] | None] | None = None
+        # For a phone's acts: the server puts in their place what the window does around a stop, and what keeps a text
+        # in a chat's message box, behind what stands there. The second answers whether it could.
+        self.stop_chat: Callable[[str], Awaitable[None]] = self._stop_session
+        self.keep_in_box: Callable[[str, str], bool] = lambda _chat, _text: False
+
+    async def _stop_session(self, session_id: str) -> None:
+        await self.get(session_id).stop()
 
     def _load_options_cache(self) -> dict[str, list[dict[str, Any]]]:
         try:

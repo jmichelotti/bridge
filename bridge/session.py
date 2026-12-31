@@ -246,8 +246,10 @@ class Session:
         self._not_sent = ""
         self._queued_blocks: list[dict[str, Any]] | None = None
         self._queued_origin = "operator"
+        self._queued_cards: list[tuple[str, str]] | None = None  # of a phone's message: the cards it was written past
         self._current_turn_id: str | None = None
         self._send_queued_after_interrupt_turn_id: str | None = None
+        self._send_queued_by_desk = False  # whether it was the desk that said so
         self._activity: dict[str, Any] | None = None
         self._last_activity_push: float = 0.0
         self.background: dict[str, dict[str, Any]] = {}  # commands and subagents that go on beside the turn, by task id
@@ -303,6 +305,17 @@ class Session:
             text = whole(req.card)
             cards.append({"id": req.request_id, "text": text, "hash": None if text is None else req.card_hash, "answer_by": req.answer_by})
         return cards
+
+    def _open_message_cards(self) -> list[tuple[str, str | None]]:
+        """The open cards that take a message for an answer, as a phone knows them."""
+        return sorted((card["id"], card["hash"]) for card in self.cards() if card["answer_by"] == "message")
+
+    def check_cards(self, cards: list[dict[str, str]]) -> None:
+        """A message from a phone names exactly the message cards that were open when it was written."""
+        if any(card_hash is None for _card, card_hash in self._open_message_cards()):  # a message would answer it unseen
+            raise Refused("A card is open that can only be answered at the computer.", "cards_changed")
+        if sorted((card["id"], card["hash"]) for card in cards) != self._open_message_cards():
+            raise Refused("A card has opened or closed since this was written.", "cards_changed")
 
     def _card_of(self, data: dict[str, Any]) -> tuple[str | None, str | None]:
         """The text of a request that is being opened, and its hash. Made once: it is never written anew."""
@@ -749,7 +762,9 @@ class Session:
             self._send_queued_after_interrupt_turn_id is not None
             and self._send_queued_after_interrupt_turn_id == event.turn_id
         )
+        by_desk = auto_send_after_interrupt and self._send_queued_by_desk
         self._send_queued_after_interrupt_turn_id = None
+        open_cards = self._open_message_cards()  # before any of them is lost
         if self._on_turn_done is not None:
             self._on_turn_done(self)
         ended = str(event.data.get("ended", "normal"))
@@ -759,9 +774,16 @@ class Session:
                 self._requests.close(req.request_id)
                 self._lose(req.request_id, event.turn_id)
             self._ended(event.turn_id, "normal")
-            if not self._has_message_request() and self._queued_blocks is not None:
-                await self._send_the_queued()
-                return
+            if self._queued_blocks is not None:
+                # A phone's message goes out past the cards it was written past, and past no others.
+                if by_desk or self._queued_cards is None:
+                    goes = not self._has_message_request()
+                else:
+                    goes = self._queued_cards == open_cards
+                if goes:
+                    self._answer_message_cards()
+                    await self._send_the_queued()
+                    return
             if self._has_message_request():
                 self._set_state("waiting")
             else:
@@ -777,6 +799,7 @@ class Session:
                 auto_send_after_interrupt
                 and self._queued_blocks is not None
                 and not self._has_blocking_request()
+                and (by_desk or self._queued_cards in (None, open_cards))
             ):
                 await self._send_the_queued()
                 return
@@ -888,15 +911,24 @@ class Session:
             raise Refused("Answer the request first.")
 
         if self.state == "working":
-            if self._queued_blocks is not None:
-                self._append(Event("unqueued", {"reason": "discarded"}))
-            self._queued_blocks = blocks
-            self._queued_origin = origin
-            self._append(Event("queued", {"blocks": blocks}))
-            self._on_change()
+            self._queue(blocks, origin, None)
             return False
 
-        # Close any open message-answered requests before sending
+        self._answer_message_cards()
+        return await self._dispatch_send(blocks, origin)
+
+    def _queue(self, blocks: list[dict[str, Any]], origin: str, cards: list[tuple[str, str]] | None) -> None:
+        """Have this wait for the end of the turn, in place of what waits."""
+        if self._queued_blocks is not None:
+            self._append(Event("unqueued", {"reason": "discarded"}))
+        self._queued_blocks = blocks
+        self._queued_origin = origin
+        self._queued_cards = cards
+        self._append(Event("queued", {"blocks": blocks}))
+        self._on_change()
+
+    def _answer_message_cards(self) -> None:
+        """Close any open message-answered requests before sending."""
         for req in list(self._requests.open_requests()):
             if req.answer_by == "message":
                 self._requests.close(req.request_id)
@@ -911,7 +943,42 @@ class Session:
                     )
                 )
 
-        return await self._dispatch_send(blocks, origin)
+    def _check_phone_may_write(self, cards: list[dict[str, str]]) -> None:
+        self._check_live()
+        if self.helper is not None and self.helper.get("open"):
+            raise Refused(_HELPER_BUSY)
+        self.check_cards(cards)
+
+    async def send_from_phone(self, blocks: list[dict[str, Any]], cards: list[dict[str, str]]) -> bool:
+        """A message from a phone. It never takes the place of one that waits. Whether the harness has taken it: False,
+        it waits for the end of the turn. Nothing is awaited before it is queued or on its way."""
+        self._check_phone_may_write(cards)
+        if self._has_blocking_request():
+            raise Refused("Answer the request first.")
+        if self._queued_blocks is not None:
+            raise Refused("Another message is waiting.", "queue_changed")
+        if self.state == "working":
+            self._queue(blocks, "operator", self._open_message_cards())
+            return False
+        self._answer_message_cards()
+        if not await self._dispatch_send(blocks, "operator"):
+            raise Refused(self._not_sent)
+        return True
+
+    async def replace_queued(self, blocks: list[dict[str, Any]], cards: list[dict[str, str]]) -> None:
+        """A phone's message in place of the one that waits. With no turn running and nothing in the way it goes out."""
+        self._check_phone_may_write(cards)
+        if self._queued_blocks is None:
+            raise Refused("No message is waiting.", "queue_changed")
+        self._send_queued_by_desk = False  # a "send now" at the desk was for the message the desk saw
+        if self.state == "working" or self._current_turn_id is not None or self._has_blocking_request():
+            self._queue(blocks, "operator", self._open_message_cards())
+            return
+        self._queued_blocks = None
+        self._append(Event("unqueued", {"reason": "discarded"}))
+        self._answer_message_cards()
+        if not await self._dispatch_send(blocks, "operator"):
+            raise Refused(self._not_sent)
 
     async def answer(
         self,
@@ -1027,19 +1094,25 @@ class Session:
         self._save_meta()
         self._on_change()
 
-    async def send_queued(self, incarnation: int) -> None:
+    async def send_queued(self, incarnation: int, *, cards_must_fit: bool = False) -> None:
+        """Send what waits now. The desk's click stands; a phone's (`cards_must_fit`) does not send past a card that
+        its message was not written past."""
         self._check_incarnation(incarnation)
         adapter_session = self._check_live()
         if self._queued_blocks is None:
-            raise Refused("No message is queued.")
+            raise Refused("No message is queued.", "queue_changed")
         if self._has_blocking_request():
             raise Refused("Answer the request first.")
+        if cards_must_fit and self._queued_cards not in (None, self._open_message_cards()):
+            raise Refused("A card has opened or closed since this was written.", "cards_changed")
         if self.state == "working":
             target_turn = self._current_turn_id
             if target_turn is not None:
                 if self._send_queued_after_interrupt_turn_id == target_turn:
+                    self._send_queued_by_desk = self._send_queued_by_desk or not cards_must_fit
                     return
                 self._send_queued_after_interrupt_turn_id = target_turn
+                self._send_queued_by_desk = not cards_must_fit
                 try:
                     await adapter_session.interrupt()
                 except Exception:
@@ -1054,21 +1127,10 @@ class Session:
         self._append(Event("unqueued", {"reason": "sent"}))
         origin = self._queued_origin
 
-        for req in list(self._requests.open_requests()):
-            if req.answer_by == "message":
-                self._requests.close(req.request_id)
-                self._append(
-                    Event(
-                        "request_closed",
-                        {
-                            "request_id": req.request_id,
-                            "outcome": "answered",
-                            "by": "operator",
-                        },
-                    )
-                )
+        self._answer_message_cards()
 
-        await self._dispatch_send(blocks, origin)
+        if not await self._dispatch_send(blocks, origin) and cards_must_fit:
+            raise Refused(self._not_sent)
 
     async def discard_queued(self, incarnation: int) -> None:
         self._check_incarnation(incarnation)

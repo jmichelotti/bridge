@@ -87,7 +87,9 @@ reads it through `CLAUDE.md`; agy and others read it directly).
 - Bridge has a channel for a phone only where the key file is there (ON-051); `docs/phone.md` is its contract, with the examples
   in `tests/fixtures/phone/`, and nothing acts there without a signature. The door is `bridge/phone_door.py`, a port of its own beside
   the page's, with a key of its own. A key file that Bridge's own user could change is not used. With `--fake` there is a door only
-  with `--phone-keys FILE`. A phone knows no tool: what it shows comes from `bridge/about_tools.py` and `bridge/card_text.py`.
+  with `--phone-keys FILE`. What acts is `bridge/phone_acts.py`: signature, shape and number first, the number on the disk
+  (`bridge/phone_record.py`) before anything is done, and everything looked at again when the act's turn comes. A phone
+  knows no tool: what it shows comes from `bridge/about_tools.py` and `bridge/card_text.py`.
 - Runtime dependencies are exactly `aiohttp`, `pywebview>=5.3`, `claude-agent-sdk>=0.2.193`, `cryptography`, and on Linux
   also `PySide6` and `QtPy`, through pywebview's `pyside6` extra. Adding one needs the operator's yes.
 - A tool describes itself (`bridge/about_tools.py`); no other file knows a tool's name, its modes' meaning or what it costs. Whether it is

@@ -3,18 +3,27 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from pathlib import Path
 from typing import Any
 
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 EXAMPLES = Path(__file__).parent / "fixtures" / "phone"
 
 
-def write_key_file(path: Path) -> Path:
-    public = ec.generate_private_key(ec.SECP256R1()).public_key()
+def new_key() -> ec.EllipticCurvePrivateKey:
+    return ec.generate_private_key(ec.SECP256R1())
+
+
+def signature(key: ec.EllipticCurvePrivateKey, text: str) -> str:
+    return base64.b64encode(key.sign(text.encode("utf-8"), ec.ECDSA(hashes.SHA256()))).decode("ascii")
+
+
+def write_key_file(path: Path, key: ec.EllipticCurvePrivateKey | None = None) -> Path:
+    public = (key or new_key()).public_key()
     line = public.public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
     path.write_text(f"# a test's own\n\n{line.decode()} test\n", encoding="utf-8")
     return path

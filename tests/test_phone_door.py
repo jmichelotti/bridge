@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 import test_phone_items
-from phone_client import Closed, Phone, example, unlike, write_key_file
+from phone_client import EXAMPLES, Closed, Phone, example, new_key, signature, unlike, write_key_file
 
 from bridge import app as bridge_app
 from bridge import phone_door, service, system
@@ -25,6 +26,7 @@ from bridge.adapters.fake import FakeAdapter
 from bridge.events import Event
 from bridge.ledger import Ledger
 from bridge.paths import save_settings
+from bridge.phone_list import folder_id
 from bridge.server import Hooks, build_app, make_manager, serve
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,7 +42,8 @@ class Bridge:
         self.data = tmp_path / "data"
         self.data.mkdir(exist_ok=True)
         self.adapters = adapters or {"fake": FakeAdapter()}
-        self.keys = write_key_file(tmp_path / "keys")
+        self.key = new_key()
+        self.keys = write_key_file(tmp_path / "keys", self.key)
 
     async def __aenter__(self) -> Bridge:
         self.hooks = Hooks()
@@ -453,10 +456,13 @@ def test_a_line_that_is_no_request_is_answered_and_one_too_long_closes(tmp_path)
                 await phone.send(line)
                 said = await phone.read()
                 assert said["ok"] is False and said["error"]["code"] == "bad_request", line
-            for op in ("usage", "act", "backlog"):
+            for op in ("usage", "backlog"):
                 assert (await phone.answer(op))["error"] == {"code": "unknown_op", "words": f"This Bridge does not take {op}."}
             assert (await phone.answer("chat", chat="nobody"))["error"]["code"] == "not_here"
-            assert (await phone.ask("hello"))["can"] == ["hello", "list", "tools", "chat", "older", "leave", "detail", "outcome", "seen"]
+            assert (await phone.ask("hello"))["can"] == [
+                "hello", "list", "tools", "chat", "older", "leave", "detail", "outcome", "seen",
+                "act", "start", "send", "answer", "interrupt", "stop", "set", "queued", "rename",
+            ]
             assert await phone.ask("outcome", action_id="x") == {"state": "not_here"}
             await phone.send(b"x" * (1024 * 1024 + 10) + b"\n")
             await phone.closed()
@@ -895,6 +901,130 @@ def test_every_answer_fits_the_contracts_example(tmp_path):
             fits(await phone.ask("leave", chat=session.session_id), "leave.json")
             error = await phone.answer("backlog")
             assert unlike(error, example("error.json")["answer"]) is None
+
+    run(test)
+
+
+def test_every_act_and_outcome_fits_the_contracts_example(tmp_path):
+    async def test():
+        async with Bridge(tmp_path) as bridge:
+            session = await bridge.chat()
+            phone = await bridge.phone()
+
+            async def act(name, n, **fields):
+                asked = json.loads(example(name)["request"]["args"]["signed"])
+                asked["action_id"] = f"8f1c2d3e-4a5b-4c6d-8e7f-{n:012d}"
+                asked["args"] |= {"run": bridge.door.run, "chat": session.session_id, "incarnation": session.incarnation} | fields
+                text = json.dumps(asked)
+                said = await phone.answer("act", signed=text, sig=signature(bridge.key, text))
+                assert unlike(said, example(name)["answer"]) is None, name
+                return asked["action_id"]
+
+            async def fits_the_push(name, number, state="done"):
+                push = await phone.push("outcome", action_id=number)
+                assert unlike(push, example(name)["push"]) is None, (name, push)
+                assert push["state"] == state, push
+                return push
+
+            await fits_the_push("act_rename.json", await act("act_rename.json", 1))
+            done = await act("act_send.json", 2)
+            await fits_the_push("act_send.json", done)
+            await until(lambda: session.state == "idle")
+            await say(session, "long")
+            await say(session, "waits")
+            refused = await act("act_send_queue_taken.json", 3)
+            await fits_the_push("act_send_queue_taken.json", refused, "refused")
+            number = session.queue_number
+            await fits_the_push("act_queued_discard.json", await act("act_queued_discard.json", 4, number=number))
+            await fits_the_push("act_interrupt.json", await act("act_interrupt.json", 5))
+            await until(lambda: session.state == "idle")
+            await fits_the_push("act_stop.json", await act("act_stop.json", 6))
+
+            for name, number in (("outcome_done.json", done), ("outcome_refused.json", refused), ("outcome_not_here.json", "8f1c2d3e-4a5b-4c6d-8e7f-00000000005b")):
+                assert unlike(await phone.ask("outcome", action_id=number), example(name)["answer"]["result"]) is None, name
+
+    run(test)
+
+
+def test_the_other_acts_and_outcomes_fit_their_examples(tmp_path):
+    async def test():
+        async with Bridge(tmp_path, {"fake": FakeAdapter(app_rules=False)}) as bridge:
+            where = tmp_path / "work"
+            where.mkdir()
+            await bridge.save(where)
+            session = await bridge.chat()
+            phone = await bridge.phone()
+            seen = set()
+
+            async def act(name, chat=session, state="done", **fields):
+                """The example's own act, with this Bridge's run, chat and whatever else is only known now."""
+                asked = json.loads(example(name)["request"]["args"]["signed"])
+                asked["action_id"] = str(uuid.uuid4())
+                here = {"run": bridge.door.run}
+                if "chat" in asked["args"]:
+                    here |= {"chat": chat.session_id, "incarnation": chat.incarnation}
+                asked["args"] |= here | fields
+                text = json.dumps(asked)
+                said = await phone.answer("act", signed=text, sig=signature(bridge.key, text))
+                assert unlike(said, example(name)["answer"]) is None, name
+                push = await phone.push("outcome", action_id=asked["action_id"])
+                assert unlike(push, example(name)["push"]) is None and push["state"] == state, (name, push)
+                seen.add(name)
+
+            async def card(words):
+                await until(lambda: session.state == "idle")
+                await say(session, words)
+                await until(lambda: session.cards())
+                (one,) = session.cards()
+                return {"card": one["id"], "hash": one["hash"]}
+
+            await act("act_answer_allow.json", **await card("perm"))
+            await act("act_answer_deny.json", **await card("perm"))
+            await act("act_answer_answers.json", **await card("question"), answer={"kind": "answers", "answers": {"q1": ["main"]}})
+            await act("act_answer_approve.json", **await card("plan"))
+            await act("act_answer_send_back.json", **await card("plan"))
+            await until(lambda: session.state == "idle")
+            await act("act_set.json")
+            await act("act_set_ask_more.json")
+            await act("act_notify.json", **{"from": {"waiting": False, "finished": False}, "to": {"waiting": False, "finished": False}})
+
+            for name in ("act_queued_send.json", "act_queued_replace.json"):
+                await until(lambda: session.state == "idle")
+                await say(session, "long")
+                await say(session, "waits")
+                await act(name, number=session.queue_number)
+                await session.interrupt(session.incarnation)
+                await until(lambda: session.state == "idle")
+                await session.discard_queued(session.incarnation)
+
+            await say(session, "msgplan")
+            await until(lambda: session.state == "waiting")
+            await act("act_send_past_a_card.json", cards=[{"id": c["id"], "hash": c["hash"]} for c in session.cards()])
+
+            # A switch that is on is not offered yet (Task 10), so both examples are given with their switches off.
+            off = {"waiting": False, "finished": False}
+            new = {"folder": folder_id(where), "tool": "fake", "options": {}, "notify": off}
+            await act("act_start.json", **new)
+            await act("act_start_ask_more.json", **new)
+
+            other = json.loads(example("act_other_run.json")["request"]["args"]["signed"])
+            text = json.dumps(other)
+            said = await phone.answer("act", signed=text, sig=signature(bridge.key, text))
+            assert said["error"] == example("act_other_run.json")["answer"]["error"]
+
+            every = {p.name for p in EXAMPLES.glob("act_*.json")}
+            elsewhere = {"act_rename.json", "act_send.json", "act_send_queue_taken.json", "act_queued_discard.json", "act_interrupt.json", "act_stop.json"}
+            assert every - seen - elsewhere == {"act_other_run.json"}
+
+            # One that is taken and not done, and one that a Bridge never ended.
+            record = bridge.door._acts.record
+            record.take("8f1c2d3e-4a5b-4c6d-8e7f-00000000005c", "stop", None)
+            record.recover()
+            record.take("8f1c2d3e-4a5b-4c6d-8e7f-00000000005a", "stop", None)
+            for name, number in (("outcome_unknown.json", "c"), ("outcome_taken.json", "a")):
+                got = await phone.ask("outcome", action_id=f"8f1c2d3e-4a5b-4c6d-8e7f-00000000005{number}")
+                assert unlike(got, example(name)["answer"]["result"]) is None, name
+                assert got["state"] == example(name)["answer"]["result"]["state"]
 
     run(test)
 
