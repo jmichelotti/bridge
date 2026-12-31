@@ -22,6 +22,7 @@ import aiohttp
 import pytest
 
 from bridge import share
+from bridge.about_tools import about
 from bridge.ledger import Ledger
 from bridge.testkit import SandboxError
 from tests.e2e.conftest import _RENDERED, _reset_layout
@@ -1186,6 +1187,41 @@ def test_worker_of_a_chat(app, run):
         await app.wait_turn_done(tid)
         said = [r["data"] for r in await app.records(sid) if r["kind"] == "user_message"]
         assert "preface" not in said[-1]
+
+    run(scenario())
+
+
+def test_a_change_during_a_turn_says_when_it_applies(app, run):
+    """ON-058: Codex finishes a turn with the settings it began with. The fake tool is described like it here."""
+    note = about("codex").change_note
+    toasts = "[...document.querySelectorAll('.toast')].map((t) => t.textContent)"
+
+    async def scenario():
+        sid, tid = await app.send("hi", folder=app.paths.work)
+        await app.wait_turn_done(tid)
+        mode = f"{_pane(sid)} select[data-opt-name=mode]"
+
+        async def change(label: str) -> list[str]:
+            await app.eval("document.querySelectorAll('.toast').forEach((t) => t.remove())")
+            before = len([r for r in await app.records(sid) if r["kind"] == "options"])
+            await _choose(app, mode, label)
+            await app.wait_until(f"!document.querySelector({json.dumps(mode)}).disabled")
+            assert len([r for r in await app.records(sid) if r["kind"] == "options"]) == before + 1
+            await asyncio.sleep(0.2)
+            return await app.eval(toasts)
+
+        await app.eval(f"window.__bridge.store.harnesses.fake.about.change_note = {json.dumps(note)}")
+        try:
+            assert await change("Default") == []  # no turn is running
+            _, tid = await app.send("perm")
+            request = await app.wait_request(tid)
+            assert await change("Auto") == [note]
+            await app.eval("window.__bridge.store.harnesses.fake.about.change_note = null")
+            assert await change("Default") == []  # a tool that takes a change at once
+            await app.click_text("Allow", within=_card(sid, request))
+            await app.wait_turn_done(tid)
+        finally:
+            await app.eval("window.__bridge.store.harnesses.fake.about.change_note = null")
 
     run(scenario())
 

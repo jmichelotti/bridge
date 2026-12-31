@@ -302,6 +302,9 @@ the open's error.
   configured model and effort. `choices_by_model` comes straight from `model/list`.
 - All three options can change mid-session through `thread/settings/update`. When a new model lacks
   the current effort, its default effort is used.
+- A turn that is running keeps the settings it started with, and the next one has the new ones (ON-058, tried live on 2026-12-31 with
+  Codex 0.179.0 on Linux). After a change to Auto-review during a turn Codex still asked the operator, and after a change to Read-only it
+  still wrote a file. Codex confirms the change at once all the same, so the window says "Applies from your next message."
 - `options_signature` is the size and time of the codex executable, so a CLI update refreshes the
   model list as for Claude (ON-026).
 

@@ -1,6 +1,6 @@
 """What each tool is, as the page and a phone are told it (Task 6). Nothing outside this file asks a tool's id for its name, for
-what a mode of it means, for whether its turns count against a plan or for a note on a mode. What a tool can do technically
-stays with its adapter.
+what a mode of it means, for whether its turns count against a plan or for a note on a mode or on a change of one. What a
+tool can do technically stays with its adapter.
 
 An adapter may bring its own ``about``. A tool that nobody knows has its id as its name.
 """
@@ -23,6 +23,7 @@ class About:
     usual_mode: str | None = None
     ask_more: tuple[dict[str, str], dict[str, str]] | None = None  # (off, on), of "mode" and "approval"
     mode_notes: Mapping[str, str] = field(default_factory=dict)
+    change_note: str | None = None  # where a running turn keeps its mode, model and effort: said on a change during one
     files: bool = False
     queue: bool = True
     plan_name: str | None = None  # of its limits, where that is not the tool's name
@@ -30,7 +31,8 @@ class About:
 
 BUILT_IN: dict[str, About] = {
     "claude": About("Claude Code", "CC", "claude", "plan", "Plan use", "auto", ({"mode": "auto"}, {"mode": "default"}), plan_name="Claude plan"),
-    "codex": About("Codex", "CX", None, "plan", "Plan use", "default", ({"mode": "default"}, {"mode": "ask"}), plan_name="Codex plan"),
+    "codex": About("Codex", "CX", None, "plan", "Plan use", "default", ({"mode": "default"}, {"mode": "ask"}),
+                   change_note="Applies from your next message. The running turn keeps its settings.", plan_name="Codex plan"),
     "opencode": About("OpenCode", "OC", None, "plan", "Plan use", "build", mode_notes={"build": "Runs commands and edits files without asking."}, plan_name="OpenCode Go"),
     "vibe": About("Mistral Vibe", "MV", None, "allowance", "Monthly allowance", "accept-edits", ({"mode": "accept-edits"}, {"mode": "ask"}), plan_name="Mistral Vibe allowance"),
     # Under Bridge's own approval rules: the mode alone would leave Bridge answering for the operator.
@@ -70,4 +72,5 @@ def as_page(tool: About) -> dict[str, Any]:
         "usual_mode": tool.usual_mode,
         "ask_more": None if tool.ask_more is None else {"off": dict(tool.ask_more[0]), "on": dict(tool.ask_more[1])},
         "mode_notes": dict(tool.mode_notes),
+        "change_note": tool.change_note,
     }

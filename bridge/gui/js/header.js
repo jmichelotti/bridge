@@ -495,6 +495,8 @@ export function mountHeader(headerEl, sessionId, getPaneIndex, ctx) {
         } else {
           sel.addEventListener("change", async () => {
             const nextVal = sel.value;
+            const now = store.sessions.get(sessionId);
+            const inTurn = now?.state === "working" || now?.state === "waiting";
             sel.disabled = true;
             try {
               await ctx.ws.call("set_option", {
@@ -503,6 +505,8 @@ export function mountHeader(headerEl, sessionId, getPaneIndex, ctx) {
                 name: opt.name,
                 value: nextVal,
               });
+              const note = store.harnesses[now?.harness]?.about?.change_note;
+              if (inTurn && note) showToast(note);
             } catch (err) {
               sel.value = curVal;
               showToast(err.message || `Could not change ${labelText}`, "error");

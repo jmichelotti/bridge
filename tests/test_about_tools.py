@@ -44,6 +44,7 @@ def test_each_built_in_tool_says_what_it_is() -> None:
     assert set(about("agy").mode_notes) == {"native-auto"}
     assert all(not about(h).mode_notes for h in NAMES if h not in {"opencode", "agy"})
     assert all((about(h).files, about(h).queue) == (False, True) for h in NAMES)
+    assert {h for h in NAMES if about(h).change_note} == {"codex"}  # a running turn keeps its settings (ON-058)
 
 
 def _offered_modes() -> dict[str, set[str]]:
@@ -135,7 +136,7 @@ def test_a_made_up_tool_needs_nothing_but_its_adapter(tmp_path: Path) -> None:
     answer = _harnesses(tmp_path, {"acme": Acme(name="acme")})
     assert answer["harnesses"]["acme"]["about"] == {
         "name": "Acme Coder", "short": "AC", "mark": None, "costs": {"kind": "nothing", "words": "Costs nothing"},
-        "usual_mode": None, "ask_more": None, "mode_notes": {"go": "Goes."},
+        "usual_mode": None, "ask_more": None, "mode_notes": {"go": "Goes."}, "change_note": None,
     }
     assert answer["harnesses"]["acme"]["ready"] == {"state": "loading", "says": "Loading its model"}
 

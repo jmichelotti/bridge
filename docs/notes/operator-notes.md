@@ -80,6 +80,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-049](#on-049--instructions-against-bloated-ai-code-worth-having-and-where) | 2026-12-27 | `done` | Instructions against bloated AI code (Ponytail, pstack, a strict review): worth having, and where |
 | [ON-050](#on-050--a-used-up-claude-limit-shows-as-three-errors) | 2026-12-28 | `done` | A used-up Claude plan limit shows as three red errors with raw data |
 | [ON-051](#on-051--read-and-use-bridges-chats-from-a-phone) | 2026-12-30 | `in-progress` | Read and use Bridge's chats from a phone, and keep them running without a window |
+| [ON-058](#on-058--many-permission-prompts-in-a-codex-chat-several-about-vikunja) | 2026-12-31 | `open` | Many permission prompts in a Codex chat, several about Vikunja |
 
 ---
 
@@ -1569,3 +1570,29 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - The status line reads "agy: Gemini 5h 23% · weekly 6% used · other 5h 0% · weekly 0% used · ~$3.00": the others have the shorter window first. The tooltip's reset times use the short names, and it also gives each group under agy's own name with the exact figures.
   - At 800 px only agy's segment was wider than the line (953 px of 487 px; Claude 335, OpenCode 412, Codex 294, Vibe 212 with every window full). Two panes in an 800 px window leave 234 px, where Claude, OpenCode and Codex were cut off too, so every segment wraps now, and leaves room for the divider behind it.
   - `bridge/agy_limits.py` sends `group` and `window` beside the label. Given labels only (a window reopened before the service restarted), the status line shows the full labels.
+
+### ON-058 — Many permission prompts in a Codex chat, several about Vikunja
+
+- **Captured:** 2026-12-31
+- **Status:** `open`
+- **Operator (verbatim):**
+  > I'm working with gpt 6.3 astra in a session in the katana-fleet folder and keep getting a ton of permission prompts and a bunch of them about Vikunja tasks. Do we not have the Vikunja tasks skill unified for each agent to use in Bridge? I thought we had everything worked out with the different Bot Users and API keys and such
+
+  Then, on the key that was missing:
+
+  > I switched to to mode: auto-review. Can you not just copy over the token from thunderhead to wild-karrde? I don't care about the distinction between whether codex comes from wild-karrde or thunderhead, just if it's codex vs claude vs opencode, etc.
+
+  Then:
+
+  > also I'm still getting a bunch of prompts in auto-review mode
+
+  Then, on a line in Bridge that says when a change applies:
+
+  > sure add that for codex chats to make bridge more accurate
+- **Agent notes:**
+  - 2026-12-31: looked at in that chat's own Codex log. Nothing is changed yet. The Linux machine has no Codex key for Vikunja, no Codex rules and no link to the skill for Codex; the Windows PC has the key and the skill. So the chat went to Vikunja over ssh through the Windows PC.
+  - Bridge starts every Codex chat without network access and answers each request for that one time only. So in the mode Default, each command that needs the network asks.
+  - Proposed: the key and a Codex rule for `vk.py` on the Linux machine, both outside this repository, and the mode Auto-review for the other prompts. The rule was checked with `codex execpolicy check` only, not in a chat.
+  - 2026-12-31, later: the Codex key is copied from the Windows PC to the Linux machine on the operator's word, and `vk.py --family codex doctor` and `list` pass there. One key for each kind of agent is enough; it need not differ by computer. The link to the skill, the rule and the line in the other repository's `AGENTS.md` wait for the operator's yes.
+  - 2026-12-31, the prompts in Auto-review: the mode was changed six seconds after a turn had started. Codex 0.179.0 confirmed the change (`thread_settings_applied`, reviewer `auto_review`), but the running turn had begun with the reviewer `user`, and all five requests after the change still came to the operator. So a change of mode seems to hold from the next turn on. Bridge shows the new mode at once and does not say so. Not yet seen: the next turn of that chat.
+  - 2026-12-31, tried live in a scratch folder (Codex 0.179.0, four short turns): mode and effort both hold from the next turn on, and a turn that was changed to Read-only while it ran still wrote a file. The chat's own next turn ran with the reviewer `auto_review`. Bridge now says "Applies from your next message. The running turn keeps its settings." when mode, model or effort of a Codex chat is changed during a turn (`change_note` in `bridge/about_tools.py`, shown by `bridge/gui/js/header.js`). A change from the phone does not say so yet. Windows was not run.
