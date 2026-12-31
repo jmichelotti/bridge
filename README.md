@@ -91,6 +91,21 @@ nothing right away: a Bridge that runs goes on as it is. `off` takes that back a
 - Run `on` again after you have moved the checkout, or on Linux after a change of your `PATH`.
 - A chat that is started before you have logged on has neither your desktop nor your SSH agent.
 
+### From a phone
+
+Bridge can be read and used from a phone: the chats and what changes in them, cards, new chats, messages, settings, notices
+and usage. The phone does not reach Bridge itself. A service in front does that runs on the same computer; neither it nor the
+app is part of this repository. [docs/phone.md](docs/phone.md) says how they talk to Bridge.
+
+- There is no way in until you put a file with the phone's public key in place: `/etc/bridge/phone-keys` on Linux,
+  `C:\ProgramData\Bridge\phone-keys` on Windows. That takes an administrator, on purpose: Bridge does not use a file that its
+  own user could change, and says so in its log. On Windows the folder must not inherit the right of every user to create
+  files in `C:\ProgramData`. Bridge looks for the file when it starts.
+- Whatever acts has to be signed by a phone whose key is in the file. Without a signature the service in front can read, and
+  clear a "not seen" mark, and nothing more.
+- Without the file, the way in is closed again after the next restart of Bridge, for reading too. If only one of several lines
+  goes, that phone can no longer act; whether it can still read is up to the service in front.
+
 ### On Linux some things are different
 
 - Whatever a chat starts ends when the chat is closed, also a server it left running. Bridge holds
@@ -262,6 +277,8 @@ All Bridge data is stored under `%LOCALAPPDATA%\Bridge`, on Linux under `~/.loca
   so that only new lines are read. It can be deleted; Bridge then reads the month once more.
 - `options_cache.json` — cached models, effort levels, and modes reported by each harness.
 - `probe\` — empty folder used when probing a harness for its options so project hooks do not run.
+- `phone.json` — there while a Bridge with a phone's key file runs: where the service in front finds it, and the key for reading,
+  readable by you only. `phone.sqlite` — the numbers of what a phone had Bridge do, and how each ended, for 30 days. No texts.
 - `sessions\<session_id>\events.jsonl` & `session.json` — append-only event log and session state.
 - `attachments\<session_id>\` — copies of non-image files dropped or pasted into the composer
   (files picked via the native file dialog are referenced by their original path; nothing is ever
