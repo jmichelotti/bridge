@@ -1601,6 +1601,10 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   Then, with a list of the bots and their keys as Vikunja shows them:
 
   > here is what I see in Vikunja. I want you to be 100% sure that you can't find these anywhere that you can copy them over from because as I just stated, the bot users are created and the tokens are created so I'm really sure that they were saved somewhere and I didn't just create them and then do nothing with them unless you really truly can't find them after searching as hard as you can or maby e I need to ask codex to take a look.
+
+  Then, on Antigravity:
+
+  > let's just set up agy now before we end here. I just created bot-agy and agy-token so open a file for me to paste it into and save and make sure it works in Bridge with agy and then commit and push anything needed and then are we good to end this session here or anything else needed?
 - **Agent notes:**
   - 2026-12-31: looked at in that chat's own Codex log. Nothing is changed yet. The Linux machine has no Codex key for Vikunja, no Codex rules and no link to the skill for Codex; the Windows PC has the key and the skill. So the chat went to Vikunja over ssh through the Windows PC.
   - Bridge starts every Codex chat without network access and answers each request for that one time only. So in the mode Default, each command that needs the network asks.
@@ -1613,3 +1617,5 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - 2026-12-31, later: the operator says the bots of OpenCode and Vibe exist, so "exist on neither computer" above holds for their key files only. Whether the bots exist was never looked up, only read in the skill's own text. The skill is now one copy on each computer, with a link for Codex and Vibe, and says at its top how each tool names its bot. Its source stays in the operator's own skills repository, not in Bridge, because chats outside Bridge use it too.
   - An idea, not built: Bridge could give each chat `VK_FAMILY` and `VK_SESSION`, which `vk.py` already reads, so that no model has to remember its own bot.
   - 2026-12-31, later: the keys of OpenCode and Vibe were on a third computer of the operator, and are now on both that run Bridge. All four tools sign in there as their own bot. Real chats of Codex, OpenCode (DeepSeek V4.1 Flash) and Vibe through Bridge's adapters, on Linux in a scratch folder, found the skill by themselves, named their own bot and read the task list; nothing was claimed or changed. Vibe asked on a card before it ran `vk.py`, OpenCode did not. On Windows only the sign-in and the finding of the skill were tried, no chat.
+  - 2026-12-31, later: Antigravity is set up on Linux too, the only one of the two computers that has it. `vk.py` knows the family `agy`. One real prompt through Bridge's adapter (agy 1.6.7, `gemini-4-hydrogen` at low, about 71k tokens in, most of them cached, 1.1k out) found the skill, signed in as `bot-agy` and read the task list. In the mode Default it asked before reading the skill and before running `vk.py`; Bridge's own approval rules were not part of that check.
+  - Left, both only ideas so far: Bridge gives each chat `VK_FAMILY` and `VK_SESSION`, and the phone says when a change of a Codex chat's settings applies.
