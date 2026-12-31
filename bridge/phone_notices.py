@@ -26,6 +26,8 @@ KEEP_S = 600
 KEEP = 200
 QUIET_S = 10.0  # how long a finish that was held back has to be free of what held it
 _CHARS = 200
+_TITLE = 120  # what a phone shows of a title; its end says what has happened, so the chat's own title is what is cut
+_FOLDER = 40
 _SAID = _CHARS * 8  # as much of a text as one_line looks at
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
@@ -172,10 +174,12 @@ class Notices:
             return
         name = session.folder.name or "the folder"
 
-        def _line(words: str) -> str:
+        def _line(words: str, chars: int = _CHARS) -> str:
             words = without_path(clean(str(words)), session.folder)
-            return one_line(_CONTROL.sub(" ", words), _CHARS)
+            return one_line(_CONTROL.sub(" ", words), chars)
 
+        folder, end = _line(name, _FOLDER), f": {kind}"
+        title = _line(session.title, _TITLE - len(folder) - len(" · ") - len(end))
         self._number += 1
         notice = {
             "push": "notice",
@@ -184,7 +188,7 @@ class Notices:
             "at": int(time.time()),
             "chat": session.session_id,
             "kind": kind,
-            "title": f"{_line(name)} · {_line(session.title)}: {kind}",
+            "title": f"{folder} · {title}{end}",
             "text": _line(text),
         }
         self._kept.append(notice)

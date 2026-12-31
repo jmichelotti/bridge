@@ -466,6 +466,19 @@ def test_a_title_or_text_holds_no_path(tmp_path):
     run(test)
 
 
+def test_a_long_title_is_cut_before_what_has_happened(tmp_path):
+    async def test():
+        async with Bridge(tmp_path, scripted(tell=[said("Done."), ENDS])) as bridge:
+            session = await watched(bridge)
+            session.title = "word " * 60
+            phone = await listening(bridge)
+            await turn(session, "tell")
+            title = (await notices(phone))[0]["title"]
+            assert title.startswith("work · word word") and title.endswith("…: finished") and 110 < len(title) <= 120
+
+    run(test)
+
+
 def test_an_error_in_the_notices_reaches_no_chat(tmp_path, monkeypatch, caplog):
     async def test():
         def broken(*_args):
