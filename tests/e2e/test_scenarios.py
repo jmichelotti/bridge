@@ -1569,8 +1569,10 @@ def test_agy_quota_windows(app, run):
             const result = await call.call(ws, op, ...args);
             if (op === "usage_summary") result.month_by_harness.agy = {
               limits: {source: "live", as_of: Date.now()/1000, windows: [
-                {label: "Gemini Models · 5h", used_percent: 25, resets_at: Date.now()/1000 + 3600},
-                {label: "Gemini Models · weekly", used_percent: null, resets_at: null}
+                {label: "Gemini Models · weekly", minutes: 10080, used_percent: null, resets_at: null},
+                {label: "Gemini Models · 5h", minutes: 300, used_percent: 22.94, resets_at: Date.now()/1000 + 3600},
+                {label: "Claude and GPT models · weekly", minutes: 10080, used_percent: 0, resets_at: null},
+                {label: "Claude and GPT models · 5h", minutes: 300, used_percent: 0, resets_at: null}
               ]}
             };
             return result;
@@ -1578,11 +1580,34 @@ def test_agy_quota_windows(app, run):
         })()""")
         try:
             await app.click("#btn-nav-usage")
-            await _says(app, "#usage-agy-limits", "Gemini", "25% used", "Resets", "weekly", "—")
-            assert await app.eval("document.querySelector('#usage-agy-limits').offsetHeight > 0")
+            try:
+                await _says(app, "#usage-agy-limits", "Gemini Models", "22.94% used", "Resets", "weekly", "—", "Claude and GPT models")
+                assert await app.eval("document.querySelector('#usage-agy-limits').offsetHeight > 0")
+            finally:
+                await app.click("#btn-nav-usage")
+            # Back in the chat, the status line has what the Usage page had.
+            await app.send("limits", folder=app.paths.work)
+            shown = (
+                "[...document.querySelectorAll('.sl-month-agy')].find((e) => e.offsetWidth > 0 && e.textContent"
+                ".startsWith('agy: Gemini 5h 23% used · weekly — · other 5h 0% · weekly 0% used · ~'))"
+            )
+            await app.wait_until(f"!!{shown}")
+            # Nothing of it is cut off at 800 px, nor narrower, where it goes onto a second line.
+            try:
+                for width in (800, 700):
+                    await app.cdp.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 800, "deviceScaleFactor": 1, "mobile": False})
+                    await app.wait_until(f"innerWidth === {width}")
+                    seen = await app.eval(
+                        f"(() => {{ const e = {shown}; const r = e.getBoundingClientRect();"
+                        " const line = e.parentElement.getBoundingClientRect();"
+                        " return {over: r.right - line.right, height: r.height}; })()"
+                    )
+                    assert seen["over"] <= 0.5, (width, seen)
+                assert seen["height"] > 20, seen
+            finally:
+                await app.cdp.call("Emulation.clearDeviceMetricsOverride")
         finally:
             await app.eval("window.__undo()")
-            await app.click("#btn-nav-usage")
     run(scenario())
 
 

@@ -1500,3 +1500,60 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Tried with real tools in a scratch folder: Claude Code, Codex, Mistral Vibe and OpenCode start without a message and stop; Claude Code was then continued with a first message, and its notice came.
   - Found on the way by the reviewer and fixed in a commit of its own: where a tool's "ask more" is a setting of Bridge's (Antigravity), a chat that was to ask more and did not start had lost that when it was continued.
   - 2026-12-30: merged and pushed on the operator's word ("yes merge it"), after GitHub's tests had passed on both systems. The other session's tests of the phone's side pass against it.
+
+### ON-057 — agy's account limits in the status line
+
+- **Captured:** 2026-12-31
+- **Status:** `open`
+- **Operator (verbatim):**
+  > Add agy's account limits to the bottom status line, in the format the other plan providers have.
+  >
+  > What is there now, at b95ed23:
+  > - bridge/gui/js/composer.js: opencode, codex and vibe go through planSegment() (about line 128) and show
+  >   "<harness>: <window> N% used · <window> N% used · ~$X", with reset times in the tooltip from
+  >   describeLimits() (about line 68). Claude gets its limits through withLimits() (about line 91).
+  > - The agy branch in formatStatuslineSegments() (about lines 326-354) builds only "agy: ~$X" and never
+  >   reads the limits.
+  > - The limits are already in the data: usageSummary.month_by_harness.agy.limits has the same shape the
+  >   others have ({source, as_of, windows: [{label, used_percent, resets_at}]}), built in
+  >   bridge/agy_limits.py:14-37. bridge/gui/js/usage.js (about lines 185-205) already shows them in
+  >   Usage & Spend.
+  >
+  > What I want:
+  > - The agy segment shows each window's percent used before the dollars, and the reset times and
+  >   "last known" note in the tooltip, as describeLimits() gives them for the others. The tone follows
+  >   the highest percent, as for the others.
+  > - Everything the agy segment does today stays: "~" for the list-price estimate, "+N?" for turns of
+  >   unknown cost, "—" when the cost is unknown, and no segment when agy has no entry.
+  > - agy has two groups (Gemini; Claude and GPT) with two windows each, so four parts. If that is too
+  >   long for the status line, show me a screenshot and propose a shorter label; do not drop a window
+  >   or a group silently.
+  >
+  > Tests: tests/test_gui_layout.py asserts the agy segment's text (about lines 2455-2510 and 7297), and
+  > tests/test_gui_computers.py also uses formatStatuslineSegments. Extend them for limits present,
+  > limits absent, a window with used_percent null, and source "log". Follow this repo's AGENTS.md for
+  > what has to be run before a change to the page counts as done, including the real window.
+
+  Then, on the proposal of a shorter label:
+
+  > Yes to shorter names, with four changes to your proposal:
+  >
+  > 1. Name each group once, then its windows: "agy: Gemini weekly 6% · 5h 23% used · other
+  >    weekly 0% · 5h 0% used · ~$3.00 +1?". Put the windows in the same order the other providers
+  >    use.
+  > 2. Whole percents in the status line. Keep the exact figure in the tooltip and in Usage & Spend.
+  > 3. Wrapping: before you make it an agy special case, check whether the Claude, OpenCode, Codex
+  >    and Vibe segments are cut off at 800 px too. If they are, make wrapping the status line's
+  >    rule for all of them; if only agy is, wrap only agy. Show me one screenshot at 800 px and one
+  >    of a split pane.
+  > 4. "Claude/GPT" inside the agy segment reads like my separate claude and codex segments. Label
+  >    agy's second group so that it cannot be mistaken for them: "Gemini" and "other" in the status
+  >    line, with agy's full group names in the tooltip.
+  >
+  > Short names in the status line and its tooltip's labels only; Usage & Spend keeps the full ones,
+  > as you said. Then commit locally, and note that Windows was not run.
+- **Agent notes:**
+  - Built on Linux and tried in the real window there, with made-up figures. **Windows was not run**, so the entry stays open.
+  - The status line reads "agy: Gemini 5h 23% · weekly 6% used · other 5h 0% · weekly 0% used · ~$3.00": the others have the shorter window first. The tooltip's reset times use the short names, and it also gives each group under agy's own name with the exact figures.
+  - At 800 px only agy's segment was wider than the line (953 px of 487 px; Claude 335, OpenCode 412, Codex 294, Vibe 212 with every window full), so only agy's wraps.
+  - Two panes in an 800 px window leave 234 px: there the Claude, OpenCode and Codex segments are cut off too. Not changed; the operator's check was 800 px.

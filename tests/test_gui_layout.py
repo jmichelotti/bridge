@@ -7321,6 +7321,44 @@ wants(opencode({{ quota_dollars: null, unknown_turns: 2, turns: 2 }}), "opencode
 wants(opencode({{ quota_dollars: null, unknown_turns: 0, turns: 1, limits: onGo([0, 9, 4]) }}), "opencode: 5h 0% used · 7d 9% used · month 4% used · —", "ok");
 wants(opencode({{ quota_dollars: 0, unknown_turns: 0, turns: 0, limits: null }}), "opencode: ~$0.00", "");
 
+// ON-055, ON-057: agy's account limits go in front of its dollars. Each of its two groups is named once, by a short name
+// that is no other tool's, with its windows in the order the others have them, in whole percents.
+const groups = ["Gemini Models", "Claude and GPT models"];
+const onAgy = ([gw, g5, ow, o5], source = "live") => ({{ source, as_of: 1, windows: [[0, "weekly", 10080, gw], [0, "5h", 300, g5], [1, "weekly", 10080, ow], [1, "5h", 300, o5]]
+  .map(([group, period, minutes, used_percent]) => ({{ label: `${{groups[group]}} · ${{period}}`, minutes, used_percent, resets_at: group === 0 ? resets : null }})) }});
+const agyOf = (month) => statusline({{ ...base, month_by_harness: {{ claude: base.month_by_harness.claude, agy: month }} }}).find((s) => s.kind === "month-agy");
+const agyWants = (seg, text, tone) => {{ if (seg?.text !== text || seg.tone !== tone) throw new Error("Bad agy seg: " + JSON.stringify(seg) + ", want " + text + " / " + tone); }};
+const usual = "agy: Gemini 5h 23% · weekly 6% used · other 5h 0% · weekly 0% used";
+let ag = agyOf({{ dollars: 3, unknown_turns: 0, turns: 3, limits: onAgy([5.78, 22.94, 0, 0]) }});
+agyWants(ag, `${{usual}} · ~$3.00`, "ok");
+if (!/^Gemini 5h resets [^·]+ · Gemini weekly resets /.test(ag.title) || /other \S+ resets/.test(ag.title)) throw new Error("Bad agy resets: " + ag.title);
+if (!ag.title.includes(" · Gemini Models: 5h 22.94% used, weekly 5.78% used · Claude and GPT models: 5h 0% used, weekly 0% used · ")) throw new Error("the tooltip lacks agy's own names or the exact figures: " + ag.title);
+if (!ag.title.endsWith(" · agy month-to-date (estimated from list prices): $3.00")) throw new Error("Bad agy title: " + ag.title);
+if (/Last known/.test(ag.title)) throw new Error("a fresh reading is marked old: " + ag.title);
+// The tone follows the highest percent as it is, not as it is shown.
+agyWants(agyOf({{ dollars: 3, unknown_turns: 0, turns: 3, limits: onAgy([5.78, 69.6, 0, 0]) }}), "agy: Gemini 5h 70% · weekly 6% used · other 5h 0% · weekly 0% used · ~$3.00", "ok");
+agyWants(agyOf({{ dollars: 3, unknown_turns: 0, turns: 3, limits: onAgy([70, 22.94, 0, 0]) }}), "agy: Gemini 5h 23% · weekly 70% used · other 5h 0% · weekly 0% used · ~$3.00", "warn");
+agyWants(agyOf({{ dollars: 3, unknown_turns: 1, turns: 3, limits: onAgy([5.78, 22.94, 0, 90]) }}), "agy: Gemini 5h 23% · weekly 6% used · other 5h 90% · weekly 0% used · ~$3.00 +1?", "crit");
+agyWants(agyOf({{ dollars: null, unknown_turns: 2, turns: 2, limits: onAgy([5.78, 22.94, 0, 0]) }}), `${{usual}} · — +2?`, "warn");
+agyWants(agyOf({{ dollars: null, unknown_turns: 0, turns: 0, limits: onAgy([5.78, 22.94, 0, 0]) }}), `${{usual}} · ~$0.00`, "ok");
+// A window that has started anew since the reading has no percentage, never a zero; "used" follows the last one known.
+ag = agyOf({{ dollars: 3, unknown_turns: 0, turns: 3, limits: onAgy([5.78, null, 0, 0]) }});
+agyWants(ag, "agy: Gemini 5h — · weekly 6% used · other 5h 0% · weekly 0% used · ~$3.00", "ok");
+if (!/Gemini 5h reset [^·]+, not read since/.test(ag.title) || !ag.title.includes("Gemini Models: 5h —, weekly 5.78% used")) throw new Error("an expired window is not marked: " + ag.title);
+agyWants(agyOf({{ dollars: 3, unknown_turns: 0, turns: 3, limits: onAgy([null, 22.94, null, null]) }}), "agy: Gemini 5h 23% used · weekly — · other 5h — · weekly — · ~$3.00", "ok");
+ag = agyOf({{ dollars: 3, unknown_turns: 0, turns: 3, limits: onAgy([5.78, 22.94, 0, 0], "log") }});
+if (!/Last known limits, as of /.test(ag.title)) throw new Error("an old agy reading is not marked: " + ag.title);
+// A group agy may add is named as agy names it: never left out, never taken for another.
+const more = onAgy([5.78, 22.94, 0, 0]);
+more.windows.push({{ label: "Llama models · 5h", minutes: 300, used_percent: 4, resets_at: null }});
+agyWants(agyOf({{ dollars: 3, unknown_turns: 0, turns: 3, limits: more }}), `${{usual}} · Llama models 5h 4% used · ~$3.00`, "ok");
+// No limits: the segment as it was.
+for (const limits of [null, undefined, {{ source: "live", as_of: 1, windows: [] }}]) {{
+  ag = agyOf({{ dollars: 3, unknown_turns: 0, turns: 3, limits }});
+  agyWants(ag, "agy: ~$3.00", "");
+  if (ag.title !== "agy month-to-date (estimated from list prices): $3.00") throw new Error("agy title changed: " + ag.title);
+}}
+
 // Go-only day: no money, no unknown turns -> $0.00, not "0 unknown".
 setUsageSummary({{ ...base, today: {{ dollars: null, unknown_turns: 0, turns: 3 }} }});
 if (store.todaySpendLabel !== "$0.00 · today") throw new Error("Bad Go-only today label: " + store.todaySpendLabel);

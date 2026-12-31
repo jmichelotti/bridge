@@ -3971,6 +3971,7 @@ details.thinking-block summary:hover {
 
 .sl-month-agy {
   color: var(--harness-agy);
+  white-space: normal; /* two groups of two windows: longer than a narrow window is wide */
 }
 
 .sl-ok {

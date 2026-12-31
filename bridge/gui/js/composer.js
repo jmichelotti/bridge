@@ -87,13 +87,40 @@ function describeLimits(limits) {
   return { parts, notes, tone };
 }
 
-// Claude: the limits go in front of the month's spend; the stronger of the two tones shows.
-function withLimits(seg, limits) {
-  const { parts, notes, tone } = describeLimits(limits);
+// agy has windows for each of several groups of models. The line names a group once, by a short name that is no other
+// tool's, and gives whole percents; the tooltip also has agy's own names and the exact figures.
+function describeAgyLimits(limits) {
+  const groups = new Map();
+  for (const w of limits?.windows || []) {
+    const cut = w.label.lastIndexOf(" · ");
+    const name = w.label.slice(0, cut);
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push({ ...w, label: w.label.slice(cut + 3) });
+  }
+  const parts = [];
+  const named = [];
+  const exact = [];
+  for (const [name, windows] of groups) {
+    const short = name.startsWith("Gemini") ? "Gemini" : name.startsWith("Claude") ? "other" : name;
+    windows.sort((a, b) => a.minutes - b.minutes);
+    const lastRead = windows.findLastIndex((w) => w.used_percent != null);
+    const figures = windows.map(
+      (w, i) => `${w.label} ${w.used_percent == null ? "—" : `${Math.round(w.used_percent)}%`}${i === lastRead ? " used" : ""}`
+    );
+    parts.push(`${short} ${figures.join(" · ")}`);
+    named.push(...windows.map((w) => ({ ...w, label: `${short} ${w.label}` })));
+    exact.push(`${name}: ${describeLimits({ windows }).parts.join(", ")}`);
+  }
+  const { notes, tone } = describeLimits({ ...limits, windows: named });
+  return { parts, notes: [...notes, ...exact], tone };
+}
+
+// Claude and agy: the limits go in front of the month's spend; the stronger of the two tones shows.
+function withLimits(seg, { parts, notes, tone }) {
   if (parts.length === 0) return seg;
   return {
     ...seg,
-    text: seg.text.replace("claude: ", () => `claude: ${parts.join(" · ")} · `),
+    text: seg.text.replace(": ", () => `: ${parts.join(" · ")} · `),
     title: [...notes, seg.title].join(" · "),
     tone: strongerTone(tone, seg.tone),
   };
@@ -321,7 +348,7 @@ export function formatStatuslineSegments({
       });
     }
 
-    segs.push(withLimits(segs.pop(), claude.limits));
+    segs.push(withLimits(segs.pop(), describeLimits(claude.limits)));
 
     // Absent when agy is not on this machine and has no turns this month.
     const agy = byHarness.agy;
@@ -353,6 +380,7 @@ export function formatStatuslineSegments({
           tone: "",
         });
       }
+      segs.push(withLimits(segs.pop(), describeAgyLimits(agy.limits)));
     }
 
     for (const name of Object.keys(PLAN_MONTH_NOTES)) {

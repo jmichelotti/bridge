@@ -150,6 +150,16 @@ def test_the_statusline_shows_the_sum_and_names_the_parts() -> None:
     assert said["today"]["title"].startswith("this computer $1.00 · tower $0.50 (as of ")
 
 
+def test_agys_limits_stand_beside_the_sum_of_two_computers() -> None:
+    limits = {"source": "log", "as_of": NOW - 60, "windows": [{"label": "Gemini Models · 5h", "minutes": 300, "used_percent": 22.94, "resets_at": 4_000_000_000}]}
+    agy = {"dollars": 0.9, "unknown_turns": 0, "turns": 2, "limits": limits}
+    here = {**HERE, "month_by_harness": {**HERE["month_by_harness"], "agy": {"dollars": 0.9, "unknown_turns": 0, "turns": 2}}}
+    said = _status({**SUMMARY, "month_by_harness": {**SUMMARY["month_by_harness"], "agy": agy}, "computers": [here, TOWER]})["month-agy"]
+    assert said["text"] == "agy: Gemini 5h 23% used · ~$0.90"
+    assert said["title"].startswith("Gemini 5h resets ") and "Gemini Models: 5h 22.94% used" in said["title"] and "Last known limits, as of " in said["title"]
+    assert f"this computer $0.90 · tower $0.00 (as of {_say(f'm.formatWhen({NOW - 3600})')})" in said["title"]
+
+
 def test_with_one_computer_the_statusline_is_as_before() -> None:
     alone = {key: value for key, value in SUMMARY.items() if key not in ("computers", "swap")}
     said, also = _status(alone), _status({**alone, "computers": [], "swap": {"kind": "off", "said": "", "at": 0}})
