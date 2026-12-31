@@ -25,13 +25,14 @@ class About:
     mode_notes: Mapping[str, str] = field(default_factory=dict)
     files: bool = False
     queue: bool = True
+    plan_name: str | None = None  # of its limits, where that is not the tool's name
 
 
 BUILT_IN: dict[str, About] = {
-    "claude": About("Claude Code", "CC", "claude", "plan", "Plan use", "auto", ({"mode": "auto"}, {"mode": "default"})),
-    "codex": About("Codex", "CX", None, "plan", "Plan use", "default", ({"mode": "default"}, {"mode": "ask"})),
-    "opencode": About("OpenCode", "OC", None, "plan", "Plan use", "build", mode_notes={"build": "Runs commands and edits files without asking."}),
-    "vibe": About("Mistral Vibe", "MV", None, "allowance", "Monthly allowance", "accept-edits", ({"mode": "accept-edits"}, {"mode": "ask"})),
+    "claude": About("Claude Code", "CC", "claude", "plan", "Plan use", "auto", ({"mode": "auto"}, {"mode": "default"}), plan_name="Claude plan"),
+    "codex": About("Codex", "CX", None, "plan", "Plan use", "default", ({"mode": "default"}, {"mode": "ask"}), plan_name="Codex plan"),
+    "opencode": About("OpenCode", "OC", None, "plan", "Plan use", "build", mode_notes={"build": "Runs commands and edits files without asking."}, plan_name="OpenCode Go"),
+    "vibe": About("Mistral Vibe", "MV", None, "allowance", "Monthly allowance", "accept-edits", ({"mode": "accept-edits"}, {"mode": "ask"}), plan_name="Mistral Vibe allowance"),
     # Under Bridge's own approval rules: the mode alone would leave Bridge answering for the operator.
     "agy": About("Antigravity", "AG", None, "dollars", "Dollars", "default", ({"mode": "default", "approval": "auto"}, {"mode": "default", "approval": "ask"})),
 }
@@ -52,6 +53,11 @@ def about(harness: str, adapter: Adapter | None = None) -> About:
 def counts_plan_use(harness: str, adapter: Adapter | None = None) -> bool:
     """Whether what a turn of it cost is recorded as use of a plan or of an allowance."""
     return harness not in _SAYS_MONEY and about(harness, adapter).costs in ("plan", "allowance")
+
+
+def names_money_for_plan_use(harness: str, tool: About) -> bool:
+    """Whether the money this tool names for a turn is covered by a plan or an allowance all the same."""
+    return harness in _SAYS_MONEY and tool.costs in ("plan", "allowance")
 
 
 def as_page(tool: About) -> dict[str, Any]:

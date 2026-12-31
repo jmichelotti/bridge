@@ -635,6 +635,10 @@ class Manager:
         cached = self._options_cache.get(harness)
         return list(cached) if cached is not None else None
 
+    def model_label(self, harness: str, model: str) -> str:
+        options = next((o for o in self.cached_options(harness) or [] if o.get("name") == "model"), {})
+        return next((str(c.get("label")) for c in options.get("choices") or [] if c.get("value") == model and c.get("label")), model)
+
     async def probe(self, harness: str) -> list[dict[str, Any]]:
         signature = self._options_signature(harness)
         options = await self._probe_options(harness)

@@ -395,6 +395,24 @@ class Ledger:
             conn.close()
         return len({key for key, *_ in [*gone, *new]})
 
+    def shares(self, since_ts: float) -> list[dict[str, Any]]:
+        """This computer's turns from then on, by tool, model and folder together. A number that no turn told is None."""
+        query = f"""
+            SELECT harness, model, folder, COUNT(*) AS turns,
+                SUM(input_tokens) AS input, SUM(output_tokens) AS output, SUM(cache_read_tokens) AS cached,
+                SUM(thinking_tokens) AS thinking, {_MONEY_SUM} AS money, {_QUOTA_SUM} AS quota,
+                SUM(CASE WHEN dollars IS NULL THEN 1 ELSE 0 END) AS undollared
+            FROM turns
+            WHERE ts >= ? AND {_HERE}
+            GROUP BY harness, model, folder
+        """
+        conn = self._connect()
+        try:
+            conn.row_factory = sqlite3.Row
+            return [dict(row) for row in conn.execute(query, (float(since_ts),))]
+        finally:
+            conn.close()
+
     def totals(
         self, since_ts: float, group_by: str, *, with_quota: bool = False, machine: str | list[str] | None = None
     ) -> list[dict[str, Any]]:

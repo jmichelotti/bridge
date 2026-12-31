@@ -456,11 +456,11 @@ def test_a_line_that_is_no_request_is_answered_and_one_too_long_closes(tmp_path)
                 await phone.send(line)
                 said = await phone.read()
                 assert said["ok"] is False and said["error"]["code"] == "bad_request", line
-            for op in ("usage", "backlog"):
+            for op in ("triage", "backlog"):
                 assert (await phone.answer(op))["error"] == {"code": "unknown_op", "words": f"This Bridge does not take {op}."}
             assert (await phone.answer("chat", chat="nobody"))["error"]["code"] == "not_here"
             assert (await phone.ask("hello"))["can"] == [
-                "hello", "list", "tools", "chat", "older", "leave", "detail", "outcome", "seen",
+                "hello", "list", "tools", "chat", "older", "leave", "detail", "usage", "outcome", "seen",
                 "act", "start", "send", "answer", "interrupt", "stop", "set", "notify", "queued", "rename",
             ]
             assert await phone.ask("outcome", action_id="x") == {"state": "not_here"}

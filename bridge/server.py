@@ -72,6 +72,7 @@ CODEX_IMPORT_SECONDS = 60.0
 # After a Codex turn ends in Bridge: look soon, and once more if codex had not written it yet.
 CODEX_TURN_DELAYS = (1.0, 4.0)
 LIMITS_SECONDS = 300.0
+PHONE_LOOK_SECONDS = 5.0
 SWAP_SECONDS = 600.0  # usage, with the other computer
 # These wait for another computer, so they are answered whenever that is done. All others are answered one after another.
 _SLOW_OPS = frozenset({"tasks_connect"})
@@ -294,11 +295,7 @@ def make_manager(
 
     mgr.on_harness_options = on_harness_options
 
-    def _model_label(harness: str, model: str) -> str:
-        options = next((o for o in mgr.cached_options(harness) or [] if o.get("name") == "model"), {})
-        return next((str(c.get("label")) for c in options.get("choices") or [] if c.get("value") == model and c.get("label")), model)
-
-    hooks.deck = deck = DeckWindows(hooks, DeckFeed(mgr.sessions, _model_label))
+    hooks.deck = deck = DeckWindows(hooks, DeckFeed(mgr.sessions, mgr.model_label))
 
     def on_record(session: Session, record: dict[str, Any]) -> None:
         deck.feed.on_record(session, record)
@@ -361,6 +358,7 @@ def build_app(
         claude_limits=claude_limits,
         vibe=vibe,
         opencode=opencode,
+        model_label=manager.model_label,
     )
     app[COUNTER] = counter
     backlog_store = backlog if backlog is not None else BacklogStore(data_root / "backlog.sqlite")
@@ -1576,9 +1574,11 @@ def build_app(
     async def _limits_loop(name: str, tracker: ClaudeLimitsTracker | CodexTracker | VibeLimits | OpencodeLimits) -> None:
         await quiet_over.wait()
         while True:
-            await window_connected.wait()
-            if not hooks.sockets:
+            # A phone that reads the usage counts as an open window here. It has no event to wake this, so look again soon.
+            if not hooks.sockets and not (hooks.phone is not None and hooks.phone.wants_usage()):
                 window_connected.clear()
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(window_connected.wait(), PHONE_LOOK_SECONDS)
                 continue
             try:
                 if await tracker.refresh_limits():

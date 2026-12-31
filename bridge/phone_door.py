@@ -19,7 +19,8 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from bridge import system
+from bridge import phone_usage, system
+from bridge.about_tools import about
 from bridge.events import clean
 from bridge.gitinfo import run_git
 from bridge.phone_acts import CAN as ACTS
@@ -52,11 +53,12 @@ PUSHES, PUSH_BYTES = 200, 2 * 1024 * 1024  # what may wait for a viewer
 WAITING_BYTES = 8 * 1024 * 1024  # of everything that waits: past this no further line is read
 ALIVE_S = 15
 PACE_S = 0.25
+USAGE_ASKED_S = 600.0  # this long after it asked for the usage, a phone counts as a window for reading the limits
 PROBE_AGAIN_S = 600  # after a tool did not say what it offers
 LOOK_S = 1.0  # for what changes without a word: tools' readiness, a folder that was deleted
 _FLUSH_S = 2.0
 _FIRST_LOOK_S = 3.0
-_OPS = ["hello", "list", "tools", "chat", "older", "leave", "detail", "outcome", "seen", "act"]
+_OPS = ["hello", "list", "tools", "chat", "older", "leave", "detail", "usage", "outcome", "seen", "act"]
 
 
 def keys_from(path: Path, *, guarded: bool = True) -> list[EllipticCurvePublicKey]:
@@ -245,6 +247,8 @@ class PhoneDoor:
         delivering: Callable[[Session], bool],
     ) -> None:
         self._manager, self._data_dir, self.run = manager, Path(settings), run
+        self._ledger, self._counter = ledger, counter
+        self._usage_asked = -float("inf")
         self._acts = Acts(manager, PhoneRecord(self._data_dir / "phone.sqlite"), keys, run, self._data_dir, self._tell)
         self._list = PhoneList(manager, self._data_dir, readiness)
         self._notices = Notices(run, self._notice, delivering)
@@ -326,6 +330,10 @@ class PhoneDoor:
                 self._server.close()
             for writer in list(self._unproven):
                 writer.close()
+
+    def wants_usage(self) -> bool:
+        """Whether a phone has asked for the usage of late."""
+        return time.monotonic() - self._usage_asked < USAGE_ASKED_S
 
     # ---- connections ----
 
@@ -537,6 +545,13 @@ class PhoneDoor:
         while len(_line({"text": text})) > LINE_OUT - 1024:  # escapes can make a line much longer than its text
             text, was_cut = text[: len(text) // 2], True
         return {"text": text, "cut": was_cut}
+
+    async def _op_usage(self, _viewer: _Viewer, args: dict[str, Any]) -> dict[str, Any]:
+        since = args.get("since")
+        if since not in ("today", "7d", "30d"):
+            raise Bad("bad_request", "since is today, 7d or 30d.")
+        self._usage_asked = time.monotonic()
+        return await phone_usage.usage(self._counter, self._ledger, lambda tool: about(tool, self._manager.adapters.get(tool)), since, time.time())
 
     async def _op_act(self, _viewer: _Viewer, args: dict[str, Any]) -> dict[str, Any]:
         return await self._acts.act(args.get("signed"), args.get("sig"))
