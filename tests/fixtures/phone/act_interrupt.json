@@ -5,7 +5,7 @@
     "op": "act",
     "args": {
       "signed": "{\"op\":\"bridge\",\"action_id\":\"8f1c2d3e-4a5b-4c6d-8e7f-00000000000a\",\"args\":{\"run\":\"0123456789abcdef0123456789abcdef\",\"act\":\"interrupt\",\"chat\":\"a1b2c3d4e5f6\",\"incarnation\":3},\"service\":\"front\"}",
-      "sig": "MEQCICtrvx9TXDh5YSfTd1jYQeGVSrRIqcW2YoHaMG8BLVITAiBrxZojb+Lvg6/OchZ3gjiXbtIgNxwLZlOub6S6aIMdxw=="
+      "sig": "MEUCIQClg2GCddLC4nb7aaHnLgwWx4iOJvu41IFF5XyD7z/j8wIgJ9VfY32Emd0tC4nN/7yCCCf2BnV6fpBKc+Eom6h4IQY="
     }
   },
   "answer": {

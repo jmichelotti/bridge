@@ -268,13 +268,13 @@ class Acts:
             raise self._kept(session.session_id, blocks, exc) from None
 
     def _kept(self, chat: str, blocks: list[dict[str, Any]], exc: Exception) -> Refused:
-        """A chat did not start: its text goes into its message box, and this is the refusal to raise."""
+        """A chat did not start: its text, if there is one, goes into its message box, and this is the refusal to raise."""
         if isinstance(exc, (Refused, AdapterError)):
             why = str(exc)
         else:
             _log("Starting a chat for a phone", exc)
             why = "The chat did not start."
-        if not self._manager.keep_in_box(chat, "\n".join(block["text"] for block in blocks)):
+        if blocks and not self._manager.keep_in_box(chat, "\n".join(block["text"] for block in blocks)):
             why = f"{why[: _WORDS_CHARS - 100]} The message is still on your phone."
         return Refused(why)
 
@@ -445,14 +445,15 @@ class Acts:
             raise Refused("That tool is not here.", "not_offered")
         options, approval = self._settings_for(tool, folder, args["options"], args["ask_more"])
         notify = args["notify"]["waiting"], args["notify"]["finished"]
-        blocks = _blocks(args["parts"])
+        blocks = _blocks(args["parts"]) if args["parts"] else []  # without any the chat is made and nothing is sent
         chat = uuid.uuid4().hex[:12]  # made here, so that the text has a box even when the chat does not start
         try:
             session = await self._manager.create(folder, tool, options, title=args["title"], session_id=chat)
             session.set_notify(*notify)
             if approval is not None:
                 await session.set_approval(session.incarnation, approval)
-            await session.send_from_phone(blocks, [])
+            if blocks:
+                await session.send_from_phone(blocks, [])
         except Exception as exc:
             if not any(s.session_id == chat for s in self._manager.sessions()):
                 raise
