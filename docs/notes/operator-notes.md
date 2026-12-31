@@ -1491,7 +1491,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 ### ON-052 — A chat started from a phone without a message
 
 - **Captured:** 2026-12-30
-- **Status:** `in-progress`
+- **Status:** `done`
 - **Operator (verbatim):**
   > One change to the contract, from my first try on the phone: `start` may have `parts: []`. Then the chat is made with its settings, switches and title, no message is sent, and the result is {"chat"} as before. `send`, and `queued` with `replace`, still refuse an empty message. Write it into docs/phone.md with a signed example, build it with its tests on a branch, and tell me when it can be merged. The other session builds the phone's side.
 - **Agent notes:**
@@ -1499,3 +1499,4 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - A message of blanks alone is still refused at a start: there a message was meant.
   - Tried with real tools in a scratch folder: Claude Code, Codex, Mistral Vibe and OpenCode start without a message and stop; Claude Code was then continued with a first message, and its notice came.
   - Found on the way by the reviewer and fixed in a commit of its own: where a tool's "ask more" is a setting of Bridge's (Antigravity), a chat that was to ask more and did not start had lost that when it was continued.
+  - 2026-12-30: merged and pushed on the operator's word ("yes merge it"), after GitHub's tests had passed on both systems. The other session's tests of the phone's side pass against it.
