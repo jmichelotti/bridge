@@ -90,12 +90,13 @@ function describeLimits(limits) {
 // agy has windows for each of several groups of models. The line names a group once, by a short name that is no other
 // tool's, and gives whole percents; the tooltip also has agy's own names and the exact figures.
 function describeAgyLimits(limits) {
+  const all = limits?.windows || [];
+  // A window reopened before the service has restarted may still be sent labels only.
+  if (!all.every((w) => w.group && w.window)) return describeLimits(limits);
   const groups = new Map();
-  for (const w of limits?.windows || []) {
-    const cut = w.label.lastIndexOf(" · ");
-    const name = w.label.slice(0, cut);
-    if (!groups.has(name)) groups.set(name, []);
-    groups.get(name).push({ ...w, label: w.label.slice(cut + 3) });
+  for (const w of all) {
+    if (!groups.has(w.group)) groups.set(w.group, []);
+    groups.get(w.group).push({ ...w, label: w.window });
   }
   const parts = [];
   const named = [];

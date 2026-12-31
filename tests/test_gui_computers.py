@@ -151,7 +151,7 @@ def test_the_statusline_shows_the_sum_and_names_the_parts() -> None:
 
 
 def test_agys_limits_stand_beside_the_sum_of_two_computers() -> None:
-    limits = {"source": "log", "as_of": NOW - 60, "windows": [{"label": "Gemini Models · 5h", "minutes": 300, "used_percent": 22.94, "resets_at": 4_000_000_000}]}
+    limits = {"source": "log", "as_of": NOW - 60, "windows": [{"label": "Gemini Models · 5h", "group": "Gemini Models", "window": "5h", "minutes": 300, "used_percent": 22.94, "resets_at": 4_000_000_000}]}
     agy = {"dollars": 0.9, "unknown_turns": 0, "turns": 2, "limits": limits}
     here = {**HERE, "month_by_harness": {**HERE["month_by_harness"], "agy": {"dollars": 0.9, "unknown_turns": 0, "turns": 2}}}
     said = _status({**SUMMARY, "month_by_harness": {**SUMMARY["month_by_harness"], "agy": agy}, "computers": [here, TOWER]})["month-agy"]

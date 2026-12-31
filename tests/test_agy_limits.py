@@ -30,6 +30,8 @@ def test_group_limits_and_expiry(monkeypatch):
     windows = tracker.limits(0)["windows"]
     assert [w["used_percent"] for w in windows] == [25, 0, 100]
     assert [w["minutes"] for w in windows] == [10080, 300, 300]
+    assert [(w["group"], w["window"]) for w in windows] == [("Gemini Models", "weekly"), ("Gemini Models", "5h"), ("Claude and GPT models", "5h")]
+    assert [w["label"] for w in windows] == [f'{w["group"]} · {w["window"]}' for w in windows]
     assert tracker.limits(windows[0]["resets_at"])["windows"][0]["used_percent"] is None
     assert asyncio.run(tracker.refresh_limits())
     assert tracker.limits(0)["source"] == "log"

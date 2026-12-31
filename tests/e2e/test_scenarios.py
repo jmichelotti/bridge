@@ -1569,10 +1569,10 @@ def test_agy_quota_windows(app, run):
             const result = await call.call(ws, op, ...args);
             if (op === "usage_summary") result.month_by_harness.agy = {
               limits: {source: "live", as_of: Date.now()/1000, windows: [
-                {label: "Gemini Models · weekly", minutes: 10080, used_percent: null, resets_at: null},
-                {label: "Gemini Models · 5h", minutes: 300, used_percent: 22.94, resets_at: Date.now()/1000 + 3600},
-                {label: "Claude and GPT models · weekly", minutes: 10080, used_percent: 0, resets_at: null},
-                {label: "Claude and GPT models · 5h", minutes: 300, used_percent: 0, resets_at: null}
+                {label: "Gemini Models · weekly", group: "Gemini Models", window: "weekly", minutes: 10080, used_percent: null, resets_at: null},
+                {label: "Gemini Models · 5h", group: "Gemini Models", window: "5h", minutes: 300, used_percent: 22.94, resets_at: Date.now()/1000 + 3600},
+                {label: "Claude and GPT models · weekly", group: "Claude and GPT models", window: "weekly", minutes: 10080, used_percent: 0, resets_at: null},
+                {label: "Claude and GPT models · 5h", group: "Claude and GPT models", window: "5h", minutes: 300, used_percent: 0, resets_at: null}
               ]}
             };
             return result;
@@ -1606,6 +1606,51 @@ def test_agy_quota_windows(app, run):
                 assert seen["height"] > 20, seen
             finally:
                 await app.cdp.call("Emulation.clearDeviceMetricsOverride")
+        finally:
+            await app.eval("window.__undo()")
+    run(scenario())
+
+
+def test_no_statusline_segment_is_cut_off(app, run):
+    async def scenario():
+        await app.eval("""(() => {
+          const ws = window.__bridge.actions.ws, call = ws.call;
+          window.__undo = () => { ws.call = call; };
+          ws.call = async (op, ...args) => {
+            const result = await call.call(ws, op, ...args);
+            const full = (labels) => ({source: "live", as_of: Date.now()/1000, windows: labels.map((label) => ({label, used_percent: 100, resets_at: null}))});
+            if (op === "usage_summary") Object.assign(result.month_by_harness, {
+              claude: {dollars: 1098.1, unknown_turns: 0, turns: 4, limits: full(["5h", "7d"])},
+              opencode: {quota_dollars: 26.42, unknown_turns: 12, turns: 80, limits: full(["5h", "7d", "month"])},
+              codex: {quota_dollars: 126.42, unknown_turns: 12, turns: 80, limits: full(["5h", "7d"])},
+              vibe: {quota_dollars: 26.42, unknown_turns: 12, turns: 80, limits: full(["month"])}
+            });
+            return result;
+          };
+        })()""")
+        try:
+            await app.send("narrow", folder=app.paths.work)
+            await app.wait_until("!!document.querySelector('.pane.focused .sl-month-vibe')")
+            # A name with no place to break is wrapped too.
+            seen = await app.eval("""(() => {
+              const line = document.querySelector('.pane.focused .composer-statusline');
+              const folder = line.querySelector('.sl-folder'), name = folder.textContent;
+              line.style.width = '234px';
+              folder.textContent = 'x'.repeat(80);
+              const edge = line.getBoundingClientRect().right;
+              const items = [...line.querySelectorAll('.sl-item')];
+              const over = items.filter((e) => e.getBoundingClientRect().right > edge + 0.5).map((e) => e.className);
+              // A divider stays behind its segment, never on a line of its own.
+              const alone = [...line.querySelectorAll('.sl-sep')].filter((sep) => {
+                const a = sep.previousElementSibling.getBoundingClientRect(), b = sep.getBoundingClientRect();
+                return b.top >= a.bottom - 0.5;
+              }).map((sep) => sep.previousElementSibling.className);
+              const found = {items: items.length, over, alone, scroll: line.scrollWidth - line.clientWidth};
+              line.style.width = '';
+              folder.textContent = name;
+              return found;
+            })()""")
+            assert seen["items"] > 8 and seen["over"] == [] and seen["alone"] == [] and seen["scroll"] <= 0, seen
         finally:
             await app.eval("window.__undo()")
     run(scenario())

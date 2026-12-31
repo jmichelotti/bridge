@@ -7325,7 +7325,7 @@ wants(opencode({{ quota_dollars: 0, unknown_turns: 0, turns: 0, limits: null }})
 // that is no other tool's, with its windows in the order the others have them, in whole percents.
 const groups = ["Gemini Models", "Claude and GPT models"];
 const onAgy = ([gw, g5, ow, o5], source = "live") => ({{ source, as_of: 1, windows: [[0, "weekly", 10080, gw], [0, "5h", 300, g5], [1, "weekly", 10080, ow], [1, "5h", 300, o5]]
-  .map(([group, period, minutes, used_percent]) => ({{ label: `${{groups[group]}} · ${{period}}`, minutes, used_percent, resets_at: group === 0 ? resets : null }})) }});
+  .map(([group, period, minutes, used_percent]) => ({{ label: `${{groups[group]}} · ${{period}}`, group: groups[group], window: period, minutes, used_percent, resets_at: group === 0 ? resets : null }})) }});
 const agyOf = (month) => statusline({{ ...base, month_by_harness: {{ claude: base.month_by_harness.claude, agy: month }} }}).find((s) => s.kind === "month-agy");
 const agyWants = (seg, text, tone) => {{ if (seg?.text !== text || seg.tone !== tone) throw new Error("Bad agy seg: " + JSON.stringify(seg) + ", want " + text + " / " + tone); }};
 const usual = "agy: Gemini 5h 23% · weekly 6% used · other 5h 0% · weekly 0% used";
@@ -7350,8 +7350,16 @@ ag = agyOf({{ dollars: 3, unknown_turns: 0, turns: 3, limits: onAgy([5.78, 22.94
 if (!/Last known limits, as of /.test(ag.title)) throw new Error("an old agy reading is not marked: " + ag.title);
 // A group agy may add is named as agy names it: never left out, never taken for another.
 const more = onAgy([5.78, 22.94, 0, 0]);
-more.windows.push({{ label: "Llama models · 5h", minutes: 300, used_percent: 4, resets_at: null }});
+more.windows.push({{ label: "Llama models · 5h", group: "Llama models", window: "5h", minutes: 300, used_percent: 4, resets_at: null }});
 agyWants(agyOf({{ dollars: 3, unknown_turns: 0, turns: 3, limits: more }}), `${{usual}} · Llama models 5h 4% used · ~$3.00`, "ok");
+// The group and the window are read from their own fields: the label is for Usage & Spend.
+const relabelled = onAgy([5.78, 22.94, 0, 0]);
+relabelled.windows.forEach((w) => {{ w.label = "worded otherwise"; }});
+agyWants(agyOf({{ dollars: 3, unknown_turns: 0, turns: 3, limits: relabelled }}), `${{usual}} · ~$3.00`, "ok");
+// A service that has not restarted yet sends labels only: they are shown as they are, and the line still draws.
+const labelsOnly = onAgy([6, 23, 0, 0]);
+labelsOnly.windows.forEach((w) => {{ delete w.group; delete w.window; }});
+agyWants(agyOf({{ dollars: 3, unknown_turns: 0, turns: 3, limits: labelsOnly }}), "agy: Gemini Models · weekly 6% used · Gemini Models · 5h 23% used · Claude and GPT models · weekly 0% used · Claude and GPT models · 5h 0% used · ~$3.00", "ok");
 // No limits: the segment as it was.
 for (const limits of [null, undefined, {{ source: "live", as_of: 1, windows: [] }}]) {{
   ag = agyOf({{ dollars: 3, unknown_turns: 0, turns: 3, limits }});

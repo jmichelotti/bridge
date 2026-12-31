@@ -30,6 +30,8 @@ def windows_from(output: str) -> list[dict[str, Any]]:
             reset = bucket.get("reset_time")
             windows.append({
                 "label": f"{name} · {period}",
+                "group": name,
+                "window": period,
                 "minutes": minutes,
                 "used_percent": round((1 - left) * 100, 2) if valid else None,
                 "resets_at": datetime.fromisoformat(reset).timestamp() if reset else None,

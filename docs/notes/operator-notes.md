@@ -1552,8 +1552,20 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   >
   > Short names in the status line and its tooltip's labels only; Usage & Spend keeps the full ones,
   > as you said. Then commit locally, and note that Windows was not run.
+
+  Then, on the narrow split:
+
+  > Yes, make wrapping the rule for every segment, since the narrow split cuts off Claude, OpenCode
+  > and Codex too. Show me the 800 px split again afterwards.
+  >
+  > One more while you are there: composer.js finds agy's group and window by cutting the label at
+  > the last " · ". bridge/agy_limits.py builds that label from the group's name and the window, so
+  > have it send both as fields of their own beside the label, and let the status line read those.
+  > Usage & Spend can keep using the label.
+  >
+  > Then commit locally. Windows is still not run, so ON-057 stays open.
 - **Agent notes:**
   - Built on Linux and tried in the real window there, with made-up figures. **Windows was not run**, so the entry stays open.
   - The status line reads "agy: Gemini 5h 23% · weekly 6% used · other 5h 0% · weekly 0% used · ~$3.00": the others have the shorter window first. The tooltip's reset times use the short names, and it also gives each group under agy's own name with the exact figures.
-  - At 800 px only agy's segment was wider than the line (953 px of 487 px; Claude 335, OpenCode 412, Codex 294, Vibe 212 with every window full), so only agy's wraps.
-  - Two panes in an 800 px window leave 234 px: there the Claude, OpenCode and Codex segments are cut off too. Not changed; the operator's check was 800 px.
+  - At 800 px only agy's segment was wider than the line (953 px of 487 px; Claude 335, OpenCode 412, Codex 294, Vibe 212 with every window full). Two panes in an 800 px window leave 234 px, where Claude, OpenCode and Codex were cut off too, so every segment wraps now, and leaves room for the divider behind it.
+  - `bridge/agy_limits.py` sends `group` and `window` beside the label. Given labels only (a window reopened before the service restarted), the status line shows the full labels.

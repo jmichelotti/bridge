@@ -3953,7 +3953,8 @@ details.thinking-block summary:hover {
 }
 
 .sl-item {
-  white-space: nowrap;
+  overflow-wrap: anywhere; /* a segment longer than its line goes on below it, never past its edge */
+  max-width: calc(100% - 1ch - 6px); /* room for the divider and the gap, so that it stays behind its segment */
 }
 
 .sl-folder {
@@ -3971,7 +3972,6 @@ details.thinking-block summary:hover {
 
 .sl-month-agy {
   color: var(--harness-agy);
-  white-space: normal; /* two groups of two windows: longer than a narrow window is wide */
 }
 
 .sl-ok {
