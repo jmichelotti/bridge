@@ -1,0 +1,28 @@
+{
+  "about": "A start without parts makes the chat with its settings, switches and title, and sends no message.",
+  "request": {
+    "id": 45,
+    "op": "act",
+    "args": {
+      "signed": "{\"op\":\"bridge\",\"action_id\":\"8f1c2d3e-4a5b-4c6d-8e7f-000000000015\",\"args\":{\"run\":\"0123456789abcdef0123456789abcdef\",\"act\":\"start\",\"folder\":\"1c0e2a3341a8d1de\",\"tool\":\"claude\",\"options\":{\"model\":\"claude-sonnet\",\"effort\":\"medium\",\"mode\":\"auto\"},\"ask_more\":false,\"notify\":{\"waiting\":true,\"finished\":true},\"title\":\"Plan the summer photos\",\"parts\":[]},\"service\":\"front\"}",
+      "sig": "MEUCIEz+ZvW/0FGWZGevV368HkJh0QneoI1bDdvi+BiTp+lCAiEA92+CqD+mt67DbehYeHDDU31ClDuQzeYNtYxV7ZzHueA="
+    }
+  },
+  "answer": {
+    "id": 45,
+    "ok": true,
+    "result": {
+      "taken": true
+    }
+  },
+  "push": {
+    "push": "outcome",
+    "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-000000000015",
+    "state": "done",
+    "code": null,
+    "words": null,
+    "result": {
+      "chat": "779cce089e5e"
+    }
+  }
+}

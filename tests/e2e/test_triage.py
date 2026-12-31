@@ -152,7 +152,9 @@ async def _press(app: Any, box: str, label: str) -> None:
 async def _open_sheet(app: Any, box: str) -> None:
     """The launch sheet of an offer, once the cursor stands on the button that starts it."""
     await _press(app, box, "Launch fresh session…")
-    await app.wait_until("!document.querySelector('#handoff-modal').hidden && document.activeElement.classList.contains('handoff-btn-send')")
+    # One after the other: when it fails, it says whether the click was lost or the cursor stands elsewhere.
+    await app.wait_until("!document.querySelector('#handoff-modal').hidden")
+    await app.wait_until("document.activeElement.classList.contains('handoff-btn-send')")
 
 
 async def _says(app: Any, box: str, words: str) -> None:

@@ -1487,3 +1487,15 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - 2026-12-30: one rule added to the contract on the operator's word: what a reader does with an older item that it does not hold (`docs/phone.md`, "Items in a push").
   - 2026-12-30: **the fifth slice is built**: a phone reads what was used on this computer, by tool, model and folder, money paid apart from plan use, and how full each plan's windows are. The sums were compared with the page's on a copy of the real ledger. With it everything of Bridge's half that needs no second computer is there. Open: daily use, OpenCode's live run, the second computer, and what needs a reboot or a logout.
   - 2026-12-30: a second model looked over the whole branch and found nothing that stands against a merge. Merged and pushed on the operator's word, after GitHub's tests had passed on both systems. The operator takes it into daily use themself.
+
+### ON-052 — A chat started from a phone without a message
+
+- **Captured:** 2026-12-30
+- **Status:** `in-progress`
+- **Operator (verbatim):**
+  > One change to the contract, from my first try on the phone: `start` may have `parts: []`. Then the chat is made with its settings, switches and title, no message is sent, and the result is {"chat"} as before. `send`, and `queued` with `replace`, still refuse an empty message. Write it into docs/phone.md with a signed example, build it with its tests on a branch, and tell me when it can be merged. The other session builds the phone's side.
+- **Agent notes:**
+  - Built on the branch `start-without-message`, with the example `act_start_empty.json`. The generator makes a new key each time, so the other signed examples have new signatures; nothing else in them changed.
+  - A message of blanks alone is still refused at a start: there a message was meant.
+  - Tried with real tools in a scratch folder: Claude Code, Codex, Mistral Vibe and OpenCode start without a message and stop; Claude Code was then continued with a first message, and its notice came.
+  - Found on the way by the reviewer and fixed in a commit of its own: where a tool's "ask more" is a setting of Bridge's (Antigravity), a chat that was to ask more and did not start had lost that when it was continued.

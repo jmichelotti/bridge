@@ -1357,6 +1357,24 @@ def main() -> None:
         },
         {"chat": c_start2},
     )
+    write_act(
+        "act_start_empty.json",
+        "A start without parts makes the chat with its settings, switches and title, and sends no message.",
+        45,
+        21,
+        {
+            "run": run,
+            "act": "start",
+            "folder": f_app,
+            "tool": "claude",
+            "options": {"model": "claude-sonnet", "effort": "medium", "mode": "auto"},
+            "ask_more": False,
+            "notify": {"waiting": True, "finished": True},
+            "title": "Plan the summer photos",
+            "parts": [],
+        },
+        {"chat": chat_id("chat-empty")},
+    )
     a_send = write_act(
         "act_send.json",
         "A send act adds a message to a chat and says whether it waits behind the current turn.",

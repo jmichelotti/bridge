@@ -1117,6 +1117,19 @@ def test_notice_more_and_older_story() -> None:
     assert any(it["kind"] == "card" and it["by"] == "auto" for it in older_items)
 
 
+def test_only_a_start_may_have_no_parts() -> None:
+    page = " ".join(_doc_text().split())
+    assert "`start` may have `parts: []`" in page
+    assert "`send`, and `queued` with `replace`, refuse an empty message with `does_not_fit`" in page
+    examples = _examples()
+    without = {name for name, ex in examples.items() if ex.get("request", {}).get("op") == "act" and _signed_obj(ex)[1]["args"].get("parts") == []}
+    assert without == {"act_start_empty.json"}
+    empty = examples["act_start_empty.json"]
+    args = _signed_obj(empty)[1]["args"]
+    assert args["title"] and args["options"] and True in args["notify"].values()  # it has all but the message
+    assert empty["push"]["state"] == "done" and set(empty["push"]["result"]) == {"chat"}
+
+
 def test_answers_codes_and_files_agree() -> None:
     text = _doc_text()
     examples = _examples()

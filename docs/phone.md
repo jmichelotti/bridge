@@ -203,6 +203,9 @@ fields of that act. **Every act but `start` has `chat` and `incarnation`,** and 
 - `start` with `ask_more` other than `null` puts all the settings of the tool's `on`
   or `off` in place before the first message goes out. With `true`, a `mode` other
   than the one in `off` or `on` does not fit.
+- `start` may have `parts: []`. Then the chat is made with its settings, switches and
+  title, no message is sent, and the result is `{"chat"}` all the same. `send`, and
+  `queued` with `replace`, refuse an empty message with `does_not_fit`.
 - `send` never replaces a message that waits: it is refused with `queue_changed`,
   and `queued` with `replace` is how to do that.
 - `queued` with `send` ends the turn, and what waits then goes out, as at the

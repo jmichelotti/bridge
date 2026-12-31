@@ -5,7 +5,7 @@
     "op": "act",
     "args": {
       "signed": "{\"op\":\"bridge\",\"action_id\":\"8f1c2d3e-4a5b-4c6d-8e7f-000000000002\",\"args\":{\"run\":\"0123456789abcdef0123456789abcdef\",\"act\":\"start\",\"folder\":\"1c0e2a3341a8d1de\",\"tool\":\"claude\",\"options\":{\"model\":\"claude-sonnet\",\"effort\":\"medium\",\"mode\":\"auto\"},\"ask_more\":true,\"notify\":{\"waiting\":true,\"finished\":false},\"title\":null,\"parts\":[{\"kind\":\"text\",\"text\":\"Check the folder and tell me what changed.\"}]},\"service\":\"front\"}",
-      "sig": "MEYCIQCDjCDMqqD/FRQcFhQuPsI6wXsJQdl1qIrT3GbVB7BEOQIhALa/ASaYGdOQIaKI5oTRzhA8jIoD9NduGCQDp2lK6HFL"
+      "sig": "MEUCIQC3HUi0/CAhHKQG01dCerJycbZ77hiZKuLh+8z+hIeVZwIgVef/zuQ2tbkKKRVNxMJqAr7qVkXP5r911zL3EcyDFKA="
     }
   },
   "answer": {

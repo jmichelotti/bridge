@@ -5,7 +5,7 @@
     "op": "act",
     "args": {
       "signed": "{\"service\": \"front\", \"op\": \"bridge\", \"args\": {\"run\": \"0123456789abcdef0123456789abcdef\", \"act\": \"rename\", \"chat\": \"a1b2c3d4e5f6\", \"incarnation\": 3, \"title\": \"Parser tests fixed\"}, \"action_id\": \"8f1c2d3e-4a5b-4c6d-8e7f-000000000012\"}",
-      "sig": "MEYCIQCpflyEsc49OE2+iNaLW1mPlt6KOd2hvHdP66ZzaI0wcQIhAJMMZXwR9UMqeKT50gBiem6jjVCxvo5lj2jLK/uH9zWR"
+      "sig": "MEQCIG7ASS2WZf1JY5a6HJlZO5MqPagu9joZ9GRNoi+uKYqOAiBbjhFR8PEqshKkoGcBiloX7IQS2Ey86DIygNdaiC4ZPg=="
     }
   },
   "answer": {

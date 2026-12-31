@@ -1006,6 +1006,7 @@ def test_the_other_acts_and_outcomes_fit_their_examples(tmp_path):
             new = {"folder": folder_id(where), "tool": "fake", "options": {}}
             await act("act_start.json", **new)
             await act("act_start_ask_more.json", **new)
+            await act("act_start_empty.json", **new)
 
             other = json.loads(example("act_other_run.json")["request"]["args"]["signed"])
             text = json.dumps(other)

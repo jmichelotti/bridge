@@ -901,6 +901,7 @@ def test_queued_send_and_replace(tmp_path):
             assert await refused(bridge, phone, "queued", **on(session), **replace | {"cards": [{"id": "a", "hash": "b"}]}) == "cards_changed"
             assert await refused(bridge, phone, "queued", **on(session), **replace | {"parts": [{"kind": "picture"}]}) == "part_unknown"
             assert await refused(bridge, phone, "queued", **on(session), **replace | {"parts": words(" ")}) == "does_not_fit"
+            assert await refused(bridge, phone, "queued", **on(session), **replace | {"parts": []}) == "does_not_fit"
             assert session.queued_blocks == [{"type": "text", "text": "the desk's"}]
             assert await done(bridge, phone, "queued", **on(session), **replace) == {}
             assert session.queued_blocks == [{"type": "text", "text": "the phone's"}] and session.state == "working"
@@ -1112,8 +1113,7 @@ def test_a_chat_is_started(tmp_path):
         ({"options": {"tools": "Bash"}}, "not_offered"),
         ({"ask_more": True, "options": {"mode": "plan"}}, "does_not_fit"),
         ({"parts": [{"kind": "picture"}]}, "part_unknown"),
-        ({"parts": words("  ")}, "does_not_fit"),
-        ({"parts": []}, "does_not_fit"),
+        ({"parts": words("  ")}, "does_not_fit"),  # a message was meant, unlike with no parts at all
     ],
 )
 def test_a_start_that_does_not_fit_starts_nothing(tmp_path, fields, code):
@@ -1180,6 +1180,62 @@ def test_a_chat_that_is_started_and_does_not_start_keeps_the_text(tmp_path):
             assert await refused(bridge, phone, "start", **starting(where, parts=words("one") + words("two"))) == "failed"
             (session,) = bridge.manager.sessions()
             assert session.state == "failed" and box(bridge, session.session_id) == "one\ntwo"
+
+    run(test)
+
+
+def test_a_chat_is_started_without_a_message(tmp_path):
+    async def test():
+        async with Bridge(tmp_path, agy()) as bridge:
+            where = await ready_to_start(bridge, "agy")
+            phone = await bridge.phone()
+            given = starting(where, tool="agy", ask_more=True, title="For later", notify={"waiting": True, "finished": True}, parts=[])
+            result = await done(bridge, phone, "start", **given)
+            assert set(result) == {"chat"}
+            session = bridge.manager.get(result["chat"])
+            assert session.state == "idle" and session.title == "For later" and session.approval == "ask"
+            assert (session.notify_waiting, session.notify_finished) == (True, True)
+            assert said_to(session) == [] and session.queued_blocks is None and box(bridge, session.session_id) == ""
+            assert [p for p in phone.pushes if p["push"] == "notice"] == []  # nothing has finished
+            # It goes on as any other chat does, also when it was stopped before anything was said.
+            assert await done(bridge, phone, "stop", **on(session)) == {}
+            assert await done(bridge, phone, "send", **on(session, parts=words("hello"), cards=[])) == {"queued": False}
+            await idle(session)
+            assert said_to(session) == ["hello"]
+
+    run(test)
+
+
+def test_a_chat_that_was_to_ask_more_and_did_not_start_asks_more_when_it_goes_on(tmp_path):
+    async def test():
+        adapter = Broken(name="agy")
+        async with Bridge(tmp_path, {"agy": adapter}) as bridge:
+            where = await ready_to_start(bridge, "agy")
+            phone = await bridge.phone()
+            adapter.broken = True
+            assert await refused(bridge, phone, "start", **starting(where, tool="agy", ask_more=True)) == "failed"
+            (session,) = bridge.manager.sessions()
+            assert session.state == "failed" and session.approval == "ask"
+            adapter.broken = False
+            await done(bridge, phone, "send", **on(session, parts=words("sandbox"), cards=[]))
+            await until(lambda: session.state == "waiting")
+            assert session.approval == "ask" and closed(session) == []
+
+    run(test)
+
+
+def test_a_chat_without_a_message_that_does_not_start_leaves_no_text(tmp_path):
+    async def test():
+        adapter = Broken()
+        async with Bridge(tmp_path, {"fake": adapter}) as bridge:
+            where = await ready_to_start(bridge)
+            phone = await bridge.phone()
+            adapter.broken = True
+            said = await outcome(phone, await take(bridge, phone, "start", **starting(where, parts=[], notify={"waiting": True, "finished": False})))
+            assert (said["state"], said["code"]) == ("refused", "failed") and "message" not in said["words"]
+            (session,) = bridge.manager.sessions()
+            assert session.state == "failed" and session.notify_waiting is True
+            assert not (bridge.data / "unsent.json").exists()
 
     run(test)
 

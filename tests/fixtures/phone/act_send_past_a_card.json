@@ -5,7 +5,7 @@
     "op": "act",
     "args": {
       "signed": "{\"op\":\"bridge\",\"action_id\":\"8f1c2d3e-4a5b-4c6d-8e7f-000000000013\",\"args\":{\"run\":\"0123456789abcdef0123456789abcdef\",\"act\":\"send\",\"chat\":\"b2c3d4e5f6a7\",\"incarnation\":2,\"parts\":[{\"kind\":\"text\",\"text\":\"Please add the photo titles too.\"}],\"cards\":[{\"id\":\"req-3\",\"hash\":\"c675cf0956dc0521ecc0bde023afe11adac55d3b8dd2a5d2d50ee520d8e1b530\"}]},\"service\":\"front\"}",
-      "sig": "MEUCIBRLBahRDVffrc408I5iGKEHlOhOX/tMzcvhLnwXgnSXAiEA/D/NRz3ho5/gvbu0p9Vnn1/gxpytI2ww90lzT1/cDA8="
+      "sig": "MEUCIAN7YkyNoWu8De/+r4qU9lRvtMEb2CYU/k8B/ZSKe+3sAiEAoRqcmScYkBLrBFTSZibml9dpTM99zJ+/BiYkuwj7HOA="
     }
   },
   "answer": {
