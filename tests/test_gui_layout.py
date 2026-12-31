@@ -3431,6 +3431,44 @@ if (wsCalls[0]?.op !== "answer" || wsCalls[0]?.params?.answer?.approve !== true)
   throw new Error("Plan shortcut Alt+1 did not approve: " + JSON.stringify(wsCalls));
 }}
 
+// 4. Cards that are taken as a message go by id and hash, in the contract's form (ON-051)
+const answered = async (data, act) => {{
+  const card = cardsMod.renderRequestCard({{ data, _closed: null }}, "s-agy", ctx);
+  wsCalls.length = 0;
+  act(card);
+  await Promise.resolve();
+  return wsCalls[0];
+}};
+const button = (card, word) => card.querySelectorAll("button").find((b) => b.textContent.includes(word));
+const asked = await answered(
+  {{ request_id: "mq", kind: "question", answer_by: "message", card_hash: "c1", questions: [
+    {{ question: "A?", multi: false, options: [{{ label: "one" }}] }},
+    {{ question: "B?", multi: true, options: [{{ label: "two" }}, {{ label: "three" }}] }},
+  ] }},
+  (card) => {{
+    for (const label of ["one", "two", "three"]) button(card, label).click();
+    button(card, "Send answer").click();
+  }}
+);
+if (asked?.op !== "answer_card" || asked.params.card !== "mq" || asked.params.hash !== "c1"
+    || JSON.stringify(asked.params.answer) !== JSON.stringify({{ kind: "answers", answers: {{ q1: ["one"], q2: ["two", "three"] }} }})) {{
+  throw new Error("Message question was not answered by card: " + JSON.stringify(asked));
+}}
+const sentBack = await answered(
+  {{ request_id: "mp", kind: "plan", answer_by: "message", card_hash: "c2", plan: "## P" }},
+  (card) => button(card, "Reject").click()
+);
+if (sentBack?.op !== "answer_card" || JSON.stringify(sentBack.params.answer) !== JSON.stringify({{ kind: "send_back", note: null }})) {{
+  throw new Error("Message plan was not answered by card: " + JSON.stringify(sentBack));
+}}
+const old = await answered(
+  {{ request_id: "mp2", kind: "plan", answer_by: "message", plan: "## P" }},
+  (card) => button(card, "Approve").click()
+);
+if (old?.op !== "send" || old.params.blocks[0].text !== "Approved.") {{
+  throw new Error("A card without a hash must be answered as before: " + JSON.stringify(old));
+}}
+
 chatCtrl.unmount();
 """
     proc = subprocess.run(

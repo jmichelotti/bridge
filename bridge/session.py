@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
 import json
 import logging
 import math
@@ -14,12 +15,14 @@ from pathlib import Path
 from typing import Any
 
 from bridge import system
+from bridge.about_tools import about
 from bridge.adapter import Adapter, AdapterError, AdapterSession, ToolServer
 from bridge.background import WAIT_SECONDS
+from bridge.card_text import as_message, as_tool_answer, card_text, fits, whole
 from bridge.eventlog import EventLog
 from bridge.events import Event
 from bridge.foldershot import from_the_top
-from bridge.requests import RequestBook, StaleAnswer, input_hash, request_payload
+from bridge.requests import Request, RequestBook, StaleAnswer, input_hash, request_payload
 from bridge.rules import Rules, decide
 from bridge.worker_rules import may_run
 
@@ -28,6 +31,10 @@ logger = logging.getLogger(__name__)
 
 class Refused(Exception):
     """Operator-visible refusal message."""
+
+    def __init__(self, message: str, code: str = "failed") -> None:
+        super().__init__(message)
+        self.code = code  # one of the codes of docs/phone.md, "Acting"
 
 
 _STOPPED_WHILE_STARTING = "This session was stopped while it was starting."
@@ -236,6 +243,7 @@ class Session:
         self._side_tasks: set[asyncio.Task[None]] = set()
         self._requests = RequestBook()
         self._own_cards: dict[str, asyncio.Future[dict[str, Any] | None]] = {}  # Bridge's own open cards
+        self._not_sent = ""
         self._queued_blocks: list[dict[str, Any]] | None = None
         self._queued_origin = "operator"
         self._current_turn_id: str | None = None
@@ -287,6 +295,26 @@ class Session:
     def open_cards(self) -> list[dict[str, Any]]:
         """What was logged of each request that is open, with how it is answered, the oldest first."""
         return [self._card_data[r.request_id] | {"answer_by": r.answer_by} for r in self._requests.open_requests()]
+
+    def cards(self) -> list[dict[str, Any]]:
+        """The open cards as a phone gets them, the oldest first. A text that is too big, or could not be made, is null."""
+        cards = []
+        for req in self._requests.open_requests():
+            text = whole(req.card)
+            cards.append({"id": req.request_id, "text": text, "hash": None if text is None else req.card_hash, "answer_by": req.answer_by})
+        return cards
+
+    def _card_of(self, data: dict[str, Any]) -> tuple[str | None, str | None]:
+        """The text of a request that is being opened, and its hash. Made once: it is never written anew."""
+        try:
+            can = self._adapter is not None and self._adapter.capabilities().deny_note
+            # A message can always say why, and on a card of Bridge's own the window always offers to.
+            deny_note = data.get("answer_by") in ("message", "bridge") or can
+            text = card_text({**data, "tool_name": about(self.harness, self._adapter).name, "deny_note": deny_note})
+            return text, hashlib.sha256(text.encode("utf-8")).hexdigest()
+        except Exception:
+            logger.warning("Bridge cannot write a card of chat %s", self.session_id, exc_info=True)
+            return None, None
 
     def seen(self, turn: str) -> bool:
         """Clear "not seen", if that turn is still the last one that ended. Whether it did."""
@@ -399,11 +427,11 @@ class Session:
 
     def _check_incarnation(self, incarnation: int) -> None:
         if incarnation != self.incarnation:
-            raise Refused("This session was restarted. Refreshing.")
+            raise Refused("This session was restarted. Refreshing.", "stale")
 
     def _check_live(self) -> AdapterSession:
         if self._adapter_session is None or self.state in {"stopped", "failed", "starting"}:
-            raise Refused("This session is not running.")
+            raise Refused("This session is not running.", "not_running")
         return self._adapter_session
 
     def _has_blocking_request(self) -> bool:
@@ -569,10 +597,12 @@ class Session:
         h = input_hash(payload)
         completed = dict(event.data)
         completed["input_hash"] = h
+        # Nobody answers for a helper, and it asks often: no card to write.
+        card, card_hash = (None, None) if self.helper is not None else self._card_of(completed)
         self._append(
             Event(
                 "request_opened",
-                completed,
+                {**completed, "card": whole(card), "card_hash": card_hash},
                 turn_id=event.turn_id,
                 parent_id=event.parent_id,
             )
@@ -630,7 +660,7 @@ class Session:
                 return
 
         self._card_data[req_id] = completed
-        self._requests.open(req_id, kind, answer_by, payload)
+        self._requests.open(req_id, kind, answer_by, payload, card, card_hash)
         if answer_by == "request":
             self._set_state("waiting")
 
@@ -666,9 +696,11 @@ class Session:
         request_id = f"bridge-{uuid.uuid4().hex[:10]}"
         data = {"request_id": request_id, "kind": "permission", "answer_by": "bridge", "tool": tool, "outside_sandbox": False}
         payload = request_payload(data)
-        self._append(Event("request_opened", {**data, "input_hash": input_hash(payload)}, turn_id=self._current_turn_id))
+        card, card_hash = self._card_of(data)
+        logged = {**data, "input_hash": input_hash(payload), "card": whole(card), "card_hash": card_hash}
+        self._append(Event("request_opened", logged, turn_id=self._current_turn_id))
         self._card_data[request_id] = data
-        self._requests.open(request_id, "permission", "bridge", payload)
+        self._requests.open(request_id, "permission", "bridge", payload, card, card_hash)
         waiting: asyncio.Future[dict[str, Any] | None] = asyncio.get_running_loop().create_future()
         self._own_cards[request_id] = waiting
         self._set_state("waiting")
@@ -795,8 +827,10 @@ class Session:
     async def _dispatch_send(self, blocks: list[dict[str, Any]], origin: str, reports: tuple[str, ...] = ()) -> bool:
         """Start a turn with a message. Whether the harness took it. Nothing is awaited before the state says "working"."""
         adapter_session = self._adapter_session
+        self._not_sent = "This session was stopped."  # why it was not taken, for whoever has to say so
         if adapter_session is None:
-            self._append(Event("error", {"message": "Session is not running."}))
+            self._not_sent = "Session is not running."
+            self._append(Event("error", {"message": self._not_sent}))
             self._set_state("failed")
             return False
 
@@ -823,7 +857,8 @@ class Session:
             if self._adapter_session is not adapter_session:
                 return False  # it was stopped meanwhile, which has ended the turn
             self._current_turn_id = None
-            self._append(Event("error", {"message": str(exc)}, turn_id=turn_id))
+            self._not_sent = str(exc)
+            self._append(Event("error", {"message": self._not_sent}, turn_id=turn_id))
             self._ended(turn_id, "failed")
             self._set_state(prev_state if prev_state != "working" else "idle")
             return False
@@ -893,11 +928,62 @@ class Session:
         try:
             req = self._requests.take(request_id, input_hash)
         except StaleAnswer as exc:
-            raise Refused("That request is no longer open.") from exc
+            raise Refused("That request is no longer open.", "card_closed") from exc
 
+        await self._carry_out(adapter_session, req, answer)
+
+    async def answer_card(self, incarnation: int, card: str, hash: str, answer: dict[str, Any]) -> str:
+        """Answer the card with this id and text, in the contract's form. What became of it, in the contract's word."""
+        # Nothing is awaited before the claim, so that of two answers one wins.
+        self._check_incarnation(incarnation)
+        adapter_session = self._check_live()
+        req = next((r for r in self._requests.open_requests() if r.request_id == card), None)
+        if req is None or req.card is None or req.card_hash != hash:
+            raise Refused("That request is no longer open.", "card_closed")
+        why = fits(req.card, answer)
+        if why is not None:
+            raise Refused(why, "does_not_fit")
+        if req.answer_by == "message":
+            if self.state == "working" or self._current_turn_id is not None:
+                raise Refused("Wait for the turn to finish.")
+            if self._has_blocking_request():
+                raise Refused("Answer the request first.")
+        try:  # made before the claim, so that whatever is wrong leaves the card open
+            message = as_message(req.card, answer) if req.answer_by == "message" else None
+        except ValueError:
+            raise Refused("This card cannot be answered by a message.") from None
+        tool_answer = as_tool_answer(req.card, answer)
+        self._requests.close(card)
+        if message is not None:
+            self._log_answered(req, tool_answer)
+            if not await self._dispatch_send([{"type": "text", "text": message}], "operator"):
+                raise Refused(self._not_sent)
+        else:
+            await self._carry_out(adapter_session, req, tool_answer)
+        if req.kind == "permission":
+            return "allowed" if tool_answer["allow"] else "denied"
+        if req.kind == "plan":
+            return "approved" if tool_answer["approve"] else "sent_back"
+        return "answered"
+
+    async def _carry_out(self, adapter_session: AdapterSession, req: Request, answer: dict[str, Any]) -> None:
+        """What follows the claim of a card that the tool, or Bridge, waits on."""
+        request_id = req.request_id
         if req.answer_by == "request":
             await adapter_session.answer(request_id, answer)
 
+        self._log_answered(req, answer)
+        if (
+            self.state == "waiting"
+            and self._current_turn_id is not None
+            and not self._has_blocking_request()
+        ):
+            self._set_state("working")
+        waiting = self._own_cards.pop(request_id, None)
+        if waiting is not None and not waiting.done():
+            waiting.set_result(answer)
+
+    def _log_answered(self, req: Request, answer: dict[str, Any]) -> None:
         if req.kind == "permission":
             outcome = "allowed" if answer.get("allow") else "denied"
             note = answer.get("note")
@@ -909,7 +995,7 @@ class Session:
             note = None
 
         closed_data: dict[str, Any] = {
-            "request_id": request_id,
+            "request_id": req.request_id,
             "outcome": outcome,
             "by": "operator",
         }
@@ -918,15 +1004,6 @@ class Session:
         self._append(
             Event("request_closed", closed_data, turn_id=self._current_turn_id)
         )
-        if (
-            self.state == "waiting"
-            and self._current_turn_id is not None
-            and not self._has_blocking_request()
-        ):
-            self._set_state("working")
-        waiting = self._own_cards.pop(request_id, None)
-        if waiting is not None and not waiting.done():
-            waiting.set_result(answer)
 
     async def interrupt(self, incarnation: int) -> None:
         self._check_incarnation(incarnation)

@@ -22,7 +22,6 @@ from phone_client import Closed, Phone, example, unlike, write_key_file
 from bridge import app as bridge_app
 from bridge import phone_door, service, system
 from bridge.adapters.fake import FakeAdapter
-from bridge.card_text import card_text
 from bridge.events import Event
 from bridge.ledger import Ledger
 from bridge.paths import save_settings
@@ -612,14 +611,41 @@ def test_a_chat_is_read_with_its_cards_and_what_waits(tmp_path):
 
 def test_a_card_that_is_too_big_has_no_text_and_no_hash(tmp_path):
     async def test():
-        async with Bridge(tmp_path) as bridge:
+        def huge(_fake, turn_id):
+            tool = {"name": "Write", "raw": {"content": "é" * 140_000}}
+            return Event("request_opened", {"request_id": "r1", "kind": "permission", "answer_by": "request", "tool": tool, "outside_sandbox": False}, turn_id=turn_id)
+
+        async with Bridge(tmp_path, {"fake": FakeAdapter(script={"huge": [huge]}, app_rules=False)}) as bridge:
             session = await bridge.chat()
-            request = {"request_id": "r1", "kind": "permission", "answer_by": "request", "tool": {"name": "Write", "raw": {"content": "é" * 140_000}}}
-            session.open_cards = lambda: [request]
+            await say(session, "huge")
+            await until(lambda: session.state == "waiting")
             phone = await bridge.phone()
             (card,) = (await phone.ask("chat", chat=session.session_id))["cards"]
             assert (card["text"], card["hash"]) == (None, None) and card["id"] == "r1"
             assert unlike(card, example("card_too_big.json")["card"]) is None
+            # The window still answers it.
+            (record,) = [r["data"] for r in session.log.read() if r["kind"] == "request_opened"]
+            assert record["card"] is None
+            await session.answer(session.incarnation, "r1", record["input_hash"], {"allow": True, "note": None})
+            assert [r["data"]["outcome"] for r in session.log.read() if r["kind"] == "request_closed"] == ["allowed"]
+
+    run(test)
+
+
+def test_a_cards_text_is_the_same_bytes_at_every_push(tmp_path):
+    async def test():
+        async with Bridge(tmp_path, {"fake": FakeAdapter(app_rules=False)}) as bridge:
+            session = await bridge.chat()
+            phone = await bridge.phone()
+            await say(session, "perm")
+            await until(lambda: session.state == "waiting")
+            (card,) = (await phone.ask("chat", chat=session.session_id))["cards"]
+            (record,) = [r["data"] for r in session.log.read() if r["kind"] == "request_opened"]
+            assert (card["text"], card["hash"]) == (record["card"], record["card_hash"])
+            session.title = "another title"  # a change of the chat is not a change of the card
+            session.note("helper_rule", {"request_id": "x"})
+            (again,) = (await phone.ask("chat", chat=session.session_id))["cards"]
+            assert again == card
 
     run(test)
 
@@ -871,87 +897,6 @@ def test_every_answer_fits_the_contracts_example(tmp_path):
             assert unlike(error, example("error.json")["answer"]) is None
 
     run(test)
-
-
-# ---- cards ----
-
-
-def recorded_requests():
-    for name in test_phone_items.RECORDED:
-        for event in test_phone_items.recorded_events(name):
-            if event.kind == "request_opened":
-                yield event.data
-    from bridge.adapters.agy_map import normalise_tool as agy_tool
-    from bridge.adapters.claude import _map_ask_user_questions
-    from bridge.adapters.claude_map import normalise_tool
-
-    for path in (TESTS / "fixtures" / "claude").glob("*.json"):
-        for i, call in enumerate(json.loads(path.read_text(encoding="utf-8")).get("can_use_tool_calls") or []):
-            name, given = call.get("tool_name") or call.get("name"), call.get("input") or {}
-            if name == "AskUserQuestion":
-                yield {"request_id": f"c{i}", "kind": "question", "questions": _map_ask_user_questions(given)}
-            elif name == "ExitPlanMode":
-                yield {"request_id": f"c{i}", "kind": "plan", "plan": str(given.get("plan") or "")}
-            else:
-                yield {"request_id": f"c{i}", "kind": "permission", "tool": normalise_tool(name, given)}
-    for line in test_phone_items._lines(TESTS / "fixtures" / "agy" / "permission_bypass.jsonl"):
-        if line.get("method") == "session/request_permission":
-            call = line["params"]["toolCall"]
-            tool, outside = agy_tool(call["name"], call["args"])
-            yield {"request_id": "p", "kind": "permission", "tool": tool, "outside_sandbox": outside}
-
-
-def values(given, name=""):
-    if isinstance(given, dict):
-        for key, value in given.items():
-            if key not in ("request_id", "input_hash", "answer_by", "kind", "shape", "outside_sandbox"):
-                yield from values(value, key)
-    elif isinstance(given, list):
-        for value in given:
-            yield from values(value, name)
-    elif given is not None and given != "":
-        yield name, given
-
-
-def test_every_value_of_every_recorded_card_is_in_its_text():
-    requests = list(recorded_requests())
-    assert {r["kind"] for r in requests} == {"permission", "question", "plan"}
-    for data in requests:
-        card = json.loads(card_text({**data, "tool_name": "Tool", "deny_note": True}))
-        assert list(card) == ["card", "id", "kind", "tool", "title", "reasons", "fields", "questions", "plan", "answers", "deny_note"]
-        shown = [card["title"], *card["reasons"], card["plan"] or ""]
-        shown += [f["text"] for f in card["fields"]]
-        for q in card["questions"]:
-            shown += [q["text"], q["header"] or "", *(c["label"] for c in q["choices"]), *(c["note"] or "" for c in q["choices"])]
-        flags = [q["many"] for q in card["questions"]]
-        everything = "\n".join(shown)
-        for name, value in values(data):
-            if name in ("multi",):
-                assert value in flags
-            elif name == "reason":
-                assert all(line in card["reasons"] for line in value.split("\n") if line)
-            elif isinstance(value, str) and name in ("old_string", "new_string"):
-                assert all(line in everything for line in value.split("\n")), (name, value)
-            elif isinstance(value, str):
-                assert value in everything or json.dumps(value, ensure_ascii=False)[1:-1] in everything, (name, value, card)
-            else:
-                assert json.dumps(value) in everything, (name, value, card)
-
-
-def test_a_card_has_the_contracts_keys_for_what_it_has_no_name_for():
-    want = json.loads(example("card_more.json")["card"]["text"])
-    card = json.loads(card_text({
-        "request_id": "req-4", "kind": "permission", "tool_name": "Claude Code", "deny_note": True, "reason": "Network access to example.org",
-        "tool": {"name": "Shell", "shape": "command", "command": "make check", "raw": {"command": "make check", "network": {"allow": True}}},
-    }))
-    assert card == want
-
-
-def test_a_card_text_has_the_same_hash_with_emoji_and_lone_surrogates():
-    data = {"request_id": "r", "kind": "permission", "tool_name": "X", "tool": {"name": "Bash", "command": "echo \U0001F469‍\U0001F680 ‏ \ud800"}}
-    one, two = card_text(data), card_text(json.loads(json.dumps(data)))
-    assert one == two and "�" in one and "\U0001F469" in one
-    assert hashlib.sha256(one.encode("utf-8")).hexdigest() == hashlib.sha256(two.encode("utf-8")).hexdigest()
 
 
 # ---- the made-up tool ----

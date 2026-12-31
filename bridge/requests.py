@@ -29,6 +29,8 @@ class Request:
     payload: dict[str, Any]
     input_hash: str
     open: bool = True
+    card: str | None = None  # the card's one text (card_text.py), however big
+    card_hash: str | None = None
 
 
 class StaleAnswer(Exception):
@@ -45,7 +47,10 @@ class RequestBook:
         kind: str,
         answer_by: str,
         payload: dict[str, Any],
+        card: str | None = None,
+        card_hash: str | None = None,
     ) -> Request:
+        self._requests.pop(request_id, None)  # one that is asked again is the newest, not where it was before
         req = Request(
             request_id=request_id,
             kind=kind,
@@ -53,6 +58,8 @@ class RequestBook:
             payload=payload,
             input_hash=input_hash(payload),
             open=True,
+            card=card,
+            card_hash=card_hash,
         )
         self._requests[request_id] = req
         return req

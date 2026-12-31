@@ -8,7 +8,6 @@ without that showing. An error here is logged and never reaches a chat or a wind
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import logging
 import os
@@ -19,8 +18,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from bridge import system
-from bridge.about_tools import about
-from bridge.card_text import MAX_BYTES as CARD_BYTES, card_text
 from bridge.events import clean
 from bridge.gitinfo import run_git
 from bridge.phone_items import WHOLE_BYTES, Items, cut, cut_parts, gather, of_item, parts_of, place
@@ -559,26 +556,10 @@ class PhoneDoor:
     # ---- cards and the message that waits ----
 
     def _cards(self, session: Session) -> list[dict[str, Any]]:
-        cards = []
-        adapter = self._manager.adapters.get(session.harness)
-        for data in session.open_cards():
-            text = None
-            try:
-                deny_note = adapter is not None and adapter.capabilities().deny_note
-                text = card_text({**data, "tool_name": about(session.harness, adapter).name, "deny_note": deny_note})
-                if len(text.encode("utf-8")) > CARD_BYTES:
-                    text = None
-            except Exception:
-                logger.warning("Bridge cannot write a card of chat %s for a phone", session.session_id, exc_info=True)
-            cards.append({
-                "id": str(data["request_id"]),
-                "chat": session.session_id,
-                "incarnation": session.incarnation,
-                "text": text,
-                "hash": None if text is None else hashlib.sha256(text.encode("utf-8")).hexdigest(),
-                "answer_by": str(data.get("answer_by", "request")),
-            })
-        return cards
+        return [
+            {"id": card["id"], "chat": session.session_id, "incarnation": session.incarnation, "text": card["text"], "hash": card["hash"], "answer_by": card["answer_by"]}
+            for card in session.cards()
+        ]
 
     def _queued(self, session: Session) -> dict[str, Any] | None:
         blocks = session.queued_blocks

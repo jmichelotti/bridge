@@ -249,6 +249,8 @@ class FakeAdapterSession:
             await self._run_unknown(turn_id)
         elif text == "msgq":
             await self._run_msgq(turn_id)
+        elif text == "msgplan":
+            await self._run_msgq(turn_id, plan=True)
         elif text == "withdraw":
             await self._run_withdraw(turn_id)
         elif text == "/clear":
@@ -615,7 +617,11 @@ class FakeAdapterSession:
         await self._emit(self._usage_event(turn_id))
         await self._emit(Event("turn_done", {"ended": "normal"}, turn_id=turn_id))
 
-    async def _run_msgq(self, turn_id: str) -> None:
+    async def _run_msgq(self, turn_id: str, *, plan: bool = False) -> None:
+        """A question that is taken as a message; with `plan`, a plan beside it that is too."""
+        if plan:
+            data = {"request_id": f"req-{uuid.uuid4().hex[:8]}", "kind": "plan", "answer_by": "message", "plan": "## Plan\n1. Do it", "outside_sandbox": False}
+            await self._emit(Event("request_opened", data, turn_id=turn_id))
         req_id = f"req-{uuid.uuid4().hex[:8]}"
         await self._emit(
             Event(

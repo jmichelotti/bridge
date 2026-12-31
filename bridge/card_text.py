@@ -1,6 +1,7 @@
 """The one text of a card (docs/phone.md, "A card"): everything the window's card shows, as JSON in a fixed order.
 
-A phone shows this text as it stands and hashes it, so the same record has to give the same text every time.
+A phone shows this text as it stands and hashes it, so the same record has to give the same text every time. An
+answer is judged by the text too: what was shown is what is answered.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ _ANSWERS = {"permission": ["allow", "deny"], "question": ["answers"], "plan": ["
 # `outside_sandbox` are Bridge's own reading of the call; the second is one of the reasons.
 _NOT_A_VALUE = frozenset({"request_id", "kind", "answer_by", "input_hash", "card", "card_hash", "tool_name", "deny_note", "tool", "questions", "plan", "reason", "outside_sandbox"})
 _TEXT_NAMES = frozenset({"description", "task", "prompt"})
+# Old lines times new lines up to which two texts are compared. A card is written on Bridge's loop, and more would hold up every chat.
+_MAX_PAIRS = 1_000_000
 
 
 def _dict(value: Any) -> dict[str, Any]:
@@ -52,7 +55,17 @@ def title_of(data: dict[str, Any]) -> str:
 def _change(path: str, old: str, new: str) -> str:
     # Split at "\n" alone, so that an end of line that came or went is seen, and with all lines: nothing is left out.
     before, after = old.split("\n"), new.split("\n")
-    lines = difflib.unified_diff(before, after, f"a/{path}", f"b/{path}", n=len(before) + len(after), lineterm="")
+    most = min(len(before), len(after))
+    head = next((i for i in range(most) if before[i] != after[i]), most)
+    tail = next((i for i in range(most - head) if before[-1 - i] != after[-1 - i]), most - head)
+    gone, come = before[head : len(before) - tail], after[head : len(after) - tail]
+    if len(gone) * len(come) > _MAX_PAIRS:
+        changed = [*(f"-{line}" for line in gone), *(f"+{line}" for line in come)]
+    else:  # without its three lines of heading, which are written here for the whole text
+        changed = list(difflib.unified_diff(gone, come, n=len(gone) + len(come), lineterm=""))[3:]
+    old_range, new_range = ("1" if len(lines) == 1 else f"1,{len(lines)}" for lines in (before, after))
+    lines = [f"--- a/{path}", f"+++ b/{path}", f"@@ -{old_range} +{new_range} @@"]
+    lines += [*(f" {line}" for line in before[:head]), *changed, *(f" {line}" for line in before[len(before) - tail :])]
     return "".join(f"{line}\n" for line in lines)
 
 
@@ -98,7 +111,7 @@ def _questions(given: Any) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
             more += [_more(f"question {number}, choice {name}", value) for name, value in o.items() if name not in ("label", "description")]
         header = q.get("header")
         questions.append({
-            "id": f"q{number}",
+            "id": f"q{number}",  # the page numbers them the same way (gui/js/cards.js)
             "text": str(q.get("question") or ""),
             "header": str(header) if header else None,
             "many": bool(q.get("multi")),
@@ -135,3 +148,76 @@ def card_text(data: dict[str, Any]) -> str:
         "deny_note": kind != "question" and bool(data.get("deny_note")),
     }
     return clean(_json(card))
+
+
+def whole(text: str | None) -> str | None:
+    """The text if it is small enough to be sent anywhere; a bigger one is answered at the computer."""
+    return text if text is not None and len(text.encode("utf-8")) <= MAX_BYTES else None
+
+
+# ---- answers ----
+
+# The contract's kinds of answer; those that may carry a note.
+_TAKES_NOTE = frozenset({"deny", "send_back"})
+
+
+def fits(card: str, answer: dict[str, Any]) -> str | None:
+    """Why this answer does not fit the card, in a sentence for whoever gave it. None when it fits."""
+    said = json.loads(card)
+    if not isinstance(answer, dict) or not isinstance(answer.get("kind"), str) or answer["kind"] not in said["answers"]:
+        return "This card does not take that kind of answer."
+    note = answer.get("note")
+    if note is not None and not isinstance(note, str):
+        return "A note has to be text."
+    if note and not (answer["kind"] in _TAKES_NOTE and said["deny_note"]):
+        return "This answer takes no note."
+    if answer["kind"] != "answers":
+        return None
+    given = answer.get("answers")
+    if not isinstance(given, dict):
+        return "The answers are missing."
+    if set(given) - {question["id"] for question in said["questions"]}:
+        return "There is an answer for a question that this card does not have."
+    for question in said["questions"]:
+        each, asked = given.get(question["id"], []), question["text"]
+        if not isinstance(each, list) or not all(isinstance(one, str) for one in each):
+            return f"The answer to “{asked}” has to be a list of texts."
+        each = _said(each)
+        if not each:
+            return f"“{asked}” has no answer."
+        if len(each) > 1 and not question["many"]:
+            return f"“{asked}” takes one answer."
+        if not question["own_words"] and set(each) - {choice["label"] for choice in question["choices"]}:
+            return f"“{asked}” takes only the choices that are offered."
+    return None
+
+
+def _said(each: list[str]) -> list[str]:
+    return [one for one in each if one.strip()]
+
+
+def _answered(said: dict[str, Any], answer: dict[str, Any]) -> list[tuple[str, str]]:
+    return [(question["text"], ", ".join(_said(answer["answers"][question["id"]]))) for question in said["questions"]]
+
+
+def as_message(card: str, answer: dict[str, Any]) -> str:
+    """An answer that fits, as the message a tool takes for one."""
+    said = json.loads(card)
+    if said["kind"] == "question":
+        answered = _answered(said, answer)
+        return answered[0][1] if len(answered) == 1 else "\n".join(f"{question}: {words}" for question, words in answered)
+    if said["kind"] != "plan":
+        raise ValueError("A permission is never answered by a message.")
+    if answer["kind"] == "approve":
+        return "Approved."
+    note = (answer.get("note") or "").strip()
+    return f"Rejected: {note}" if note else "Rejected."
+
+
+def as_tool_answer(card: str, answer: dict[str, Any]) -> dict[str, Any]:
+    """An answer that fits, in the form an adapter takes and the window sends."""
+    said = json.loads(card)
+    if said["kind"] == "question":
+        return {"answers": dict(_answered(said, answer))}
+    name = "approve" if said["kind"] == "plan" else "allow"
+    return {name: answer["kind"] == name, "note": (answer.get("note") or "").strip() or None}

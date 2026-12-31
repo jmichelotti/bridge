@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import threading
 import json
 from dataclasses import replace
@@ -1780,3 +1781,300 @@ def test_the_desktops_variables_are_renewed_before_a_chat_opens(tmp_path, monkey
 
     asyncio.run(run())
     assert order == [("renew", False), "open"]
+
+
+# ---- cards answered by their id and hash (ON-051) ----
+
+
+async def _with_card(tmp_path: Path, words: str, adapter: FakeAdapter | None = None):
+    """A chat in which `words` has opened what it opens."""
+    repo = tmp_path / "repo"
+    repo.mkdir(exist_ok=True)
+    mgr = _make_manager(tmp_path, adapter or FakeAdapter(app_rules=False))
+    session = await mgr.create(repo, "fake", {})
+    await session.send(session.incarnation, _tb(words))
+    await _wait_for(lambda: session.cards() and (session.state == "waiting" and (session.turn_id is None or words != "msgplan")))
+    return mgr, session
+
+
+def _records(session, kind: str) -> list[dict]:
+    return [r["data"] for r in session.log.read() if r["kind"] == kind]
+
+
+def _plan_card(session) -> dict:
+    return next(c for c in session.cards() if json.loads(c["text"])["kind"] == "plan")
+
+
+def test_every_request_is_logged_with_its_card(tmp_path):
+    async def run():
+        mgr, session = await _with_card(tmp_path, "msgplan")
+        records = _records(session, "request_opened")
+        assert [c["id"] for c in session.cards()] == [r["request_id"] for r in records]
+        for record, card in zip(records, session.cards()):
+            assert card["text"] == record["card"] and card["hash"] == record["card_hash"] == hashlib.sha256(card["text"].encode()).hexdigest()
+            said = json.loads(card["text"])
+            assert said["id"] == record["request_id"] and said["tool"] == "Fake adapter" and card["answer_by"] == "message"
+        assert [json.loads(c["text"])["deny_note"] for c in session.cards()] == [True, False]  # a plan, then a question
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_a_refusal_as_a_message_carries_a_note_where_the_tool_takes_none(tmp_path):
+    async def run():
+        mgr, session = await _with_card(tmp_path, "msgplan", FakeAdapter(deny_note=False))
+        assert json.loads(_plan_card(session)["text"])["deny_note"] is True
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_a_plan_taken_as_a_message_is_answered_with_the_pages_words(tmp_path):
+    async def run():
+        mgr, session = await _with_card(tmp_path, "msgplan")
+        card = _plan_card(session)
+        outcome = await session.answer_card(session.incarnation, card["id"], card["hash"], {"kind": "send_back", "note": "shorter"})
+        assert outcome == "sent_back"
+        (closed,) = _records(session, "request_closed")
+        assert closed == {"request_id": card["id"], "outcome": "rejected", "by": "operator", "note": "shorter"}
+        sent = _records(session, "user_message")[-1]
+        assert sent["blocks"] == _tb("Rejected: shorter") and sent["origin"] == "operator"
+        await _wait_for(lambda: session.turn_id is None)
+        assert len(session.cards()) == 1 and session.state == "waiting"  # the question stays open
+
+        (question,) = session.cards()
+        assert await session.answer_card(session.incarnation, question["id"], question["hash"], {"kind": "answers", "answers": {"q1": ["Yes"]}}) == "answered"
+        assert _records(session, "user_message")[-1]["blocks"] == _tb("Yes")
+        assert _records(session, "request_closed")[-1]["outcome"] == "answered"
+        await _wait_for(lambda: session.state == "idle")
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_a_message_that_waits_does_not_hinder_the_answer_to_a_card(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        gate = asyncio.Event()
+
+        async def asks(fake_sess, turn_id):
+            await gate.wait()
+            data = {"request_id": "mq-1", "kind": "plan", "answer_by": "message", "plan": "## P", "outside_sandbox": False}
+            return [Event("request_opened", data, turn_id=turn_id), Event("turn_done", {"ended": "normal"}, turn_id=turn_id)]
+
+        mgr = _make_manager(tmp_path, FakeAdapter(script={"mq": [asks]}))
+        session = await mgr.create(repo, "fake", {})
+        await session.send(session.incarnation, _tb("mq"))
+        await session.send(session.incarnation, _tb("queued text"))
+        gate.set()
+        await _wait_for(lambda: session.state == "waiting")
+        (card,) = session.cards()
+        assert await session.answer_card(session.incarnation, card["id"], card["hash"], {"kind": "approve"}) == "approved"
+        await _wait_for(lambda: len(_records(session, "user_message")) == 3 and session.state == "idle")
+        assert [m["blocks"] for m in _records(session, "user_message")][1:] == [_tb("Approved."), _tb("queued text")]
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("desk_first", [True, False])
+def test_two_answers_at_once_and_one_wins_a_permission(tmp_path, desk_first):
+    async def run():
+        mgr, session = await _with_card(tmp_path, "perm")
+        (card,) = session.cards()
+        (record,) = _records(session, "request_opened")
+        desk = session.answer(session.incarnation, card["id"], record["input_hash"], {"allow": True, "note": None})
+        phone = session.answer_card(session.incarnation, card["id"], card["hash"], {"kind": "deny"})
+        results = await asyncio.gather(*((desk, phone) if desk_first else (phone, desk)), return_exceptions=True)
+        assert not isinstance(results[0], BaseException)
+        assert isinstance(results[1], Refused) and results[1].code == "card_closed"
+        assert [r["outcome"] for r in _records(session, "request_closed")] == ["allowed" if desk_first else "denied"]
+        await _wait_for(lambda: session.state == "idle")
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("first", ["approve", "send_back"])
+def test_two_answers_at_once_and_one_wins_a_plan_as_a_message(tmp_path, first):
+    async def run():
+        mgr, session = await _with_card(tmp_path, "msgplan")
+        card = _plan_card(session)
+        second = "send_back" if first == "approve" else "approve"
+        results = await asyncio.gather(
+            *(session.answer_card(session.incarnation, card["id"], card["hash"], {"kind": kind}) for kind in (first, second)),
+            return_exceptions=True,
+        )
+        assert results[0] == {"approve": "approved", "send_back": "sent_back"}[first]
+        assert isinstance(results[1], Refused) and results[1].code == "card_closed"
+        assert [m["blocks"] for m in _records(session, "user_message")][1:] == [_tb("Approved." if first == "approve" else "Rejected.")]
+        assert len(_records(session, "request_closed")) == 1
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_a_hash_of_another_card_is_refused(tmp_path):
+    async def run():
+        mgr, session = await _with_card(tmp_path, "msgplan")
+        plan, question = session.cards()
+        with pytest.raises(Refused) as refused:
+            await session.answer_card(session.incarnation, plan["id"], question["hash"], {"kind": "approve"})
+        assert refused.value.code == "card_closed" and len(session.cards()) == 2
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_each_refusal_has_its_code_and_leaves_the_card_open(tmp_path):
+    async def run():
+        mgr, session = await _with_card(tmp_path, "msgplan")
+        card = _plan_card(session)
+        good = {"incarnation": session.incarnation, "card": card["id"], "hash": card["hash"], "answer": {"kind": "approve"}}
+
+        async def refused(**changed) -> str:
+            with pytest.raises(Refused) as error:
+                await session.answer_card(**(good | changed))
+            assert len(session.cards()) == 2 and not _records(session, "request_closed") and len(_records(session, "user_message")) == 1
+            return error.value.code
+
+        assert await refused(incarnation=session.incarnation + 1) == "stale"
+        assert await refused(card="req-none") == "card_closed"
+        assert await refused(hash="0" * 64) == "card_closed"
+        assert await refused(answer={"kind": "allow"}) == "does_not_fit"
+        session.state = "working"
+        assert await refused() == "failed"
+        session.state = "stopped"
+        assert await refused() == "not_running"
+        session.state = "waiting"
+
+        _id, waiting = session.open_own_card({"name": "Helper", "shape": "helper", "raw": {}})
+        with pytest.raises(Refused, match="Answer the request first") as error:
+            await session.answer_card(**good)
+        assert error.value.code == "failed" and len(session.cards()) == 3
+        session.close_own_card(_id)
+        await mgr.stop_all()
+        with pytest.raises(Refused) as error:
+            await session.answer_card(**(good | {"incarnation": session.incarnation}))
+        assert error.value.code == "not_running"
+
+    asyncio.run(run())
+
+
+def test_the_desks_answer_refuses_with_the_same_codes(tmp_path):
+    async def run():
+        mgr, session = await _with_card(tmp_path, "perm")
+        (card,) = session.cards()
+        for incarnation, input_hash_, code in ((session.incarnation + 1, "x", "stale"), (session.incarnation, "x", "card_closed")):
+            with pytest.raises(Refused) as error:
+                await session.answer(incarnation, card["id"], input_hash_, {"allow": True})
+            assert error.value.code == code
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_bridges_own_card_has_a_text_and_is_answered_by_it(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, FakeAdapter(deny_note=False))  # the window offers a note on such a card whatever the tool can
+        session = await mgr.create(repo, "fake", {})
+        request_id, waiting = session.open_own_card({"name": "Helper", "shape": "helper", "raw": {"task": "look", "look_in": "folder"}})
+        (card,) = session.cards()
+        (record,) = _records(session, "request_opened")
+        assert card["id"] == request_id and card["answer_by"] == "bridge" and record["card"] == card["text"]
+        assert json.loads(card["text"])["deny_note"] is True
+        assert record["card_hash"] == card["hash"] and json.loads(card["text"])["title"] == "Ask another model?"
+        assert await session.answer_card(session.incarnation, request_id, card["hash"], {"kind": "deny", "note": "not now"}) == "denied"
+        assert waiting.result() == {"allow": False, "note": "not now"}
+        assert _records(session, "request_closed") == [{"request_id": request_id, "outcome": "denied", "by": "operator", "note": "not now"}]
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_a_card_whose_text_cannot_be_made_still_opens_and_is_answered(tmp_path, monkeypatch, caplog):
+    def broken(_data):
+        raise TypeError("no")
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        monkeypatch.setattr("bridge.session.card_text", broken)
+        mgr = _make_manager(tmp_path, FakeAdapter(app_rules=False))
+        session = await mgr.create(repo, "fake", {})
+        await session.send(session.incarnation, _tb("perm"))
+        await _wait_for(lambda: session.state == "waiting")
+        (card,) = session.cards()
+        (record,) = _records(session, "request_opened")
+        assert (card["text"], card["hash"], record["card"], record["card_hash"]) == (None, None, None, None)
+        assert "cannot write a card" in caplog.text
+        with pytest.raises(Refused) as error:
+            await session.answer_card(session.incarnation, card["id"], "", {"kind": "allow"})
+        assert error.value.code == "card_closed"
+        await session.answer(session.incarnation, card["id"], record["input_hash"], {"allow": True, "note": None})
+        await _wait_for(lambda: session.state == "idle")
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_a_message_the_tool_does_not_take_leaves_the_card_closed_and_says_why(tmp_path):
+    async def run():
+        mgr, session = await _with_card(tmp_path, "msgplan")
+        card = _plan_card(session)
+
+        async def refuse(_blocks, _turn_id):
+            raise AdapterError("The tool is busy.")
+
+        session._adapter_session.send = refuse
+        with pytest.raises(Refused, match="The tool is busy") as error:
+            await session.answer_card(session.incarnation, card["id"], card["hash"], {"kind": "approve"})
+        assert error.value.code == "failed" and [c["id"] for c in session.cards()] != [] and card["id"] not in [c["id"] for c in session.cards()]
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_a_permission_taken_as_a_message_is_refused_and_stays_open(tmp_path):
+    def asks(_fake, turn_id):
+        data = {"request_id": "p1", "kind": "permission", "answer_by": "message", "tool": {"name": "Bash"}, "outside_sandbox": False}
+        return [Event("request_opened", data, turn_id=turn_id), Event("turn_done", {"ended": "normal"}, turn_id=turn_id)]
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, FakeAdapter(script={"odd": [asks]}, app_rules=False))
+        session = await mgr.create(repo, "fake", {})
+        await session.send(session.incarnation, _tb("odd"))
+        await _wait_for(lambda: session.state == "waiting" and session.turn_id is None)
+        (card,) = session.cards()
+        with pytest.raises(Refused, match="cannot be answered") as error:
+            await session.answer_card(session.incarnation, card["id"], card["hash"], {"kind": "allow"})
+        assert error.value.code == "failed"
+        assert [c["id"] for c in session.cards()] == ["p1"] and not _records(session, "request_closed")
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_no_card_is_written_for_a_chat_that_nobody_answers(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, FakeAdapter(app_rules=False))
+        session = await mgr.create(repo, "fake", {})
+        session.helper = {"question": "q", "kind": "folder", "lead": "x", "open": True}
+        await session.send(session.incarnation, _tb("perm"), origin="lead")
+        await _wait_for(lambda: session.state == "idle" and _records(session, "turn_done"))
+        (record,) = _records(session, "request_opened")
+        assert (record["card"], record["card_hash"]) == (None, None)
+        assert [r["outcome"] for r in _records(session, "request_closed")] == ["denied"]
+        with pytest.raises(Refused) as error:
+            await session.answer_card(session.incarnation, record["request_id"], "", {"kind": "allow"})
+        assert error.value.code == "card_closed"
+        await mgr.stop_all()
+
+    asyncio.run(run())

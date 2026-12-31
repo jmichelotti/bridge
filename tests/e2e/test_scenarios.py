@@ -464,6 +464,23 @@ def test_question_answer(app, run):
     run(scenario())
 
 
+def test_a_plan_taken_as_a_message_is_approved_with_the_button(app, run):
+    async def scenario():
+        sid, tid = await app.send("msgplan", folder=app.paths.work)
+        assert await app.wait_turn_done(tid) == "normal"
+        plan, question = [r["data"] for r in await app.records(sid) if r["kind"] == "request_opened"]
+        await app.click_text("Approve", within=_card(sid, plan))
+        await app.wait_until(f"!!document.querySelector({json.dumps(_card(sid, plan) + '.resolved')})")
+        await _wait_chat(app, sid, "Plan approved")
+        records = await app.records(sid)
+        closed = [r["data"] for r in records if r["kind"] == "request_closed"]
+        assert closed == [{"request_id": plan["request_id"], "outcome": "approved", "by": "operator"}]
+        assert [r["data"]["blocks"][0]["text"] for r in records if r["kind"] == "user_message"] == ["msgplan", "Approved."]
+        assert await app.exists(_card(sid, question) + ":not(.resolved)")
+
+    run(scenario())
+
+
 def test_interrupt_stop_and_crash(app, run):
     async def scenario():
         # Interrupt a streaming turn from the composer's Interrupt button.

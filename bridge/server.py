@@ -797,6 +797,11 @@ def build_app(
                 )
                 return {}, None
 
+            if op == "answer_card":
+                sess = manager.get(str(msg["session"]))
+                outcome = await sess.answer_card(int(msg["incarnation"]), str(msg["card"]), str(msg["hash"]), msg["answer"])
+                return {"outcome": outcome}, None
+
             if op == "interrupt":
                 sess = manager.get(str(msg["session"]))
                 await sess.interrupt(int(msg["incarnation"]))

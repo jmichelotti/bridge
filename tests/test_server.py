@@ -523,6 +523,32 @@ def test_stale_input_hash_answer_returns_refusal(tmp_path):
     asyncio.run(run())
 
 
+def test_a_message_card_is_answered_by_its_id_and_hash(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        app, manager, _ledger, _hooks, _data = _setup(tmp_path)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                reply, _ = await _ws_call(ws, "create", "1", folder=str(repo), harness="fake", options={})
+                sid, inc = reply["result"]["session_id"], reply["result"]["incarnation"]
+                await _ws_call(ws, "send", "2", session=sid, incarnation=inc, blocks=[{"type": "text", "text": "msgq"}])
+                session = manager.get(sid)
+                for _ in range(200):
+                    if session.state == "waiting" and session.turn_id is None:
+                        break
+                    await asyncio.sleep(0.01)
+                (card,) = session.cards()
+                wanted = {"session": sid, "incarnation": inc, "card": card["id"], "hash": card["hash"]}
+                reply, _ = await _ws_call(ws, "answer_card", "3", **wanted, answer="Yes")
+                assert reply["ok"] is False and reply["error"] != "Internal error"
+                reply, _ = await _ws_call(ws, "answer_card", "4", **wanted, answer={"kind": "answers", "answers": {"q1": ["Yes"]}})
+                assert reply["ok"] is True and reply["result"] == {"outcome": "answered"}
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
 def test_upload_traversal_name_is_sanitized_inside_attachments(tmp_path):
     async def run():
         app, manager, _ledger, _hooks, data_dir = _setup(tmp_path)
