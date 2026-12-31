@@ -1593,6 +1593,10 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   Then:
 
   > yes fix vikunja-tasks and do we need to make sure all models of claude, codex, opencode, and vibe are able to use vikunja correctly from Bridge before we end this session or did you already copy everythintg over from thunderhead?
+
+  Then:
+
+  > both of those bots should already be created for opencode and vibe/mistral and have the projects shared with them in vikunja, are you sure you checked correctly? And yes I was definitely thinking that we should have one unified vikunja-tasks skill that every model uses whether it is claude/codex/opencode/vibe/etc and not sure if that should just be integrated into Bridge itself or somewhere else
 - **Agent notes:**
   - 2026-12-31: looked at in that chat's own Codex log. Nothing is changed yet. The Linux machine has no Codex key for Vikunja, no Codex rules and no link to the skill for Codex; the Windows PC has the key and the skill. So the chat went to Vikunja over ssh through the Windows PC.
   - Bridge starts every Codex chat without network access and answers each request for that one time only. So in the mode Default, each command that needs the network asks.
@@ -1602,3 +1606,5 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - 2026-12-31, tried live in a scratch folder (Codex 0.179.0, four short turns): mode and effort both hold from the next turn on, and a turn that was changed to Read-only while it ran still wrote a file. The chat's own next turn ran with the reviewer `auto_review`. Bridge now says "Applies from your next message. The running turn keeps its settings." when mode, model or effort of a Codex chat is changed during a turn (`change_note` in `bridge/about_tools.py`, shown by `bridge/gui/js/header.js`). A change from the phone does not say so yet. Windows was not run.
   - 2026-12-31, the skill on the Linux machine: `~/.agents/skills/vikunja-tasks` is a link to Claude's copy, which Codex and Vibe both read; OpenCode reads Claude's folder itself. The other repository's `AGENTS.md` says how each tool names its own bot, since `vk.py` signs in as Claude's when none is named. A real Codex chat in Auto-review (scratch folder) found the skill, signed in as its own bot and listed the tasks with no card for the operator. The rule for `vk.py` was left out.
   - Still open: the bots and keys of OpenCode and Vibe exist on neither computer, and only the operator can make them. Codex on the Windows PC has an old copy of the skill.
+  - 2026-12-31, later: the operator says the bots of OpenCode and Vibe exist, so "exist on neither computer" above holds for their key files only. Whether the bots exist was never looked up, only read in the skill's own text. The skill is now one copy on each computer, with a link for Codex and Vibe, and says at its top how each tool names its bot. Its source stays in the operator's own skills repository, not in Bridge, because chats outside Bridge use it too.
+  - An idea, not built: Bridge could give each chat `VK_FAMILY` and `VK_SESSION`, which `vk.py` already reads, so that no model has to remember its own bot.
