@@ -1589,6 +1589,10 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   Then, on a line in Bridge that says when a change applies:
 
   > sure add that for codex chats to make bridge more accurate
+
+  Then:
+
+  > yes fix vikunja-tasks and do we need to make sure all models of claude, codex, opencode, and vibe are able to use vikunja correctly from Bridge before we end this session or did you already copy everythintg over from thunderhead?
 - **Agent notes:**
   - 2026-12-31: looked at in that chat's own Codex log. Nothing is changed yet. The Linux machine has no Codex key for Vikunja, no Codex rules and no link to the skill for Codex; the Windows PC has the key and the skill. So the chat went to Vikunja over ssh through the Windows PC.
   - Bridge starts every Codex chat without network access and answers each request for that one time only. So in the mode Default, each command that needs the network asks.
@@ -1596,3 +1600,5 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - 2026-12-31, later: the Codex key is copied from the Windows PC to the Linux machine on the operator's word, and `vk.py --family codex doctor` and `list` pass there. One key for each kind of agent is enough; it need not differ by computer. The link to the skill, the rule and the line in the other repository's `AGENTS.md` wait for the operator's yes.
   - 2026-12-31, the prompts in Auto-review: the mode was changed six seconds after a turn had started. Codex 0.179.0 confirmed the change (`thread_settings_applied`, reviewer `auto_review`), but the running turn had begun with the reviewer `user`, and all five requests after the change still came to the operator. So a change of mode seems to hold from the next turn on. Bridge shows the new mode at once and does not say so. Not yet seen: the next turn of that chat.
   - 2026-12-31, tried live in a scratch folder (Codex 0.179.0, four short turns): mode and effort both hold from the next turn on, and a turn that was changed to Read-only while it ran still wrote a file. The chat's own next turn ran with the reviewer `auto_review`. Bridge now says "Applies from your next message. The running turn keeps its settings." when mode, model or effort of a Codex chat is changed during a turn (`change_note` in `bridge/about_tools.py`, shown by `bridge/gui/js/header.js`). A change from the phone does not say so yet. Windows was not run.
+  - 2026-12-31, the skill on the Linux machine: `~/.agents/skills/vikunja-tasks` is a link to Claude's copy, which Codex and Vibe both read; OpenCode reads Claude's folder itself. The other repository's `AGENTS.md` says how each tool names its own bot, since `vk.py` signs in as Claude's when none is named. A real Codex chat in Auto-review (scratch folder) found the skill, signed in as its own bot and listed the tasks with no card for the operator. The rule for `vk.py` was left out.
+  - Still open: the bots and keys of OpenCode and Vibe exist on neither computer, and only the operator can make them. Codex on the Windows PC has an old copy of the skill.
