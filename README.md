@@ -278,7 +278,8 @@ All Bridge data is stored under `%LOCALAPPDATA%\Bridge`, on Linux under `~/.loca
 - `options_cache.json` — cached models, effort levels, and modes reported by each harness.
 - `probe\` — empty folder used when probing a harness for its options so project hooks do not run.
 - `phone.json` — there while a Bridge with a phone's key file runs: where the service in front finds it, and the key for reading,
-  readable by you only. `phone.sqlite` — the numbers of what a phone had Bridge do, and how each ended, for 30 days. No texts.
+  readable by you only. `phone.sqlite` — the numbers of what a phone had Bridge do, and how each ended, for 30 days. No messages, but a
+  chat's new title and the reason of a refusal.
 - `sessions\<session_id>\events.jsonl` & `session.json` — append-only event log and session state.
 - `attachments\<session_id>\` — copies of non-image files dropped or pasted into the composer
   (files picked via the native file dialog are referenced by their original path; nothing is ever
