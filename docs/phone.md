@@ -79,6 +79,10 @@ there is none, it goes to the end. `items` come before `grow`, and an item is ne
 both. An answer with a `count` holds everything up to it, and the first push after it
 follows that count.
 
+An item that a phone does not hold, and whose `at` is not after that of the oldest item
+it holds, is left out while there are older pages to ask for. It comes with `older`. A
+`grow` for an item that is not held is passed over while there are older pages to ask for.
+
 **Counting.** `count` is the number of the last change to the list or the chat, not
 the number of chats or items. `after` is the count that a push follows. A reader that
 holds another one reads the whole again. `grow` adds to the text of an item at `at`,

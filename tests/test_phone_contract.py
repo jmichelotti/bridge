@@ -979,6 +979,28 @@ def test_item_times_rise_and_stay_with_their_ids() -> None:
     assert repeated and repeated[0]["at"] == chat_at[running_id]
 
 
+def test_what_is_older_than_the_end_that_is_held_is_left_out() -> None:
+    page = " ".join(_doc_text().split())
+    assert "whose `at` is not after that of the oldest item it holds, is left out while there are older pages" in page
+    assert "A `grow` for an item that is not held is passed over while there are older pages" in page
+    examples = _examples()
+    read = examples["chat_end.json"]["answer"]["result"]
+    push = examples["chat_push_old.json"]["push"]
+    assert read["older"] is not None and push["chat"] == read["chat"]["id"] and push["after"] == read["count"]
+    held = {item["id"]: copy.deepcopy(item) for item in read["items"]}
+    oldest = min(item["at"] for item in read["items"])
+    left_out = [item for item in push["items"] if item["id"] not in held and item["at"] <= oldest]
+    assert left_out == push["items"] and left_out[0]["at"] == oldest  # the same second is what is easily missed
+    assert left_out[0]["id"] < read["items"][0]["id"]
+    passed_over = [grow["id"] for grow in push["grow"] if grow["id"] not in held]
+    assert len(passed_over) == 1
+    for grow in push["grow"]:
+        if grow["id"] in held:
+            assert grow["at"] == len(held[grow["id"]]["text"])
+            held[grow["id"]]["text"] += grow["add"]
+    assert list(held) == ["it-210", "it-211"] and held["it-211"]["text"] == "I sort the notes by month."
+
+
 def test_unseen_is_an_older_finished_turn() -> None:
     examples = _examples()
     chat_ex = examples["chat.json"]["answer"]["result"]

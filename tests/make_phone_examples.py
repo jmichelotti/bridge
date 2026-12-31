@@ -1773,6 +1773,82 @@ def main() -> None:
             },
         },
     )
+    # A longer chat, of which a reader holds only the end.
+    c_long = chat_working["id"]
+    long_turn = turn_id("chat-working-turn")
+    write_json(
+        "chat_end.json",
+        {
+            "about": "A chat read gives only the end of a longer chat, and the mark for the older pages.",
+            "request": {"id": 41, "op": "chat", "args": {"chat": c_long}},
+            "answer": {
+                "id": 41,
+                "ok": True,
+                "result": {
+                    "chat": chat_working,
+                    "count": 8,
+                    "items": [
+                        {
+                            "id": "it-210",
+                            "at": ts(31),
+                            "turn": long_turn,
+                            "kind": "tool",
+                            "name": "Read",
+                            "title": "Read the release notes",
+                            "shape": "read",
+                            "state": "done",
+                            "input": {"text": "notes.md", "cut": False, "lines": 1},
+                            "output": {"text": "March\nApril", "cut": False, "lines": 2},
+                            "changes": None,
+                        },
+                        {
+                            "id": "it-211",
+                            "at": ts(32),
+                            "turn": long_turn,
+                            "kind": "text",
+                            "text": "I sort the notes",
+                            "cut": False,
+                            "done": False,
+                        },
+                    ],
+                    "older": "m-210",
+                    "cards": [],
+                    "queued": None,
+                },
+            },
+        },
+    )
+    write_json(
+        "chat_push_old.json",
+        {
+            "about": "After chat_end.json, an older tool that began in the same second as the oldest item held ends late, and a text further up grows: a reader that holds neither leaves both out while there are older pages, and takes the rest.",
+            "push": {
+                "push": "chat",
+                "chat": c_long,
+                "after": 8,
+                "count": 9,
+                "items": [
+                    {
+                        "id": "it-209",
+                        "at": ts(31),
+                        "turn": long_turn,
+                        "kind": "tool",
+                        "name": "Bash",
+                        "title": "Build the pages",
+                        "shape": "command",
+                        "state": "done",
+                        "input": {"text": "make pages", "cut": False, "lines": 1},
+                        "output": {"text": "Built.", "cut": False, "lines": 1},
+                        "changes": None,
+                    }
+                ],
+                "grow": [
+                    {"id": "it-150", "at": 12, "add": " and more"},
+                    {"id": "it-211", "at": 16, "add": " by month."},
+                ],
+            },
+        },
+    )
     write_json(
         "outcome_done.json",
         {
