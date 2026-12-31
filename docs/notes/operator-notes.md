@@ -1597,6 +1597,10 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   Then:
 
   > both of those bots should already be created for opencode and vibe/mistral and have the projects shared with them in vikunja, are you sure you checked correctly? And yes I was definitely thinking that we should have one unified vikunja-tasks skill that every model uses whether it is claude/codex/opencode/vibe/etc and not sure if that should just be integrated into Bridge itself or somewhere else
+
+  Then, with a list of the bots and their keys as Vikunja shows them:
+
+  > here is what I see in Vikunja. I want you to be 100% sure that you can't find these anywhere that you can copy them over from because as I just stated, the bot users are created and the tokens are created so I'm really sure that they were saved somewhere and I didn't just create them and then do nothing with them unless you really truly can't find them after searching as hard as you can or maby e I need to ask codex to take a look.
 - **Agent notes:**
   - 2026-12-31: looked at in that chat's own Codex log. Nothing is changed yet. The Linux machine has no Codex key for Vikunja, no Codex rules and no link to the skill for Codex; the Windows PC has the key and the skill. So the chat went to Vikunja over ssh through the Windows PC.
   - Bridge starts every Codex chat without network access and answers each request for that one time only. So in the mode Default, each command that needs the network asks.
@@ -1608,3 +1612,4 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Still open: the bots and keys of OpenCode and Vibe exist on neither computer, and only the operator can make them. Codex on the Windows PC has an old copy of the skill.
   - 2026-12-31, later: the operator says the bots of OpenCode and Vibe exist, so "exist on neither computer" above holds for their key files only. Whether the bots exist was never looked up, only read in the skill's own text. The skill is now one copy on each computer, with a link for Codex and Vibe, and says at its top how each tool names its bot. Its source stays in the operator's own skills repository, not in Bridge, because chats outside Bridge use it too.
   - An idea, not built: Bridge could give each chat `VK_FAMILY` and `VK_SESSION`, which `vk.py` already reads, so that no model has to remember its own bot.
+  - 2026-12-31, later: the keys of OpenCode and Vibe were on a third computer of the operator, and are now on both that run Bridge. All four tools sign in there as their own bot. Real chats of Codex, OpenCode (DeepSeek V4.1 Flash) and Vibe through Bridge's adapters, on Linux in a scratch folder, found the skill by themselves, named their own bot and read the task list; nothing was claimed or changed. Vibe asked on a card before it ran `vk.py`, OpenCode did not. On Windows only the sign-in and the finding of the skill were tried, no chat.
