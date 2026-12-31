@@ -83,6 +83,16 @@ Also decided by the operator: our own interface from structured output, not embe
 Embedded terminals keep every terminal feature for free but keep each harness's own look, which is
 the thing the operator wants to get away from.
 
+## Linux follow-up spike (2026-12-31, ON-053 / ON-054)
+
+With agy 1.6.7, Bridge opened a scratch ACP session in a systemd scope without a prompt.
+The mode list now includes native `auto` alongside `default`, `accept-edits` and `plan`.
+The initial mode was `default`. Bridge currently translates an agy mode of `auto` to
+`default` and handles automatic approvals separately. Whether native auto sends the
+same permission requests is unverified. The model list included `gemini-4-neon`
+(low through xhigh) and `gemini-4-hydrogen`. This release also supports
+`agy login --status` and `agy usage --json`. No model turn was sent.
+
 ## What the spikes proved (2026-12-11, this laptop)
 
 agy 1.5.29, `agy acp` (Agent Client Protocol over stdio, newline-delimited JSON-RPC), model
