@@ -1,0 +1,16 @@
+{
+  "about": "A request for an operation this Bridge does not have is answered with an error.",
+  "request": {
+    "id": 4,
+    "op": "backlog",
+    "args": {}
+  },
+  "answer": {
+    "id": 4,
+    "ok": false,
+    "error": {
+      "code": "unknown_op",
+      "words": "This Bridge does not take backlog."
+    }
+  }
+}

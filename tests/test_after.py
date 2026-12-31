@@ -175,6 +175,70 @@ def test_the_operator_hears_of_it_while_the_version_before_opens(place: Path, to
     os.kill(int((tmp_path / "pid").read_text()), 9)
 
 
+def test_a_newer_bridge_that_does_not_answer_gives_way_to_the_one_before(place: Path, told: list[str], repo: Path, tmp_path: Path) -> None:
+    """`bridge --start` waits for its Bridge and then ends badly: that has to be seen here, or the newer one would be taken to work."""
+    from bridge import app
+
+    assert after.STARTS_WITHIN_S >= app.START_WITHIN_S + 30  # uv is on the way there, and brings packages up to date
+    (repo / "start.py").write_text("import sys, time; time.sleep(2); raise SystemExit('Bridge did not answer ' + sys.argv[1])", encoding="utf-8")
+    _git(repo, "commit", "-q", "-am", "One that does not answer")
+    before = _git(repo, "rev-parse", "HEAD~2")
+    _leave(place, [FREE_PYTHON, "-I", "start.py", "--start"], repo=repo, back=before)
+    assert after.main() == 1
+    assert (tmp_path / "opened").read_text() == "one" and _git(repo, "rev-parse", "HEAD") == before
+    [text] = told
+    assert "one before is back" in text and "did not answer --start" in text
+
+
+_EVERY_KIND = [
+    [*kind, *more]
+    for kind in (
+        ["--background"],
+        ["--until-closed"],
+        ["--browser"],
+        ["--fake"],
+        ["--offscreen"],
+        ["--fake", "--offscreen"],
+        ["--fake", "--background"],
+        ["--offscreen", "--background"],
+        ["--fake", "--browser"],
+        ["--fake", "--until-closed"],
+    )
+    for more in ([], ["--data-dir", "other"], ["--data-dir", "other", "--disable-webview-accessibility"], ["--data-dir", "other", "--enable-webview-accessibility"])
+    if "--data-dir" in more or not {"--fake", "--background"} <= set(kind)  # made-up tools in the background need a folder
+]
+
+
+@pytest.mark.parametrize("window_open", [False, True])
+@pytest.mark.parametrize("given", _EVERY_KIND, ids=" ".join)
+def test_what_the_next_bridge_is_started_with_means_the_same_bridge(given: list[str], window_open: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stand-ins above take any arguments. This asks the real parser."""
+    from bridge import app, service, system
+
+    monkeypatch.setattr(system, "data_dir", lambda: tmp_path / "usual")
+    monkeypatch.delenv("BRIDGE_DATA_DIR", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    def bridge_of(argv: list[str]) -> tuple[Any, ...]:
+        """What `bridge` with these arguments ends up as, and whether it has a window."""
+        args = app._parse_args(argv)
+        data = Path(args.data_dir or system.data_dir()).resolve()
+        one_tree = args.fake or args.offscreen or args.until_closed or args.browser
+        if args.start or not (one_tree or args.background):  # the small program: it starts a background Bridge
+            return ("background", args.fake, args.offscreen, data, args.disable_webview_accessibility), not args.start
+        wanted = app._wanted(args, data)
+        kind = "browser" if args.browser else "background" if args.background else "one tree"
+        return (kind, wanted.fake, wanted.offscreen, data, wanted.accessibility), wanted.window
+
+    first = app._parse_args(given)
+    wanted = app._wanted(first, Path(first.data_dir or system.data_dir()))
+    kind, _ = bridge_of(given)
+    again, window = bridge_of(service._arguments_again(wanted, window_open))
+    assert again == kind
+    if kind[0] == "background":
+        assert window == (window_open and not (wanted.fake or wanted.offscreen))
+
+
 def test_a_file_that_somebody_changed_meanwhile_is_not_overwritten(place: Path, told: list[str], repo: Path, tmp_path: Path) -> None:
     newest = _git(repo, "rev-parse", "HEAD")
     (repo / "start.py").write_text("raise SystemExit('mine is broken too')", encoding="utf-8")

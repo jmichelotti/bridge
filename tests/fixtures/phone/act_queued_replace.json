@@ -1,0 +1,26 @@
+{
+  "about": "A queued act with do replace puts new parts and cards in place of the waiting message.",
+  "request": {
+    "id": 36,
+    "op": "act",
+    "args": {
+      "signed": "{\"op\":\"bridge\",\"action_id\":\"8f1c2d3e-4a5b-4c6d-8e7f-000000000011\",\"args\":{\"run\":\"0123456789abcdef0123456789abcdef\",\"act\":\"queued\",\"chat\":\"a1b2c3d4e5f6\",\"incarnation\":3,\"number\":2,\"do\":\"replace\",\"parts\":[{\"kind\":\"text\",\"text\":\"Replace the waiting message.\"}],\"cards\":[]},\"service\":\"front\"}",
+      "sig": "MEYCIQC6IeN0GgO8yxhEQrMPMvE0QojNSFLYaACGOCQb4Ef1SAIhAI/mUzonWW/9MGnXCJ79I4T+RyI6IXyCDZ7QohqEPa/d"
+    }
+  },
+  "answer": {
+    "id": 36,
+    "ok": true,
+    "result": {
+      "taken": true
+    }
+  },
+  "push": {
+    "push": "outcome",
+    "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-000000000011",
+    "state": "done",
+    "code": null,
+    "words": null,
+    "result": {}
+  }
+}

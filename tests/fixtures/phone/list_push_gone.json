@@ -1,0 +1,32 @@
+{
+  "about": "A list push after count 42 removes one chat and its unsaved folder and reaches count 43.",
+  "push": {
+    "push": "list",
+    "after": 42,
+    "count": 43,
+    "chats": [],
+    "gone": [
+      "e8ea6b8c3c57"
+    ],
+    "folders": [
+      {
+        "id": "32761f248346970a",
+        "name": "notes",
+        "under": "dev",
+        "saved": true
+      },
+      {
+        "id": "5c9064b07006a2cc",
+        "name": "notes",
+        "under": "old",
+        "saved": true
+      },
+      {
+        "id": "1c0e2a3341a8d1de",
+        "name": "app",
+        "under": null,
+        "saved": true
+      }
+    ]
+  }
+}

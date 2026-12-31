@@ -401,6 +401,7 @@ export const store = {
   theme: initialTheme(),
   view: "workspace",
   harnesses: {},
+  absent: {}, // what the tools that are not here are, by id
   unavailable: {},
   hiddenCommands: {},
   defaultHarness: "claude",
@@ -938,11 +939,23 @@ export function setHarnesses(payload) {
   if (!payload || typeof payload !== "object") return;
   store.harnesses = payload.harnesses || {};
   store.unavailable = payload.unavailable || {};
+  store.absent = payload.absent || {};
   store.hiddenCommands = payload.hidden_commands || {};
   if (payload.default_harness) {
     store.defaultHarness = payload.default_harness;
   }
   hydrateDraftPanes();
+  notify();
+}
+
+// A tool's name, as Bridge's `harnesses` answer has it. Until that has come it is the id, which is never a wrong name.
+export function toolName(harness, storeRef = store) {
+  return storeRef?.harnesses?.[harness]?.about?.name || storeRef?.absent?.[harness]?.name || String(harness || "");
+}
+
+export function setHarnessReady(harness, ready) {
+  if (!store.harnesses[harness]) return;
+  store.harnesses[harness] = { ...store.harnesses[harness], ready };
   notify();
 }
 

@@ -11,6 +11,7 @@ import pytest
 from aiohttp import test_utils
 
 from bridge import claude_spend, helpers, paths
+from bridge.about_tools import about, as_page
 from bridge.adapters.fake import FakeAdapter
 from bridge.events import Event
 from bridge.gitinfo import GitBranchCache
@@ -133,7 +134,7 @@ def test_bridge_is_opened_again_when_the_page_asks(tmp_path):
         async with test_utils.TestClient(test_utils.TestServer(app)) as client, client.ws_connect("/ws?token=secret-token") as ws:
             try:
                 reply, _ = await _ws_call(ws, "restart", "1")  # without a window of its own
-                assert not reply["ok"] and "Close Bridge and open it again" in reply["error"]
+                assert not reply["ok"] and "Quit Bridge and start it again" in reply["error"]
 
                 asked = []
                 hooks.restart_hook = lambda: asked.append(threading.current_thread())
@@ -164,6 +165,38 @@ def test_bridge_is_opened_again_when_the_page_asks(tmp_path):
                 hooks.restart_hook = cannot
                 reply, _ = await _ws_call(ws, "restart", "5", anyway=2)
                 assert not reply["ok"] and reply["error"] == "Nobody there."
+            finally:
+                await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_bridge_quits_when_the_page_asks_and_asks_first_when_a_chat_works(tmp_path):
+    async def run():
+        app, manager, _ledger, hooks, _data = _setup(tmp_path)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client, client.ws_connect("/ws?token=secret-token") as ws:
+            try:
+                reply, _ = await _ws_call(ws, "quit", "1")  # no service around it
+                assert not reply["ok"] and "cannot quit" in reply["error"]
+                asked: list = []
+                hooks.quit_hook = lambda: asked.append(True)
+                session = await manager.create(tmp_path, "fake", {})
+                await session.send(session.incarnation, [{"type": "text", "text": "perm"}])
+                async with asyncio.timeout(3):
+                    while session.state != "waiting":
+                        await asyncio.sleep(0.01)
+                reply, _ = await _ws_call(ws, "quit", "2")
+                assert reply["ok"] and reply["result"] == {"working": 1} and asked == []
+                another = await manager.create(tmp_path, "fake", {})
+                await another.send(another.incarnation, [{"type": "text", "text": "perm"}])
+                async with asyncio.timeout(3):
+                    while another.state != "waiting":
+                        await asyncio.sleep(0.01)
+                reply, _ = await _ws_call(ws, "quit", "2b", anyway=1)  # one more than the operator has agreed to
+                assert reply["ok"] and reply["result"] == {"working": 2} and asked == []
+                await another.stop()
+                reply, _ = await _ws_call(ws, "quit", "3", anyway=1)
+                assert reply["ok"] and reply["result"] == {} and asked == [True]
             finally:
                 await manager.stop_all()
 
@@ -485,6 +518,32 @@ def test_stale_input_hash_answer_returns_refusal(tmp_path):
                 )
                 assert ans_reply["ok"] is False
                 assert "no longer open" in ans_reply["error"]
+        await manager.stop_all()
+
+    asyncio.run(run())
+
+
+def test_a_message_card_is_answered_by_its_id_and_hash(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        app, manager, _ledger, _hooks, _data = _setup(tmp_path)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            async with client.ws_connect("/ws?token=secret-token") as ws:
+                reply, _ = await _ws_call(ws, "create", "1", folder=str(repo), harness="fake", options={})
+                sid, inc = reply["result"]["session_id"], reply["result"]["incarnation"]
+                await _ws_call(ws, "send", "2", session=sid, incarnation=inc, blocks=[{"type": "text", "text": "msgq"}])
+                session = manager.get(sid)
+                for _ in range(200):
+                    if session.state == "waiting" and session.turn_id is None:
+                        break
+                    await asyncio.sleep(0.01)
+                (card,) = session.cards()
+                wanted = {"session": sid, "incarnation": inc, "card": card["id"], "hash": card["hash"]}
+                reply, _ = await _ws_call(ws, "answer_card", "3", **wanted, answer="Yes")
+                assert reply["ok"] is False and reply["error"] != "Internal error"
+                reply, _ = await _ws_call(ws, "answer_card", "4", **wanted, answer={"kind": "answers", "answers": {"q1": ["Yes"]}})
+                assert reply["ok"] is True and reply["result"] == {"outcome": "answered"}
         await manager.stop_all()
 
     asyncio.run(run())
@@ -1422,9 +1481,13 @@ def test_replies_identical_without_opencode(tmp_path):
                 fake_caps = {"images": True, "deny_note": True, "app_rules": True}
                 assert r_h["result"] == {
                     "harnesses": {
-                        "claude": {"capabilities": fake_caps, "options": manager.cached_options("claude"), "works": False},
-                        "agy": {"capabilities": fake_caps, "options": manager.cached_options("agy"), "works": False},
+                        name: {
+                            "about": as_page(about(name)), "ready": {"state": "ready", "says": None},
+                            "capabilities": fake_caps, "options": manager.cached_options(name), "works": False,
+                        }
+                        for name in ("claude", "agy")
                     },
+                    "absent": {},
                     "unavailable": {},
                     "hidden_commands": {"claude": [], "agy": []},
                     "default_harness": "claude",
@@ -2306,7 +2369,7 @@ def test_a_triage_chat_has_its_tools_over_http(tmp_path):
                 reply, _ = await _ws_call(ws, "backlog_list", "2")
                 assert reply["result"]["items"][0]["triage"]["list"] == "next"
                 computer = await said(chat, "tool look_at_computer")
-                assert "fake: fake-1 (low, medium, high), fake-2 (low, medium, high)" in computer and "Claude Code: not known" in computer
+                assert "Fake adapter: fake-1 (low, medium, high), fake-2 (low, medium, high)" in computer and "Claude Code: not known" in computer
 
                 other = await manager.create(repo, "fake", {})
                 assert await said(other, "tool look_at_tasks") == "echo: tool look_at_tasks"  # it has no server at all
@@ -2478,14 +2541,14 @@ def test_the_worker_of_a_chat_in_the_window(tmp_path):
                 chat = manager.get(reply["result"]["session_id"])
                 [summary] = (await _ws_call(ws, "list", "5"))[0]["result"]["sessions"]
                 reviewer = {"model": "fake-2", "model_label": "fake-2", "effort": None}
-                assert summary["worker"] == {**wanted, "harness_label": "opencode", "model_label": "fake-1", "by": "setting", "reviewer": reviewer}
+                assert summary["worker"] == {**wanted, "harness_label": "OpenCode", "model_label": "fake-1", "by": "setting", "reviewer": reviewer}
                 assert summary["work_out"] is False
                 chat.work_out = True
                 assert manager.summaries()[0]["work_out"] is True
                 chat.work_out = False
                 await _ws_call(ws, "send", "6", session=chat.session_id, incarnation=chat.incarnation, blocks=[{"type": "text", "text": "hello"}])
                 said = next(r["data"] for r in chat.log.read() if r["kind"] == "user_message")
-                assert said["preface"][0].startswith("[Bridge] The operator has set fake-1 (high, through opencode)")
+                assert said["preface"][0].startswith("[Bridge] The operator has set fake-1 (high, through OpenCode)")
                 reply, _ = await _ws_call(ws, "end_worker", "7", session=chat.session_id)
                 assert reply["ok"] and chat.worker is None
         await manager.stop_all()

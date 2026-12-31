@@ -1,0 +1,44 @@
+{
+  "about": "After chat_end.json, an older tool that began in the same second as the oldest item held ends late, and a text further up grows: a reader that holds neither leaves both out while there are older pages, and takes the rest.",
+  "push": {
+    "push": "chat",
+    "chat": "d6a003b40fcf",
+    "after": 8,
+    "count": 9,
+    "items": [
+      {
+        "id": "it-209",
+        "at": 1767227460,
+        "turn": "turn-2f680dbd42",
+        "kind": "tool",
+        "name": "Bash",
+        "title": "Build the pages",
+        "shape": "command",
+        "state": "done",
+        "input": {
+          "text": "make pages",
+          "cut": false,
+          "lines": 1
+        },
+        "output": {
+          "text": "Built.",
+          "cut": false,
+          "lines": 1
+        },
+        "changes": null
+      }
+    ],
+    "grow": [
+      {
+        "id": "it-150",
+        "at": 12,
+        "add": " and more"
+      },
+      {
+        "id": "it-211",
+        "at": 16,
+        "add": " by month."
+      }
+    ]
+  }
+}

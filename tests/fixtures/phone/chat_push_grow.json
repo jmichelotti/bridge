@@ -1,0 +1,17 @@
+{
+  "about": "A chat push grows one text item at the end of its held text and raises the count from 17 to 18.",
+  "push": {
+    "push": "chat",
+    "chat": "a1b2c3d4e5f6",
+    "after": 17,
+    "count": 18,
+    "items": [],
+    "grow": [
+      {
+        "id": "it-002",
+        "at": 91,
+        "add": " I am updating the handler now. 🚀"
+      }
+    ]
+  }
+}

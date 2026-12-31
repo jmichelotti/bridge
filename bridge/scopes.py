@@ -21,6 +21,8 @@ import time
 from collections.abc import Iterable
 from pathlib import Path
 
+from bridge import at_login
+
 # Names the scope that whoever starts Bridge has already put it into. A process can be in one only.
 SCOPE_ENV = "BRIDGE_SCOPE"
 
@@ -110,6 +112,25 @@ def hold_bridge() -> None:
         _why_not = str(exc)
 
 
+def end_what_was_left() -> None:
+    """In a service: end the chats' scopes that an earlier run of the unit left. `systemctl restart` leaves alone
+    what they still hold. Never in `hold_bridge`: the window's process calls that while the chats run."""
+    if _own is None or not _own.endswith(".service"):
+        return
+    code, said = at_login.run(["systemctl", "--user", "show", "--property=BoundBy", "--value", _own])
+    if code != 0:
+        return
+    for name in said.split():
+        chat = re.fullmatch(r"bridge-(\d+)-\d+\.scope", name)
+        if chat and int(chat[1]) != os.getpid():
+            end_all(group_of("self").parent / name)
+
+
+def own() -> str | None:
+    """The scope that `hold_bridge` put this process in."""
+    return _own
+
+
 def cannot_hold() -> str | None:
     """Why no harness can be started here; None when it can."""
     return _why_not
@@ -135,7 +156,8 @@ class ProcessJob:
         if _own is None:
             raise CannotHold(_why_not or "Bridge is in no scope")
         self._ends_within = ends_within
-        self.name = f"{_own.removesuffix('.scope')}-{next(_numbers)}.scope"
+        # Named by the process and not by what holds Bridge: a service keeps its name when it starts anew.
+        self.name = f"bridge-{os.getpid()}-{next(_numbers)}.scope"
         self._group = group_of("self").parent / self.name
         self._pid = 0
         self._handle: int | None = None
@@ -257,7 +279,7 @@ async def kill_tree(pid: int) -> None:
     it leads one; else it alone."""
     try:
         group = group_of(pid)
-        if _own is not None and group.name.startswith(_own.removesuffix(".scope") + "-"):
+        if _own is not None and group.name.startswith(f"bridge-{os.getpid()}-"):
             end_all(group)
         elif os.getpgid(pid) == pid:
             os.killpg(pid, signal.SIGKILL)

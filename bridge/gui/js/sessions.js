@@ -12,6 +12,7 @@ import {
   setDraggingBlueprint,
   setHarnessOptions,
   showToast,
+  toolName,
 } from "./store.js";
 import { renderAvatar, isActiveAgentState } from "./avatar.js";
 import { remember } from "./kept.js";
@@ -41,15 +42,6 @@ function isBacklogItemDrag(dt) {
       !hasTransferType(dt, "application/x-bridge-blueprint")
   );
 }
-
-const HARNESS_LABELS = {
-  claude: "Claude Code",
-  agy: "Antigravity (agy)",
-  opencode: "OpenCode",
-  codex: "Codex",
-  vibe: "Mistral Vibe",
-  fake: "Fake adapter",
-};
 
 const ACTIVE_SESSION_STATES = new Set(["starting", "working", "waiting", "idle"]);
 
@@ -1604,7 +1596,7 @@ export function initSessions(actions) {
     if (probingHarnesses.has(harness)) {
       const loading = document.createElement("div");
       loading.className = "modal-unavailable";
-      loading.textContent = `Loading options for ${harness}…`;
+      loading.textContent = `Loading options for ${toolName(harness)}…`;
       optionsWrap.appendChild(loading);
       return;
     }
@@ -1733,14 +1725,14 @@ export function initSessions(actions) {
     for (const name of availableNames) {
       const opt = document.createElement("option");
       opt.value = name;
-      opt.textContent = HARNESS_LABELS[name] || name;
+      opt.textContent = toolName(name);
       harnessSelect.appendChild(opt);
     }
     for (const [name, reason] of unavailEntries) {
       const opt = document.createElement("option");
       opt.value = name;
       opt.disabled = true;
-      opt.textContent = `${HARNESS_LABELS[name] || name} (unavailable)`;
+      opt.textContent = `${toolName(name)} (unavailable)`;
       opt.title = String(reason || "Unavailable");
       harnessSelect.appendChild(opt);
     }

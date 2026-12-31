@@ -1,0 +1,21 @@
+{
+  "about": "An outcome read returns refused with the code and words of the refusal.",
+  "request": {
+    "id": 43,
+    "op": "outcome",
+    "args": {
+      "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-000000000004"
+    }
+  },
+  "answer": {
+    "id": 43,
+    "ok": true,
+    "result": {
+      "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-000000000004",
+      "state": "refused",
+      "code": "queue_changed",
+      "words": "Another message is waiting.",
+      "result": null
+    }
+  }
+}

@@ -105,6 +105,10 @@
           <span><kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>4</kbd> panes</span>
           <span><kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>3</kbd> approve</span>
         </div>
+
+        <button id="btn-quit" class="nav-btn" type="button" title="Stop every chat and close Bridge. Closing the window leaves them at work.">
+          <span>Quit Bridge</span>
+        </button>
       </div>
     </aside>
 
@@ -118,6 +122,10 @@
 
     <!-- Right Main Area: Workspace Panes OR Backlog View OR Blueprints Library OR Usage View -->
     <main id="main-area">
+      <div id="went-on-note" class="update-bar" role="status" hidden>
+        <span class="update-bar-text">Your chats went on while the window was closed. Quit Bridge, at the bottom of the sidebar, stops them.</span>
+        <button id="btn-went-on-ok" class="btn btn-primary" type="button">OK</button>
+      </div>
       <div id="update-bar" class="update-bar" role="status" hidden>
         <span id="update-bar-text" class="update-bar-text"></span>
         <button id="btn-update-news" class="btn btn-ghost" type="button" aria-expanded="false" aria-controls="update-bar-titles">What is new</button>

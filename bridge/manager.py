@@ -4,10 +4,11 @@ import asyncio
 import copy
 import json
 import logging
+import os
 import shutil
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,7 @@ from bridge.blueprints import (
     render_starter_prompt,
     session_blueprint_summary,
 )
+from bridge.about_tools import NEW_CHAT_IN_USUAL_MODE, about, counts_plan_use
 from bridge.claude_titles import read_claude_session_title
 from bridge.eventlog import EventLog
 from bridge.events import Event
@@ -37,10 +39,12 @@ logger = logging.getLogger(__name__)
 _SIGNATURES_KEY = "_signatures"
 
 
-# The mode a new chat starts in, whatever the last one used.
-_NEW_CHAT_MODE = {"codex": "default", "vibe": "accept-edits"}
+# Back to the last turn that ended; or to what a turn that never did said, so that a long log is not read whole.
+_END_OF_TURN = frozenset({"turn_done", "user_message", "text", "thinking", "tool_started"})
+
+
 # Harnesses where tools given at launch cannot go beyond the blueprint's list.
-_NARROW_ONLY = {"codex": "Codex", "vibe": "Mistral Vibe"}
+_NARROW_ONLY = frozenset({"codex", "vibe"})
 
 
 def _merge_effort_choices_by_model(
@@ -105,6 +109,9 @@ class Manager:
         self._failed_signatures: dict[str, str] = {}
         # Called when a harness's choices changed without the window asking.
         self.on_harness_options: Callable[[str, list[dict[str, Any]]], None] | None = None
+        # Told of a harness whose chat has started or been continued, and of one whose chat has failed.
+        self.on_chat_started: Callable[[str], None] | None = None
+        self.on_chat_failed: Callable[[str], None] | None = None
         # Bridge's own tool server for a session that is about to start, or None for no helpers in it (ON-039).
         self.tool_server_for: Callable[[Session], ToolServer | None] | None = None
         # Told how each turn ended, and of every stop (`Session._on_ended`).
@@ -118,6 +125,13 @@ class Manager:
         self.on_record: Callable[[Session, dict[str, Any]], None] | None = None
         # Who does the coding work in a chat that is just being opened, by the operator's setting (ON-039).
         self.worker_for: Callable[[Session], dict[str, Any] | None] | None = None
+        # For a phone's acts: the server puts in their place what the window does around a stop, and what keeps a text
+        # in a chat's message box, behind what stands there. The second answers whether it could.
+        self.stop_chat: Callable[[str], Awaitable[None]] = self._stop_session
+        self.keep_in_box: Callable[[str, str], bool] = lambda _chat, _text: False
+
+    async def _stop_session(self, session_id: str) -> None:
+        await self.get(session_id).stop()
 
     def _load_options_cache(self) -> dict[str, list[dict[str, Any]]]:
         try:
@@ -207,9 +221,9 @@ class Manager:
     ) -> None:
         if harness == "opencode":
             options = _merge_effort_choices_by_model(self._options_cache.get(harness), options)
-        if harness in _NEW_CHAT_MODE:
-            # A new chat never starts in the last one's mode: Auto-review, say, must be chosen each time.
-            options = [{**o, "value": _NEW_CHAT_MODE[harness]} if o.get("name") == "mode" else o for o in options]
+        if harness in NEW_CHAT_IN_USUAL_MODE:
+            usual = about(harness, self._adapters.get(harness)).usual_mode
+            options = [{**o, "value": usual} if o.get("name") == "mode" else o for o in options]
         self._options_cache[harness] = list(options)
         if signature is not None:
             self._options_signatures[harness] = signature
@@ -257,6 +271,10 @@ class Manager:
         except Exception:  # a picture of a chat must never stop the chat
             logger.exception("Following a chat for the deck failed")
 
+    def branch(self, folder: Path) -> str | None:
+        """The git branch of a folder, as far as it has been looked up."""
+        return self._git_cache.peek(folder)
+
     def changed(self) -> None:
         """Something that the windows show of a session is different now."""
         self._on_change()
@@ -267,6 +285,10 @@ class Manager:
     def _on_ended(self, session: Session, turn_id: str | None, how: str) -> None:
         if self.on_session_ended is not None:
             self.on_session_ended(session, turn_id, how)
+
+    def _on_failed(self, session: Session) -> None:
+        if self.on_chat_failed is not None:
+            self.on_chat_failed(session.harness)
 
     def _tool_server(self, session: Session) -> ToolServer | None:
         return self.tool_server_for(session) if self.tool_server_for is not None else None
@@ -336,6 +358,7 @@ class Manager:
             preface=self._preface,
             on_idle=self._on_idle,
             on_prompt_taken=self._on_prompt_taken,
+            on_failed=self._on_failed,
             relation=relation,
             prompted=relation == "offer",
             helper=helper,
@@ -355,8 +378,13 @@ class Manager:
         self._sessions[session_id] = session
         self._schedule_branch_refresh(Path(folder), force=True)
         self._session_signatures[session_id] = self._options_signature(harness)
-        await session.start(dict(options), resume_id=None)
+        await self._start(session, dict(options), None)
         return session
+
+    async def _start(self, session: Session, options: dict[str, str], resume_id: str | None) -> None:
+        await session.start(options, resume_id=resume_id)
+        if self.on_chat_started is not None:
+            self.on_chat_started(session.harness)
 
     async def launch_blueprint(
         self,
@@ -419,13 +447,13 @@ class Manager:
         if chosen_harness in _NARROW_ONLY and bp.tools and "tools" in override_opts:
             asked = {t.strip() for t in str(override_opts["tools"] or "").split(",") if t.strip()}
             if not asked or not asked <= set(bp.tools):
-                raise Refused(f"On {_NARROW_ONLY[chosen_harness]}, tools given at launch can only narrow the blueprint's own list.")
+                raise Refused(f"On {about(chosen_harness, self._adapters[chosen_harness]).name}, tools given at launch can only narrow the blueprint's own list.")
         if bp.instructions and "append_system_prompt" not in override_opts:
             merged_opts["append_system_prompt"] = bp.instructions
         if bp.tools and "tools" not in override_opts:
             merged_opts["tools"] = ",".join(bp.tools)
         if bp.bridge_tools and (merged_opts.get("tools") or not self._adapters[chosen_harness].capabilities().asks_helpers):
-            raise Refused("This agent needs Bridge's own tools. Only Claude Code gets them, and only without a limited tool list.")
+            raise Refused(f"This agent needs Bridge's own tools. Only {about('claude').name} gets them, and only without a limited tool list.")
 
         bp_summary = session_blueprint_summary(bp)
         folder_label = target_folder.name or str(target_folder)
@@ -466,7 +494,7 @@ class Manager:
         self._schedule_branch_refresh(session.folder, force=True)
         self._session_signatures[session_id] = self._options_signature(session.harness)
         # Where nobody has answered yet there is nothing to go on with. Claude Code knows no such conversation then, and does not start.
-        await session.start(dict(session.options), resume_id=session.harness_session_id if session.was_answered() else None)
+        await self._start(session, dict(session.options), session.harness_session_id if session.was_answered() else None)
         return session
 
     def rename(self, session_id: str, title: str) -> str:
@@ -506,7 +534,9 @@ class Manager:
         if session.harness == "codex":
             # Codex's rows come from its own logs, so they carry its session id, not Bridge's.
             return self._ledger.thread_totals("codex", session.harness_session_id or "")
-        on_plan = session.harness == "vibe" or (session.harness == "opencode" and "opencode" in self._adapters)
+        adapter = self._adapters.get(session.harness)
+        # A plan's use shows where its tool is installed (ON-042), a monthly allowance's also where it is not any more.
+        on_plan = counts_plan_use(session.harness, adapter) and (adapter is not None or about(session.harness).costs == "allowance")
         return self._ledger.session_totals(session.session_id, with_quota=on_plan)
 
     def summaries(self) -> list[dict[str, Any]]:
@@ -573,9 +603,41 @@ class Manager:
             session.unseen_done = False
             self._on_change()
 
+    def last_chats(self) -> dict[str, Session]:
+        """The chat that was started last in each folder, by its normalised path."""
+        found: dict[str, Session] = {}
+        for session in sorted(self._sessions.values(), key=lambda s: s.created_at or 0.0):
+            if session.helper is None:
+                found[os.path.normcase(os.path.abspath(session.folder))] = session
+        return found
+
+    def new_chat(self, folder: Path, *, preset: str | None = None, last_chats: dict[str, Session] | None = None) -> dict[str, str | None]:
+        """What a chat that is started in this folder from elsewhere begins with: tool, model and effort of the last one
+        there, as far as they are still offered. The mode is the tool's usual one (`about_tools`). Who asks about many
+        folders gives the settings' tool and `last_chats` along."""
+        last = (self.last_chats() if last_chats is None else last_chats).get(os.path.normcase(os.path.abspath(folder)))
+        if preset is None:
+            preset = str(load_settings(self._data_dir).get("default_harness") or "")
+        tool = next((t for t in ((last.harness if last else ""), preset) if t in self._adapters), next(iter(self._adapters), ""))
+        options = {str(o.get("name")): o for o in self.cached_options(tool) or []}
+        had = last.options if last is not None and last.harness == tool else {}
+
+        def _pick(name: str, model: str | None) -> str | None:
+            option = options.get(name) or {}
+            choices = (option.get("choices_by_model") or {}).get(model) or option.get("choices") or []
+            offered = [str(c.get("value")) for c in choices]
+            return next((v for v in (had.get(name), option.get("value")) if v is not None and str(v) in offered), None)
+
+        model = _pick("model", None)
+        return {"tool": tool, "model": model, "effort": _pick("effort", model)}
+
     def cached_options(self, harness: str) -> list[dict[str, Any]] | None:
         cached = self._options_cache.get(harness)
         return list(cached) if cached is not None else None
+
+    def model_label(self, harness: str, model: str) -> str:
+        options = next((o for o in self.cached_options(harness) or [] if o.get("name") == "model"), {})
+        return next((str(c.get("label")) for c in options.get("choices") or [] if c.get("value") == model and c.get("label")), model)
 
     async def probe(self, harness: str) -> list[dict[str, Any]]:
         signature = self._options_signature(harness)
@@ -622,7 +684,7 @@ class Manager:
                     continue
                 log = EventLog(meta_path.with_name("events.jsonl"))
                 # Not all of it: the chats of some months are a hundred megabytes (ON-043).
-                records = log.ends(is_activity_record, lambda rec: rec["kind"] == "state")
+                records = log.ends(is_activity_record, lambda rec: rec["kind"] == "state", lambda rec: rec["kind"] in _END_OF_TURN)
                 created_at, last_active_at = derive_session_timestamps(
                     records, raw, meta_path
                 )
@@ -649,6 +711,7 @@ class Manager:
                     preface=self._preface,
                     on_idle=self._on_idle,
                     on_prompt_taken=self._on_prompt_taken,
+                    on_failed=self._on_failed,
                     relation=raw.get("relation"),
                     prompted=bool(raw.get("prompted", False)),
                     helper=raw.get("helper"),
@@ -667,6 +730,8 @@ class Manager:
                     created_at=created_at,
                     last_active_at=last_active_at,
                 )
+                session.notify_waiting, session.notify_finished = raw.get("notify_waiting") is True, raw.get("notify_finished") is True
+                session.last_turn = next((rec.get("turn_id") for rec in reversed(records) if rec["kind"] == "turn_done"), None)
                 # Record a stopped state if the log ended in a non-stopped state
                 last_state = None
                 for rec in reversed(records):

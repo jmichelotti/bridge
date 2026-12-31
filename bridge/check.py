@@ -18,7 +18,9 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from bridge import system
+from bridge import at_login, system
+from bridge.about_tools import about
+from bridge.held_start import start_held
 from bridge.paths import data_dir, load_settings
 from bridge.tasksource import SOURCES, Keys, SourceError, make
 
@@ -32,6 +34,7 @@ TRIED = {"claude": "2.1.358", "codex": "0.179.0", "opencode": "1.19.5", "vibe": 
 
 Ask = Callable[[list[str]], Awaitable[tuple[int, str]]]
 Which = Callable[[str], str | None]
+AskVibe = Callable[[str], Awaitable[None]]
 
 
 @dataclass(frozen=True)
@@ -42,25 +45,29 @@ class Line:
     do: str = ""
 
 
-async def ask_program(argv: list[str]) -> tuple[int, str]:
-    """Its exit code and what it wrote; -1 when it could not be started or did not end in time."""
-    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+async def ask_program(argv: list[str], job: system.ProcessJob | None = None) -> tuple[int, str]:
+    """Its exit code and what it wrote; -1 when it could not be started or did not end in time. With a job it is held in
+    that, and ends with it."""
     try:
-        proc = await asyncio.create_subprocess_exec(
-            *argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=flags, env={**os.environ, "NO_COLOR": "1"}
+        proc = await start_held(
+            job, argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, "NO_COLOR": "1"}
         )
     except OSError:
         return -1, ""
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), PATIENCE_S)
     except asyncio.TimeoutError:
-        proc.kill()
-        await proc.wait()
         return -1, ""
+    finally:
+        if job is not None:
+            job.close()
+        if proc.returncode is None:  # it took too long, or nobody waits for it any more
+            proc.kill()
+            await proc.wait()
     return proc.returncode or 0, out.decode("utf-8", errors="replace").replace("\r\n", "\n")
 
 
-async def _ask_vibe(program: str) -> None:
+async def ask_vibe(program: str) -> None:
     """Vibe has no command that tells. Its server says it when a session asks for the account."""
     from bridge.vibe_limits import read_vibe_limits
 
@@ -92,7 +99,7 @@ async def _opencode(program: str, ask: Ask) -> bool | None:
 
 
 @dataclass(frozen=True)
-class _Harness:
+class Tool:
     name: str
     label: str
     needs: str  # the program Bridge drives
@@ -102,34 +109,49 @@ class _Harness:
     signed_in: Callable[[str, Ask], Awaitable[bool | None]] | None = None
 
 
-def _harnesses() -> list[_Harness]:
+def _harnesses() -> list[Tool]:
     linux = system.NAME == "linux"
     npm = "npm install -g {}" + (" --prefix ~/.local" if linux else "")  # without sudo
     claude = "curl -fsSL https://claude.ai/install.sh | bash" if linux else "irm https://claude.ai/install.ps1 | iex"
     return [
-        _Harness("claude", "Claude Code", "claude", "claude", claude, "claude", _claude),
-        _Harness("codex", "Codex", "codex", "codex", npm.format("@openai/codex"), "codex login", _codex),
-        _Harness("opencode", "opencode", "opencode", "opencode", npm.format("opencode-ai"), "opencode auth login", _opencode),
-        _Harness("vibe", "Mistral Vibe", "vibe-app-server", "vibe", "uv tool install mistral-vibe", "vibe --setup"),
-        _Harness("agy", "Antigravity", "agy", "agy", "", "agy"),
+        Tool("claude", about("claude").name, "claude", "claude", claude, "claude", _claude),
+        Tool("codex", about("codex").name, "codex", "codex", npm.format("@openai/codex"), "codex login", _codex),
+        Tool("opencode", about("opencode").name, "opencode", "opencode", npm.format("opencode-ai"), "opencode auth login", _opencode),
+        Tool("vibe", about("vibe").name, "vibe-app-server", "vibe", "uv tool install mistral-vibe", "vibe --setup"),
+        Tool("agy", about("agy").name, "agy", "agy", "", "agy"),
     ]
 
 
-async def _look_at(harness: _Harness, ask: Ask, ask_vibe: Callable[[str], Awaitable[None]], which: Which) -> Line:
+def tool_of(harness: str) -> Tool | None:
+    return next((tool for tool in _harnesses() if tool.name == harness), None)
+
+
+def can_tell(tool: Tool) -> bool:
+    """Whether anything says who is signed in. Antigravity has no command for it."""
+    return tool.signed_in is not None or tool.name == "vibe"
+
+
+async def who_is_signed_in(tool: Tool, program: str, ask: Ask, ask_vibe: AskVibe) -> bool | None:
+    """True, False, or None when nobody can tell."""
+    if tool.signed_in is not None:
+        return await tool.signed_in(program, ask)
+    if not can_tell(tool):
+        return None
+    try:
+        await ask_vibe(program)
+    except Exception as exc:
+        return False if re.search(r"API_KEY|not signed in|unauthori[sz]ed", str(exc), re.I) else None
+    return True
+
+
+async def _look_at(harness: Tool, ask: Ask, ask_vibe: AskVibe, which: Which) -> Line:
     program = which(harness.needs)
     if program is None:
         return Line("note", harness.label, "not installed", harness.install)
 
     async def _signed_in() -> bool | None:
-        if harness.signed_in is not None:
-            return await harness.signed_in(program, ask)
-        if harness.name != "vibe":
-            return True  # nobody can ask it
-        try:
-            await ask_vibe(program)
-        except Exception as exc:
-            return False if re.search(r"API_KEY|not signed in|unauthori[sz]ed", str(exc), re.I) else None
-        return True
+        # Where nothing can tell, the check does not call that a fault.
+        return await who_is_signed_in(harness, program, ask, ask_vibe) if can_tell(harness) else True
 
     (code, out), signed_in = await asyncio.gather(ask([which(harness.version) or program, "--version"]), _signed_in())
     found = _VERSION.search(out) if code == 0 else None
@@ -167,7 +189,15 @@ def _start_entry(home: Path, environ: Mapping[str, str]) -> Line:
     return Line("ok", "Start", "Bridge is in the menu")
 
 
-async def _bridge(ask: Ask, which: Which, home: Path, environ: Mapping[str, str]) -> list[Line]:
+def _at_login(data: Path) -> Line:
+    if at_login.name_for(data) != at_login.USUAL:
+        return Line("note", "At login", "only the usual data folder's Bridge starts at the login")
+    if system.at_login_state(data):
+        return Line("ok", "At login", "Bridge starts at the login")
+    return Line("note", "At login", "Bridge does not start at the login", "uv run bridge --at-login on")
+
+
+async def _bridge(ask: Ask, which: Which, home: Path, environ: Mapping[str, str], data: Path) -> list[Line]:
     problem, why_not, git = system.window_problem(), system.cannot_hold(), which("git")
     found = _VERSION.search((await ask([git, "--version"]))[1]) if git else None
     return [
@@ -175,6 +205,7 @@ async def _bridge(ask: Ask, which: Which, home: Path, environ: Mapping[str, str]
         Line("ok", "Chats", "can start, and end with Bridge") if why_not is None else Line("missing", "Chats", f"no chat can start: {why_not}"),
         Line("ok", "git", found[0]) if found else Line("missing", "git", "not installed", "sudo apt install git" if system.NAME == "linux" else "https://git-scm.com/downloads"),
         _start_entry(home, environ),
+        _at_login(data),
     ]
 
 
@@ -198,14 +229,14 @@ async def _tasks(data: Path) -> list[Line]:
 async def look(
     *,
     ask: Ask = ask_program,
-    ask_vibe: Callable[[str], Awaitable[None]] = _ask_vibe,
+    ask_vibe: AskVibe = ask_vibe,
     which: Which = shutil.which,
     home: Path | None = None,
     environ: Mapping[str, str] = os.environ,
     data: Path | None = None,
 ) -> list[Line]:
     own, tasks, *harnesses = await asyncio.gather(
-        _bridge(ask, which, home or Path.home(), environ),
+        _bridge(ask, which, home or Path.home(), environ, data or data_dir()),
         _tasks(data) if data is not None else asyncio.sleep(0, []),
         *(_look_at(harness, ask, ask_vibe, which) for harness in _harnesses()),
     )

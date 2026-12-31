@@ -264,6 +264,14 @@ def strip_debugging_switches(env: MutableMapping[str, str]) -> bool:
     return True
 
 
+def keep_user_data_folder() -> None:
+    """pywebview deletes the whole user data folder when a private window closes, after a wait of up to 3 s. The next window
+    may be opening in it by then, and the crash reports are in it. In private mode the page leaves nothing there."""
+    from webview.platforms import edgechromium
+
+    edgechromium.EdgeChrome.clear_user_data = lambda _self: None
+
+
 def record_crash(data_dir: Path, record: CrashRecord) -> Path:
     """Append crash telemetry to `<data_dir>/logs/crashes.jsonl` and stderr."""
     path = crash_log_path(data_dir)

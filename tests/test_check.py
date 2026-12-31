@@ -62,6 +62,7 @@ def on(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> str:
     monkeypatch.setattr(system, "cannot_hold", lambda: None)
     monkeypatch.setattr(system, "window_problem", lambda: None)
     monkeypatch.setattr(check, "_start_entry", lambda _home, _environ: Line("ok", "Start", "Bridge is in the menu"))
+    monkeypatch.setattr(system, "at_login_state", lambda _data: True)
     return request.param
 
 
@@ -74,7 +75,7 @@ def test_everything_is_there(on: str, tmp_path: Path) -> None:
     lines = Computer().look(tmp_path)
     assert _of(lines, "Claude Code") == Line("ok", "Claude Code", f"{TRIED['claude']}, signed in")
     assert _of(lines, "Codex") == Line("ok", "Codex", f"{TRIED['codex']}, signed in")
-    assert _of(lines, "opencode") == Line("ok", "opencode", f"{TRIED['opencode']}, signed in")
+    assert _of(lines, "OpenCode") == Line("ok", "OpenCode", f"{TRIED['opencode']}, signed in")
     assert _of(lines, "Mistral Vibe") == Line("ok", "Mistral Vibe", f"{TRIED['vibe']}, signed in")
     assert _of(lines, "git") == Line("ok", "git", "2.43.0")
     assert {line.state for line in lines if line.what != "Antigravity"} == {"ok"}
@@ -95,7 +96,7 @@ def test_another_version_is_named_and_is_no_fault(on: str, tmp_path: Path) -> No
     [
         ("Claude Code", "claude auth status", (1, '{"loggedIn": false}'), "claude"),
         ("Codex", "codex login status", (1, "Not logged in\n"), "codex login"),
-        ("opencode", "opencode auth list", (0, "┌  Credentials ~/.local/share/opencode/auth.json\n│\n└  0 credentials\n"), "opencode auth login"),
+        ("OpenCode", "opencode auth list", (0, "┌  Credentials ~/.local/share/opencode/auth.json\n│\n└  0 credentials\n"), "opencode auth login"),
     ],
 )
 def test_who_is_not_signed_in(on: str, tmp_path: Path, what: str, asked: str, answer: tuple[int, str], command: str) -> None:
@@ -119,7 +120,7 @@ def test_what_is_not_installed_has_its_command(on: str, tmp_path: Path) -> None:
     computer = Computer()
     computer.programs = {"git", "claude"}
     lines = computer.look(tmp_path)
-    for what in ("Codex", "opencode", "Mistral Vibe"):
+    for what in ("Codex", "OpenCode", "Mistral Vibe"):
         line = _of(lines, what)
         assert line.state == "note" and line.said == "not installed" and line.do
     assert _of(lines, "Codex").do == "npm install -g @openai/codex" + (" --prefix ~/.local" if on == "linux" else "")
@@ -179,6 +180,20 @@ def test_the_shortcut(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert check._start_entry(tmp_path, {}).state == "note"
     (tmp_path / "Bridge.lnk").touch()
     assert check._start_entry(tmp_path, {}).state == "ok"
+
+
+def test_check_says_whether_bridge_starts_at_login(on: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(system, "data_dir", lambda: tmp_path / "usual")
+
+    def said(data: Path | None = None) -> Line:
+        computer = Computer()
+        return _of(asyncio.run(look(ask=computer.ask, ask_vibe=computer.ask_vibe, which=computer.which, home=tmp_path, environ={}, data=data)), "At login")
+
+    assert said() == said(tmp_path / "usual") == Line("ok", "At login", "Bridge starts at the login")
+    monkeypatch.setattr(system, "at_login_state", lambda _data: False)
+    assert said() == Line("note", "At login", "Bridge does not start at the login", "uv run bridge --at-login on")
+    monkeypatch.setattr(system, "at_login_state", lambda _data: pytest.fail("another folder's Bridge never does"))
+    assert said(tmp_path / "other").state == "note" and said(tmp_path / "other").do == ""
 
 
 def test_the_program_that_is_asked(tmp_path: Path) -> None:

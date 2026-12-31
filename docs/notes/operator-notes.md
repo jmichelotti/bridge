@@ -79,6 +79,7 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 | [ON-048](#on-048--leave-projects-out-of-the-backlog-and-put-its-sections-in-an-order-of-ones-own) | 2026-12-26 | `done` | Leave projects such as Archive out of the Backlog, and put its sections in an order of one's own |
 | [ON-049](#on-049--instructions-against-bloated-ai-code-worth-having-and-where) | 2026-12-27 | `done` | Instructions against bloated AI code (Ponytail, pstack, a strict review): worth having, and where |
 | [ON-050](#on-050--a-used-up-claude-limit-shows-as-three-errors) | 2026-12-28 | `done` | A used-up Claude plan limit shows as three red errors with raw data |
+| [ON-051](#on-051--read-and-use-bridges-chats-from-a-phone) | 2026-12-30 | `in-progress` | Read and use Bridge's chats from a phone, and keep them running without a window |
 
 ---
 
@@ -1457,3 +1458,31 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Fixed on the branch `claude-limit-cards`: the event gives one "Plan limit" card, the two repeats and the "Turn failed." line are left out. Without a refusal by the plan, a `rate_limit` error shows as before. The chat still ends as "failed" and is resumed, as after any failed turn.
   - Found in the same records and fixed with it, not reported by the operator: `command_lifecycle`, Claude Code's note on where a prompt of its queue stands, showed as an unrecognised message. It is ignored now, as in ON-006.
   - Tried on Linux with made-up messages of the recorded shape and in the sandboxed window. Not tried with a real used-up limit, and the window not on Windows. Merged and pushed on the operator's word ("yes merge and push main").
+
+### ON-051 — Read and use Bridge's chats from a phone
+
+- **Captured:** 2026-12-30
+- **Status:** `in-progress`
+- **Operator (retold, not verbatim, on their word: the original names an app, computers and folders, and this repository is public. Full text in the gitignored `attachments/local-ON-051-verbatim.md`):**
+  - Build Bridge's half of a channel for a phone, slice by slice, by an approved design, plan and contract. The plan and the design stay out of this repository; the contract is `docs/phone.md`.
+  - What it is for: chats that go on when no window is open and after a restart of the computer; the same chats read, answered, started and stopped from a phone; a notice when a chat waits or is finished; usage and plan limits there too.
+  - The coding goes to DeepSeek V4.1 Flash through opencode, the review to GLM 5.4 through opencode. Claude leads: it writes the briefs, judges the results, runs what a worker cannot, and commits.
+  - After each slice both test suites run, the operator hears what they can try, and the next slice waits for their word.
+  - No name of the phone's app, a computer, an address, a person or a folder in anything that is tracked. It says "a phone" and "the service in front".
+  - No reboot, no logging off and no restart of a desktop on either computer until the operator says they are home.
+  - Asked each time: a check that adds a unit, a task or a start-up entry; taking the new version into daily use; anything on the other computer; a real tool for more than one small turn; every push and every merge.
+  - If the plan turns out wrong, stop and say so. A change of the contract is told before it is made, because the other half builds on it.
+- **Agent notes:**
+  - 2026-12-30: begun on the branch `phone-channel`, with the contract and its examples first.
+  - `cryptography` is a direct dependency from now on (the operator's yes is in the approved design). It was installed before, by way of the Claude SDK.
+  - 2026-12-30: the contract is in, with two sentences added on the operator's word (what `plan` and `count` are).
+  - 2026-12-30: opencode's weekly limit was used up while Task 3 was being built. On the operator's word Claude Sonnet 5.6 writes the code from then on, as a subagent, and GLM 5.3 through Vibe reviews it.
+  - 2026-12-30: **the first slice is built**: Bridge runs in the background, its window is a process of its own, "Quit Bridge", `bridge --start`, `--quit` and `--at-login`. Tried live with scratch data on both systems, on the operator's word each time (`docs/superpowers/specs/2026-12-30-background-and-phone-notes.md`). Pushed on the operator's word, not merged and not in daily use yet. A reboot and a logout wait until the operator is home.
+  - Found on the way and fixed: the web engine wrote the page's address with its token, and the page with the operator's earlier messages in it, into its own folder; the text of a closed box could come back (`30fef8f`).
+  - 2026-12-30: the operator let the slices 2 to 5 follow each other without waiting, with a report after each, and the branch be pushed as needed. A merge, a change of the contract and daily use are still asked for.
+  - 2026-12-30: **the second slice is built**: every tool describes itself and Bridge knows whether it is signed in; the door for a phone, for reading only: the list, the tools, a chat with its pages, cards, the full text of a step, and what changes. Tried with copies of real chats of three tools: everything the log holds comes over once and in order, and is what the window shows. A chat of Codex follows with the third slice. Nothing opens until the key file is put in place, which the operator does.
+  - What the key file needs on Windows: the folder it is in must not inherit the right to create files that every user has in the folder above it. Otherwise Bridge does not use the file, and says so in its log.
+  - 2026-12-30: **the third slice is built**: a card is one text that is answered by its hash, at the desk too, and a phone can start a chat, send, answer, interrupt, stop, set, rename and handle the message that waits, each signed and done once. Tried with real chats of Claude Code, Codex and Mistral Vibe in a scratch folder, by signed acts alone. OpenCode follows when its weekly limit has begun anew. Codex's chat was compared with the window as well.
+  - 2026-12-30: **the fourth slice is built**: each chat has two switches, for "it waits" and "it is finished", and Bridge hands a numbered notice to the service in front. A chat whose helper or background command still works has not finished; an interrupt and a stop are silent. Tried with made-up tools in a running Bridge.
+  - 2026-12-30: one rule added to the contract on the operator's word: what a reader does with an older item that it does not hold (`docs/phone.md`, "Items in a push").
+  - 2026-12-30: **the fifth slice is built**: a phone reads what was used on this computer, by tool, model and folder, money paid apart from plan use, and how full each plan's windows are. The sums were compared with the page's on a copy of the real ledger. With it everything of Bridge's half that needs no second computer is there. Open: the merge, daily use, OpenCode's live run, the second computer, and what needs a reboot or a logout.

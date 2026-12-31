@@ -1,0 +1,17 @@
+{
+  "about": "Bridge never took this number; numbers are kept when Bridge starts anew, so another run is no reason for this answer.",
+  "request": {
+    "id": 42,
+    "op": "outcome",
+    "args": {
+      "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-00000000005b"
+    }
+  },
+  "answer": {
+    "id": 42,
+    "ok": true,
+    "result": {
+      "state": "not_here"
+    }
+  }
+}

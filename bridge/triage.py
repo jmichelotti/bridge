@@ -27,12 +27,13 @@ from itertools import takewhile
 from pathlib import Path
 from typing import Any
 
+from bridge.about_tools import About, about
 from bridge.background import waits_for
 from bridge.backlog import ACTIVE_STATUSES, LISTS, BacklogError, BacklogStore, fingerprint
 from bridge.blueprints import has_bridge_tools
 from bridge.foldernames import name_of
 from bridge.helper_text import NO_FILE, as_message, cost, count, mark, read_report, theirs, visible, with_full_stop, without_files
-from bridge.helpers import HARNESS_LABELS, Target, find_target, harness_named, models_of
+from bridge.helpers import Target, find_target, harness_named, models_of
 from bridge.ledger import Ledger
 from bridge.manager import Manager
 from bridge.session import Refused, Session
@@ -488,12 +489,18 @@ class TriageDesk:
         lines = []
         for s in sorted(chats, key=lambda s: s.last_active_at or 0.0, reverse=True):
             model, effort = self._label(s.harness, s.options.get("model", "")), s.options.get("effort", "")
-            facts = [f"{_quoted(s.title)} in {_one_line(name_of(s.folder))}", f"{model or 'its own model'}{f', {effort}' if effort else ''}, through {HARNESS_LABELS.get(s.harness, s.harness)}"]
+            facts = [f"{_quoted(s.title)} in {_one_line(name_of(s.folder))}", f"{model or 'its own model'}{f', {effort}' if effort else ''}, through {self._name(s.harness)}"]
             facts.append(f"{_IS.get(s.state, s.state).removeprefix('is ')}{f' since {_when(s.state_since)}' if s.state_since else ''}")
             if s.session_id in tasks:
                 facts.append(f"tasks {_listed(tasks[s.session_id])}")
             lines.append(f"  {' | '.join(facts)}")
         return lines
+
+    def _about(self, harness: str) -> About:
+        return about(harness, self._manager.adapters.get(harness))
+
+    def _name(self, harness: str) -> str:
+        return self._about(harness).name
 
     def _label(self, harness: str, model: str) -> str:
         return next((label for value, label, _efforts in models_of(self._manager.cached_options(harness) or []) if value == model), model)
@@ -507,7 +514,7 @@ class TriageDesk:
             named = Counter(label for _value, label, _efforts in models)
             each = [f"{label if named[label] == 1 else value}{f' ({", ".join(efforts)})' if efforts else ''}" for value, label, efforts in models]
             said = f"Bridge could not load its models: {with_full_stop(str(problem) or 'nobody knows why')}" if isinstance(problem, BaseException) else ", ".join(each) or "none"
-            lines.append(f"  {HARNESS_LABELS.get(harness, harness)}: {said}")
+            lines.append(f"  {self._name(harness)}: {said}")
         return lines
 
     async def _plans(self) -> list[str]:
@@ -516,13 +523,13 @@ class TriageDesk:
         except Exception as exc:
             logger.exception("The use of the plans could not be read")
             return [f"  It cannot be read now: {with_full_stop(str(exc))}"]
-        return [f"  {HARNESS_LABELS.get(harness, harness)}: {_plan(harness, month)}" for harness, month in months.items()]
+        return [f"  {self._name(harness)}: {_plan(self._about(harness), month)}" for harness, month in months.items()]
 
     def _how_it_went(self, offer: dict[str, Any], numbers: dict[str, str]) -> str:
         launched, state = offer["launched"], offer["state"]
         tasks = _listed(numbers[item] for item in offer["items"] if item in numbers)
         copied = f", copied {_when(offer['copied_at'])}" if offer["copied_at"] else ""
-        facts = [offer["id"], _when(offer["created_at"]), f"tasks {tasks}" if tasks else "its tasks are gone", f"offered {offer['folder_name']}, {_model(offer)}{_through(offer['harness'])}"]
+        facts = [offer["id"], _when(offer["created_at"]), f"tasks {tasks}" if tasks else "its tasks are gone", f"offered {offer['folder_name']}, {_model(offer)}{_through(offer['harness'], self._name(offer['harness']))}"]
         if state == "started" or (state == "finished" and offer["session_id"]):
             facts.append(self._launched(offer, launched or {}))
         facts.append(
@@ -548,7 +555,7 @@ class TriageDesk:
         if (launched.get("harness"), launched.get("model"), effort or None) != (offer["harness"], offer["model"], offer["effort"] or None):
             harness = launched.get("harness") or offer["harness"]
             model = self._label(harness, launched.get("model") or "") or "its own model"
-            differently.append(f"{model}{f', {launched["effort"]}' if launched.get('effort') else ''}{_through(harness)}")
+            differently.append(f"{model}{f', {launched["effort"]}' if launched.get('effort') else ''}{_through(harness, self._name(harness))}")
         if (launched.get("text") or "").strip() != offer["prompt"].strip():
             differently.append("with another text")
         return f"launched {', '.join(differently)}" if differently else "launched as offered"
@@ -687,13 +694,13 @@ class TriageDesk:
 
     async def _find_model(self, harness: str, model: str, effort: str) -> Target:
         known = list(self._manager.adapters)
-        named = harness_named(harness, known) if harness else None
+        named = harness_named(harness, known, self._manager.adapters) if harness else None
         wanted = [named] if named else known
         problems = await asyncio.gather(*(self.load_models(h) for h in wanted), return_exceptions=True)
-        broken = [f"Bridge could not load the models of {HARNESS_LABELS.get(h, h)}: {with_full_stop(str(p) or 'nobody knows why')}" for h, p in zip(wanted, problems, strict=True) if isinstance(p, BaseException)]
+        broken = [f"Bridge could not load the models of {self._name(h)}: {with_full_stop(str(p) or 'nobody knows why')}" for h, p in zip(wanted, problems, strict=True) if isinstance(p, BaseException)]
         if len(broken) == len(wanted):
             raise _No(broken[0])
-        found = find_target({h: self._manager.cached_options(h) or [] for h in known}, harness, model, effort, who="chat")
+        found = find_target({h: self._manager.cached_options(h) or [] for h in known}, harness, model, effort, who="chat", adapters=self._manager.adapters)
         if isinstance(found, str):
             raise _No(" ".join([found, *broken]))
         return found
@@ -909,7 +916,7 @@ class TriageDesk:
         who = f"The chat {_quoted(chat.title)}" if chat is not None else "A chat that was deleted since"
         launched = offer["launched"] or {}
         harness = launched.get("harness") or offer["harness"]
-        ran = [self._label(harness, launched.get("model") or "") or "its own model", launched.get("effort") or "", "" if harness == "claude" else f"through {HARNESS_LABELS.get(harness, harness)}"]
+        ran = [self._label(harness, launched.get("model") or "") or "its own model", launched.get("effort") or "", "" if harness == "claude" else f"through {self._name(harness)}"]
         later = [other for other in self._went_on_in(offer) if other is not chat]
         handed = "".join(f" It was handed on to {_quoted(other.title)} ({self._spent(other.session_id)})." for other in later)
         head = (
@@ -1042,8 +1049,8 @@ def _model(offer: dict[str, Any]) -> str:
     return f"{offer['model_label']}{f', {offer["effort"]}' if offer['effort'] else ''}"
 
 
-def _through(harness: str) -> str:
-    return "" if harness == "claude" else f", through {HARNESS_LABELS.get(harness, harness)}"
+def _through(harness: str, name: str) -> str:
+    return "" if harness == "claude" else f", through {name}"
 
 
 def _money(totals: dict[str, Any]) -> str:
@@ -1054,12 +1061,15 @@ def _money(totals: dict[str, Any]) -> str:
     return f"{'at least ' if totals['dollars'] is not None and totals['unknown_turns'] else ''}{cost(totals)}"
 
 
-def _plan(harness: str, month: dict[str, Any]) -> str:
-    if "limits" not in month and harness != "claude":
-        return f"no plan; {_money({'unknown_turns': 0, 'dollars': None, **month})} this month"
+def _plan(tool: About, month: dict[str, Any]) -> str:
+    """What is used of a tool's plan, or where it has none, what it has cost this month."""
     limits = month.get("limits")
     if not limits or not limits["windows"]:
-        return "not known"
+        spent = f"{_money({'unknown_turns': 0, 'dollars': None, **month})} this month"
+        if tool.costs not in ("plan", "allowance"):
+            return f"no plan; {spent}"
+        # Nothing here reads its plan; what it used of it may be known all the same.
+        return f"not known; {spent}" if "limits" not in month and month.get("quota_dollars") is not None else "not known"
     each = []
     for window in limits["windows"]:
         anew = f", starts anew {_when(window['resets_at'])}" if window["resets_at"] is not None else ""

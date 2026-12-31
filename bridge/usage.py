@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import asyncio
 import math
+import re
 import time
 from collections.abc import Callable, Container, Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from bridge.about_tools import counts_plan_use
 from bridge.claude_limits import ClaudeLimitsTracker
 from bridge.claude_spend import ClaudeSpendCache, claude_config_dir
 from bridge.codex_tracker import CodexTracker
@@ -41,9 +43,11 @@ class Counter:
         claude_limits: ClaudeLimitsTracker | None = None,
         vibe: VibeLimits | None = None,
         opencode: OpencodeLimits | None = None,
+        model_label: Callable[[str, str], str] = lambda _harness, model: model,
     ) -> None:
         self._ledger, self._harnesses, self._open_claude_chats, self._claude_dir = ledger, harnesses, open_claude_chats, claude_dir
         self._codex, self._claude_limits, self._vibe, self._opencode = codex, claude_limits, vibe, opencode
+        self.model_label = model_label  # as the tool's options name it, else the value itself
         self._spend = ClaudeSpendCache(ttl_seconds=60.0, store=Path(data_dir) / "claude_spend.sqlite")
 
     def close(self) -> None:
@@ -51,7 +55,27 @@ class Counter:
 
     def has_plan_usage(self) -> bool:
         """Whether a harness here counts against a plan rather than costing money per turn."""
-        return self._codex is not None or "opencode" in self._harnesses() or "vibe" in self._harnesses()
+        return self._codex is not None or any(counts_plan_use(name) for name in self._harnesses())
+
+    def plans(self, now: float) -> list[dict[str, Any]]:
+        """Each tool's limits as they were last read; nothing is asked. A tool without a reading is not among them."""
+        trackers = (("claude", self._claude_limits), ("codex", self._codex), ("vibe", self._vibe), ("opencode", self._opencode))
+        plans = []
+        for harness, tracker in trackers:
+            reading = tracker.limits(now) if tracker is not None else None
+            if reading is None:
+                continue
+            windows = [
+                {
+                    "name": re.sub(r"(?<=\d)(?=[a-z])", " ", w["label"]),  # "5h" is "5 h"
+                    "seconds": w["minutes"] * 60,
+                    "used": None if w["used_percent"] is None else float(w["used_percent"]),
+                    "resets": None if w["resets_at"] is None else int(w["resets_at"]),
+                }
+                for w in reading["windows"]
+            ]
+            plans.append({"tool": harness, "at": int(reading["as_of"]), "windows": windows})
+        return plans
 
     async def summary(self, now: datetime | None = None) -> dict[str, Any]:
         """``now`` is a moment by this computer's clock and in its time zone."""

@@ -464,6 +464,23 @@ def test_question_answer(app, run):
     run(scenario())
 
 
+def test_a_plan_taken_as_a_message_is_approved_with_the_button(app, run):
+    async def scenario():
+        sid, tid = await app.send("msgplan", folder=app.paths.work)
+        assert await app.wait_turn_done(tid) == "normal"
+        plan, question = [r["data"] for r in await app.records(sid) if r["kind"] == "request_opened"]
+        await app.click_text("Approve", within=_card(sid, plan))
+        await app.wait_until(f"!!document.querySelector({json.dumps(_card(sid, plan) + '.resolved')})")
+        await _wait_chat(app, sid, "Plan approved")
+        records = await app.records(sid)
+        closed = [r["data"] for r in records if r["kind"] == "request_closed"]
+        assert closed == [{"request_id": plan["request_id"], "outcome": "approved", "by": "operator"}]
+        assert [r["data"]["blocks"][0]["text"] for r in records if r["kind"] == "user_message"] == ["msgplan", "Approved."]
+        assert await app.exists(_card(sid, question) + ":not(.resolved)")
+
+    run(scenario())
+
+
 def test_interrupt_stop_and_crash(app, run):
     async def scenario():
         # Interrupt a streaming turn from the composer's Interrupt button.
@@ -711,6 +728,33 @@ def test_unsent_text_for_new_chats(app, run):
         await _boxes(app, "text B", "")
         await app.eval(f"{_DO}.closePane(0)")
         await _boxes(app, "")
+
+    run(scenario())
+
+
+def test_a_closed_box_stays_closed_when_the_page_draws_late(app, run):
+    """A box that is filled sizes itself at the next picture. Closed before that, it must not keep its text again."""
+
+    async def scenario():
+        sid, tid = await app.send("hi", folder=app.paths.work)
+        assert await app.wait_turn_done(tid) == "normal"
+        await _reset_layout(app)
+        await app.eval(f"{_DO}.splitPane()")
+        await app.wait_until("document.querySelectorAll('.pane .composer-textarea').length === 2")
+        await _type_in(app, 1, "text C")
+        await app.eval(f"{_DO}.assignSessionToPane(1, {json.dumps(sid)})")
+        await _boxes(app, "", "")
+        await app.eval("window.__frame = window.requestAnimationFrame, window.requestAnimationFrame = (f) => setTimeout(() => window.__frame(f), 400), true")
+        try:
+            await app.eval(f"{_DO}.assignSessionToPane(1, null)")
+            await _boxes(app, "", "text C")
+            await app.eval(f"{_DO}.closePane(1)")
+            await _boxes(app, "")
+            await asyncio.sleep(1.0)
+            await app.eval(f"{_DO}.splitPane()")
+            await _boxes(app, "", "")
+        finally:
+            await app.eval("window.requestAnimationFrame = window.__frame, true")
 
     run(scenario())
 
@@ -1120,7 +1164,7 @@ def test_worker_of_a_chat(app, run):
         sid, tid = await app.send("use fake-1 here", folder=app.paths.work)
         request = await app.wait_request(tid)
         card, line = _card(sid, request), f"{_pane(sid)} .pane-worker"
-        await _says(app, card, "wants fake-1 through fake to do the coding work in this chat")
+        await _says(app, card, "wants fake-1 through Fake adapter to do the coding work in this chat")
         await _unseen(app, line)
         await app.click_text("Allow", within=card)
         assert await app.wait_turn_done(tid) == "normal"
@@ -1381,10 +1425,10 @@ def test_a_newer_bridge_is_offered(app, run):
             assert len(await asked("restart")) == 1
             await app.click(".composer-attachments:not([hidden]) button")
             await app.click(press("not-now"))
-            await app.eval("window.__answers.restart = 'Close Bridge and open it again. It cannot do that by itself here.'")
+            await app.eval("window.__answers.restart = 'Quit Bridge and start it again. It cannot do that by itself here.'")
             await app.wait_until("window.__bridge.wouldLose() === null", timeout=12.0)
             await app.click(press("restart"))
-            await _says(app, bar, "Close Bridge and open it again. It cannot do that by itself here.", "Restart now")
+            await _says(app, bar, "Quit Bridge and start it again. It cannot do that by itself here.", "Restart now")
         finally:
             await told(kind=None)
             await app.eval("window.__undo()")

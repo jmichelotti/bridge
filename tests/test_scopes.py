@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -296,6 +297,77 @@ def test_a_bridge_that_a_chat_starts_ends_with_the_chat() -> None:
             os.kill(free, signal.SIGKILL)
 
     asyncio.run(run())
+
+
+def test_a_chats_scope_is_named_by_the_process_and_not_by_the_unit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A service keeps its name when it starts anew, so a scope named after it could still be there."""
+    for held_in in ("bridge.service", f"bridge-{os.getpid()}.scope", "bridge-1-2.scope"):
+        monkeypatch.setattr(scopes, "_own", held_in)
+        name = system.ProcessJob().name
+        assert re.fullmatch(rf"bridge-{os.getpid()}-\d+\.scope", name), name
+
+
+def test_a_service_is_a_scope_of_bridges_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scopes, "_own", None)
+    monkeypatch.setenv(scopes.SCOPE_ENV, "x.service")
+    monkeypatch.setattr(scopes, "group_of", lambda _pid: Path("/sys/fs/cgroup/app.slice/x.service"))
+    scopes.hold_bridge()
+    assert scopes.own() == "x.service" and scopes.cannot_hold() is None
+    assert "BindsTo=x.service" in system.ProcessJob().wrap(["true"])
+
+
+def test_a_bridge_inside_a_chat_of_a_service_is_bound_to_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scopes, "_own", "bridge.service")
+    chat = system.ProcessJob().name
+    own = f"bridge-{os.getpid()}.scope"
+    group = {"now": chat}
+    asked: list[list[str]] = []
+
+    def busctl(argv: list[str], **_how: Any) -> subprocess.CompletedProcess:
+        asked.append(argv)
+        group["now"] = own
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(scopes, "group_of", lambda _pid: Path("/sys/fs/cgroup/app.slice") / group["now"])
+    monkeypatch.setattr(scopes.subprocess, "run", busctl)
+    monkeypatch.setattr(Path, "exists", lambda _self: True)
+    assert scopes._ask_for_a_scope(own) is None
+    [argv] = asked
+    assert argv[argv.index("BindsTo") : argv.index("BindsTo") + 4] == ["BindsTo", "as", "1", chat]
+
+
+def test_a_service_ends_what_an_earlier_one_left(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`systemctl restart` leaves alone what the scope of a chat still holds."""
+    from bridge import at_login
+
+    mine = f"bridge-{os.getpid()}-1.scope"
+    left = ["bridge-41-1.scope", "bridge-41-12.scope"]
+    others = [mine, "bridge-41.scope", "app-editor.scope", "bridge-x-1.scope", "other.service"]
+    asked: list[list[str]] = []
+    ended: list[Path] = []
+    monkeypatch.setattr(at_login, "run", lambda argv, **_how: asked.append(argv) or (0, " ".join([*left, *others]) + "\n"))
+    monkeypatch.setattr(scopes, "group_of", lambda _pid: Path("/sys/fs/cgroup/app.slice/bridge.service"))
+    monkeypatch.setattr(scopes, "end_all", ended.append)
+
+    for held_in in (None, "bridge-7.scope"):  # only in a service
+        monkeypatch.setattr(scopes, "_own", held_in)
+        system.end_what_was_left()
+    assert asked == [] and ended == []
+
+    monkeypatch.setattr(scopes, "_own", "bridge.service")
+    system.end_what_was_left()
+    assert asked == [["systemctl", "--user", "show", "--property=BoundBy", "--value", "bridge.service"]]
+    assert ended == [Path("/sys/fs/cgroup/app.slice") / name for name in left]
+
+
+def test_holding_a_bridge_ends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The window's process holds itself too, inside the service, while its chats run."""
+    monkeypatch.setattr(scopes, "_own", None)
+    monkeypatch.setenv(scopes.SCOPE_ENV, "bridge.service")
+    monkeypatch.setattr(scopes, "group_of", lambda _pid: Path("/sys/fs/cgroup/app.slice/bridge.service"))
+    monkeypatch.setattr(scopes, "end_all", lambda _group: pytest.fail("it would end the chats that run"))
+    system.join_bridge()  # `at_login.run` fails the test by itself
+    assert scopes.own() == "bridge.service"
 
 
 def test_a_lack_of_memory_ends_one_process_and_not_the_rest() -> None:

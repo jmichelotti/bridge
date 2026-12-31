@@ -178,7 +178,7 @@ def tell(window: Any, text: str, again: Callable[[], None], close: Callable[[], 
 
     box = QMessageBox(QMessageBox.Icon.Warning, WINDOW_TITLE, text, parent=window.native)
     box.addButton("Load it again", QMessageBox.ButtonRole.AcceptRole)
-    leave = box.addButton("Close Bridge", QMessageBox.ButtonRole.DestructiveRole)
+    leave = box.addButton("Close this window", QMessageBox.ButtonRole.DestructiveRole)
     box.finished.connect(lambda _result: close() if box.clickedButton() is leave else again())
     box.open()
 
@@ -186,9 +186,8 @@ def tell(window: Any, text: str, again: Callable[[], None], close: Callable[[], 
 class PageGuard:
     """Loads the page again when its process dies. Bridge and its chats run in another and notice nothing."""
 
-    def __init__(self, window: Any, url: str, data_dir: Path, storage_dir: Path, *, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self, window: Any, url: str, data_dir: Path, *, clock: Callable[[], float] = time.monotonic) -> None:
         self._window, self._url, self._data_dir, self._clock = window, url, Path(data_dir), clock
-        self._cache = Path(storage_dir) / "Cache"
         self._deaths: list[float] = []
         self._count = 0
         self._stopped = False
@@ -204,7 +203,6 @@ class PageGuard:
         page.featurePermissionRequested.disconnect()  # pywebview's answer fails, and then the page waits for ever
         page.permissionRequested.connect(self._asked)
         page.profile().setPersistentPermissionsPolicy(QWebEngineProfile.PersistentPermissionsPolicy.StoreInMemory)
-        page.profile().setCachePath(str(self._cache))  # else all Bridges of a user would write into the same one
         page.renderProcessTerminated.connect(self._died)
 
     def stop(self) -> None:
@@ -243,7 +241,7 @@ class PageGuard:
             return
         text = (
             f"Bridge's page stopped {len(self._deaths)} times within a minute, so Bridge does not load it again by itself. "
-            f"Your chats go on.\n\nThe last time it {_IN_WORDS.get(reason, reason)} (code {exit_code}). More is in {crash_log_path(self._data_dir)}."
+            f"Your chats go on, also when you close this window.\n\nThe last time it {_IN_WORDS.get(reason, reason)} (code {exit_code}). More is in {crash_log_path(self._data_dir)}."
         )
         tell(self._window, text, self._load, lambda: on_window_thread(self._window.native.close))
 

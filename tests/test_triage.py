@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from bridge import helper_text, triage
+from bridge.about_tools import About
 from bridge.adapter import AdapterError
 from bridge.adapters.fake import FakeAdapterSession
 from bridge.backlog import BacklogError, BacklogStore
@@ -435,11 +436,11 @@ Open chats, besides this one
   "Say \\"hi\\"" in tools | Haiku 5.5, through Claude Code | waits for the operator since Fri 09:00
 Models, with their efforts
   Claude Code: Opus 5.6 (low, medium, high), Haiku 5.5
-  opencode: Bridge could not load its models: it took too long.
+  OpenCode: Bridge could not load its models: it took too long.
 How much of each plan is used
   Claude Code: 5h 34%, starts anew 17:00; 7d 61%, starts anew Tue 09:00
   Antigravity: no plan; $3.10 this month
-  opencode: not known
+  OpenCode: not known
 The last offers
   {b} | 14:30 | tasks 212 | offered demoapp, Opus 5.6 | not launched, copied 14:40
   {a} | 14:00 | tasks 198 | offered demoapp, Opus 5.6, high | launched in tools, Haiku 5.5, with another text | started 14:05 | 2 turns, $0.30'''
@@ -787,9 +788,9 @@ def test_what_cannot_be_offered(tmp_path):
             ({"folder": "x"}, "There is no folder 'x'. There are: demoapp, my-site, tools; and on another computer: sample-repo."),
             ({"prompt": " "}, "`prompt` is missing."),
             ({"prompt": "x" * 20_001}, "`prompt` has 20,001 characters, and at most 20,000 are allowed. Name files instead of copying them."),
-            ({"model": "Opus 4"}, "There is no model 'Opus 4'. These there are. Claude Code: Opus 5.6, Haiku 5.5; opencode: GLM-5.3."),
+            ({"model": "Opus 4"}, "There is no model 'Opus 4'. These there are. Claude Code: Opus 5.6, Haiku 5.5; OpenCode: GLM-5.3."),
             ({"model": "Haiku 5.5"}, "Haiku 5.5 has no effort 'high' through Claude Code. It has none to choose."),
-            ({"harness": "Codex"}, "No chat runs on 'Codex' here. Chats run on Claude Code and opencode."),
+            ({"harness": "Codex"}, "No chat runs on 'Codex' here. Chats run on Claude Code and OpenCode."),
             ({"checked": "x" * 301}, "`checked` has 301 characters, and at most 300 are allowed."),
             ({"why": "x" * 301}, "`why` has 301 characters, and at most 300 are allowed."),
             ({"after": "x" * 301}, "`after` has 301 characters, and at most 300 are allowed."),
@@ -1770,5 +1771,34 @@ def test_the_agent_looks_at_a_finished_one_by_itself(tmp_path, monkeypatch):
         # The operator has not asked for it yet, and still can.
         await w.triage.check(offer, w.chat.session_id)
         assert (w.store.offer(offer)["report_is"], len(w.of("user_message", w.chat))) == ("sent", 1)
+
+    run(tmp_path, body, monkeypatch)
+
+
+LIMITS = {"source": "live", "as_of": NOW, "windows": [{"label": "5h", "used_percent": 34, "resets_at": None}]}
+
+
+@pytest.mark.parametrize(
+    ("kind", "month", "said"),
+    [
+        ("plan", {"dollars": 9.0, "turns": 5, "limits": LIMITS}, "5h 34%"),
+        ("plan", {"dollars": 9.0, "turns": 5}, "not known"),
+        # Nothing here reads its plan, and what it used of it is known all the same.
+        ("plan", {"quota_dollars": 0.4, "dollars": None, "unknown_turns": 0, "turns": 1}, "not known; $0.40 of plan use this month"),
+        ("allowance", {"quota_dollars": 0.2, "unknown_turns": 0, "turns": 2, "limits": None}, "not known"),
+        ("dollars", {"dollars": 3.1, "unknown_turns": 0, "turns": 4}, "no plan; $3.10 this month"),
+        ("dollars", {"dollars": 3.1, "unknown_turns": 1, "turns": 4, "limits": None}, "no plan; at least $3.10 this month"),
+        ("dollars", {"dollars": None, "unknown_turns": 2, "turns": 2}, "no plan; cost unknown this month"),
+        ("nothing", {"dollars": 0.0, "unknown_turns": 0, "turns": 2}, "no plan; $0.0000 this month"),
+        ("unknown", {"dollars": None, "unknown_turns": 1, "turns": 1}, "no plan; cost unknown this month"),
+    ],
+)
+def test_what_is_said_of_a_plan_by_each_kind_of_cost(tmp_path, monkeypatch, kind: str, month: dict, said: str):
+    async def body(w: World) -> None:
+        await w.open()
+        # The tool's own description, which only its adapter has.
+        monkeypatch.setattr(w.manager.adapters["claude"], "about", About("Acme Coder", "AC", None, kind, ""), raising=False)
+        w.plans = {"claude": month}
+        assert await w.triage._plans() == [f"  Acme Coder: {said}"]
 
     run(tmp_path, body, monkeypatch)

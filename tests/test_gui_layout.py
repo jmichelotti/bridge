@@ -2197,6 +2197,7 @@ const cardsMod = await import({json.dumps(cards_uri)});
 
 // 1. Friendly model labels + settings.model_aliases
 storeMod.setHarnesses({{
+  absent: {{ claude: {{ name: "Claude Code" }}, codex: {{ name: "Codex" }}, opencode: {{ name: "OpenCode" }}, vibe: {{ name: "Mistral Vibe" }}, agy: {{ name: "Antigravity" }} }},
   harnesses: {{
     claude: {{
       capabilities: {{ images: true }},
@@ -3428,6 +3429,44 @@ cardsMod.handleRequestCardShortcut(
 await Promise.resolve();
 if (wsCalls[0]?.op !== "answer" || wsCalls[0]?.params?.answer?.approve !== true) {{
   throw new Error("Plan shortcut Alt+1 did not approve: " + JSON.stringify(wsCalls));
+}}
+
+// 4. Cards that are taken as a message go by id and hash, in the contract's form (ON-051)
+const answered = async (data, act) => {{
+  const card = cardsMod.renderRequestCard({{ data, _closed: null }}, "s-agy", ctx);
+  wsCalls.length = 0;
+  act(card);
+  await Promise.resolve();
+  return wsCalls[0];
+}};
+const button = (card, word) => card.querySelectorAll("button").find((b) => b.textContent.includes(word));
+const asked = await answered(
+  {{ request_id: "mq", kind: "question", answer_by: "message", card_hash: "c1", questions: [
+    {{ question: "A?", multi: false, options: [{{ label: "one" }}] }},
+    {{ question: "B?", multi: true, options: [{{ label: "two" }}, {{ label: "three" }}] }},
+  ] }},
+  (card) => {{
+    for (const label of ["one", "two", "three"]) button(card, label).click();
+    button(card, "Send answer").click();
+  }}
+);
+if (asked?.op !== "answer_card" || asked.params.card !== "mq" || asked.params.hash !== "c1"
+    || JSON.stringify(asked.params.answer) !== JSON.stringify({{ kind: "answers", answers: {{ q1: ["one"], q2: ["two", "three"] }} }})) {{
+  throw new Error("Message question was not answered by card: " + JSON.stringify(asked));
+}}
+const sentBack = await answered(
+  {{ request_id: "mp", kind: "plan", answer_by: "message", card_hash: "c2", plan: "## P" }},
+  (card) => button(card, "Reject").click()
+);
+if (sentBack?.op !== "answer_card" || JSON.stringify(sentBack.params.answer) !== JSON.stringify({{ kind: "send_back", note: null }})) {{
+  throw new Error("Message plan was not answered by card: " + JSON.stringify(sentBack));
+}}
+const old = await answered(
+  {{ request_id: "mp2", kind: "plan", answer_by: "message", plan: "## P" }},
+  (card) => button(card, "Approve").click()
+);
+if (old?.op !== "send" || old.params.blocks[0].text !== "Approved.") {{
+  throw new Error("A card without a hash must be answered as before: " + JSON.stringify(old));
 }}
 
 chatCtrl.unmount();
@@ -7231,6 +7270,7 @@ globalThis.document = {{
 }};
 
 const {{ store, setUsageSummary, normalizeModeForHarness }} = await import({json.dumps(store_uri)});
+store.absent = {{ claude: {{ name: "Claude Code" }}, codex: {{ name: "Codex" }}, opencode: {{ name: "OpenCode" }}, vibe: {{ name: "Mistral Vibe" }}, agy: {{ name: "Antigravity" }} }};  // as the `harnesses` answer names them
 const {{ formatStatuslineSegments }} = await import({json.dumps(composer_uri)});
 const {{ initUsage }} = await import({json.dumps(usage_uri)});
 
@@ -7268,7 +7308,7 @@ const wants = (seg, text, tone) => {{ if (seg?.text !== text || seg.tone !== ton
 let oc = opencode({{ quota_dollars: 6.42, unknown_turns: 0, turns: 80, limits: onGo([0, 9, 4]) }});
 wants(oc, "opencode: 5h 0% used · 7d 9% used · month 4% used · ~$6.42", "ok");
 if (!/7d resets /.test(oc.title) || /5h resets/.test(oc.title)) throw new Error("Bad resets: " + oc.title);
-if (!oc.title.includes("all OpenCode Go use on your account") || !oc.title.includes("on this PC this month at opencode's list prices; not billed per turn")) throw new Error("Bad title: " + oc.title);
+if (!oc.title.includes("all OpenCode Go use on your account") || !oc.title.includes("on this PC this month at OpenCode's list prices; not billed per turn")) throw new Error("Bad title: " + oc.title);
 wants(opencode({{ quota_dollars: 6.42, unknown_turns: 0, turns: 80, limits: onGo([12, 71, 40]) }}), "opencode: 5h 12% used · 7d 71% used · month 40% used · ~$6.42", "warn");
 wants(opencode({{ quota_dollars: 6.42, unknown_turns: 0, turns: 80, limits: onGo([100, 71, 40]) }}), "opencode: 5h 100% used · 7d 71% used · month 40% used · ~$6.42", "crit");
 if (!/Last known limits, as of /.test(opencode({{ quota_dollars: 6.42, unknown_turns: 0, turns: 80, limits: onGo([0, 9, 4], "log") }}).title)) throw new Error("an old reading is not marked");
@@ -7339,11 +7379,10 @@ if (!/\+1 turn unknown cost/.test(kpi.all)) throw new Error("an unpriced paid tu
     assert proc.returncode == 0, f"node opencode GUI check failed:\n{proc.stdout}\n{proc.stderr}"
 
     for name, text in labels.items():
-        assert 'opencode: "OpenCode"' in text, name
         assert 'harness === "opencode"' in text, name
     bp = (GUI_DIR / "js" / "blueprints.js").read_text(encoding="utf-8")
     assert (
-        "opencode removes tools by group. List all of Edit, Write, MultiEdit and NotebookEdit or none, "
+        "removes tools by group. List all of Edit, Write, MultiEdit and NotebookEdit or none, "
         "and whole MCP servers as mcp__<server>. Read also allows MCP resource reads."
     ) in bp
 
@@ -7370,6 +7409,7 @@ class El {
 globalThis.localStorage = { getItem() { return null; }, setItem() {} };
 globalThis.document = { documentElement: { dataset: {} }, createElement: (tag) => new El(tag) };
 const { store, setUsageSummary, subscribe } = await import(STORE);
+store.absent = { claude: { name: "Claude Code" }, codex: { name: "Codex" }, opencode: { name: "OpenCode" }, vibe: { name: "Mistral Vibe" }, agy: { name: "Antigravity" } };  // as the `harnesses` answer names them
 const { formatStatuslineSegments } = await import(COMPOSER);
 const { initUsage } = await import(USAGE);
 const same = (got, want, what) => {
@@ -7616,6 +7656,8 @@ globalThis.document = {
   createTextNode: (t) => new TextNode(t),
 };
 const { normalizeModeForHarness } = await import(STORE);
+const { store } = await import(STORE);
+store.absent = { claude: { name: "Claude Code" }, codex: { name: "Codex" }, opencode: { name: "OpenCode" }, vibe: { name: "Mistral Vibe" }, agy: { name: "Antigravity" } };
 const { formatStatuslineSegments } = await import(COMPOSER);
 const { renderRequestCard } = await import(CARDS);
 const same = (got, want, what) => { if (got !== want) throw new Error(`${what}: got ${got}, want ${want}`); };
@@ -7654,10 +7696,9 @@ same(card({ tool }).find("perm-reason"), null, "no reason");
 
     for name in ("header.js", "sessions.js"):
         text = (GUI_DIR / "js" / name).read_text(encoding="utf-8")
-        assert 'codex: "Codex"' in text, name
         assert 'harness === "codex"' in text, name
     editor = (GUI_DIR / "js" / "blueprints.js").read_text(encoding="utf-8")
-    assert "Codex needs Read and Bash" in editor
+    assert "needs Read and Bash" in editor
     for mode in ('"ask", "Ask first"', '"read-only", "Read-only"', '"auto-review", "Auto-review"'):
         assert mode in editor
 
@@ -7684,6 +7725,7 @@ class El {
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 globalThis.document = { documentElement: { dataset: {} }, createElement: (tag) => new El(tag) };
 const { store, setUsageSummary, normalizeModeForHarness } = await import(STORE);
+store.absent = { claude: { name: "Claude Code" }, codex: { name: "Codex" }, opencode: { name: "OpenCode" }, vibe: { name: "Mistral Vibe" }, agy: { name: "Antigravity" } };  // as the `harnesses` answer names them
 const { formatStatuslineSegments } = await import(COMPOSER);
 const { initUsage } = await import(USAGE);
 const same = (got, want, what) => { if (got !== want) throw new Error(`${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); };
@@ -7704,7 +7746,7 @@ same(s.tone, "ok", "tone");
 // More than a week away, a weekday alone would name the wrong day.
 const when = new Date(reset * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 if (!s.title.includes(`month resets ${when}`)) throw new Error("title: " + s.title);
-if (!s.title.includes("all Vibe use on your account") || !s.title.includes("Bridge's own Vibe turns")) throw new Error("title: " + s.title);
+if (!s.title.includes("all Mistral Vibe use on your account") || !s.title.includes("Bridge's own Mistral Vibe turns")) throw new Error("title: " + s.title);
 same(seg({ ...known, limits: limits(70) }).tone, "warn", "70 used");
 same(seg({ ...known, limits: limits(90) }).tone, "crit", "90 used");
 same(seg({ ...known, limits: limits(5, Date.now() / 1000 - 5) }).text, "vibe: month — · ~$0.15", "the month is over");
@@ -7750,9 +7792,8 @@ if (/Vibe/.test(u.subtitle)) throw new Error("subtitle names Vibe without rows")
 
     for name in ("header.js", "sessions.js"):
         text = (GUI_DIR / "js" / name).read_text(encoding="utf-8")
-        assert 'vibe: "Mistral Vibe"' in text, name
         assert 'harness === "vibe"' in text, name
-    assert "Vibe searches through its shell" in (GUI_DIR / "js" / "blueprints.js").read_text(encoding="utf-8")
+    assert "searches through its shell" in (GUI_DIR / "js" / "blueprints.js").read_text(encoding="utf-8")
     themes = (GUI_DIR / "themes.css").read_text(encoding="utf-8")
     assert themes.count("--harness-vibe:") == themes.count("--harness-vibe-soft:") == 6
     assert ".harness-pill.vibe" in (GUI_DIR / "style.css").read_text(encoding="utf-8")

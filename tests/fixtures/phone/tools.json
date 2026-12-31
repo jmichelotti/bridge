@@ -1,0 +1,274 @@
+{
+  "about": "A tools read returns each tool with its costs, readiness, options and ask more pair.",
+  "request": {
+    "id": 3,
+    "op": "tools",
+    "args": {}
+  },
+  "answer": {
+    "id": 3,
+    "ok": true,
+    "result": {
+      "tools": [
+        {
+          "id": "claude",
+          "name": "Claude Code",
+          "short": "CC",
+          "mark": "claude",
+          "costs": {
+            "kind": "plan",
+            "words": "Plan use"
+          },
+          "ready": {
+            "state": "ready",
+            "says": null
+          },
+          "can": {
+            "deny_note": true,
+            "pictures": true,
+            "files": true,
+            "queue": true
+          },
+          "options": [
+            {
+              "name": "model",
+              "label": "Model",
+              "value": "claude-sonnet",
+              "midchat": true,
+              "choices": [
+                {
+                  "value": "claude-sonnet",
+                  "label": "Claude Sonnet",
+                  "note": null
+                },
+                {
+                  "value": "claude-opus",
+                  "label": "Claude Opus",
+                  "note": null
+                }
+              ],
+              "by_model": null
+            },
+            {
+              "name": "effort",
+              "label": "Effort",
+              "value": "medium",
+              "midchat": true,
+              "choices": [
+                {
+                  "value": "low",
+                  "label": "Low",
+                  "note": null
+                },
+                {
+                  "value": "medium",
+                  "label": "Medium",
+                  "note": null
+                },
+                {
+                  "value": "high",
+                  "label": "High",
+                  "note": null
+                }
+              ],
+              "by_model": {
+                "claude-sonnet": [
+                  {
+                    "value": "low",
+                    "label": "Low",
+                    "note": null
+                  },
+                  {
+                    "value": "medium",
+                    "label": "Medium",
+                    "note": null
+                  },
+                  {
+                    "value": "high",
+                    "label": "High",
+                    "note": null
+                  }
+                ],
+                "claude-opus": [
+                  {
+                    "value": "low",
+                    "label": "Low",
+                    "note": null
+                  },
+                  {
+                    "value": "medium",
+                    "label": "Medium",
+                    "note": null
+                  },
+                  {
+                    "value": "high",
+                    "label": "High",
+                    "note": null
+                  },
+                  {
+                    "value": "max",
+                    "label": "Max",
+                    "note": "Takes the longest."
+                  }
+                ]
+              }
+            },
+            {
+              "name": "mode",
+              "label": "Mode",
+              "value": "auto",
+              "midchat": true,
+              "choices": [
+                {
+                  "value": "auto",
+                  "label": "Auto",
+                  "note": null
+                },
+                {
+                  "value": "default",
+                  "label": "Default",
+                  "note": null
+                },
+                {
+                  "value": "acceptEdits",
+                  "label": "Accept edits",
+                  "note": null
+                },
+                {
+                  "value": "plan",
+                  "label": "Plan",
+                  "note": null
+                }
+              ],
+              "by_model": null
+            }
+          ],
+          "ask_more": {
+            "off": {
+              "mode": "auto"
+            },
+            "on": {
+              "mode": "default"
+            }
+          }
+        },
+        {
+          "id": "opencode",
+          "name": "OpenCode",
+          "short": "OC",
+          "mark": null,
+          "costs": {
+            "kind": "plan",
+            "words": "Plan use"
+          },
+          "ready": {
+            "state": "ready",
+            "says": null
+          },
+          "can": {
+            "deny_note": true,
+            "pictures": true,
+            "files": true,
+            "queue": true
+          },
+          "options": [
+            {
+              "name": "model",
+              "label": "Model",
+              "value": "opencode-standard",
+              "midchat": true,
+              "choices": [
+                {
+                  "value": "opencode-standard",
+                  "label": "Standard",
+                  "note": null
+                },
+                {
+                  "value": "opencode-fast",
+                  "label": "Fast",
+                  "note": null
+                }
+              ],
+              "by_model": null
+            },
+            {
+              "name": "mode",
+              "label": "Mode",
+              "value": "build",
+              "midchat": true,
+              "choices": [
+                {
+                  "value": "build",
+                  "label": "Build",
+                  "note": "Runs commands and edits files without asking."
+                },
+                {
+                  "value": "plan",
+                  "label": "Plan",
+                  "note": "Reads and plans without changing files."
+                }
+              ],
+              "by_model": null
+            }
+          ],
+          "ask_more": null
+        },
+        {
+          "id": "acme",
+          "name": "Acme Coder",
+          "short": "AC",
+          "mark": null,
+          "costs": {
+            "kind": "nothing",
+            "words": "Costs nothing"
+          },
+          "ready": {
+            "state": "loading",
+            "says": "Loading its model"
+          },
+          "can": {
+            "deny_note": true,
+            "pictures": false,
+            "files": false,
+            "queue": true
+          },
+          "options": [
+            {
+              "name": "model",
+              "label": "Model",
+              "value": "acme-1",
+              "midchat": false,
+              "choices": [
+                {
+                  "value": "acme-1",
+                  "label": "Acme One",
+                  "note": null
+                }
+              ],
+              "by_model": null
+            }
+          ],
+          "ask_more": null
+        }
+      ],
+      "new_chat": {
+        "32761f248346970a": {
+          "tool": "opencode",
+          "model": "opencode-standard",
+          "effort": null
+        },
+        "5c9064b07006a2cc": {
+          "tool": "opencode",
+          "model": "opencode-standard",
+          "effort": null
+        },
+        "1c0e2a3341a8d1de": {
+          "tool": "claude",
+          "model": "claude-sonnet",
+          "effort": "medium"
+        }
+      },
+      "default_tool": "claude"
+    }
+  }
+}

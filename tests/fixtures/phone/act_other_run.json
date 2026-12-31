@@ -1,0 +1,19 @@
+{
+  "about": "An act signed for another run is refused before it is taken with the code other_run.",
+  "request": {
+    "id": 39,
+    "op": "act",
+    "args": {
+      "signed": "{\"op\":\"bridge\",\"action_id\":\"8f1c2d3e-4a5b-4c6d-8e7f-000000000014\",\"args\":{\"run\":\"fedcba9876543210fedcba9876543210\",\"act\":\"stop\",\"chat\":\"a1b2c3d4e5f6\",\"incarnation\":3},\"service\":\"front\"}",
+      "sig": "MEUCIDCeAAHseA1GOwSojrA4SyluVXMqTnbnqWV+zSX6WBoeAiEAjB4xNlpQYq/EaVD7WIoN+IofLtdS3QLZn2LepOlVOOY="
+    }
+  },
+  "answer": {
+    "id": 39,
+    "ok": false,
+    "error": {
+      "code": "other_run",
+      "words": "This act was signed for another run."
+    }
+  }
+}

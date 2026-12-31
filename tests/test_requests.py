@@ -82,3 +82,19 @@ def test_close_all_returns_open_and_empties_book():
     assert r2.open is False
     assert book.open_requests() == []
     assert book.close_all() == []
+
+
+def test_a_request_keeps_its_card():
+    book = RequestBook()
+    req = book.open("r1", "plan", "message", {"kind": "plan"}, card="{}", card_hash="ab")
+    assert (req.card, req.card_hash) == ("{}", "ab")
+    assert book.open_requests()[0].card == "{}"
+
+
+def test_a_request_asked_again_is_the_newest():
+    book = RequestBook()
+    book.open("r1", "permission", "request", {})
+    book.open("r2", "permission", "request", {})
+    book.close("r1")
+    book.open("r1", "permission", "request", {})
+    assert [r.request_id for r in book.open_requests()] == ["r2", "r1"]

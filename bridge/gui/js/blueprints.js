@@ -9,6 +9,7 @@ import {
   normalizeModeForHarness,
   setHarnessOptions,
   showToast,
+  toolName,
 } from "./store.js";
 import {
   AVATAR_ICON_LIST,
@@ -1499,7 +1500,7 @@ export function initBlueprints(viewEl, actions) {
       );
 
       secId.appendChild(
-        makeFormField("Description (also read by Claude Code)", (id) => {
+        makeFormField(`Description (also read by ${toolName("claude")})`, (id) => {
           const ta = document.createElement("textarea");
           ta.id = id;
           ta.className = "bp-textarea bp-textarea-sm";
@@ -1674,15 +1675,15 @@ export function initBlueprints(viewEl, actions) {
       const toolsHint = document.createElement("div");
       toolsHint.className = "settings-help";
       const TOOLS_HINTS = {
-        opencode:
-          "opencode removes tools by group. List all of Edit, Write, MultiEdit and NotebookEdit or none, and whole MCP servers as mcp__<server>. Read also allows MCP resource reads.",
-        codex:
-          "Codex needs Read and Bash. List all of Edit, Write, MultiEdit and NotebookEdit, or none to keep the session read-only. List WebSearch and WebFetch together, and whole MCP servers as mcp__<server>. Skill allows your own skills; plugins and apps stay off.",
-        vibe:
-          "Vibe searches through its shell, so Grep, Glob and LS need Bash. List WebSearch and WebFetch together. An MCP server is mcp__<server>, one of its tools mcp__<server>__<tool>. A tool that is not listed is refused when Vibe tries it.",
+        opencode: (name) =>
+          `${name} removes tools by group. List all of Edit, Write, MultiEdit and NotebookEdit or none, and whole MCP servers as mcp__<server>. Read also allows MCP resource reads.`,
+        codex: (name) =>
+          `${name} needs Read and Bash. List all of Edit, Write, MultiEdit and NotebookEdit, or none to keep the session read-only. List WebSearch and WebFetch together, and whole MCP servers as mcp__<server>. Skill allows your own skills; plugins and apps stay off.`,
+        vibe: (name) =>
+          `${name} searches through its shell, so Grep, Glob and LS need Bash. List WebSearch and WebFetch together. An MCP server is mcp__<server>, one of its tools mcp__<server>__<tool>. A tool that is not listed is refused when ${name} tries it.`,
       };
       function syncToolsHint() {
-        toolsHint.textContent = TOOLS_HINTS[draft.harness] || "";
+        toolsHint.textContent = TOOLS_HINTS[draft.harness]?.(toolName(draft.harness)) || "";
         toolsHint.hidden = !TOOLS_HINTS[draft.harness];
       }
       syncToolsHint();
@@ -1696,7 +1697,7 @@ export function initBlueprints(viewEl, actions) {
           sel.disabled = isRepo;
           addSelectOpt(sel, "", "Any (use workspace default)", draft.harness === "");
           for (const hn of harnessNames) {
-            addSelectOpt(sel, hn, hn, draft.harness === hn);
+            addSelectOpt(sel, hn, toolName(hn), draft.harness === hn);
           }
           sel.addEventListener("change", () => {
             draft.harness = sel.value;
@@ -1777,7 +1778,7 @@ export function initBlueprints(viewEl, actions) {
           ].flatMap(([v, lbl, owners]) => {
             const here = owners.filter((h) => store.harnesses?.[h]);
             if (here.length === 0 && draft.mode !== v) return [];
-            const names = (here.length ? here : ["codex"]).map((h) => (h === "vibe" ? "Vibe" : "Codex"));
+            const names = (here.length ? here : ["codex"]).map((h) => toolName(h));
             return [[v, `${lbl} (${names.join(", ")})`]];
           });
           for (const [v, lbl] of [
@@ -1833,7 +1834,7 @@ export function initBlueprints(viewEl, actions) {
       if (draft.bridge_tools.includes("triage")) {
         const own = document.createElement("div");
         own.className = "settings-help";
-        own.textContent = "Has Bridge's triage tools: it can look at your tasks, keep the lists of a triage, and offer you chats. Only Claude Code gets them, and only without a limited tool list.";
+        own.textContent = `Has Bridge's triage tools: it can look at your tasks, keep the lists of a triage, and offer you chats. Only ${toolName("claude")} gets them, and only without a limited tool list.`;
         secExec.appendChild(own);
       }
 
@@ -2089,7 +2090,7 @@ export function initBlueprints(viewEl, actions) {
       instrTa.className = "bp-textarea bp-textarea-lg";
       instrTa.rows = 9;
       instrTa.placeholder =
-        "Markdown instructions injected natively as the agent's appended system prompt on both Claude Code and agy.";
+        `Markdown instructions injected natively as the agent's appended system prompt on both ${toolName("claude")} and ${toolName("agy")}.`;
       instrTa.value = draft.instructions;
       instrTa.disabled = isRepo;
       instrTa.addEventListener("input", () => {

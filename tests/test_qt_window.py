@@ -104,7 +104,7 @@ def test_only_the_clipboard_and_only_for_bridge(tmp_path: Path, kind: Any, origi
 
     assert qt_window.may_have(kind, origin, URL) is expected
     page, said = Page(), []
-    qt_window.PageGuard(a_window(page), URL, tmp_path, tmp_path / "webview").attach()
+    qt_window.PageGuard(a_window(page), URL, tmp_path).attach()
     asked = SimpleNamespace(permissionType=lambda: kind, origin=lambda: QUrl(origin), grant=lambda: said.append(True), deny=lambda: said.append(False))
     page.permissionRequested.emit(asked)
     page.featurePermissionRequested.emit(origin, kind)  # pywebview's own answer is out of the way
@@ -116,7 +116,7 @@ def test_a_page_that_dies_is_loaded_again_three_times_a_minute(tmp_path: Path, m
     told: list[tuple[str, Any]] = []
     monkeypatch.setattr(qt_window, "tell", lambda _window, text, again, close: told.append((text, again)))
     page = Page()
-    guard = qt_window.PageGuard(a_window(page), URL, tmp_path, tmp_path / "webview", clock=lambda: now)
+    guard = qt_window.PageGuard(a_window(page), URL, tmp_path, clock=lambda: now)
     guard.attach()
 
     for at in (1000.0, 1010.0, 1020.0):
@@ -146,7 +146,7 @@ def test_a_page_that_dies_is_loaded_again_three_times_a_minute(tmp_path: Path, m
 
 def test_a_page_that_goes_with_the_window_is_not_loaded_again(tmp_path: Path) -> None:
     page = Page()
-    guard = qt_window.PageGuard(a_window(page), URL, tmp_path, tmp_path / "webview")
+    guard = qt_window.PageGuard(a_window(page), URL, tmp_path)
     guard.attach()
     guard.stop()
     page.renderProcessTerminated.emit(CRASHED, 9)
@@ -157,44 +157,38 @@ def test_nothing_is_put_into_a_page_that_did_not_load(tmp_path: Path) -> None:
     """A load that another one cuts short has "finished" too, and the next page is only beginning then."""
     page = Page()
     window = a_window(page)
-    qt_window.PageGuard(window, URL, tmp_path, tmp_path / "webview").attach()
+    qt_window.PageGuard(window, URL, tmp_path).attach()
     page.loadFinished.emit(False)
     assert window.native.injected == 0
     page.loadFinished.emit(True)
     assert window.native.injected == 1
 
 
-def test_the_pages_cache_is_in_this_bridges_folder(tmp_path: Path) -> None:
-    """Qt has one for every program of a name, so two Bridges would write into it at the same time."""
+def test_the_pages_engine_is_given_no_folder_to_keep_it_in(tmp_path: Path) -> None:
+    """A private profile keeps it in memory. A cache path would put the address with the token on the disk again."""
     page = Page()
-    qt_window.PageGuard(a_window(page), URL, tmp_path, tmp_path / "webview").attach()
-    assert page.caches == [str(tmp_path / "webview" / "Cache")]
+    qt_window.PageGuard(a_window(page), URL, tmp_path).attach()
+    assert page.caches == []
 
 
-def test_a_second_start_hears_nothing_of_a_window_that_hangs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "run").mkdir()
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "run"))
+def test_a_window_that_hangs_says_that_it_did_not_come_forward(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The window's process says it to the service, which then puts a new one in its place (test_window_process.py)."""
     came: list[Any] = []
     monkeypatch.setattr(qt_window, "bring_forward", came.append)
+    monkeypatch.setattr("bridge.system_linux._window", None)
+    assert system.show_own_window() is False  # there is none yet
     window = a_window(Page())
     window.events = SimpleNamespace(before_show=Handlers(), shown=Handlers(), closed=Handlers())
     system.watch_window(window, URL, tmp_path, tmp_path / "webview", False)
-    for shown in window.events.shown:
-        shown()
-    try:
-        assert system.show_window("Bridge", 1, tmp_path) is True and came == [window]
-        monkeypatch.setattr(qt_window, "on_window_thread", lambda _fn: None)  # it does not get to it
-        assert system.show_window("Bridge", 1, tmp_path) is False
-        monkeypatch.setattr(qt_window, "on_window_thread", lambda fn: fn())
-        assert system.show_window("Bridge", 1, tmp_path) is True and len(came) == 2
-    finally:
-        for closed in window.events.closed:
-            closed()
+    monkeypatch.setattr(qt_window, "on_window_thread", lambda fn: fn())
+    assert system.show_own_window() is True and came == [window]
+    monkeypatch.setattr(qt_window, "on_window_thread", lambda _fn: None)  # it does not get to it
+    assert system.show_own_window() is False
 
 
 def test_the_page_can_be_loaded_again_by_hand(tmp_path: Path) -> None:
     page = Page()
-    guard = qt_window.PageGuard(a_window(page), URL, tmp_path, tmp_path / "webview")
+    guard = qt_window.PageGuard(a_window(page), URL, tmp_path)
     guard.attach()
     assert guard.restart_engine(disable_accessibility=True)["ok"] is True
     assert page.loaded == [URL]
@@ -216,12 +210,14 @@ def test_only_a_window_that_is_not_in_front_is_marked(tmp_path: Path, monkeypatc
 
 
 def test_from_the_menu_it_writes_a_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from bridge import service
+
     monkeypatch.setattr(sys, "stderr", SimpleNamespace(isatty=lambda: True))
-    assert app_mod.setup_stderr_log(tmp_path) is None
+    assert service.setup_stderr_log(tmp_path) is None
     monkeypatch.setattr(sys, "stderr", SimpleNamespace(isatty=lambda: False))
-    redirect = app_mod.setup_stderr_log(tmp_path)
+    redirect = service.setup_stderr_log(tmp_path)
     assert redirect is not None and redirect.path.parent == tmp_path / "logs" and redirect.path.name.startswith("bridge_")
-    app_mod.close_stderr_log(redirect)
+    service.close_stderr_log(redirect)
 
 
 NOT_THERE = "libxcb-cursor.so.0: cannot open shared object file: No such file or directory"
@@ -274,8 +270,33 @@ def _notes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.fixture
 def _started(monkeypatch: pytest.MonkeyPatch) -> None:
     """The start of Bridge up to its window."""
+    from bridge import service
+
     monkeypatch.setattr(system, "hold_bridge", lambda: None)
-    monkeypatch.setattr(app_mod, "resolve_adapters", lambda **_kw: ({}, {}))
+    monkeypatch.setattr(service, "resolve_adapters", lambda **_kw: ({}, {}))
+    monkeypatch.setattr(service, "_forget_venv", lambda: None)
+
+    class _WindowProblem:
+        failed = False
+        unexplained = None
+
+        def __init__(self, url, wanted, on_gone):
+            self.wanted = wanted
+
+        @property
+        def is_open(self):
+            return False
+
+        def open(self, display):
+            system.prepare_engine(self.wanted.accessibility, self.wanted.data_path, self.wanted.offscreen)
+
+        def needs_you(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(service, "WindowHost", _WindowProblem)
 
 
 def test_who_starts_it_from_the_menu_reads_what_is_missing(
@@ -283,14 +304,14 @@ def test_who_starts_it_from_the_menu_reads_what_is_missing(
 ) -> None:
     data = tmp_path / "data"
     monkeypatch.setattr(system, "has_console", lambda: False)
-    assert app_mod.main(["--data-dir", str(data)]) == 1
+    assert app_mod.main(["--until-closed", "--data-dir", str(data)]) == 1
     [log] = (data / "logs").glob("bridge_*.log")
     assert IN_WORDS in log.read_text(encoding="utf-8")
     assert IN_WORDS in _notes.read_text(encoding="utf-8")
 
     _notes.unlink()
     monkeypatch.setattr(system, "has_console", lambda: True)  # and in a terminal there
-    assert app_mod.main(["--data-dir", str(data)]) == 1
+    assert app_mod.main(["--until-closed", "--data-dir", str(data)]) == 1
     assert IN_WORDS in capfd.readouterr().err and not _notes.exists()
 
 
@@ -301,14 +322,14 @@ def test_any_other_problem_at_the_start_is_shown_with_its_log(tmp_path: Path, mo
     monkeypatch.setattr(system, "prepare_engine", fails)
     monkeypatch.setattr(system, "has_console", lambda: False)
     with pytest.raises(RuntimeError):
-        app_mod.main(["--data-dir", str(tmp_path / "data")])
+        app_mod.main(["--until-closed", "--data-dir", str(tmp_path / "data")])
     [log] = (tmp_path / "data" / "logs").glob("bridge_*.log")
     said = _notes.read_text(encoding="utf-8")
     assert "something odd" in said and str(log) in said
     _notes.unlink()
     monkeypatch.setattr(system, "has_console", lambda: True)
     with pytest.raises(RuntimeError):
-        app_mod.main(["--data-dir", str(tmp_path / "data")])
+        app_mod.main(["--until-closed", "--data-dir", str(tmp_path / "data")])
     assert not _notes.exists()  # the terminal has it
 
 
@@ -367,8 +388,18 @@ def answer(words):
     next(b for b in box.buttons() if b.text() == words).click()
     app.processEvents()
     return did
-print(answer("Load it again"), answer("Close Bridge"))
+print(answer("Load it again"), answer("Close this window"))
 """
+
+
+def test_the_box_about_a_page_that_keeps_dying_closes_only_the_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    said: list[str] = []
+    monkeypatch.setattr(qt_window, "tell", lambda _window, text, *_a: said.append(text))
+    monkeypatch.setattr(qt_window, "on_window_thread", lambda _fn: None)
+    guard = qt_window.PageGuard(a_window(Page()), URL, tmp_path)
+    for _ in range(qt_window.LOADS_A_MINUTE + 1):
+        guard._died(SimpleNamespace(name="CrashedTerminationStatus"), 11)
+    assert len(said) == 1 and "Your chats go on" in said[0] and "close this window" in said[0]
 
 
 def test_the_window_comes_back_as_it_was_and_a_page_that_keeps_dying_does_not_lock_it() -> None:

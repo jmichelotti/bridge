@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
 import logging
 import re
 import secrets
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Coroutine
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,7 @@ from bridge.blueprints import (
     blueprint_to_dict,
     blueprint_to_summary,
 )
+from bridge.about_tools import about, as_page
 from bridge.claude_limits import ClaudeLimitsTracker
 from bridge.codex_tracker import CodexTracker
 from bridge.deck import DeckFeed
@@ -35,8 +37,10 @@ from bridge.ledger import Ledger
 from bridge.mailbox import Mailbox
 from bridge.manager import Manager
 from bridge.opencode_limits import OpencodeLimits
+from bridge.phone_door import PhoneDoor
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings, save_settings
+from bridge.readiness import Readiness
 from bridge.session import Refused, Session
 from bridge.tasksource import SOURCES, Entered, KeyProblem, Keys, SourceError, TaskSource, help_for, make
 from bridge.tasksync import TaskSync
@@ -52,6 +56,8 @@ logger = logging.getLogger(__name__)
 DESK: web.AppKey[HelperDesk] = web.AppKey("desk", HelperDesk)
 MAILBOX: web.AppKey[Mailbox] = web.AppKey("mailbox", Mailbox)
 TRIAGE: web.AppKey[TriageDesk] = web.AppKey("triage", TriageDesk)
+READINESS: web.AppKey[Readiness] = web.AppKey("readiness", Readiness)
+COUNTER: web.AppKey[Counter] = web.AppKey("counter", Counter)
 
 DECK_SECONDS = 0.15  # changes on the deck are collected for this long
 
@@ -66,13 +72,14 @@ CODEX_IMPORT_SECONDS = 60.0
 # After a Codex turn ends in Bridge: look soon, and once more if codex had not written it yet.
 CODEX_TURN_DELAYS = (1.0, 4.0)
 LIMITS_SECONDS = 300.0
+PHONE_LOOK_SECONDS = 5.0
 SWAP_SECONDS = 600.0  # usage, with the other computer
 # These wait for another computer, so they are answered whenever that is done. All others are answered one after another.
 _SLOW_OPS = frozenset({"tasks_connect"})
 _WHERE_FROM = ("external_source", "external_key", "external_url", "external_meta")
 # What the page keeps in its own storage and Bridge keeps for it, because that is a new one at every start (gui/js/kept.js).
 _PAGE_KEEPS = frozenset(
-    f"bridge.{name}" for name in ("theme", "sidebar", "promptHistory", "agentsShelfCollapsed", "backlogSplit", "backlogCollapsed", "backlogLastLaunch")
+    f"bridge.{name}" for name in ("theme", "sidebar", "promptHistory", "agentsShelfCollapsed", "backlogSplit", "backlogCollapsed", "backlogLastLaunch", "wentOnTold")
 )
 
 _SAFE_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -84,12 +91,15 @@ class Hooks:
         self.sockets: set[web.WebSocketResponse] = set()
         self.needs_you_hook: Callable[[Session], None] | None = None
         self.restart_hook: Callable[[], None] | None = None  # closes Bridge and has it opened again; an UpdateError says why it cannot
+        self.quit_hook: Callable[[], None] | None = None  # closes Bridge and every chat
+        self.went_on = False  # a window was closed over a chat; the next ones say so until the operator has read it
         self.loop: asyncio.AbstractEventLoop | None = None
         self.unavailable_harnesses: dict[str, str] = {}
         self._locks: dict[web.WebSocketResponse, asyncio.Lock] = {}
         self._push_scheduled: bool = False
         self.codex_turn_done = asyncio.Event()
         self.deck: DeckWindows | None = None
+        self.phone: PhoneDoor | None = None  # the door for a phone, where there is one
 
 
 class DeckWindows:
@@ -165,6 +175,16 @@ async def _send_json_locked(
             await ws.send_json(payload)
 
 
+async def say_closing(hooks: Hooks, why: str) -> None:
+    """Tell every page that Bridge is going, so that none takes it for something that broke. `why`: "quit" or "restart"."""
+
+    async def _tell(ws: web.WebSocketResponse) -> None:
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(_send_json_locked(hooks, ws, {"type": "closing", "why": why}), 2.0)
+
+    await asyncio.gather(*(_tell(ws) for ws in list(hooks.sockets)))
+
+
 def make_manager(
     data_dir: Path,
     adapters: dict[str, Adapter],
@@ -204,6 +224,8 @@ def make_manager(
     def on_change() -> None:
         if hooks.deck is not None:
             hooks.deck.touch()
+        if hooks.phone is not None:
+            hooks.phone.on_change()
         if hooks._push_scheduled:
             return
         try:
@@ -230,6 +252,8 @@ def make_manager(
                 pass
 
     def on_activity(session: Session, activity: dict[str, Any] | None) -> None:
+        if hooks.phone is not None:
+            hooks.phone.on_change()
         if not hooks.sockets:
             return
         try:
@@ -271,11 +295,7 @@ def make_manager(
 
     mgr.on_harness_options = on_harness_options
 
-    def _model_label(harness: str, model: str) -> str:
-        options = next((o for o in mgr.cached_options(harness) or [] if o.get("name") == "model"), {})
-        return next((str(c.get("label")) for c in options.get("choices") or [] if c.get("value") == model and c.get("label")), model)
-
-    hooks.deck = deck = DeckWindows(hooks, DeckFeed(mgr.sessions, _model_label))
+    hooks.deck = deck = DeckWindows(hooks, DeckFeed(mgr.sessions, mgr.model_label))
 
     def on_record(session: Session, record: dict[str, Any]) -> None:
         deck.feed.on_record(session, record)
@@ -323,6 +343,7 @@ def build_app(
     vibe: VibeLimits | None = None,
     opencode: OpencodeLimits | None = None,
     updates: Updates | None = None,
+    readiness: Readiness | None = None,
 ) -> web.Application:
     app = web.Application(client_max_size=64 * 1024 * 1024)
     gui_root = Path(gui_dir).resolve()
@@ -337,7 +358,9 @@ def build_app(
         claude_limits=claude_limits,
         vibe=vibe,
         opencode=opencode,
+        model_label=manager.model_label,
     )
+    app[COUNTER] = counter
     backlog_store = backlog if backlog is not None else BacklogStore(data_root / "backlog.sqlite")
     exports_dir = data_root / "backlog_exports"
     unsent = Unsent(data_root / "unsent.json")
@@ -382,6 +405,17 @@ def build_app(
         for sock in list(hooks.sockets):
             asyncio.create_task(_send_unsent(sock, chat, text))
 
+    def _keep_in_box(chat: str, text: str) -> bool:
+        """Behind what stands there, never in its place. False when the box would be too long to be kept at all."""
+        before = unsent.in_chats({chat}).get(chat, "")
+        both = f"{before}\n\n{text}" if before else text
+        if len(both) > MAX_CHARS:
+            return False
+        _put_in_the_box(chat, both)
+        return True
+
+    manager.keep_in_box = _keep_in_box
+
     # What a triage chat can do beyond any other chat (ON-047).
     triage = app[TRIAGE] = TriageDesk(
         manager,
@@ -398,6 +432,13 @@ def build_app(
     desk = app[DESK] = HelperDesk(manager, ledger, data_root, mailbox, more=triage)
     triage.load_models = desk.load_models
     manager.tool_server_for = desk.server_for
+
+    async def _stop_chat(chat: str) -> None:
+        if not desk.stop(chat):  # a helper that is on its way has no chat yet
+            await manager.get(chat).stop()
+        _settle()
+
+    manager.stop_chat = _stop_chat
 
     def _on_session_idle(session: Session) -> None:
         mailbox.on_idle(session)
@@ -603,11 +644,21 @@ def build_app(
         if working > agreed:
             return {"working": working}
         if hooks.restart_hook is None:
-            raise Refused("Close Bridge and open it again. It cannot do that by itself here.")
+            raise Refused("Quit Bridge and start it again. It cannot do that by itself here.")
         try:
             await asyncio.to_thread(hooks.restart_hook)
         except UpdateError as exc:
             raise Refused(str(exc)) from exc
+        return {}
+
+    async def _quit(agreed: int) -> dict[str, Any]:
+        """Close Bridge and every chat, asked for in the same way."""
+        working = _at_work()
+        if working > agreed:
+            return {"working": working}
+        if hooks.quit_hook is None:
+            raise Refused("Bridge cannot quit by itself here.")
+        hooks.quit_hook()
         return {}
 
     window_connected = asyncio.Event()
@@ -627,6 +678,9 @@ def build_app(
         hooks.sockets.add(ws)
         window_connected.set()
         hooks._locks[ws] = asyncio.Lock()
+        if hooks.went_on and "bridge.wentOnTold" not in page_keeps.in_chats(_PAGE_KEEPS):
+            with contextlib.suppress(Exception):  # a page that has gone already: the next one is told
+                await _send_json_locked(hooks, ws, {"type": "went_on"})
         subs: dict[str, asyncio.Task[None]] = {}
 
         async def _cancel_sub(session_id: str) -> None:
@@ -661,7 +715,10 @@ def build_app(
                 harnesses: dict[str, Any] = {}
                 for name, adapter in manager.adapters.items():
                     caps = adapter.capabilities()
+                    state, says = readiness.of(name)
                     harnesses[name] = {
+                        "about": as_page(about(name, adapter)),
+                        "ready": {"state": state, "says": says},
                         "capabilities": {
                             "images": caps.images,
                             "deny_note": caps.deny_note,
@@ -672,6 +729,12 @@ def build_app(
                     }
                 return {
                     "harnesses": harnesses,
+                    # Those that are not here and still have to be named: the ones said to be unavailable, and those of the chats there are.
+                    # One that is optional and nowhere stays nowhere.
+                    "absent": {
+                        name: as_page(about(name))
+                        for name in sorted({*hooks.unavailable_harnesses, *(s.harness for s in manager.sessions())} - set(harnesses))
+                    },
                     "unavailable": dict(hooks.unavailable_harnesses),
                     "hidden_commands": settings.get("hidden_commands", {}),
                     "default_harness": settings.get("default_harness", "claude"),
@@ -749,6 +812,11 @@ def build_app(
                     dict(msg["answer"]),
                 )
                 return {}, None
+
+            if op == "answer_card":
+                sess = manager.get(str(msg["session"]))
+                outcome = await sess.answer_card(int(msg["incarnation"]), str(msg["card"]), str(msg["hash"]), msg["answer"])
+                return {"outcome": outcome}, None
 
             if op == "interrupt":
                 sess = manager.get(str(msg["session"]))
@@ -830,9 +898,7 @@ def build_app(
                 return {"title": new_title}, None
 
             if op == "stop":
-                if not desk.stop(str(msg["session"])):  # a helper that is on its way has no chat yet
-                    await manager.get(str(msg["session"])).stop()
-                _settle()
+                await _stop_chat(str(msg["session"]))
                 return {}, None
 
             if op == "delete_session":
@@ -880,6 +946,9 @@ def build_app(
 
             if op == "restart":
                 return await _open_again(int(msg.get("anyway") or 0)), None
+
+            if op == "quit":
+                return await _quit(int(msg.get("anyway") or 0)), None
 
             if op == "save_settings":
                 patch = msg.get("patch")
@@ -1457,12 +1526,59 @@ def build_app(
         if task_sync.source is not None:
             await task_sync.source.close()
 
+    if readiness is None:
+        readiness = Readiness(lambda: manager.adapters)
+    app[READINESS] = readiness
+    looks_again: set[asyncio.Task[None]] = set()
+    ready_pushes: set[asyncio.Task[None]] = set()
+
+    async def _push_ready(harness: str) -> None:
+        state, says = readiness.of(harness)
+        frame = {"type": "harness_ready", "harness": harness, "ready": {"state": state, "says": says}}
+        for sock in list(hooks.sockets):
+            try:
+                await _send_json_locked(hooks, sock, frame)
+            except Exception:
+                pass
+
+    def _ready_changed(harness: str) -> None:
+        task = asyncio.create_task(_push_ready(harness))
+        ready_pushes.add(task)
+        task.add_done_callback(ready_pushes.discard)
+
+    def _look_again(look: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.create_task(look)
+        looks_again.add(task)
+        task.add_done_callback(looks_again.discard)
+
+    def _chat_started(harness: str) -> None:
+        # It may have been signed in at the computer since Bridge last looked.
+        if readiness.of(harness)[0] != "ready":
+            _look_again(readiness.look(harness))
+
+    readiness.on_change = _ready_changed
+    manager.on_chat_started = _chat_started
+    manager.on_chat_failed = lambda harness: _look_again(readiness.look_after_failure(harness))
+
+    async def _watch_readiness(_app: web.Application) -> AsyncIterator[None]:
+        async def _look() -> None:
+            await quiet_over.wait()
+            await asyncio.gather(*(readiness.look(name) for name in manager.adapters))
+
+        task = asyncio.create_task(_look())
+        yield
+        for each in (task, *looks_again, *ready_pushes):
+            each.cancel()
+        await asyncio.gather(task, *looks_again, *ready_pushes, return_exceptions=True)
+
     async def _limits_loop(name: str, tracker: ClaudeLimitsTracker | CodexTracker | VibeLimits | OpencodeLimits) -> None:
         await quiet_over.wait()
         while True:
-            await window_connected.wait()
-            if not hooks.sockets:
+            # A phone that reads the usage counts as an open window here. It has no event to wake this, so look again soon.
+            if not hooks.sockets and not (hooks.phone is not None and hooks.phone.wants_usage()):
                 window_connected.clear()
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(window_connected.wait(), PHONE_LOOK_SECONDS)
                 continue
             try:
                 if await tracker.refresh_limits():
@@ -1473,14 +1589,14 @@ def build_app(
 
     async def _watch_claude_limits(_app: web.Application) -> AsyncIterator[None]:
         assert claude_limits is not None
-        task = asyncio.create_task(_limits_loop("Claude", claude_limits))
+        task = asyncio.create_task(_limits_loop(about("claude").name, claude_limits))
         yield
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
 
     async def _watch_opencode_limits(_app: web.Application) -> AsyncIterator[None]:
         assert opencode is not None
-        task = asyncio.create_task(_limits_loop("OpenCode Go", opencode))
+        task = asyncio.create_task(_limits_loop(f"{about('opencode').name} Go", opencode))
         yield
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
@@ -1493,7 +1609,7 @@ def build_app(
                 if not await codex.import_logs():
                     return False
             except Exception:
-                logger.exception("Importing Codex logs failed")
+                logger.exception("Importing %s logs failed", about("codex").name)
                 return False
             await _push_usage_changed()
             manager._on_change()  # a pane's cost comes from these rows
@@ -1514,7 +1630,7 @@ def build_app(
 
         tasks = [
             asyncio.create_task(_import_loop()),
-            asyncio.create_task(_limits_loop("Codex", codex)),
+            asyncio.create_task(_limits_loop(about("codex").name, codex)),
         ]
         yield
         for task in tasks:
@@ -1531,7 +1647,7 @@ def build_app(
                 vibe.changed.clear()
                 await _push_usage_changed()
 
-        tasks = [asyncio.create_task(_push_readings()), asyncio.create_task(_limits_loop("Vibe", vibe))]
+        tasks = [asyncio.create_task(_push_readings()), asyncio.create_task(_limits_loop(about("vibe").name, vibe))]
         yield
         for task in tasks:
             task.cancel()
@@ -1541,6 +1657,7 @@ def build_app(
     app.cleanup_ctx.append(_watch_options)
     app.cleanup_ctx.append(_watch_other_computer)
     app.cleanup_ctx.append(_watch_tasks)
+    app.cleanup_ctx.append(_watch_readiness)
     if claude_limits is not None:
         app.cleanup_ctx.append(_watch_claude_limits)
     if codex is not None:

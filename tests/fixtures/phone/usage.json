@@ -1,0 +1,213 @@
+{
+  "about": "In a row dollars is money really paid, and plan is dollars too: what the turns covered by a plan would have cost at list price, not tokens.",
+  "request": {
+    "id": 9,
+    "op": "usage",
+    "args": {
+      "since": "today"
+    }
+  },
+  "answer": {
+    "id": 9,
+    "ok": true,
+    "result": {
+      "at": 1767228600,
+      "totals": {
+        "key": "all",
+        "label": "This computer",
+        "turns": 6,
+        "input": 4900,
+        "output": 1080,
+        "cached": 750,
+        "thinking": 260,
+        "dollars": 0.75,
+        "plan": 5.25,
+        "unknown": 1
+      },
+      "tools": [
+        {
+          "key": "claude",
+          "label": "Claude Code",
+          "turns": 2,
+          "input": 1800,
+          "output": 350,
+          "cached": 400,
+          "thinking": 90,
+          "dollars": 0.0,
+          "plan": 3.75,
+          "unknown": 0
+        },
+        {
+          "key": "opencode",
+          "label": "OpenCode",
+          "turns": 3,
+          "input": 2200,
+          "output": 480,
+          "cached": 250,
+          "thinking": 110,
+          "dollars": 0.75,
+          "plan": 1.5,
+          "unknown": 1
+        },
+        {
+          "key": "acme",
+          "label": "Acme Coder",
+          "turns": 1,
+          "input": 900,
+          "output": 250,
+          "cached": 100,
+          "thinking": 60,
+          "dollars": 0.0,
+          "plan": 0.0,
+          "unknown": 0
+        }
+      ],
+      "models": [
+        {
+          "key": "claude-sonnet",
+          "label": "Claude Sonnet",
+          "turns": 1,
+          "input": 1000,
+          "output": 200,
+          "cached": 300,
+          "thinking": 50,
+          "dollars": 0.0,
+          "plan": 1.25,
+          "unknown": 0
+        },
+        {
+          "key": "claude-opus",
+          "label": "Claude Opus",
+          "turns": 1,
+          "input": 800,
+          "output": 150,
+          "cached": 100,
+          "thinking": 40,
+          "dollars": 0.0,
+          "plan": 2.5,
+          "unknown": 0
+        },
+        {
+          "key": "opencode-standard",
+          "label": "Standard",
+          "turns": 2,
+          "input": 1600,
+          "output": 380,
+          "cached": 200,
+          "thinking": 90,
+          "dollars": 0.5,
+          "plan": 1.0,
+          "unknown": 1
+        },
+        {
+          "key": "opencode-fast",
+          "label": "Fast",
+          "turns": 1,
+          "input": 600,
+          "output": 100,
+          "cached": 50,
+          "thinking": 20,
+          "dollars": 0.25,
+          "plan": 0.5,
+          "unknown": 0
+        },
+        {
+          "key": "acme-1",
+          "label": "Acme One",
+          "turns": 1,
+          "input": 900,
+          "output": 250,
+          "cached": 100,
+          "thinking": 60,
+          "dollars": 0.0,
+          "plan": 0.0,
+          "unknown": 0
+        }
+      ],
+      "folders": [
+        {
+          "key": "32761f248346970a",
+          "label": "notes",
+          "turns": 2,
+          "input": 1800,
+          "output": 350,
+          "cached": 400,
+          "thinking": 90,
+          "dollars": 0.0,
+          "plan": 3.75,
+          "unknown": 0
+        },
+        {
+          "key": "5c9064b07006a2cc",
+          "label": "notes",
+          "turns": 1,
+          "input": 1200,
+          "output": 300,
+          "cached": 200,
+          "thinking": 80,
+          "dollars": 0.5,
+          "plan": 1.0,
+          "unknown": 0
+        },
+        {
+          "key": "1c0e2a3341a8d1de",
+          "label": "app",
+          "turns": 2,
+          "input": 1000,
+          "output": 180,
+          "cached": 50,
+          "thinking": 30,
+          "dollars": 0.25,
+          "plan": 0.5,
+          "unknown": 1
+        },
+        {
+          "key": "0a2d981bdcc42e5c",
+          "label": "archive",
+          "turns": 1,
+          "input": 900,
+          "output": 250,
+          "cached": 100,
+          "thinking": 60,
+          "dollars": 0.0,
+          "plan": 0.0,
+          "unknown": 0
+        }
+      ],
+      "plans": [
+        {
+          "tool": "opencode",
+          "name": "OpenCode Go",
+          "at": 1767228300,
+          "windows": [
+            {
+              "name": "5 h",
+              "seconds": 18000,
+              "used": 41.0,
+              "resets": 1767232200
+            },
+            {
+              "name": "7 d",
+              "seconds": 604800,
+              "used": 23.0,
+              "resets": 1767401400
+            }
+          ]
+        },
+        {
+          "tool": "claude",
+          "name": "Claude plan",
+          "at": 1767228360,
+          "windows": [
+            {
+              "name": "5 h",
+              "seconds": 18000,
+              "used": null,
+              "resets": 1767228000
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

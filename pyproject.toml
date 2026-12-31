@@ -8,6 +8,7 @@ dependencies = [
     "pywebview>=5.3",
     "pywebview[pyside6]>=5.3; sys_platform == 'linux'",
     "claude-agent-sdk>=0.2.193",
+    "cryptography>=51.0.1",
 ]
 
 [dependency-groups]

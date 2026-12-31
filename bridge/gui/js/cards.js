@@ -228,6 +228,17 @@ export function renderRequestCard(entry, sessionId, ctx, options = {}) {
     }
   }
 
+  // A card that is taken as a message is claimed by its id and the hash of its text; Bridge makes the message. A card
+  // whose text could not be made has no hash and is answered with a message of the page's own.
+  async function sendMessageAnswer(answer, words) {
+    const base = { session: sessionId, incarnation: getIncarnation(sessionId) };
+    if (data.card_hash) {
+      await ctx.ws.call("answer_card", { ...base, card: data.request_id, hash: data.card_hash, answer });
+    } else {
+      await ctx.ws.call("send", { ...base, blocks: [{ type: "text", text: words }] });
+    }
+  }
+
   function disableButtons(container, disabled) {
     container.querySelectorAll("button, input").forEach((el) => {
       el.disabled = disabled;
@@ -503,17 +514,18 @@ export function renderRequestCard(entry, sessionId, ctx, options = {}) {
       sendBtn.addEventListener("click", async () => {
         const answersMap = {};
         const messageLines = [];
+        const byId = {}; // q1, q2, … in their order, as Bridge numbers them (card_text.py)
 
-        for (const st of states) {
+        for (const [index, st] of states.entries()) {
           const customVal = st.customInput ? st.customInput.value.trim() : "";
-          let answerStr = "";
+          let chosen = Array.from(st.selected);
           if (st.multi) {
-            const parts = Array.from(st.selected);
-            if (customVal) parts.push(customVal);
-            answerStr = parts.join(", ");
+            if (customVal) chosen.push(customVal);
           } else {
-            answerStr = customVal || Array.from(st.selected)[0] || "";
+            chosen = customVal ? [customVal] : chosen.slice(0, 1);
           }
+          const answerStr = chosen.join(", ");
+          byId[`q${index + 1}`] = chosen;
           if (!answerStr) {
             showCardError("Choose an option or enter a custom answer.");
             return;
@@ -526,11 +538,7 @@ export function renderRequestCard(entry, sessionId, ctx, options = {}) {
         disableButtons(card, true);
         try {
           if (answerBy === "message") {
-            await ctx.ws.call("send", {
-              session: sessionId,
-              incarnation: getIncarnation(sessionId),
-              blocks: [{ type: "text", text: messageLines.join("\n") }],
-            });
+            await sendMessageAnswer({ kind: "answers", answers: byId }, messageLines.join("\n"));
           } else {
             await ctx.ws.call("answer", {
               session: sessionId,
@@ -617,11 +625,10 @@ export function renderRequestCard(entry, sessionId, ctx, options = {}) {
             const text = approve
               ? "Approved."
               : (noteVal ? `Rejected: ${noteVal}` : "Rejected.");
-            await ctx.ws.call("send", {
-              session: sessionId,
-              incarnation: getIncarnation(sessionId),
-              blocks: [{ type: "text", text }],
-            });
+            await sendMessageAnswer(
+              approve ? { kind: "approve" } : { kind: "send_back", note: noteVal || null },
+              text
+            );
           } else {
             await ctx.ws.call("answer", {
               session: sessionId,

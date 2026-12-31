@@ -1,0 +1,28 @@
+{
+  "about": "A start act names a folder id, an OpenCode tool, its offered options and the first parts.",
+  "request": {
+    "id": 20,
+    "op": "act",
+    "args": {
+      "signed": "{\"op\":\"bridge\",\"action_id\":\"8f1c2d3e-4a5b-4c6d-8e7f-000000000001\",\"args\":{\"run\":\"0123456789abcdef0123456789abcdef\",\"act\":\"start\",\"folder\":\"32761f248346970a\",\"tool\":\"opencode\",\"options\":{\"model\":\"opencode-standard\",\"mode\":\"build\"},\"ask_more\":null,\"notify\":{\"waiting\":false,\"finished\":false},\"title\":\"Draft the release notes\",\"parts\":[{\"kind\":\"text\",\"text\":\"Draft the release notes and run the checks.\"}]},\"service\":\"front\"}",
+      "sig": "MEUCIFiqM1+ikNgFK6AUgBfUamrx4GuME0oEKodhPQsTtA/ZAiEAk97ZBQV8uys9bH3c7uh157ER3gC5GBjJFX3qKAfTQLA="
+    }
+  },
+  "answer": {
+    "id": 20,
+    "ok": true,
+    "result": {
+      "taken": true
+    }
+  },
+  "push": {
+    "push": "outcome",
+    "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-000000000001",
+    "state": "done",
+    "code": null,
+    "words": null,
+    "result": {
+      "chat": "c3d4e5f6a7b8"
+    }
+  }
+}

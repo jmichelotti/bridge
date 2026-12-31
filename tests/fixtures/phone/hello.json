@@ -1,0 +1,40 @@
+{
+  "about": "The first reading request tells the service what this Bridge takes and how often it sends alive.",
+  "request": {
+    "id": 1,
+    "op": "hello",
+    "args": {}
+  },
+  "answer": {
+    "id": 1,
+    "ok": true,
+    "result": {
+      "version": 1,
+      "run": "0123456789abcdef0123456789abcdef",
+      "bridge": "a1b2c3d",
+      "can": [
+        "hello",
+        "list",
+        "tools",
+        "chat",
+        "older",
+        "leave",
+        "detail",
+        "usage",
+        "outcome",
+        "seen",
+        "act",
+        "start",
+        "send",
+        "answer",
+        "interrupt",
+        "stop",
+        "set",
+        "notify",
+        "queued",
+        "rename"
+      ],
+      "alive_every": 15
+    }
+  }
+}

@@ -54,3 +54,36 @@ def _scopes_only_where_they_are_tested(request: pytest.FixtureRequest, monkeypat
     if why is not None:
         (pytest.fail if os.environ.get("BRIDGE_TESTS_NEED_SCOPES") else pytest.skip)(f"Linux: no systemd user session here: {why}")
 
+
+
+@pytest.fixture(autouse=True)
+def _nothing_that_starts_at_login(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test sees the operator's unit, task or Startup folder, and none runs a program that could change what starts
+    on this computer. A test that is about that puts a stand-in in the place of `at_login.run`."""
+
+    def real(argv: list[str], **_how: object) -> None:
+        pytest.fail(f"a real program would have been run: {argv}")
+
+    monkeypatch.setattr("bridge.at_login.run", real)
+    monkeypatch.setattr("bridge.at_login.unit_dir", lambda: tmp_path / "_units")
+    monkeypatch.setattr("bridge.at_login.startup_dir", lambda: tmp_path / "_startup")
+
+
+@pytest.fixture(autouse=True)
+def _no_sign_in_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test asks a real tool whether it is signed in. A test that is about that gives its own stand-in."""
+
+    async def nothing(_argv: list[str]) -> tuple[int, str]:
+        return -1, ""
+
+    async def no_vibe(_program: str) -> None:
+        raise OSError("no tool is asked in tests")
+
+    monkeypatch.setattr("bridge.readiness.ask_program", nothing)
+    monkeypatch.setattr("bridge.readiness.ask_vibe", no_vibe)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_key_file_for_a_phone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test looks at this computer's key file. A Bridge with made-up tools looks at none by itself."""
+    monkeypatch.setattr("bridge.system.phone_keys_path", lambda: tmp_path / "_no_phone_keys")

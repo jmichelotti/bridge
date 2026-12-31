@@ -164,6 +164,15 @@ class EventLog:
             last.append(first)
         return last[::-1]
 
+    def back(self) -> Iterator[dict[str, Any]]:
+        """The records from the last to the first, read as far as they are taken. What is no record is passed over."""
+        if not self.path.exists():
+            return
+        for raw in self._from_end():
+            rec = _record(raw)
+            if rec is not None:
+                yield rec
+
     def read(self, from_seq: int = 1) -> list[dict[str, Any]]:
         if not self._checked:
             return self._check(from_seq)

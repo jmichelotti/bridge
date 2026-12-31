@@ -11,6 +11,7 @@ import {
   setSessions,
   setHarnesses,
   setHarnessOptions,
+  setHarnessReady,
   setSettings,
   setBlueprints,
   setBacklog,
@@ -41,7 +42,7 @@ import { initSessions } from "./sessions.js";
 import { initPanes, registerPaneSlots } from "./panes.js";
 import { mountChat } from "./chat.js";
 import { mountComposer, mountDraftComposer } from "./composer.js";
-import { startRemembering } from "./kept.js";
+import { remember, startRemembering } from "./kept.js";
 import { watchTyping, wouldLose } from "./losable.js";
 import { leftovers, newChatKey, startUnsent, takeLeftover, unsentElsewhere, unsentText, windowId } from "./unsent.js";
 import { mountHeader, mountDraftHeader } from "./header.js";
@@ -68,6 +69,8 @@ registerPaneSlots({
   draftComposer: mountDraftComposer,
 });
 
+const WENT_ON_TOLD_KEY = "bridge.wentOnTold";
+
 const subscribedSessions = new Set();
 
 function activePaneSessionSet() {
@@ -81,6 +84,7 @@ function activePaneSessionSet() {
 export async function boot() {
   const themeSelect = document.getElementById("theme-select");
   const connBanner = document.getElementById("conn-banner");
+  const wentOnNote = document.getElementById("went-on-note");
   const workspaceView = document.getElementById("workspace-view");
   const backlogView = document.getElementById("backlog-view");
   const deckView = document.getElementById("deck-view");
@@ -181,6 +185,7 @@ export async function boot() {
   let settingsCtrl = null;
   let computersCtrl = null;
   let streamedUpdate = false; // true while a streamed record is being applied
+  let closing = null; // "quit" or "restart", once Bridge has said that it goes
   let lastSyncedBpFolderKey = null;
 
   function syncSidebarChrome() {
@@ -215,7 +220,9 @@ export async function boot() {
 
   function renderAll() {
     syncSidebarChrome();
-    connBanner.hidden = store.connected;
+    connBanner.hidden = store.connected && !closing;
+    if (closing) connBanner.textContent = closing === "restart" ? "Bridge is restarting." : "Bridge has quit.";
+    connBanner.classList.toggle("calm", Boolean(closing));
     themeSelect.value = store.theme;
     workspaceView.hidden = store.view !== "workspace";
     if (backlogView) backlogView.hidden = store.view !== "backlog";
@@ -978,6 +985,16 @@ export async function boot() {
     unsentElsewhere,
     (msg) => {
       if (computersCtrl) computersCtrl.frame(msg);
+    },
+    (why) => {
+      closing = why;
+      renderAll();
+    },
+    () => {
+      wentOnNote.hidden = false;
+    },
+    (harness, ready) => {
+      setHarnessReady(harness, ready);
     }
   );
 
@@ -1039,6 +1056,12 @@ export async function boot() {
       }
     });
   }
+
+  document.getElementById("btn-quit").addEventListener("click", () => computersCtrl.quit());
+  document.getElementById("btn-went-on-ok").addEventListener("click", () => {
+    wentOnNote.hidden = true;
+    remember(WENT_ON_TOLD_KEY, "1"); // once ever; not before it was read, or a page that is loaded anew would lose it
+  });
 
   // Usage view toggle
   btnNavUsage.addEventListener("click", () => {

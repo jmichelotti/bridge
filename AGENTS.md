@@ -81,8 +81,20 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   tried live on both systems, and its acceptance table has a column for each.
 - On Linux every harness process runs in a systemd scope bound to Bridge's own (`bridge/scopes.py`), so that it
   ends with its chat and with Bridge. There is no way around that: without a scope no harness starts.
-- Runtime dependencies are exactly `aiohttp`, `pywebview>=5.3`, `claude-agent-sdk>=0.2.193`, and on Linux
+- Bridge may run without its window, in the background, and does so from its first start on (ON-051). The service is
+  `bridge/service.py`, the window a process of its own (`bridge/window.py`). The service loads no window code, and the page's
+  token goes to the window through a pipe only: never into a command line, the environment or a file.
+- Bridge has a channel for a phone only where the key file is there (ON-051); `docs/phone.md` is its contract, with the examples
+  in `tests/fixtures/phone/`, and nothing acts there without a signature. The door is `bridge/phone_door.py`, a port of its own beside
+  the page's, with a key of its own. A key file that Bridge's own user could change is not used. With `--fake` there is a door only
+  with `--phone-keys FILE`. What acts is `bridge/phone_acts.py`: signature, shape and number first, the number on the disk
+  (`bridge/phone_record.py`) before anything is done, and everything looked at again when the act's turn comes. A phone
+  knows no tool: what it shows comes from `bridge/about_tools.py` and `bridge/card_text.py`.
+- Runtime dependencies are exactly `aiohttp`, `pywebview>=5.3`, `claude-agent-sdk>=0.2.193`, `cryptography`, and on Linux
   also `PySide6` and `QtPy`, through pywebview's `pyside6` extra. Adding one needs the operator's yes.
+- A tool describes itself (`bridge/about_tools.py`); no other file knows a tool's name, its modes' meaning or what it costs. Whether it is
+  signed in Bridge asks each tool by itself (`bridge/readiness.py`), with the free checks of `bridge --check` and never a model turn: once after
+  its start, and again when a chat of it fails or starts while that is not known.
 - App data lives under `%LOCALAPPDATA%\Bridge`, on Linux under `~/.local/share/bridge`. Tests use a temp folder and never touch it (and
   `tests/conftest.py` isolates `BRIDGE_CLAUDE_CONFIG_DIR` so unit tests never scan `~/.claude`).
 - Never use `--dangerously-skip-permissions`, `toolPermission: always-proceed`, Claude's

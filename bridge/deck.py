@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePath
 from typing import Any
 
+from bridge.about_tools import about
 from bridge.background import WAIT_SECONDS, reviewer_of, waits_for
 
 YOU = "you"
@@ -116,7 +117,7 @@ def turn_result(text: str) -> tuple[bool, str]:
     return True, f"Handed in. {left} objection{'' if left == 1 else 's'} still open."
 
 
-def _wants(data: dict[str, Any]) -> str:
+def wants(data: dict[str, Any]) -> str:
     """What a chat needs from the operator."""
     kind, tool = data.get("kind"), data.get("tool") if isinstance(data.get("tool"), dict) else {}
     if kind == "question":
@@ -180,7 +181,7 @@ class _Chat:
         elif kind in ("text", "thinking", "tool_started") and record.get("parent_id") is None:
             self.trouble = ""  # it went on
         elif kind == "request_opened":
-            self.asks[str(data.get("request_id"))], self.seq = _wants(data), record["seq"]
+            self.asks[str(data.get("request_id"))], self.seq = wants(data), record["seq"]
         elif kind == "request_closed":
             self.asks.pop(str(data.get("request_id")), None)
         elif kind == "state" and data.get("state") == "working" and not self.at_work:
@@ -297,7 +298,7 @@ class DeckFeed:
         else:
             stage, thread = str(int(turn["stage"])) if turn["stage"].isdigit() else turn["stage"], re.sub(r"^\d{4}-\d\d-\d\d-", "", turn["thread"]).replace("-", " ")
             role = turn.get("role") or "turn"
-            agent |= {"kind": "reviewer", "harness": "codex", "model": self._label("codex", turn.get("model")) or "Codex", "title": one_line(f"Round table: {thread}", MAX_DOING), "doing": f"Writing its {role}", "round": stage}
+            agent |= {"kind": "reviewer", "harness": "codex", "model": self._label("codex", turn.get("model")) or about("codex").name, "title": one_line(f"Round table: {thread}", MAX_DOING), "doing": f"Writing its {role}", "round": stage}
             brief, kind = f"Stage {stage}: {role}", "turn"
         chat.steps[str(data.get("tool_id"))] = _Step(agent, agent["doing"])
         self._say(kind, lead, agent["id"], brief, chat, record)

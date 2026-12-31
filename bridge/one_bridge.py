@@ -5,9 +5,11 @@ seconds, because every chat is stopped and its last record written, and the oper
 Bridge again meanwhile.
 
 The Bridge that runs holds a lock in its data folder from before it reads the chats until the last
-one is closed. Whoever starts another one gets the window of the first. If that has no window,
-because it is closing or not there yet, the new one waits. The system lets go of the lock when the
-process ends, however it ends.
+one is closed. Whoever starts another one asks the Bridge that holds it. While it loads or closes
+it says "wait", and the new start goes on trying. Once its window is there it says "coming": the
+window comes to the front, and the new start goes away. A start that gets neither the lock nor an
+answer ends with NoPlace and a sentence, and never goes on beside another Bridge. The system lets
+go of the lock when the process ends, however it ends.
 """
 
 from __future__ import annotations
@@ -21,11 +23,18 @@ from typing import BinaryIO
 from bridge import system
 
 LOCK_NAME = "running.lock"
-# Longer than starting or closing should ever take; after that a start goes on rather than never.
+# Longer than starting or closing should ever take.
 WAIT_S = 30.0
+# However often the other one says "wait", a start does not wait longer than this.
+WAIT_CAP_S = 300.0
+_WAIT_FACTOR = 10.0
 _POLL_S = 0.1
 # The locked byte lies far behind the text, so that others can read who holds it.
 _LOCKED_BYTE = 1 << 20
+
+
+class NoPlace(Exception):
+    """Bridge cannot take this data folder. Its text is a sentence for the operator."""
 
 
 class Place:
@@ -41,18 +50,24 @@ class Place:
     def held(self) -> bool:
         return self._file is not None
 
-    def take(self) -> bool:
-        """Raises OSError if the folder cannot be written; False if somebody else has the place."""
+    def take(self, *, sign: bool = True) -> bool:
+        """Raises OSError if the folder cannot be written; False if somebody else has the place. Without `sign` the file
+        is left as it is: for who only looks whether the place is free."""
         self._path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(self._path, os.O_RDWR | os.O_CREAT | system.LOCK_FLAGS, 0o666)
         file = os.fdopen(fd, "r+b", buffering=0)
-        file.seek(_LOCKED_BYTE)
-        if not system.lock(file.fileno()):
+        try:
+            file.seek(_LOCKED_BYTE)
+            if not system.lock(file.fileno()):
+                file.close()
+                return False
+            if sign:
+                file.seek(0)
+                file.truncate()
+                file.write(f"{self._pid}\n".encode("ascii"))
+        except BaseException:
             file.close()
-            return False
-        file.seek(0)
-        file.truncate()
-        file.write(f"{self._pid}\n".encode("ascii"))
+            raise
         self._file = file
         return True
 
@@ -78,28 +93,44 @@ class Place:
 def take_place(
     data_dir: Path,
     *,
-    show: Callable[[int], bool],
+    ask: Callable[[], str | None],
     pid: int | None = None,
     timeout: float = WAIT_S,
 ) -> Place | None:
-    """The place on this data folder, or None if another Bridge is open there and `show(its pid)`
-    has brought its window to the front. After `timeout` seconds with a holder that neither shows
-    a window nor ends, the start goes on without the place."""
+    """The place on this data folder, or None if the other Bridge said that its window is coming.
+
+    `ask()` rings the Bridge that holds the folder. "coming" means its window is shown; "wait"
+    means it loads or closes, and the wait begins anew; None means nobody answered, and the start
+    goes on trying until `timeout`. No answer for longer than `timeout`, or "wait" for longer than
+    the upper bound, raises NoPlace. A folder whose lock file cannot be opened or locked raises
+    NoPlace too. A returned Place is always held.
+    """
     place = Place(data_dir, pid)
-    started = since = time.monotonic()
-    holder = None
+    started = time.monotonic()
+    limit = max(0.0, timeout)
+    deadline = started + limit
+    cap = started + min(WAIT_CAP_S, limit * _WAIT_FACTOR)
     while True:
         try:
             if place.take():
                 return place
-        except OSError:
-            return place  # without the lock everything works as it did before there was one
-        now = place.holder()
-        if now != holder:
-            holder, since = now, time.monotonic()  # another one was faster: its window is coming
-        if holder and show(holder):
+        except OSError as exc:
+            raise NoPlace(
+                f"Bridge cannot use this folder: its lock file cannot be opened or locked ({exc}). Check the folder's permissions and start Bridge again."
+            ) from exc
+        if time.monotonic() >= cap:
+            raise NoPlace(
+                "Another Bridge is already open on this folder, but it did not close. Wait for it to finish, or end its process, and start Bridge again."
+            )
+        answer = ask()
+        now = time.monotonic()
+        if answer == "coming":
             return None
-        if time.monotonic() - since >= timeout:
-            return place
+        if answer == "wait":
+            deadline = min(cap, now + limit)
+        if now >= deadline or now >= cap:
+            raise NoPlace(
+                "Another Bridge is already open on this folder, but it did not answer. Close it, or end its process, and start Bridge again."
+            )
         time.sleep(_POLL_S)
         place.waited = time.monotonic() - started

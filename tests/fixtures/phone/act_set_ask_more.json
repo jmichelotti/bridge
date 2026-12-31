@@ -1,0 +1,28 @@
+{
+  "about": "A set act changes the main chat ask more switch from false to true and returns true.",
+  "request": {
+    "id": 32,
+    "op": "act",
+    "args": {
+      "signed": "{\"op\":\"bridge\",\"action_id\":\"8f1c2d3e-4a5b-4c6d-8e7f-00000000000d\",\"args\":{\"run\":\"0123456789abcdef0123456789abcdef\",\"act\":\"set\",\"chat\":\"a1b2c3d4e5f6\",\"incarnation\":3,\"name\":\"ask_more\",\"from\":false,\"to\":true},\"service\":\"front\"}",
+      "sig": "MEUCIAYDZepUE4UidgB4466SeiBXJFS6TFHDAK01fp3LCVrOAiEA9E+qQ/0fBvk3yKrkX54mL66f9zIW3CZkYPcR5BbZ0bw="
+    }
+  },
+  "answer": {
+    "id": 32,
+    "ok": true,
+    "result": {
+      "taken": true
+    }
+  },
+  "push": {
+    "push": "outcome",
+    "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-00000000000d",
+    "state": "done",
+    "code": null,
+    "words": null,
+    "result": {
+      "value": true
+    }
+  }
+}

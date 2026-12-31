@@ -1,0 +1,83 @@
+{
+  "about": "A chat read gives only the end of a longer chat, and the mark for the older pages.",
+  "request": {
+    "id": 41,
+    "op": "chat",
+    "args": {
+      "chat": "d6a003b40fcf"
+    }
+  },
+  "answer": {
+    "id": 41,
+    "ok": true,
+    "result": {
+      "chat": {
+        "id": "d6a003b40fcf",
+        "folder": "5c9064b07006a2cc",
+        "title": "Tidy the release notes",
+        "tool": "opencode",
+        "model": {
+          "value": "opencode-standard",
+          "label": "Standard"
+        },
+        "effort": null,
+        "mode": {
+          "value": "build",
+          "label": "Build"
+        },
+        "ask_more": null,
+        "state": "working",
+        "says": "Reading the files.",
+        "since": 1767227400,
+        "last": 1767227520,
+        "unseen": null,
+        "incarnation": 1,
+        "cost": "$1.20 of plan use",
+        "branch": "main",
+        "cards": [],
+        "helpers": [],
+        "notify": {
+          "waiting": false,
+          "finished": true
+        },
+        "more": []
+      },
+      "count": 8,
+      "items": [
+        {
+          "id": "it-210",
+          "at": 1767227460,
+          "turn": "turn-2f680dbd42",
+          "kind": "tool",
+          "name": "Read",
+          "title": "Read the release notes",
+          "shape": "read",
+          "state": "done",
+          "input": {
+            "text": "notes.md",
+            "cut": false,
+            "lines": 1
+          },
+          "output": {
+            "text": "March\nApril",
+            "cut": false,
+            "lines": 2
+          },
+          "changes": null
+        },
+        {
+          "id": "it-211",
+          "at": 1767227520,
+          "turn": "turn-2f680dbd42",
+          "kind": "text",
+          "text": "I sort the notes",
+          "cut": false,
+          "done": false
+        }
+      ],
+      "older": "m-210",
+      "cards": [],
+      "queued": null
+    }
+  }
+}

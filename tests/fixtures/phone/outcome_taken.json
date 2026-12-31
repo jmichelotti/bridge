@@ -1,0 +1,21 @@
+{
+  "about": "An outcome read returns taken while the act has not finished yet.",
+  "request": {
+    "id": 41,
+    "op": "outcome",
+    "args": {
+      "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-00000000005a"
+    }
+  },
+  "answer": {
+    "id": 41,
+    "ok": true,
+    "result": {
+      "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-00000000005a",
+      "state": "taken",
+      "code": null,
+      "words": null,
+      "result": null
+    }
+  }
+}

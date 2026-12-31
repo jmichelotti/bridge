@@ -1,0 +1,11 @@
+{
+  "about": "A question card holds two questions, one single choice and one with many and own words.",
+  "card": {
+    "id": "req-2",
+    "chat": "a1b2c3d4e5f6",
+    "incarnation": 3,
+    "text": "{\"card\":1,\"id\":\"req-2\",\"kind\":\"question\",\"tool\":\"Claude Code\",\"title\":\"A few choices\",\"reasons\":[\"The tool needs a decision before it goes on.\"],\"fields\":[],\"questions\":[{\"id\":\"q1\",\"text\":\"Should the old parser stay?\",\"header\":\"Parser\",\"many\":false,\"own_words\":false,\"choices\":[{\"label\":\"Keep it\",\"note\":\"It is still used by an older script.\"},{\"label\":\"Remove it\",\"note\":null}]},{\"id\":\"q2\",\"text\":\"What should the new guide cover?\",\"header\":null,\"many\":true,\"own_words\":true,\"choices\":[{\"label\":\"Examples\",\"note\":null},{\"label\":\"Short notes\",\"note\":null}]}],\"plan\":null,\"answers\":[\"answers\"],\"deny_note\":false}",
+    "hash": "af5ad44c754fbf1403e14422428ac8621e8b80bfe2893108ae173ff08d955cad",
+    "answer_by": "request"
+  }
+}

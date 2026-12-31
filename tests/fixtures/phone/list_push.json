@@ -1,0 +1,42 @@
+{
+  "about": "A list push after count 41 adds one new chat and reaches count 42.",
+  "push": {
+    "push": "list",
+    "after": 41,
+    "count": 42,
+    "chats": [
+      {
+        "id": "c3d4e5f6a7b8",
+        "folder": "32761f248346970a",
+        "title": "Draft the release notes",
+        "tool": "opencode",
+        "model": {
+          "value": "opencode-standard",
+          "label": "Standard"
+        },
+        "effort": null,
+        "mode": {
+          "value": "build",
+          "label": "Build"
+        },
+        "ask_more": null,
+        "state": "starting",
+        "says": "Starting.",
+        "since": 1767228000,
+        "last": 1767228000,
+        "unseen": null,
+        "incarnation": 1,
+        "cost": null,
+        "branch": null,
+        "cards": [],
+        "helpers": [],
+        "notify": {
+          "waiting": false,
+          "finished": false
+        },
+        "more": []
+      }
+    ],
+    "gone": []
+  }
+}

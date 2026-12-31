@@ -1,0 +1,292 @@
+{
+  "about": "The count is the last change number of the list, not the number of chats.",
+  "request": {
+    "id": 2,
+    "op": "list",
+    "args": {}
+  },
+  "answer": {
+    "id": 2,
+    "ok": true,
+    "result": {
+      "count": 41,
+      "folders": [
+        {
+          "id": "32761f248346970a",
+          "name": "notes",
+          "under": "dev",
+          "saved": true
+        },
+        {
+          "id": "5c9064b07006a2cc",
+          "name": "notes",
+          "under": "old",
+          "saved": true
+        },
+        {
+          "id": "1c0e2a3341a8d1de",
+          "name": "app",
+          "under": null,
+          "saved": true
+        },
+        {
+          "id": "0a2d981bdcc42e5c",
+          "name": "archive",
+          "under": null,
+          "saved": false
+        }
+      ],
+      "chats": [
+        {
+          "id": "a1b2c3d4e5f6",
+          "folder": "32761f248346970a",
+          "title": "Fix the parser tests",
+          "tool": "claude",
+          "model": {
+            "value": "claude-sonnet",
+            "label": "Claude Sonnet"
+          },
+          "effort": {
+            "value": "medium",
+            "label": "Medium"
+          },
+          "mode": {
+            "value": "auto",
+            "label": "Auto"
+          },
+          "ask_more": false,
+          "state": "waiting",
+          "says": "Waiting for your answer.",
+          "since": 1767226200,
+          "last": 1767226500,
+          "unseen": "turn-8cae649966",
+          "incarnation": 3,
+          "cost": "$4.10 of plan use",
+          "branch": "main",
+          "cards": [
+            "req-1"
+          ],
+          "helpers": [
+            {
+              "chat": "d4e5f6a7b8c9",
+              "tool": "claude",
+              "model": {
+                "value": "claude-sonnet",
+                "label": "Claude Sonnet"
+              },
+              "state": "working",
+              "says": "Reading the parser."
+            }
+          ],
+          "notify": {
+            "waiting": true,
+            "finished": false
+          },
+          "more": [
+            {
+              "label": "Context",
+              "text": "43k of 200k"
+            },
+            {
+              "label": "Turns",
+              "text": "12 today"
+            }
+          ]
+        },
+        {
+          "id": "b2c3d4e5f6a7",
+          "folder": "1c0e2a3341a8d1de",
+          "title": "Plan the photo index",
+          "tool": "acme",
+          "model": {
+            "value": "acme-1",
+            "label": "Acme One"
+          },
+          "effort": null,
+          "mode": null,
+          "ask_more": null,
+          "state": "waiting",
+          "says": "Waiting for your answer.",
+          "since": 1767226800,
+          "last": 1767227100,
+          "unseen": null,
+          "incarnation": 2,
+          "cost": "Costs nothing",
+          "branch": "main",
+          "cards": [
+            "req-3"
+          ],
+          "helpers": [],
+          "notify": {
+            "waiting": true,
+            "finished": false
+          },
+          "more": [
+            {
+              "label": "Context",
+              "text": "6k of 100k"
+            }
+          ]
+        },
+        {
+          "id": "d6a003b40fcf",
+          "folder": "5c9064b07006a2cc",
+          "title": "Tidy the release notes",
+          "tool": "opencode",
+          "model": {
+            "value": "opencode-standard",
+            "label": "Standard"
+          },
+          "effort": null,
+          "mode": {
+            "value": "build",
+            "label": "Build"
+          },
+          "ask_more": null,
+          "state": "working",
+          "says": "Reading the files.",
+          "since": 1767227400,
+          "last": 1767227520,
+          "unseen": null,
+          "incarnation": 1,
+          "cost": "$1.20 of plan use",
+          "branch": "main",
+          "cards": [],
+          "helpers": [],
+          "notify": {
+            "waiting": false,
+            "finished": true
+          },
+          "more": []
+        },
+        {
+          "id": "5dc675494f26",
+          "folder": "32761f248346970a",
+          "title": "Check the weather chart",
+          "tool": "claude",
+          "model": {
+            "value": "claude-sonnet",
+            "label": "Claude Sonnet"
+          },
+          "effort": {
+            "value": "medium",
+            "label": "Medium"
+          },
+          "mode": {
+            "value": "default",
+            "label": "Default"
+          },
+          "ask_more": true,
+          "state": "starting",
+          "says": "Starting.",
+          "since": 1767227580,
+          "last": 1767227580,
+          "unseen": null,
+          "incarnation": 1,
+          "cost": null,
+          "branch": null,
+          "cards": [],
+          "helpers": [],
+          "notify": {
+            "waiting": false,
+            "finished": false
+          },
+          "more": []
+        },
+        {
+          "id": "241903abb325",
+          "folder": "1c0e2a3341a8d1de",
+          "title": "Sort the photo archive",
+          "tool": "opencode",
+          "model": {
+            "value": "opencode-fast",
+            "label": "Fast"
+          },
+          "effort": null,
+          "mode": {
+            "value": "plan",
+            "label": "Plan"
+          },
+          "ask_more": null,
+          "state": "idle",
+          "says": null,
+          "since": null,
+          "last": 1767227640,
+          "unseen": null,
+          "incarnation": 1,
+          "cost": null,
+          "branch": "main",
+          "cards": [],
+          "helpers": [],
+          "notify": {
+            "waiting": false,
+            "finished": false
+          },
+          "more": []
+        },
+        {
+          "id": "e8ea6b8c3c57",
+          "folder": "0a2d981bdcc42e5c",
+          "title": "List the open items",
+          "tool": "claude",
+          "model": {
+            "value": "claude-opus",
+            "label": "Claude Opus"
+          },
+          "effort": {
+            "value": "low",
+            "label": "Low"
+          },
+          "mode": {
+            "value": "acceptEdits",
+            "label": "Accept edits"
+          },
+          "ask_more": false,
+          "state": "stopped",
+          "says": null,
+          "since": null,
+          "last": 1767227700,
+          "unseen": null,
+          "incarnation": 1,
+          "cost": null,
+          "branch": null,
+          "cards": [],
+          "helpers": [],
+          "notify": {
+            "waiting": false,
+            "finished": false
+          },
+          "more": []
+        },
+        {
+          "id": "f0b7efa4a909",
+          "folder": "5c9064b07006a2cc",
+          "title": "Update the style guide",
+          "tool": "acme",
+          "model": {
+            "value": "acme-1",
+            "label": "Acme One"
+          },
+          "effort": null,
+          "mode": null,
+          "ask_more": null,
+          "state": "failed",
+          "says": "The tool could not start.",
+          "since": 1767227760,
+          "last": 1767227760,
+          "unseen": null,
+          "incarnation": 1,
+          "cost": null,
+          "branch": null,
+          "cards": [],
+          "helpers": [],
+          "notify": {
+            "waiting": false,
+            "finished": false
+          },
+          "more": []
+        }
+      ]
+    }
+  }
+}

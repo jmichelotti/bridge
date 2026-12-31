@@ -394,6 +394,12 @@ body.sidebar-resizing {
   text-align: center;
 }
 
+.conn-banner.calm {
+  background: var(--surface);
+  border-bottom-color: var(--hairline-strong);
+  color: var(--muted);
+}
+
 /* ---- Session list ---- */
 #session-list {
   flex: 1 1 auto;

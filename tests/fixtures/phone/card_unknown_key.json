@@ -1,0 +1,11 @@
+{
+  "about": "A card with a twelfth key still has a matching hash and may not be answered.",
+  "card": {
+    "id": "req-6",
+    "chat": "a1b2c3d4e5f6",
+    "incarnation": 3,
+    "text": "{\"card\":1,\"id\":\"req-6\",\"kind\":\"permission\",\"tool\":\"Claude Code\",\"title\":\"Shell\",\"reasons\":[\"Network access to example.org\"],\"fields\":[{\"label\":\"command\",\"text\":\"make check\",\"style\":\"code\"}],\"questions\":[],\"plan\":null,\"answers\":[\"allow\",\"deny\"],\"deny_note\":true,\"future\":\"a value this version does not know\"}",
+    "hash": "65a11ac9501fba374c7ffd0cde9cdfb8016921b398a771791c531d0ddc2de40e",
+    "answer_by": "request"
+  }
+}

@@ -565,6 +565,25 @@ def test_the_next_bridge_is_asked_for(places: Places, uv: Path, monkeypatch: pyt
     }
 
 
+def test_after_an_update_the_next_bridge_is_started_by_start(places: Places, uv: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without a window it is `bridge --start`, with one that was open just `bridge` (Task 4)."""
+    from bridge import service
+
+    taken: list[list[str]] = []
+
+    def _starts(_argv: list[str], where: Path) -> None:
+        taken.append(json.loads((where / "next.json").read_text(encoding="utf-8"))["command"])
+        (where / "next.json").unlink()
+
+    monkeypatch.setattr(system, "start_after", _starts)
+    usual = system.data_dir()
+    wanted = service.Wanted(usual, False, False, False, False, None)
+    for window_open in (False, True):
+        Updates(places.here, places.root / "update").hand_over(service._arguments_again(wanted, window_open), places.root / "update.log")
+    bridge = [os.environ["UV"], "run", "--project", str(places.here), "bridge"]
+    assert taken == [[*bridge, "--start"], bridge]
+
+
 def test_the_windowless_uv_is_taken_where_there_is_one(places: Places, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     for name in ("uv.exe", "uvw.exe"):
         (tmp_path / name).touch()
@@ -584,7 +603,7 @@ def test_bridge_does_not_close_when_nobody_takes_over(places: Places, uv: Path, 
     monkeypatch.setattr(system, "start_after", lambda _argv, _where: None)
     monkeypatch.setattr(updates, "TAKES_OVER_WITHIN_S", 0.3)
     own = Updates(places.here, places.root / "update")
-    with pytest.raises(UpdateError, match="Close Bridge and open it again"):
+    with pytest.raises(UpdateError, match="Quit Bridge and start it again"):
         own.hand_over([], places.root / "update.log")
     assert not (places.root / "update" / "next.json").exists()  # one that comes late finds nothing to do
 
@@ -592,7 +611,7 @@ def test_bridge_does_not_close_when_nobody_takes_over(places: Places, uv: Path, 
         raise OSError("no explorer")
 
     monkeypatch.setattr(system, "start_after", _cannot)
-    with pytest.raises(UpdateError, match="Close Bridge and open it again.*no explorer"):
+    with pytest.raises(UpdateError, match="Quit Bridge and start it again.*no explorer"):
         own.hand_over([], places.root / "update.log")
 
 

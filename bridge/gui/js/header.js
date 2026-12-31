@@ -15,19 +15,11 @@ import {
   saveLastFolder,
   setHarnessOptions,
   showToast,
+  toolName,
 } from "./store.js";
 import { renderAvatar, isActiveAgentState, setAvatarActive } from "./avatar.js";
 import { workerLine } from "./helpers.js";
 import { EXAMPLE_FOLDER } from "./system.js";
-
-const HARNESS_LABELS = {
-  claude: "Claude Code",
-  agy: "Antigravity (agy)",
-  opencode: "OpenCode",
-  codex: "Codex",
-  vibe: "Mistral Vibe",
-  fake: "Fake adapter",
-};
 
 const draftProbingHarnesses = new Set();
 
@@ -493,7 +485,7 @@ export function mountHeader(headerEl, sessionId, getPaneIndex, ctx) {
 
         if (opt.midsession === false) {
           sel.disabled = true;
-          const who = summary?.harness ? `a ${summary.harness} session` : "this session";
+          const who = summary?.harness ? `a session on ${toolName(summary.harness)}` : "this session";
           const why = `${labelText} is fixed when ${who} opens and cannot be changed mid-session.`;
           sel.title = why;
           field.title = why;
@@ -684,7 +676,7 @@ export function mountDraftHeader(headerEl, getPaneIndex, ctx) {
       const res = await ctx.probeHarness(harness);
       setHarnessOptions(harness, res.options || []);
     } catch (err) {
-      showToast(`Could not load ${harness} options: ${err.message}`, "error");
+      showToast(`Could not load ${toolName(harness)} options: ${err.message}`, "error");
     } finally {
       draftProbingHarnesses.delete(harness);
       lastOptionsSig = "";
@@ -920,7 +912,7 @@ export function mountDraftHeader(headerEl, getPaneIndex, ctx) {
       for (const name of availableHarnesses) {
         const o = document.createElement("option");
         o.value = name;
-        o.textContent = HARNESS_LABELS[name] || name;
+        o.textContent = toolName(name);
         if (name === chosenHarness) o.selected = true;
         sel.appendChild(o);
       }
@@ -928,7 +920,7 @@ export function mountDraftHeader(headerEl, getPaneIndex, ctx) {
         const o = document.createElement("option");
         o.value = name;
         o.disabled = true;
-        o.textContent = `${HARNESS_LABELS[name] || name} (unavailable)`;
+        o.textContent = `${toolName(name)} (unavailable)`;
         o.title = String(reason || "Unavailable");
         sel.appendChild(o);
       }
@@ -971,7 +963,7 @@ export function mountDraftHeader(headerEl, getPaneIndex, ctx) {
       if (probing) {
         const span = document.createElement("span");
         span.className = "draft-probing-hint";
-        span.textContent = `Loading ${chosenHarness} options…`;
+        span.textContent = `Loading ${toolName(chosenHarness)} options…`;
         optionsWrap.appendChild(span);
       } else {
         const selectedModel = draft.options?.model || "";
@@ -1087,8 +1079,8 @@ export function mountDraftHeader(headerEl, getPaneIndex, ctx) {
         refBtn.type = "button";
         refBtn.className = "pane-win-btn draft-refresh-btn";
         refBtn.textContent = probing ? "…" : "↻";
-        refBtn.title = `Refresh ${chosenHarness} options`;
-        refBtn.setAttribute("aria-label", `Refresh ${chosenHarness} options`);
+        refBtn.title = `Refresh ${toolName(chosenHarness)} options`;
+        refBtn.setAttribute("aria-label", `Refresh ${toolName(chosenHarness)} options`);
         refBtn.disabled = probing;
         refBtn.addEventListener("click", (e) => {
           e.stopPropagation();

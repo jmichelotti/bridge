@@ -27,7 +27,10 @@ export function connect(
   onUsageChanged,
   onDeck,
   onUnsent,
-  onUpdateState
+  onUpdateState,
+  onClosing,
+  onWentOn,
+  onHarnessReady
 ) {
   const token = getToken();
   const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -202,6 +205,22 @@ export function connect(
 
       if (msg.type === "update_state") {
         if (onUpdateState) onUpdateState(msg);
+        return;
+      }
+
+      if (msg.type === "closing") {
+        closedByUser = true; // the next Bridge, if there is one, has another address
+        if (onClosing) onClosing(msg.why);
+        return;
+      }
+
+      if (msg.type === "went_on") {
+        if (onWentOn) onWentOn();
+        return;
+      }
+
+      if (msg.type === "harness_ready" && msg.harness && msg.ready) {
+        if (onHarnessReady) onHarnessReady(msg.harness, msg.ready);
         return;
       }
 

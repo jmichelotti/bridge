@@ -1,12 +1,11 @@
 // Helpers: another model that answers a question from a chat, or does a piece of its work (ON-039). The hand-over is a card
 // in the chat that asked; Bridge's own words and the helper's are never in the same element.
 
-import { store, formatElapsed, formatModelLabel, showToast } from "./store.js";
+import { store, formatElapsed, formatModelLabel, showToast, toolName } from "./store.js";
 import { renderMarkdown } from "./markdown.js";
 
 const QUIET_MS = 5 * 60 * 1000;
 const STOPPED_BY_OPERATOR = "The operator stopped this helper.";
-const LEAD_NAMES = { claude: "Claude", codex: "Codex", opencode: "opencode", vibe: "Vibe", agy: "Antigravity" };
 
 function make(tag, className, text) {
   const el = document.createElement(tag);
@@ -79,7 +78,7 @@ const MAY = {
 export function buildHandOver(raw, leadHarness) {
   const wrap = make("div", "handover");
   const wants = raw.for_chat ? "wants" : raw.look_in === "work" ? "wants to give work to" : "wants to ask";
-  const line = make("div", "handover-line", `${LEAD_NAMES[leadHarness] || "This chat"} ${wants} `);
+  const line = make("div", "handover-line", `${toolName(leadHarness) || "This chat"} ${wants} `);
   line.appendChild(make("strong", "", String(raw.model_label || raw.model || "a model")));
   const effort = raw.effort ? ` (${raw.effort})` : "";
   const what = raw.for_chat ? " to do the coding work in this chat" : "";
@@ -214,7 +213,7 @@ export function buildHelperCard(rec, sessionId, ctx, index = 0) {
   const detailsEl = make("div", "helper-details");
   detailsEl.hidden = true;
   el.appendChild(detailsEl);
-  const heldEl = make("div", "helper-note helper-held", `${LEAD_NAMES[store.sessions.get(sessionId)?.harness] || "This chat"} gets this with your next message, or after it when that is a command.`);
+  const heldEl = make("div", "helper-note helper-held", `${toolName(store.sessions.get(sessionId)?.harness) || "This chat"} gets this with your next message, or after it when that is a command.`);
   heldEl.hidden = true;
   el.appendChild(heldEl);
 

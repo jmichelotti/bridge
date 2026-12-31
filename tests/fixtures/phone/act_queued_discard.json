@@ -1,0 +1,26 @@
+{
+  "about": "A queued act with do discard throws the waiting message away.",
+  "request": {
+    "id": 35,
+    "op": "act",
+    "args": {
+      "signed": "{\"op\":\"bridge\",\"action_id\":\"8f1c2d3e-4a5b-4c6d-8e7f-000000000010\",\"args\":{\"run\":\"0123456789abcdef0123456789abcdef\",\"act\":\"queued\",\"chat\":\"a1b2c3d4e5f6\",\"incarnation\":3,\"number\":2,\"do\":\"discard\"},\"service\":\"front\"}",
+      "sig": "MEUCIQCbCa/0hbJkgf4RK/nbVDeuCwxCCJlVMkPx/jBsnXpsWAIgSp8hs7pWYNxW7gGiJVQCwaUfC3szVwEpNz4I7+Y4IfA="
+    }
+  },
+  "answer": {
+    "id": 35,
+    "ok": true,
+    "result": {
+      "taken": true
+    }
+  },
+  "push": {
+    "push": "outcome",
+    "action_id": "8f1c2d3e-4a5b-4c6d-8e7f-000000000010",
+    "state": "done",
+    "code": null,
+    "words": null,
+    "result": {}
+  }
+}
