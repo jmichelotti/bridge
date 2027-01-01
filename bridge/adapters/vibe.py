@@ -730,7 +730,7 @@ class VibeAdapterSession:
             if self._turn is not None:
                 self._turn.children.add(child)
             # Not when it was created: it may have worked in an earlier turn too.
-            self._began.setdefault(child, _seconds(_dict(params.get("childSession")).get("updatedAt")))
+            self._note_began(child, self._began.get(child) or _seconds(_dict(params.get("childSession")).get("updatedAt")))
             blocked_on = _dict(_dict(params.get("childSession")).get("status")).get("callbackId")
             self._running[child] = str(blocked_on) if blocked_on else None
             if waited_for and not blocked_on:
@@ -746,6 +746,12 @@ class VibeAdapterSession:
         for callback_id in {*still_open, *([waited_for] if waited_for else [])}:
             await self._withdraw(callback_id)
         self._maybe_end()
+
+    def _note_began(self, work: str, began: float) -> None:
+        self._began[work] = began
+        # It may have begun before an Interrupt and be heard of only after it. What it started goes with it all the same.
+        if self._turn is not None and self._turn.sweep_since is not None:
+            self._turn.sweep_since = min(self._turn.sweep_since, began)
 
     def _maybe_end(self) -> None:
         turn = self._turn
@@ -927,7 +933,7 @@ class VibeAdapterSession:
         for event in events:
             if event.kind == "tool_started" and event.data["shape"] == "command":
                 entry = self._state.entries.get(event.data["tool_id"], {})
-                self._began[event.data["tool_id"]] = _seconds(entry.get("updatedAt") or entry.get("createdAt"))
+                self._note_began(event.data["tool_id"], _seconds(entry.get("updatedAt") or entry.get("createdAt")))
         await self._send_events(*events)
         withdrawn = closed_callback(method, params, self._state)
         if withdrawn:

@@ -37,7 +37,7 @@ SKILLS = [{"name": "pine", "description": "P", "userInvocable": True, "enabled":
 SOURCES = []
 TRUST = {"status": "untrusted", "details": None}
 BYPASS = False
-GOES_ON_AFTER = 0.3
+GOES_ON_AFTER = 30  # by then Bridge has long stopped it, on any machine
 TELLS = True
 totals = {"p": 0, "c": 0, "o": 0}
 now = {"agent": None, "model": "glm", "effort": "high", "turn": None, "limits": None}
@@ -520,7 +520,7 @@ def test_a_subagent_nobody_knew_of_stops_the_open_at_once_and_the_next_one_settl
             await h.open(SID)
             assert (await h.turn("go on")).data["ended"] == "normal"
 
-    script = "" if tells else "TELLS = False\ndef EXTRA(msg):\n    if msg.get('method') == 'session/resume': threading.Timer(0.05, lambda: child('kid', 'running')).start()\n    if msg.get('method') == 'session/agent/update': time.sleep(0.6)\n    return False"
+    script = "" if tells else "TELLS = False\ndef EXTRA(msg):\n    if msg.get('method') == 'session/agent/update': child('kid', 'running')\n    return False"
     h = run(tmp_path, body, script, saved={**STALE, "last": "completed", "stale": None, "kids": ["kid"]})
     assert not [m for m in h.logged() if "acted" in m]
 
@@ -555,7 +555,7 @@ def test_an_unfinished_turn_that_will_not_stop_refuses_the_open(tmp_path: Path, 
         with pytest.raises(AdapterError, match="unfinished"):
             await h.open(SID)
 
-    h = run(tmp_path, body, "GOES_ON_AFTER = 30\ndef ON_INTERRUPT(): pass", saved=STALE)
+    h = run(tmp_path, body, "def ON_INTERRUPT(): pass", saved=STALE)
     assert len(h.sent("session/resume")) == 1
 
 
@@ -1108,8 +1108,22 @@ def test_a_turn_that_will_not_stop_ends_the_session(tmp_path: Path, monkeypatch:
 
 
 @pytest.mark.scope
-def test_interrupt_and_close_leave_no_process_behind(tmp_path: Path) -> None:
-    """Git Bash cuts the link to a command's parent while it runs, so every process here is cut off from the start."""
+@pytest.mark.parametrize("told_late", [False, True])
+def test_interrupt_and_close_leave_no_process_behind(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, told_late: bool) -> None:
+    """Git Bash cuts the link to a command's parent while it runs, so every process here is cut off from the start.
+    Bridge may hear that the command began only after the operator's Interrupt (ON-066)."""
+    told, interrupted = asyncio.Event(), asyncio.Event()
+    hear = vibe_mod.VibeAdapterSession._on_notification
+
+    async def heard(self: Any, method: str, params: dict[str, Any]) -> None:
+        about_command = '"sh"' in json.dumps(params)
+        if about_command and told_late:
+            await interrupted.wait()
+        await hear(self, method, params)
+        if about_command:
+            told.set()
+
+    monkeypatch.setattr(vibe_mod.VibeAdapterSession, "_on_notification", heard)
     script = """
 import subprocess
 def run_command(name):
@@ -1133,7 +1147,11 @@ def PLAY(text, tid):
         assert (await h.turn(str(first))).data["ended"] == "interrupted"
         await h.session.send([{"type": "text", "text": str(command)}], "t2")
         await h.until(lambda: command.exists() and command.read_text())
+        if not told_late:
+            await asyncio.wait_for(told.wait(), 15)
+        await asyncio.sleep(0.2)  # so that the command is older than the Interrupt, by more than a step of that clock
         await h.session.interrupt()
+        interrupted.set()
         await h.event("turn_done", 2)
         await h.until(lambda: not alive(command))
         assert alive(first) and alive(server)  # started before the interrupted command, on purpose
@@ -1279,8 +1297,10 @@ def PLAY(text, tid):
 
     async def body(h: Harness) -> None:
         await h.open()
-        for n, text in enumerate(("kid1", "plain", "kid2"), 1):
-            await h.turn(text, f"t{n}")
+        await h.turn("kid1", "t1")  # this turn's figures are missed: its timeout may run out on purpose
+        monkeypatch.setattr(vibe_mod, "FIGURES_TIMEOUT", 30.0)
+        await h.turn("plain", "t2")
+        await h.turn("kid2", "t3")
         assert [u.data["dollars"] for u in h.of("usage")] == [None, None, pytest.approx(0.5 + 100e-6)]
         assert h.usage()["output"] == 11  # kid2's and its parent's, not kid1's as well
 
