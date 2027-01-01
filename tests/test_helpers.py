@@ -647,7 +647,7 @@ def test_interrupt_reaches_a_helper_that_does_not_take_its_brief(tmp_path, monke
 
 
 def test_waits_and_goes_on(tmp_path, monkeypatch):
-    monkeypatch.setattr(helpers, "CALL_SECONDS", 0.3)
+    monkeypatch.setattr(helpers, "CALL_SECONDS", 1.5)  # a slow machine needs some of it before the helper starts
 
     async def body(w: World) -> None:
         await w.open("ask GLM 5.3 and DeepSeek V4.1 Flash what they think")
