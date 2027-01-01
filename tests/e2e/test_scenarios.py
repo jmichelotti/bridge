@@ -1205,9 +1205,12 @@ def test_a_change_during_a_turn_says_when_it_applies(app, run):
             await app.eval("document.querySelectorAll('.toast').forEach((t) => t.remove())")
             before = len([r for r in await app.records(sid) if r["kind"] == "options"])
             await _choose(app, mode, label)
+            async with asyncio.timeout(10):  # the list may be built anew, and be enabled, before the change is through
+                while len([r for r in await app.records(sid) if r["kind"] == "options"]) == before:
+                    await asyncio.sleep(0.01)
             await app.wait_until(f"!document.querySelector({json.dumps(mode)}).disabled")
-            assert len([r for r in await app.records(sid) if r["kind"] == "options"]) == before + 1
             await asyncio.sleep(0.2)
+            assert len([r for r in await app.records(sid) if r["kind"] == "options"]) == before + 1
             return await app.eval(toasts)
 
         await app.eval(f"window.__bridge.store.harnesses.fake.about.change_note = {json.dumps(note)}")

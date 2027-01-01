@@ -1690,3 +1690,4 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > fix the 2 tests and commit and push and then are we good to end this session here or anything else left to do?
 - **Agent notes:**
   - Follows ON-064. A log line names OpenCode through `about_tools` now. The other test was older than ON-061, since which OpenCode gives a reason on its cards; it now holds for Claude and Antigravity only.
+  - The first push passed on Windows and failed on Linux in `test_a_change_during_a_turn_says_when_it_applies`, which also took `test_a_newer_bridge_is_offered` with it. The test looked for the change before it was through: in 48 runs under load it came late about 24 times, by 0.3 s at most, and was never lost. The test waits for it now.
