@@ -1640,3 +1640,11 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Investigated ON-059 directly. Automatic compaction and a synthetic continuation account for the two extra parent IDs.
   - ON-059 / ON-060, 2026-12-31, implemented in “Fill missing OpenCode Go usage from local history (ON-059, ON-060)”. On startup and after each OpenCode turn, match local Go rows to completed messages in the same session within two seconds of receipt. Skip ambiguous matches, incomplete steps, other models and subagent turns. Retain existing plan amounts.
   - A scratch ledger with the 21 timestamps recovered 1,929,249 input, 369,026,048 cache reads, 292,295 output, 552,478 thinking and $1.903329294 of Go usage. No live ledger edits. Linux targeted tests passed after rerunning the 58 server tests with explicit loopback ports because automatic ports were exhausted. Windows remains unverified.
+
+### ON-061 — Repeated Antigravity and OpenCode permission prompts
+
+- **Captured:** 2026-12-31
+- **Status:** `open`
+- **Operator (verbatim):** Kept in gitignored `local-agy.md` because it names local projects.
+- **Agent notes:**
+  - Default with Bridge auto answered 94 requests. Thirteen multiline commands and one outside read needed review. Native Auto forwarded seven requests, five of which passed a read-only replay through Bridge rules. OpenCode asked twice for external directories. No permission settings changed.
