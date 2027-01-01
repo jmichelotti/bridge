@@ -571,6 +571,7 @@ export function initBacklog(rootEl, actions) {
   let linkFolderTargetItemId = null;
   let wasVisible = false;
   let dragBegan = 0;
+  let pressedAt = 0; // when the mouse button went down on the list, 0 once it is up
   let draggedSection = null; // { key, x, y }: the section that is dragged, and where it was taken up
   let lastListRenderSig = "";
   const probingHarnesses = new Set();
@@ -834,6 +835,14 @@ export function initBacklog(rootEl, actions) {
 
   const listScrollEl = document.createElement("div");
   listScrollEl.className = "backlog-list-scroll";
+  listScrollEl.addEventListener("pointerdown", () => (pressedAt = Date.now()));
+  for (const end of ["pointerup", "pointercancel"]) {
+    window.addEventListener(end, () => {
+      if (!pressedAt) return;
+      pressedAt = 0;
+      setTimeout(renderList); // the click comes right behind this
+    });
+  }
 
   listPaneEl.appendChild(filtersEl);
   listPaneEl.appendChild(listScrollEl);
@@ -2925,6 +2934,8 @@ export function initBacklog(rootEl, actions) {
   function renderList() {
     // What comes in while a row is dragged would move the sections under the mouse. Not for ever: a drag can end unheard.
     if ((store.draggingBacklogItemId || draggedSection) && Date.now() - dragBegan < DRAG_PATIENCE_MS) return;
+    // And while the button is down the click would be lost with the row it began on.
+    if (pressedAt && Date.now() - pressedAt < DRAG_PATIENCE_MS) return;
     if (draggedSection) endSectionDrag();
     const savedFolders = getSavedFolders();
     syncViewSwitch();

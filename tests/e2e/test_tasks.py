@@ -316,6 +316,10 @@ def test_nothing_moves_under_the_mouse(app, run, there, folders) -> None:
         await app.wait_turn_done(turn)
         await _open_backlog(app)
         await _until(app, "To sort", "Speed up the export")
+        # Opening the Backlog may have asked the source for news, and what comes of that may build the list anew. So be through with it.
+        looked = await app.eval("window.__bridge.store.taskSource.at")
+        await app.eval("window.__bridge.actions.ws.call('tasks_look').then(() => true)")
+        await app.wait_until(f"window.__bridge.store.taskSource.kind === 'ok' && window.__bridge.store.taskSource.at > {json.dumps(looked)}")
         await app.eval(f"{_row('Speed up the export')}.click()")
         await app.wait_until("!!document.querySelector('.backlog-outside-change')")
         await app.eval(
@@ -330,6 +334,15 @@ def test_nothing_moves_under_the_mouse(app, run, there, folders) -> None:
         await app.wait_until(f"window.__bridge.store.sessions.get({json.dumps(chat)}).state === 'idle'")
         await asyncio.sleep(0.3)  # so that the page has drawn it
         assert await app.eval("[window.__built.row.isConnected, window.__built.line.isConnected]") == [True, True]
+        # While the mouse button is down on it, nothing comes in either: the click would be lost. When it is let go, it does.
+        await app.eval(f"(() => {{ const row = {_row('Speed up the export')}; row.dispatchEvent(new PointerEvent('pointerdown', {{ bubbles: true }})); window.__built.row = row; return true; }})()")
+        double.task(next(iter(double.projects)), title="It came during the click")
+        await app.eval("window.__bridge.actions.ws.call('tasks_look').then(() => true)")
+        await app.wait_until("window.__bridge.store.backlogItems.some((i) => i.title === 'It came during the click')")
+        await asyncio.sleep(0.2)
+        assert await app.eval("window.__built.row.isConnected")
+        await app.eval("window.__built.row.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })) || true")
+        await _until(app, "To sort", "It came during the click")
         # While a task is dragged, nothing comes in. When it is let go, it does.
         await app.eval(f"(() => {{ const row = {_row('Speed up the export')}; row.dispatchEvent(new DragEvent('dragstart', {{ bubbles: true, dataTransfer: new DataTransfer() }})); window.__built.row = row; return true; }})()")
         double.task(next(iter(double.projects)), title="It came during the drag")
