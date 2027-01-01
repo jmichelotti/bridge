@@ -83,6 +83,7 @@ def client(monkeypatch):
         mode = "ok"
         calls: list = []
         options = None
+        entered = None
 
         def __init__(self, options):
             type(self).options = options
@@ -91,6 +92,8 @@ def client(monkeypatch):
         async def connect(self, prompt=None):
             assert prompt is None
             self.calls.append("connect")
+            if type(self).entered is not None:
+                type(self).entered.set()
             if self.mode == "no start":
                 raise RuntimeError("no such program")
             if self.mode == "hang":
@@ -105,9 +108,20 @@ def client(monkeypatch):
         async def disconnect(self):
             self.calls.append("disconnect")
 
-    Client.calls = []
+    Client.calls, Client.entered = [], None
     monkeypatch.setattr("claude_agent_sdk.ClaudeSDKClient", Client)
     return Client
+
+
+def _timeout_after_connect(monkeypatch, entered):
+    real_wait_for = claude_limits._wait_for
+
+    async def wait_for(awaitable, timeout):
+        task = asyncio.ensure_future(awaitable)
+        await entered.wait()
+        return await real_wait_for(task, timeout)
+
+    monkeypatch.setattr(claude_limits, "_wait_for", wait_for)
 
 
 def test_lookup_asks_only_for_usage(client, tmp_path):
@@ -133,8 +147,10 @@ def test_lookup_is_held_and_ends_with_its_job(client, tmp_path, monkeypatch, mod
 
     monkeypatch.setattr("bridge.system.harness_job", Job)
     client.mode = mode
+    client.entered = asyncio.Event()
+    _timeout_after_connect(monkeypatch, client.entered)
     with contextlib.suppress(ClaudeLimitsError):
-        asyncio.run(read_claude_limits("claude.exe", tmp_path, timeout=0.2))
+        asyncio.run(read_claude_limits("claude.exe", tmp_path, timeout=0.2 if mode == "hang" else 30.0))
     assert client.options.cli_path == "claude.exe (held)"
     assert client.calls[-2:] == ["disconnect", "close"]
 
@@ -150,10 +166,12 @@ def test_lookup_that_cannot_be_held_does_not_start(client, tmp_path, monkeypatch
 
 
 @pytest.mark.parametrize("mode", ["no start", "refused", "hang"])
-def test_lookup_failure_raises_and_disconnects(client, tmp_path, mode):
+def test_lookup_failure_raises_and_disconnects(client, tmp_path, monkeypatch, mode):
     client.mode = mode
+    client.entered = asyncio.Event()
+    _timeout_after_connect(monkeypatch, client.entered)
     with pytest.raises(ClaudeLimitsError):
-        asyncio.run(asyncio.wait_for(read_claude_limits("claude.exe", tmp_path, timeout=0.2), 5))
+        asyncio.run(asyncio.wait_for(read_claude_limits("claude.exe", tmp_path, timeout=0.2 if mode == "hang" else 30.0), 15))
     assert client.calls[-1] == "disconnect"
 
 
@@ -167,13 +185,17 @@ def test_lookup_cleans_only_its_own_environment(client, tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_CODE_TEST_MARK", "1")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     client.mode = "hang"
+    client.entered = asyncio.Event()
+    looked = asyncio.Event()  # the limit runs only once this test has seen the lookup at work
+    _timeout_after_connect(monkeypatch, looked)
 
     async def run():
         lookup = asyncio.create_task(read_claude_limits("claude.exe", tmp_path, timeout=0.3))
-        await asyncio.sleep(0.05)
+        await asyncio.wait_for(client.entered.wait(), 15)
         assert client.calls == ["connect"]
         assert (os.environ["ANTHROPIC_API_KEY"], os.environ["CLAUDE_CODE_TEST_MARK"]) == ("key", "1")
         assert not _ENV_LOCK.locked()
+        looked.set()
         with pytest.raises(ClaudeLimitsError):
             await lookup
 

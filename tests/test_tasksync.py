@@ -854,7 +854,9 @@ def test_a_failure_that_nobody_expected_is_said(desk: Desk) -> None:
         async def window() -> None: ...
 
         running = asyncio.create_task(desk.sync.run(window))
-        await asyncio.sleep(0.2)
+        async with asyncio.timeout(15):
+            while desk.sync.state.kind != "failed":
+                await asyncio.sleep(0.01)
         running.cancel()
 
     asyncio.run(a_while())

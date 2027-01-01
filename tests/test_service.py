@@ -337,9 +337,12 @@ def test_the_window_is_not_closed_under_an_ask_that_is_opening_it(monkeypatch, t
     try:
         _wait_serving(data)
         threading.Thread(target=ring, args=(data, {"ask": "window", "display": {}}), daemon=True).start()
-        assert entered.wait(5)
-        assert ring(data, {"ask": "quit", "agreed": 0}, timeout=2.0) == {"said": "quitting"}
-        time.sleep(0.5)
+        assert entered.wait(15)
+        until = time.monotonic() + 15
+        while (reply := ring(data, {"ask": "quit", "agreed": 0}, timeout=2.0)) is None:
+            assert time.monotonic() < until
+        assert reply == {"said": "quitting"}
+        time.sleep(0.5)  # a window closed wrongly would be by then
         assert hosts[0].calls == ["open"]
         release.set()
         thread.join(15)

@@ -21,6 +21,8 @@ from bridge.codex_limits import expire_windows
 
 logger = logging.getLogger(__name__)
 
+_wait_for = asyncio.wait_for  # a test can keep the limit from running out until the lookup has connected
+
 _WINDOWS = (("five_hour", "5h", 300), ("seven_day", "7d", 10080))
 
 
@@ -106,7 +108,7 @@ async def read_claude_limits(
 ) -> dict[str, Any] | None:
     """Look the limits up once; None for an account without plan limits."""
     try:
-        reply = await asyncio.wait_for(_ask(cli_path, cwd), timeout)
+        reply = await _wait_for(_ask(cli_path, cwd), timeout)
     except TimeoutError as exc:
         raise ClaudeLimitsError("claude did not answer in time") from exc
     except Exception as exc:

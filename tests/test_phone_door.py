@@ -437,7 +437,10 @@ def test_no_further_line_is_read_while_too_much_waits(tmp_path, monkeypatch):
             viewer.writing.cancel()  # as if the connection took nothing
             await asyncio.sleep(0.01)
             await phone.send(*({"id": i, "op": "hello", "args": {}} for i in (1, 2, 3)))
-            await asyncio.sleep(0.3)
+            async with asyncio.timeout(15):
+                while len(viewer.outbox) < 1:
+                    await asyncio.sleep(0.01)
+            await asyncio.sleep(0.3)  # a line read wrongly would be answered by then
             assert len(viewer.outbox) == 1
             viewer.writing = asyncio.create_task(viewer.write())
             assert [(await phone.read())["id"] for _ in range(3)] == [1, 2, 3]

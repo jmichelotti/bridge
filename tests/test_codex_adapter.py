@@ -678,12 +678,14 @@ def PLAY(text, tid):
 
 _ASYNC = """
 steers = []
+answered_steer = threading.Event()
 def question(tid=MAIN):
     say_q = {"type": "agentMessage", "id": "call1", "text": "Pick\\n- Tabs", "delivery": "async",
              "questions": [{"title": "Pick", "options": ["Tabs", "Spaces"]}]}
     note("item/completed", threadId=tid, turnId="ct1", item=say_q)
 def EXTRA(msg):
     if msg.get("method") != "turn/steer": return False
+    answered_steer.set()
     if REFUSE: error(msg, -32600, "no active turn to steer")
     else: steers.append(msg["params"]); reply(msg, {"turnId": msg["params"]["expectedTurnId"]})
     return True
@@ -746,7 +748,7 @@ def PLAY(text, tid):
 def test_an_answer_that_comes_too_late_shows_the_question_again(tmp_path: Path) -> None:
     script = _ASYNC + """
 REFUSE = True
-def PLAY(text, tid): question(); time.sleep(0.6); turn("completed", tid, status="completed")
+def PLAY(text, tid): question(); answered_steer.wait(10); turn("completed", tid, status="completed")
 """
 
     async def body(h: Harness) -> None:
@@ -902,24 +904,27 @@ def PLAY(text, tid):
 
 def test_a_childs_question_ends_with_the_turn_that_asked_it(tmp_path: Path) -> None:
     """GPT's O6: the answer must not go into the child's next turn."""
-    script = """
+    marker = tmp_path / "closed"
+    script = f"""
 KID = "33333333-kid"
 def PLAY(text, tid):
     turn("started", "k1", KID)
-    note("item/completed", threadId=KID, turnId="k1", item={"type": "agentMessage", "id": "c1", "text": "Pick",
-         "delivery": "async", "questions": [{"title": "Pick", "options": ["A"]}]})
+    note("item/completed", threadId=KID, turnId="k1", item={{"type": "agentMessage", "id": "c1", "text": "Pick",
+         "delivery": "async", "questions": [{{"title": "Pick", "options": ["A"]}}]}})
     turn("completed", "k1", KID, status="completed"); turn("started", "k2", KID)
-    time.sleep(1.5); turn("completed", "k2", KID, status="completed"); turn("completed", tid, status="completed")
+    while not os.path.exists({str(marker)!r}): time.sleep(0.01)
+    turn("completed", "k2", KID, status="completed"); turn("completed", tid, status="completed")
 """
 
     async def body(h: Harness) -> None:
         await h.open()
         await h.session.send([{"type": "text", "text": "go"}], "t1")
-        await h.until(lambda: h.of("request_closed"), timeout=0.9)  # at once, not when everything ends
+        await h.until(lambda: h.of("request_closed"), timeout=15)  # at once, not when everything ends
         closed = h.of("request_closed")[0]
         assert closed.data["request_id"] == h.of("request_opened")[0].data["request_id"]
         with pytest.raises(AdapterError):
             await h.session.answer(closed.data["request_id"], {"answers": {"Pick": "A"}})
+        marker.write_text("go", encoding="utf-8")
         await h.event("turn_done")
 
     assert not run(tmp_path, body, script).sent("turn/steer")
@@ -927,9 +932,12 @@ def PLAY(text, tid):
 
 def test_a_card_left_open_by_a_finished_turn_is_closed(tmp_path: Path) -> None:
     """GPT's O7: otherwise the session waits for ever on a card nobody can answer."""
-    script = """
+    marker = tmp_path / "asked"
+    script = f"""
 def PLAY(text, tid):
-    if text == "go": ask("item/commandExecution/requestApproval", itemId="x", command="one"); time.sleep(0.3)
+    if text == "go":
+        ask("item/commandExecution/requestApproval", itemId="x", command="one")
+        while not os.path.exists({str(marker)!r}): time.sleep(0.01)
     turn("completed", tid, status="completed")
 """
 
@@ -939,6 +947,7 @@ def PLAY(text, tid):
         try:
             await s.send(1, [{"type": "text", "text": "go"}])
             await h.until(lambda: s.state == "waiting")
+            marker.write_text("go", encoding="utf-8")
             await h.until(lambda: s.state == "idle")
             await s.send(1, [{"type": "text", "text": "next"}])
             await h.until(lambda: s.state == "idle")
@@ -983,8 +992,11 @@ def test_send_now_while_a_subagent_waits_for_an_answer(tmp_path: Path) -> None:
 
 def test_queued_message_is_sent_as_the_turn_ends(tmp_path: Path) -> None:
     """GPT's O7: the session sends it from inside the message loop, which must not block."""
-    script = """
-def PLAY(text, tid): time.sleep(0.2); say("echo " + text, "m" + tid); turn("completed", tid, status="completed")
+    marker = tmp_path / "queued"
+    script = f"""
+def PLAY(text, tid):
+    while not os.path.exists({str(marker)!r}): time.sleep(0.01)
+    say("echo " + text, "m" + tid); turn("completed", tid, status="completed")
 """
 
     async def body(h: Harness) -> None:
@@ -993,6 +1005,7 @@ def PLAY(text, tid): time.sleep(0.2); say("echo " + text, "m" + tid); turn("comp
         try:
             await s.send(1, [{"type": "text", "text": "one"}])
             await s.send(1, [{"type": "text", "text": "two"}])
+            marker.write_text("go", encoding="utf-8")
             await h.until(lambda: len(h.sent("turn/start")) == 2 and s.state == "idle")
         finally:
             await s.stop()
