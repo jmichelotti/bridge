@@ -25,7 +25,10 @@ async def start_held(job: system.ProcessJob | None, argv: list[str], **options: 
     proc, taken = None, False
     try:
         proc = await asyncio.create_subprocess_exec(*job.wrap(argv), creationflags=flags | system.START_FLAGS, **options)
-        job.adopt(proc.pid)
+        try:
+            job.adopt(proc.pid)
+        except ProcessLookupError:
+            await proc.wait()  # it has ended already, and is gone; what it said is what the caller wants
         taken = True
         async with asyncio.timeout(_PATIENCE_S):
             while proc.returncode is None and not job.holds():

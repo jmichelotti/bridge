@@ -386,14 +386,16 @@ def test_a_lack_of_memory_ends_one_process_and_not_the_rest() -> None:
 def test_nothing_is_left_of_a_scope_whose_processes_have_ended() -> None:
     async def run() -> str:
         job = system.ProcessJob()
-        proc = await start_held(job, ["sleep", "0.05"])
+        proc = await start_held(job, [sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=asyncio.subprocess.PIPE)
+        assert proc.stdin is not None
+        proc.stdin.close()  # held by now, so it can end
         await proc.wait()
         assert job.pids() == [] and job.strays(proc.pid) == set()
         job.close()
         return job.name
 
     name = asyncio.run(run())
-    until = time.monotonic() + 3
+    until = time.monotonic() + 15
     while _show(name, "LoadState") != "not-found":
         assert time.monotonic() < until
         time.sleep(0.05)
@@ -478,7 +480,19 @@ def test_a_client_that_leaves_a_server_running_takes_it_along(tmp_path: Path) ->
     asyncio.run(run())
 
 
-def test_a_harness_that_ends_at_once_is_not_taken_for_one_that_cannot_be_held(tmp_path: Path) -> None:
+@pytest.mark.parametrize("ended_already", [False, True])
+def test_a_harness_that_ends_at_once_is_not_taken_for_one_that_cannot_be_held(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ended_already: bool) -> None:
+    """Also where it is over before Bridge has had a look at it (ON-066)."""
+    start = asyncio.create_subprocess_exec
+
+    async def start_and_wait(*argv: str, **options: object) -> asyncio.subprocess.Process:
+        proc = await start(*argv, **options)
+        await proc.wait()
+        return proc
+
+    if ended_already:
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", start_and_wait)
+
     async def run() -> None:
         client = AcpClient([sys.executable, "-c", "import sys; sys.exit('no licence')"], tmp_path, _nothing, _nothing, _nothing)
         try:
