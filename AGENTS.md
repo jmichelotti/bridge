@@ -216,7 +216,8 @@ reads it through `CLAUDE.md`; agy and others read it directly).
 - Report honestly: if a test fails or a step was skipped, say so with the output.
 - Test UI changes in the real window with `bridge.testkit` (sandboxed, off-screen, `--fake` unless the operator says yes to a real harness): assert on page text, wire records and geometry, use screenshots only to look, and run `uv run pytest -m e2e` before committing a UI change and at each milestone. Quick look: `uv run python -m bridge.testkit look --send "hi"`. The test kit works the same on Windows and Linux.
 - Try a change on the other system before it is pushed. From a Windows PC with Docker: `uv run python tools/linux_tests.py -q <files>`, and `-m e2e` for the window. GitHub runs the unit tests on both systems with every push, and the window tests on Linux; look at the run before you call something done.
-  Once a week, and by hand before a milestone (`gh workflow run slow.yml`), it runs the unit tests slowed down with a new seed, and the window tests on Windows.
+  Once a week, and by hand before a milestone (`gh workflow run slow.yml`), it runs the unit tests slowed down with a new seed. The window tests cannot run on GitHub's Windows: the window's remote
+  control does not open its port there (2027-01-01, cause not known). On Windows they run on a real PC only.
 
 ## Commits
 
