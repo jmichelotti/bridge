@@ -789,4 +789,3 @@ def test_a_new_agy_chat_begins_in_native_auto_where_it_is_offered(tmp_path, offe
     # What an older Bridge has kept still names the last mode.
     manager._cache_path.write_text(json.dumps({"agy": options}), encoding="utf-8")
     assert _make_manager(tmp_path, FakeAdapter(name="agy")).cached_options("agy")[0]["value"] == shown
-

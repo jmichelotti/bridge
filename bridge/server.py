@@ -1619,7 +1619,7 @@ def build_app(
                     if await asyncio.to_thread(reconcile_opencode, ledger, opencode.home / "opencode.db"):
                         await _push_usage_changed()
                 except Exception:
-                    logger.exception("Reading OpenCode turn usage failed")
+                    logger.exception("Reading %s turn usage failed", about("opencode").name)
                 await hooks.opencode_turn_done.wait()
 
         tasks = [

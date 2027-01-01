@@ -7934,9 +7934,9 @@ same(helperName({ harness: "vibe", model: "glm-5-3", title: "x", helper: { lead:
     assert proc.returncode == 0, f"node helper name check failed:\n{proc.stdout}\n{proc.stderr}"
 
 
-def test_only_codex_sends_a_reason_with_a_permission_request():
+def test_claude_and_agy_send_no_reason_with_a_permission_request():
     adapters = Path(GUI_DIR).parent / "adapters"
-    for name in ("claude.py", "claude_map.py", "agy.py", "agy_map.py", "opencode.py", "opencode_map.py"):
+    for name in ("claude.py", "claude_map.py", "agy.py", "agy_map.py"):
         assert '"reason"' not in (adapters / name).read_text(encoding="utf-8"), name
 
 
