@@ -1,0 +1,75 @@
+# Once a week, and by hand: the unit tests on a machine that is made slow on purpose (ON-066), each time in another way, and the
+# window tests on Windows. What fails here is a weak test or a bug in Bridge. The report names the seed and how to repeat it.
+name: slow
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: A seed to repeat. Empty for a new one.
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  UV_PYTHON: "3.12"
+  UV_PYTHON_PREFERENCE: only-managed
+
+jobs:
+  slowed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5]
+    env:
+      BRIDGE_TESTS_NEED_SCOPES: "1"
+      SEED: ${{ inputs.seed || github.run_number }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - uses: actions/setup-node@v7  # the tests of the page need 22 or newer
+        with:
+          node-version: "24"
+      - name: Install what Qt and the tests need
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends $(cat tools/linux_packages.txt) > /dev/null
+      - name: Let programs have user namespaces, for Chromium's sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Start a systemd user session
+        run: |
+          sudo loginctl enable-linger "$USER"
+          session="/run/user/$(id -u)"
+          for _ in $(seq 100); do [ -S "$session/bus" ] && break; sleep 0.1; done
+          echo "XDG_RUNTIME_DIR=$session" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=$session/bus" >> "$GITHUB_ENV"
+          XDG_RUNTIME_DIR="$session" systemctl --user show --property Version
+      - run: uv sync --locked
+      - name: The unit tests, slowed down
+        run: uv run pytest -q -p tools.slow_tests --slow-seed "$SEED" $(ls tests/test_*.py | awk "NR % 6 == ${{ matrix.part }}")
+
+  windows-window:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - uses: actions/setup-node@v7  # the tests of the page need 22 or newer
+        with:
+          node-version: "24"
+      - run: uv sync --locked
+      - name: The real window
+        run: uv run pytest -q -m "e2e or e2e_acceptance"

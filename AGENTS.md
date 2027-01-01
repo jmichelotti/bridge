@@ -198,6 +198,14 @@ reads it through `CLAUDE.md`; agy and others read it directly).
 - A slow machine may make a test slower, never make it fail (ON-066). Wait for the event itself, never a fixed time before asserting that
   something has happened. Where a time limit has to run out, the test sets the clock once the awaited state is there. A limit in seconds is only a guard against a hang, of 10 s or more.
   Try a new or changed test with `uv run pytest -q -p tools.slow_tests --slow-seed 1 <test>`, and with a few more seeds. No retries: a test that fails now and then is a weak test or a bug in Bridge.
+  Keep its first failure, find the order of events behind it and force that order; that it passes the next time settles nothing.
+- Every `await` is a place where something else may change what the code believes (ON-066). Before a reply, a timer or a task of its own
+  acts on a chat, look whether the turn, the incarnation or the settings are still the ones it was asked for. What a reply changes is
+  changed in `on_reply`, in the order of the wire, and not after the `await`, when later messages have been heard already.
+- An order of events that matters has a test that forces it: the made-up harness holds its reply until the test lets it go
+  (`test_a_model_taken_back_right_behind_the_yes_is_followed`, `test_interrupt_a_review_uses_the_started_id`).
+- Whoever reviews a change, above all one by another model, asks: What if this comes late, or in another order? Can this test still fail when
+  the feature breaks? Where something must NOT happen, did it have the chance to? For a cured test the reviewer knows what it was there to prove, and compares.
 - The plan fixes names, signatures and event shapes that other tasks rely on. Do not rename or
   reshape them. If one cannot work as written, stop and tell the operator instead of improvising.
 - If a live check contradicts the design, stop, write what was observed (with versions) into the
@@ -207,7 +215,8 @@ reads it through `CLAUDE.md`; agy and others read it directly).
   the next one starts.
 - Report honestly: if a test fails or a step was skipped, say so with the output.
 - Test UI changes in the real window with `bridge.testkit` (sandboxed, off-screen, `--fake` unless the operator says yes to a real harness): assert on page text, wire records and geometry, use screenshots only to look, and run `uv run pytest -m e2e` before committing a UI change and at each milestone. Quick look: `uv run python -m bridge.testkit look --send "hi"`. The test kit works the same on Windows and Linux.
-- Try a change on the other system before it is pushed. From a Windows PC with Docker: `uv run python tools/linux_tests.py -q <files>`, and `-m e2e` for the window. GitHub runs all of it on both systems with every push; look at the run before you call something done.
+- Try a change on the other system before it is pushed. From a Windows PC with Docker: `uv run python tools/linux_tests.py -q <files>`, and `-m e2e` for the window. GitHub runs the unit tests on both systems with every push, and the window tests on Linux; look at the run before you call something done.
+  Once a week, and by hand before a milestone (`gh workflow run slow.yml`), it runs the unit tests slowed down with a new seed, and the window tests on Windows.
 
 ## Commits
 

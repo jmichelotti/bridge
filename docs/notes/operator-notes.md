@@ -1708,3 +1708,17 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - The second batch is cured too, again by DeepSeek and reviewed. It found another real bug: a harness that ended before Bridge had taken hold of it was reported as “No such process”, without its own words. Fixed in `bridge/held_start.py`. The doorbell that does not answer while Bridge is busy is none: `bridge --quit` asks again, and the tests do now.
   - Fresh seeds broke some five more tests a run. The third batch is cured by DeepSeek; on review three checks that nothing happens got their pause back. One test showed a third real bug: when Vibe took a changed model back while Bridge waited for the turn's figures, the older figures brought the rejected model up again, so that the chat showed a model that was not in use. Fixed in `bridge/adapters/vibe.py`, with a test.
   - Window tests: the slowdown broke none. A look's test put a seat so near the edge that the deck moved its plate in, as it should; the test has more room now. Forcing the order behind a failure of `test_nothing_moves_under_the_mouse` showed a fourth real gap: news from a task source built the Backlog's list anew while the mouse button was down, and the click was lost. The list waits for the button now, as it did for a drag.
+
+### ON-067 — Why these bugs were not found, and what changes in how we work
+
+- **Captured:** 2027-01-01
+- **Status:** `open`
+- **Operator (verbatim):**
+  > is there a reason why we didn't find all of these issues/bugs originally? Do we need to change the workflow we use or introduce a reviewer or better notes/instructions for a reviewer?
+
+  > first ask gpt 6.3 astra medium what it thinks about your suggestions and if it would possibly have different/better suggestions of its own
+
+  > yes go ahead with all three when deepseek is done and reviewed
+- **Agent notes:**
+  - Follows ON-066. GPT-6.3-Astra at medium effort, asked through `codex exec`, read only: the random slowdown finds such bugs, and only a test that forces the order keeps them away; and the code let several tasks change the same state. By reading it named three more, all shown by forcing the order and fixed: an Interrupt between the two ids of a Codex review ended the session; a model that Vibe took back right behind its yes went on being shown; and a late refusal of an answer to Codex was told under the next message.
+  - The three parts: those fixes, the rules in `AGENTS.md` under “How to work”, and `.github/workflows/slow.yml`. `AGENTS.md` had said that GitHub runs the window tests on both systems; it was Linux only.
