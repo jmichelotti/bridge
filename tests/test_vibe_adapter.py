@@ -1098,6 +1098,28 @@ def PLAY(text, tid):
     run(tmp_path, body, script)
 
 
+def test_a_model_taken_back_right_behind_the_yes_is_followed(tmp_path: Path) -> None:
+    """Both are there before Bridge has gone on with the change, and there is no turn whose figures would put it right (ON-066)."""
+    armed = tmp_path / "armed"
+    script = f"""
+import io
+_handle = handle
+def handle(msg):
+    if msg.get("method") != "config/model/write" or not os.path.exists({str(armed)!r}): return _handle(msg)
+    with lock: real = sys.stdout; sys.stdout = buf = io.StringIO()
+    _handle(msg); now.update(model="glm", effort="low"); note("runtime/updated", runtime=runtime())
+    sys.stdout = real; real.write(buf.getvalue()); real.flush()
+"""
+
+    async def body(h: Harness) -> None:
+        await h.open()
+        armed.write_text("go", encoding="utf-8")
+        await h.session.set_option("model", "medium")
+        await h.until(lambda: (h.option("model")["value"], h.option("effort")["value"]) == ("glm", "low"), timeout=10)
+
+    run(tmp_path, body, script)
+
+
 def test_a_mode_vibe_changes_by_itself_ends_the_session(tmp_path: Path) -> None:
     async def body(h: Harness) -> None:
         await h.open()

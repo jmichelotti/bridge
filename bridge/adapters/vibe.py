@@ -11,7 +11,7 @@ import os
 import re
 import time
 import uuid
-from collections.abc import Coroutine, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
@@ -524,18 +524,25 @@ class VibeAdapterSession:
             return "another effort is in use"
         return None
 
-    async def _change(self, method: str, params: dict[str, Any], mode: str, model: str | None, effort: str | None) -> None:
-        """Ask for one change and check that exactly it is in force."""
+    async def _change(
+        self, method: str, params: dict[str, Any], mode: str, model: str | None, effort: str | None, applied: Callable[[], None] | None = None
+    ) -> None:
+        """Ask for one change and check that exactly it is in force. `applied` is called before anything that Vibe says after its reply is heard."""
+
+        async def confirmed(reply: dict[str, Any]) -> None:
+            problem = self._mismatch(_dict(reply.get("runtime")), mode, model, effort)
+            if problem:
+                raise _Unconfirmed(f"Vibe did not change the mode, model or effort as asked: {problem}.")
+            self._stats = _dict(_dict(reply.get("runtime")).get("stats")) or self._stats
+            if applied is not None:
+                applied()
+
         try:
-            reply = await self._call(method, SETTINGS_TIMEOUT, **params)
+            await self._call(method, SETTINGS_TIMEOUT, on_reply=confirmed, **params)
         except AcpError as exc:
             if exc.code is None:  # no reply at all, so it may have been applied
                 raise _Unconfirmed("Vibe did not confirm the change of mode, model or effort.") from exc
             raise AdapterError(f"Vibe refused the change: {exc}") from exc
-        problem = self._mismatch(_dict(reply.get("runtime")), mode, model, effort)
-        if problem:
-            raise _Unconfirmed(f"Vibe did not change the mode, model or effort as asked: {problem}.")
-        self._stats = _dict(_dict(reply.get("runtime")).get("stats")) or self._stats
 
     async def set_option(self, name: str, value: str) -> None:
         self._check_alive()
@@ -559,19 +566,23 @@ class VibeAdapterSession:
                 raise AdapterError(str(exc)) from exc
             if self._turn is not None and model != self._model:
                 self._turn.unpriced = True  # the totals do not say which model used what
+
+            def applied() -> None:
+                self._mode, self._model, self._effort = mode, model, effort
+                self._changes += 1
+                self._changing = False  # Vibe may take it back at once (ON-066)
+
             self._changing = True
             try:
                 if name == "mode":
-                    await self._change("session/agent/update", {"agentName": self._mode_names[mode]}, mode, model, effort)
+                    await self._change("session/agent/update", {"agentName": self._mode_names[mode]}, mode, model, effort, applied)
                 else:
-                    await self._change("config/model/write", self._model_params(model, effort), mode, model, effort)
+                    await self._change("config/model/write", self._model_params(model, effort), mode, model, effort, applied)
             except _Unconfirmed as exc:
                 await self._fail(f"{exc} The session was stopped because its mode is unknown.")
                 raise
             finally:
                 self._changing = False
-            self._mode, self._model, self._effort = mode, model, effort
-            self._changes += 1
         await self._emit_options()
 
     async def _follow(self, runtime: dict[str, Any]) -> None:
@@ -1069,9 +1080,9 @@ class VibeAdapterSession:
 
     # ---- helpers ----
 
-    async def _call(self, method: str, timeout: float, **params: Any) -> dict[str, Any]:
+    async def _call(self, method: str, timeout: float, on_reply: Callable[[dict[str, Any]], Awaitable[None]] | None = None, **params: Any) -> dict[str, Any]:
         assert self._client is not None
-        return await self._client.call(method, {"sessionId": self.harness_session_id, **params}, timeout=timeout)
+        return await self._client.call(method, {"sessionId": self.harness_session_id, **params}, timeout=timeout, on_reply=on_reply)
 
     def _check_alive(self) -> None:
         if self._dead:

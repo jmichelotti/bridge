@@ -312,7 +312,14 @@ def test_defaults_come_from_codex_config(tmp_path: Path) -> None:
 def test_open_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, options: dict[str, str], script: str, words: list[str]
 ) -> None:
-    monkeypatch.setattr(codex_mod, "SETTINGS_TIMEOUT", 0.4)
+    apply = codex_mod.CodexAdapterSession._apply
+
+    async def soon(self: Any, *settings: Any) -> None:
+        monkeypatch.setattr(codex_mod, "SETTINGS_TIMEOUT", 0.4)  # only here may the time run out
+        await apply(self, *settings)
+
+    if script == "CONFIRM = False":
+        monkeypatch.setattr(codex_mod.CodexAdapterSession, "_apply", soon)
 
     async def body(h: Harness) -> None:
         with pytest.raises(AdapterError) as exc:
@@ -614,7 +621,8 @@ def test_withdrawn_requests(tmp_path: Path) -> None:
     script = """
 def PLAY(text, tid):
     first = ask("item/commandExecution/requestApproval", itemId="x", command="one")
-    time.sleep(0.4); note("serverRequest/resolved", threadId=MAIN, requestId=first)
+    while not os.path.exists("opened"): time.sleep(0.01)
+    note("serverRequest/resolved", threadId=MAIN, requestId=first)
     with lock:  # a request and its withdrawal in one write: the withdrawal is handled first
         a = {"id": 7, "method": "item/commandExecution/requestApproval", "params": {"threadId": MAIN, "itemId": "y", "command": "two"}}
         b = {"method": "serverRequest/resolved", "params": {"threadId": MAIN, "requestId": 7}}
@@ -624,7 +632,10 @@ def PLAY(text, tid):
 
     async def body(h: Harness) -> None:
         await h.open()
-        await h.turn("go")
+        await h.session.send([{"type": "text", "text": "go"}], "t1")
+        await h.event("request_opened")
+        (h.folder / "opened").write_text("go", encoding="utf-8")
+        await h.event("turn_done")
         opened = [e.data["tool"]["command"] for e in h.of("request_opened")]
         closed = [e.data for e in h.of("request_closed")]
         assert "one" in opened and len(closed) == len(opened)
@@ -757,8 +768,37 @@ def PLAY(text, tid): question(); answered_steer.wait(10); turn("completed", tid,
         req = await h.event("request_opened")
         await h.session.answer(req.data["request_id"], {"answers": {"Pick": "Tabs"}})
         await h.event("turn_done")
-        assert "no active turn" in h.of("error")[0].data["message"]
+        assert "no active turn" in (await h.event("error")).data["message"]
+        await h.event("request_opened", 2)
         assert [e.data["answer_by"] for e in h.of("request_opened")] == ["request", "message"]
+
+    run(tmp_path, body, script)
+
+
+def test_an_answer_refused_after_its_turn_is_told_of_that_turn(tmp_path: Path) -> None:
+    """The next message is at work by then, and has nothing to do with it (ON-066)."""
+    script = _ASYNC.split("def EXTRA")[0] + """
+held = []
+def EXTRA(msg):
+    if msg.get("method") != "turn/steer": return False
+    held.append(msg); answered_steer.set(); return True
+def PLAY(text, tid):
+    if text == "go": question(); answered_steer.wait(30)
+    else: error(held[0], -32600, "no active turn to steer")
+    turn("completed", tid, status="completed")
+"""
+
+    async def body(h: Harness) -> None:
+        await h.open()
+        await h.session.send([{"type": "text", "text": "go"}], "t1")
+        req = await h.event("request_opened")
+        await h.session.answer(req.data["request_id"], {"answers": {"Pick": "Tabs"}})
+        await h.event("turn_done")
+        await h.session.send([{"type": "text", "text": "next"}], "t2")
+        assert (await h.event("error")).turn_id == "t1"
+        await h.event("turn_done", 2)
+        again = await h.event("request_opened", 2)
+        assert (again.data["answer_by"], again.turn_id) == ("message", "t1")
 
     run(tmp_path, body, script)
 
@@ -816,19 +856,28 @@ def EXTRA(msg):
     assert h.sent("turn/interrupt")[0]["params"]["turnId"] == "ct1"
 
 
-def test_interrupt_a_review_uses_the_started_id(tmp_path: Path) -> None:
-    script = """
+@pytest.mark.parametrize("between", [False, True])
+def test_interrupt_a_review_uses_the_started_id(tmp_path: Path, between: bool) -> None:
+    """Also when the operator interrupts between its two ids, and the one that counts comes only then (ON-066)."""
+    script = f"""
+asked = threading.Event()
 def PLAY(text, tid): pass
+def EXTRA(msg):
+    if {between} and msg.get("method") == "review/start":
+        reply(msg, {{"turn": {{"id": "rv-reply", "status": "inProgress"}}}})
+        threading.Thread(target=lambda: (asked.wait(30), turn("started", "rv-started")), daemon=True).start()
+        return True
+    return False
 def ON_INTERRUPT(p):
+    asked.set()
     if p["turnId"] != "rv-started": return None
-    turn("completed", "rv-reply", status="interrupted"); return {}
+    turn("completed", "rv-reply", status="interrupted"); return {{}}
 """
 
     async def body(h: Harness) -> None:
         await h.open()
         await h.session.send([{"type": "text", "text": "/review"}], "t1")
-        await h.until(lambda: h.sent("review/start"))
-        await asyncio.sleep(0.1)
+        await h.until(lambda: h.session._turn.ids == (["rv-reply"] if between else ["rv-reply", "rv-started"]))
         await h.session.interrupt()
         assert (await h.event("turn_done")).data["ended"] == "interrupted"
 

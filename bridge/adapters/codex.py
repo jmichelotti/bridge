@@ -539,7 +539,10 @@ class CodexAdapterSession:
                 await self._begin_own_turn(codex_id)
             else:
                 turn.main_done = False
+                another = bool(turn.ids) and codex_id not in turn.ids
                 turn.add_id(codex_id)
+                if turn.interrupted and another:  # the operator's Interrupt went out with the first id, which Codex does not take
+                    self._spawn(self._stop(self.harness_session_id, [codex_id]))
             return
 
         if turn is None or codex_id not in turn.ids:
@@ -743,7 +746,7 @@ class CodexAdapterSession:
             if self._dead:
                 return
             text = f"Codex did not take the answer, so the question is shown again: {exc}"
-            await self._send_event(Event("error", {"message": text}, turn_id=self._turn_id()))
+            await self._send_event(Event("error", {"message": text}, turn_id=question.event.turn_id))  # another turn may be at work by now
             if self._turn is not None:
                 self._questions[question.event.data["request_id"]] = question  # shown when the turn ends
             else:
