@@ -647,21 +647,30 @@ def test_interrupt_reaches_a_helper_that_does_not_take_its_brief(tmp_path, monke
 
 
 def test_waits_and_goes_on(tmp_path, monkeypatch):
-    monkeypatch.setattr(helpers, "CALL_SECONDS", 1.5)  # a slow machine needs some of it before the helper starts
+    now = [1000.0]
+    monkeypatch.setattr(helpers, "_clock", lambda: now[0])
 
     async def body(w: World) -> None:
+        async def time_out(call, adapter=None):
+            if adapter is not None:
+                await w.working(adapter)
+            else:
+                await asyncio.sleep(0)
+            now[0] += helpers.CALL_SECONDS + 1
+            return await asyncio.wait_for(call, 15)
+
         await w.open("ask GLM 5.3 and DeepSeek V4.1 Flash what they think")
-        text, is_error = await w.ask("slow")
+        text, is_error = await time_out(w.ask("slow"), w.vibe)
         number = w.of("helper_call")[0]["question"]
         assert f'"{number}"' in text and "still working" in text and "Do not do this work yourself" in text and not is_error
-        assert "still working" in (await w.ask(tool="helper_result", helper=number))[0]
+        assert "still working" in (await time_out(w.ask(tool="helper_result", helper=number)))[0]
         waiting = w.ask(tool="helper_result")
         await asyncio.sleep(0.05)
         (await w.working()).release.set()
         assert (await waiting)[0].endswith("\n\nslow answer")
         assert (await w.ask(tool="helper_result", helper=number))[0].endswith("\n\nslow answer")  # and once more
 
-        assert "still working" in (await w.ask("slow", harness="opencode", model="DeepSeek V4.1 Flash"))[0]
+        assert "still working" in (await time_out(w.ask("slow", harness="opencode", model="DeepSeek V4.1 Flash"), w.opencode))[0]
         text, _ = await w.ask(tool="helper_result")
         second = w.of("helper_call")[1]["question"]
         assert all(part in text for part in (number, second, "GLM 5.3", "DeepSeek V4.1 Flash", "answered", "still working"))
@@ -757,7 +766,9 @@ def test_limits(tmp_path, monkeypatch):
 
 
 def test_a_helper_and_a_card_have_an_end(tmp_path, monkeypatch):
-    monkeypatch.setattr(helpers, "HELPER_SECONDS", 1.0)  # a busy machine has written nothing after 0.2
+    now = [1000.0]
+    monkeypatch.setattr(helpers, "_clock", lambda: now[0])
+    monkeypatch.setattr(helpers, "HELPER_SECONDS", 1.0)
     monkeypatch.setattr(helpers, "CARD_SECONDS", 0.2)
 
     async def chatty(fake: Any, turn_id: str) -> None:
@@ -766,14 +777,20 @@ def test_a_helper_and_a_card_have_an_end(tmp_path, monkeypatch):
     async def body(w: World) -> None:
         w.vibe._script["chatty"] = [chatty, _until_released]
         await w.open(ASK)
-        text, is_error = await w.ask("chatty")
+        asking = w.ask("chatty")
+        await w.until(lambda: w.helpers() and any(r["kind"] == "text" for r in w.helpers()[0].log.read()))
+        now[0] += helpers.HELPER_SECONDS + 1
+        text, is_error = await asyncio.wait_for(asking, 15)
         assert text.startswith("GLM 5.3 (through Mistral Vibe) was stopped after ") and "took too long" in text
         assert text.endswith("\n\nSo far: a heron.") and not is_error
         [report] = w.of("helper_report")
         assert (report["outcome"], report["cut"], report["text"]) == ("stopped", True, "So far: a heron.")
         await w.all_stopped()
 
-        text, _ = await w.ask("One.", harness="opencode", model="DeepSeek V4.1 Flash")
+        second = w.ask("One.", harness="opencode", model="DeepSeek V4.1 Flash")
+        await w.card()
+        now[0] += helpers.CARD_SECONDS + 1
+        text, _ = await asyncio.wait_for(second, 15)
         assert text == helpers.UNANSWERED
         assert w.of("request_closed")[-1]["outcome"] == "lost" and w.lead.state == "working" and w.opencode.starts == []
 
@@ -1210,6 +1227,8 @@ def test_the_row_is_there_before_the_helper(tmp_path):
 
 
 def test_every_end_closes_the_row(tmp_path, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(helpers, "_clock", lambda: now[0])
     monkeypatch.setattr(helpers, "HELPER_SECONDS", 1.0)
 
     async def body(w: World) -> None:
@@ -1217,7 +1236,10 @@ def test_every_end_closes_the_row(tmp_path, monkeypatch):
         w.opencode.fails = "no"
         await w.open(ASK)
         await w.ask("silent")
-        await w.ask("slow")  # over its time
+        slow = w.ask("slow")
+        await w.working(w.vibe, 2)
+        now[0] += helpers.HELPER_SECONDS + 1
+        await asyncio.wait_for(slow, 15)  # over its time
         denied = w.ask("One.", harness="opencode", model="DeepSeek V4.1 Flash")
         await w.answer(await w.card(), False)
         await denied
@@ -1295,9 +1317,8 @@ def test_give_work(tmp_path):
     async def body(w: World) -> None:
         w.repository()
         await w.open(USE)
-        began = time.monotonic()
-        text, is_error = await w.give("Add median, slowly.", check="pytest -q", effort="high")
-        assert time.monotonic() - began < 1 and not is_error
+        text, is_error = await asyncio.wait_for(w.give("Add median, slowly.", check="pytest -q", effort="high"), 15)
+        assert not is_error and w.of("helper_report") == []
         [call] = w.of("helper_call")
         number = call["question"]
         assert text == f'DeepSeek V4.1 Flash 1214 is at work (helper "{number}"). Its report comes as a message. End your turn now.'

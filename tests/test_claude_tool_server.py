@@ -149,15 +149,26 @@ def test_without_a_server_its_tools_are_just_tools(tmp_path):
     _run(tmp_path, body, server=False)
 
 
-def test_first_turn_waits_for_the_check(tmp_path):
+def test_first_turn_waits_for_the_check(tmp_path, monkeypatch):
+    monkeypatch.setattr(claude_mod, "TOOL_SERVER_WAIT", 30.0)
     StubClient.servers = [{"name": "bridge", "status": "pending"}]
+    polled = asyncio.Event()
+    original = StubClient.get_mcp_status
+
+    async def status(self):
+        result = await original(self)
+        if StubClient.servers == [{"name": "bridge", "status": "pending"}]:
+            polled.set()
+        return result
+
+    monkeypatch.setattr(StubClient, "get_mcp_status", status)
 
     async def body(session, events):
         asking = asyncio.create_task(session._can_use_tool("mcp__bridge__ask_helper", {}, SimpleNamespace(tool_use_id="t1")))
-        await asyncio.sleep(0.05)
+        await asyncio.wait_for(polled.wait(), 15)
         assert not asking.done() and [ev for ev in events if ev.kind == "request_opened"] == []
         StubClient.servers = [OURS]
-        assert isinstance(await asyncio.wait_for(asking, 1), PermissionResultAllow)
+        assert isinstance(await asyncio.wait_for(asking, 15), PermissionResultAllow)
 
     _run(tmp_path, body)
 

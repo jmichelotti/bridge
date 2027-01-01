@@ -161,7 +161,7 @@ class Harness:
         self.session = await self.adapter.open(self.folder, {**OPEN, **options}, resume_id, self.emit)
         return self.session
 
-    async def until(self, test: Callable[[], Any], timeout: float = 8.0) -> Any:
+    async def until(self, test: Callable[[], Any], timeout: float = 15.0) -> Any:
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             got = test()
@@ -353,7 +353,7 @@ def test_on_linux_codex_shows_that_its_sandbox_works(tmp_path: Path, monkeypatch
 )
 def test_on_linux_codex_does_not_write_without_its_sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: str, says: str) -> None:
     monkeypatch.setattr(codex_mod.system, "NAME", "linux")
-    monkeypatch.setattr(codex_mod, "SANDBOX_TIMEOUT", 0.5)
+    monkeypatch.setattr(codex_mod, "SANDBOX_TIMEOUT", 0.5 if says == "timed out" else 30.0)
 
     async def body(h: Harness) -> None:
         for mode in ("default", "ask", "auto-review"):
@@ -458,6 +458,7 @@ def test_long_title_is_cut_and_resume_keeps_the_title(tmp_path: Path) -> None:
     async def body(h: Harness) -> None:
         await h.open()
         await h.turn("x" * 200)
+        await h.until(lambda: h.of("title"))
         assert h.of("title")[0].data["title"] == "x" * 57 + "..."
         await h.session.close()
         await h.open("11111111-aaaa")

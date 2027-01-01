@@ -263,18 +263,21 @@ def test_a_refusal_after_a_reset_is_enough_for_half_an_hour(tmp_path: Path, monk
     asyncio.run(main())
 
 
-def test_asked_again_once_a_window_has_begun_anew(tmp_path: Path) -> None:
+def test_asked_again_once_a_window_has_begun_anew(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [time.time()]
+    monkeypatch.setattr(opencode_limits, "_clock", lambda: clock[0])
+
     async def main() -> None:
-        now = time.time()
+        now = clock[0]
         soon = _reply(80, at=now - 5 * 3600 + 601)  # its five hours are over in a second
-        async with Meter(soon, _reply(0, begun=0)) as meter:
+        async with Meter(soon, _reply(0, begun=0, at=now)) as meter:
             limits = OpencodeLimits(_login(tmp_path / "home"), meter.url)
             assert await limits.refresh_limits()
             assert not await limits.refresh_limits() and len(meter.asked) == 1
-            await asyncio.sleep(1.1)
-            assert limits.limits(time.time())["windows"][0]["used_percent"] is None  # not known until the next look
+            clock[0] += 2.0
+            assert limits.limits(clock[0])["windows"][0]["used_percent"] is None  # not known until the next look
             assert await limits.refresh_limits() and len(meter.asked) == 2
-            assert limits.limits(time.time())["windows"][0]["used_percent"] == 0
+            assert limits.limits(clock[0])["windows"][0]["used_percent"] == 0
             assert not await limits.refresh_limits() and len(meter.asked) == 2
 
     asyncio.run(main())
@@ -416,8 +419,14 @@ def test_the_page_is_told_when_the_dollars_changed(tmp_path: Path, monkeypatch: 
 
 
 def test_the_history_does_not_block(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+
+    started, release, answered = threading.Event(), threading.Event(), threading.Event()
+
     def slow(*_args: Any) -> opencode_limits.GoMonth:
-        time.sleep(0.4)
+        started.set()
+        release.wait(10)
+        assert answered.is_set(), "reading the history kept the event loop from running"
         return opencode_limits.GoMonth(1.0, 1, 0)
 
     monkeypatch.setattr(opencode_limits, "_read_history", slow)
@@ -425,10 +434,11 @@ def test_the_history_does_not_block(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
     async def main() -> None:
         reading = asyncio.create_task(OpencodeLimits(tmp_path, "http://127.0.0.1:9/").month(SINCE))
-        ticks = 0
-        while not reading.done():
-            await asyncio.sleep(0.02)
-            ticks += 1
-        assert ticks > 5 and reading.result().dollars == 1.0
+        async with asyncio.timeout(15):
+            while not started.is_set():
+                await asyncio.sleep(0.001)
+        answered.set()
+        release.set()
+        assert (await asyncio.wait_for(reading, 15)).dollars == 1.0
 
     asyncio.run(main())

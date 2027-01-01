@@ -1703,3 +1703,5 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   > yes go ahead and offload as much work as possible to deepseek through opencode so you don't have to do the basic work and can just review what deepseek does for correctness
 - **Agent notes:**
   - Follows ON-065. The rule: a slow machine may make a test slower, never make it fail. No retries. A tool slows the suite down on purpose and so finds the tests that break it; each then waits for the event itself, or sets the clock itself. Done when the suite passes several times under the slowdown, and on both systems on GitHub.
+  - `tools/slow_tests.py` (by DeepSeek V4.1 Flash 1214 through opencode, reviewed) makes the test process stall at random. In three runs of the unit suite it broke 31 of some 4,900 tests. The first batch is cured, by DeepSeek but for what follows.
+  - It found a real bug: Interrupt in a Vibe chat left a command's process running when Bridge heard only after the click that the command had begun, as the sweep then started at the click. Fixed in `bridge/adapters/vibe.py`, with a test that forces that order.

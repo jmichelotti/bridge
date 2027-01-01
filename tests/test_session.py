@@ -21,7 +21,7 @@ def _tb(text: str) -> list[dict]:
     return [{"type": "text", "text": text}]
 
 
-async def _wait_for(pred, timeout: float = 2.0) -> None:
+async def _wait_for(pred, timeout: float = 15.0) -> None:
     deadline = asyncio.get_running_loop().time() + timeout
     while not pred():
         if asyncio.get_running_loop().time() > deadline:
@@ -1020,15 +1020,32 @@ def test_the_window_is_told_when_nobody_waits_for_a_command_any_more(tmp_path, m
     async def run():
         repo = tmp_path / "repo"
         repo.mkdir()
-        told = []
-        mgr = _make_manager(tmp_path, FakeAdapter(), on_change=lambda: told.append(1))
+        notified = asyncio.Event()
+
+        def record():
+            pass
+
+        mgr = _make_manager(tmp_path, FakeAdapter(), on_change=record)
+        loop = asyncio.get_running_loop()
+        real_call_later = loop.call_later
+
+        def call_later(delay, callback, *args, **kwargs):
+            if callback is record and delay > 0:
+                def later():
+                    callback(*args, **kwargs)
+                    notified.set()
+
+                return real_call_later(delay, later)
+            return real_call_later(delay, callback, *args, **kwargs)
+
+        loop.call_later = call_later
         try:
             session = await mgr.create(repo, "fake", {})
             await session.send(session.incarnation, _tb("background"))
             await _wait_for(lambda: session.state == "idle")
-            before = len(told)
-            await _wait_for(lambda: len(told) > before)
+            await asyncio.wait_for(notified.wait(), 15)
         finally:
+            loop.call_later = real_call_later
             await mgr.stop_all()
 
     asyncio.run(run())
