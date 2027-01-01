@@ -252,9 +252,9 @@ def test_the_task_source(tmp_path):
 
 def test_where_a_triage_starts(tmp_path):
     """Folder, model, effort and mode of the triage chat, as the operator chose them the first time (ON-047)."""
-    empty = {"folder": "", "model": "", "effort": "", "mode": ""}
+    empty = {"harness": "", "folder": "", "model": "", "effort": "", "mode": ""}
     assert load_settings(tmp_path)["triage"] == empty
-    chosen = {"folder": " /home/me/dev/fleet ", "model": "opus", "effort": "high", "mode": "auto"}
+    chosen = {"harness": "claude", "folder": " /home/me/dev/fleet ", "model": "opus", "effort": "high", "mode": "auto"}
     assert save_settings(tmp_path, {"triage": chosen})["triage"] == {**chosen, "folder": "/home/me/dev/fleet"}
     assert save_settings(tmp_path, {"triage": {"effort": ""}})["triage"] == {**chosen, "folder": "/home/me/dev/fleet", "effort": ""}
     for wrong, said in (("opus", "triage must be an object"), ({"model": 3}, "triage.model must be a string"), ({"folder": None}, "triage.folder must be a string")):

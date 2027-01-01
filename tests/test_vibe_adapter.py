@@ -57,7 +57,7 @@ ALLOWED = {
     "turn/start": {"sessionId", "message"}, "turn/interrupt": {"sessionId", "expectedTurnId"}, "callback/result": {"sessionId", "result"},
     "session/subagents/interrupt": {"sessionId", "reason"}, "session/subagents/read": {"sessionId"}, "session/compact": {"sessionId", "extraInstructions"},
 }
-AGENT_CONFIG = {"cwd", "agent", "trustWorkspace", "enabledTools", "disabledTools"}
+AGENT_CONFIG = {"mcpServers", "cwd", "agent", "trustWorkspace", "enabledTools", "disabledTools"}
 
 def send(obj):
     with lock:
@@ -1447,7 +1447,7 @@ def test_adapter_basics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("VIBE_HOME", str(tmp_path / "vh"))
     adapter = VibeAdapter(resolve_vibe_argv(str(exe)), tmp_path)
     assert adapter.name == "vibe"
-    assert adapter.capabilities() == Capabilities(images=True, deny_note=False, app_rules=False, helper_kinds=frozenset({"folder", "web"}))
+    assert adapter.capabilities() == Capabilities(images=True, triage=True, deny_note=False, app_rules=False, helper_kinds=frozenset({"folder", "web"}))
     assert asyncio.run(adapter.list_sessions(tmp_path)) == []
     first = adapter.options_signature()
     exe.write_text("another build")
@@ -1642,3 +1642,15 @@ def test_stopping_does_not_wait_for_a_stuck_answer(tmp_path: Path) -> None:
         assert session.state == "stopped"
 
     asyncio.run(run())
+
+
+def test_triage_server(tmp_path: Path) -> None:
+    from bridge.adapter import ToolServer
+
+    async def body(h: Harness) -> None:
+        server = ToolServer("http://localhost/tools/test", "secret", ("look_at_tasks",), lambda: True)
+        h.session = await h.adapter.open(h.folder, OPEN, None, h.emit, tool_server=server)
+
+    h = run(tmp_path, body)
+    params = h.sent("session/start")[0]["params"]
+    assert params["agentConfig"]["mcpServers"][0]["headers"] == {"Authorization": "Bearer secret"}

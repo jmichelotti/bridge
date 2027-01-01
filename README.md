@@ -224,12 +224,12 @@ by project folder, and start a chat from each. On two computers both show the sa
 ## Triage
 
 The button **Triage** in the Backlog starts a chat that goes through your open tasks with you: what each one asks, what could
-be closed, where it belongs, and what comes next. It works with tasks from Vikunja and with those you wrote in Bridge, and it
-needs Claude Code.
+be closed, where it belongs, and what comes next. It works with tasks from Vikunja and with those you wrote in Bridge. Choose any installed
+harness and a model that can call tools.
 
-1. The first click asks for a folder, a model and an effort, and remembers them. Take the folder from which you look after your
+1. The first click remembers your folder, harness, model, effort and mode. Take the folder from which you look after your
    projects: the chat reads the instructions that lie there. From then on a click opens the triage chat that is there, or starts
-   a new one when that has ended. The arrow beside the button starts another one, or another folder, model and effort.
+   a new one when that has ended. To change your choices, use **Triage ▾ → Folder, harness, model and effort…**.
 2. The chat brings up one matter at a time. It is told to close, merge, archive or change **no task without your yes to that very
    task**, and to say first why, how it knows, and what would be lost. The same holds for comments, unless you allow them once and
    for all. For that it uses what your other chats use too, such as a script of yours. Bridge itself closes nothing, and a task

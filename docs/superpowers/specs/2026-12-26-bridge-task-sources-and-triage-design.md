@@ -508,3 +508,21 @@ Closing a task needs their word, and the reason first; a second agent checks the
 ## Order of work
 
 Part 1, part 2, part 3, each with its own plan, a fresh reviewer at the end and a try on both computers. After each part the operator says whether it is merged. Part 3 begins when their Vikunja runs 2.7.1. Nothing is merged or pushed without their word.
+
+## Choosing the Triage harness (ON-063, 2027-01-01)
+
+The Backlog remembers the harness together with the model, effort, mode and folder. Old settings use the agent's harness.
+When that harness is unavailable, the launch sheet asks again. Only trusted Triage blueprints get the five Backlog tools.
+The additional adapters receive their server on start and resume, with the same session key lifetime as Claude Code.
+They get no helper or worker tools. Their existing permission handling still applies.
+
+| Harness | Linux | Windows |
+| --- | --- | --- |
+| Claude Code | Existing SDK path, unchanged | Existing SDK path, unchanged |
+| Codex | Listed a sample tool through thread config | Pending |
+| OpenCode | Listed a sample tool through ACP | Pending |
+| Vibe | Listed a sample tool through agentConfig | Pending |
+| Antigravity | Listed a sample tool through ACP | Pending |
+
+The Linux checks opened new sessions in a scratch folder with a temporary authenticated Bridge server. They sent no model
+prompts. Live resume and model tool calls remain unverified.

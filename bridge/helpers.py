@@ -511,6 +511,8 @@ class HelperDesk:
         return bool(self._workers()) and not self._own(session)
 
     def _tool_names(self, session: Session) -> tuple[str, ...]:
+        if self._own(session) and not self._manager.adapters[session.harness].capabilities().asks_helpers:
+            return self._own(session)
         asks = TOOLS if any(a.capabilities().helper_kinds for a in self._manager.adapters.values()) else ()
         return asks + (WORK_TOOLS if self._hands_out_work(session) else ()) + self._own(session)
 

@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
-from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo
+from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo, ToolServer
 from bridge.adapters.acp import AcpError
 from bridge.adapters.held import HeldClient
 from bridge.adapters.vibe_map import (
@@ -304,7 +304,7 @@ class VibeAdapterSession:
 
     # ---- opening ----
 
-    async def open(self, argv: list[str], data_dir: Path, options: dict[str, str], resume_id: str | None) -> None:
+    async def open(self, argv: list[str], data_dir: Path, options: dict[str, str], resume_id: str | None, tool_server: ToolServer | None = None) -> None:
         home, agents_dir = vibe_home(), data_dir / "vibe" / "agents"
         helper = self._helper = options.get("helper") or None
         tools = [t.strip() for t in (options.get("tools") or "").split(",") if t.strip()] if helper is None else []
@@ -352,6 +352,8 @@ class VibeAdapterSession:
 
         # cron would wake the chat up by itself.
         agent: dict[str, Any] = {**folder, "agent": self._mode_names[mode], "disabledTools": ["cron"]}
+        if tool_server:
+            agent["mcpServers"] = [{"transport": "http", "name": "bridge", "url": tool_server.url, "headers": tool_server.headers()}]
         if limits is not None:
             agent["enabledTools"] = limits.enabled
         if trusted:
@@ -1090,7 +1092,7 @@ class VibeAdapter:
         self._limits = limits
 
     def capabilities(self) -> Capabilities:
-        return Capabilities(images=True, deny_note=False, app_rules=False, helper_kinds=frozenset(HELPER_LIMITS))
+        return Capabilities(images=True, triage=True, deny_note=False, app_rules=False, helper_kinds=frozenset(HELPER_LIMITS))
 
     def options_signature(self) -> str | None:
         """Identify the installed Vibe and its settings, so the model list is refreshed when either changes."""
@@ -1106,10 +1108,10 @@ class VibeAdapter:
     async def list_sessions(self, folder: Path) -> list[SessionInfo]:
         return []
 
-    async def open(self, folder: Path, options: dict[str, str], resume_id: str | None, emit: Emit) -> VibeAdapterSession:
+    async def open(self, folder: Path, options: dict[str, str], resume_id: str | None, emit: Emit, *, tool_server: ToolServer | None = None) -> VibeAdapterSession:
         session = VibeAdapterSession(Path(folder), emit, self._limits)
         try:
-            await session.open(self._argv, self._data_dir, options, resume_id)
+            await session.open(self._argv, self._data_dir, options, resume_id, tool_server)
         except Exception as exc:
             await session.close()
             if session.early:

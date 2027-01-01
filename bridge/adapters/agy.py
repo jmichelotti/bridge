@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo
+from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo, ToolServer
 from bridge.adapters.acp import AcpClient, AcpError
 from bridge.adapters.agy_map import (
     OPTION_TO_ACP,
@@ -417,7 +417,7 @@ class AgyAdapter:
         self._argv = list(argv) if argv is not None else None
 
     def capabilities(self) -> Capabilities:
-        return Capabilities(images=True, deny_note=False, app_rules=True)
+        return Capabilities(images=True, triage=True, deny_note=False, app_rules=True)
 
     async def list_sessions(self, folder: Path) -> list[SessionInfo]:
         return []
@@ -445,6 +445,7 @@ class AgyAdapter:
         options: dict[str, str],
         resume_id: str | None,
         emit: Emit,
+        *, tool_server: ToolServer | None = None,
     ) -> AgyAdapterSession:
         argv = self._resolve_argv()
         state = AgyMapState()
@@ -496,7 +497,7 @@ class AgyAdapter:
                 async def _on_new_reply(res: dict[str, Any]) -> None:
                     session._record_options_from_result(res)
 
-                new_params: dict[str, Any] = {"cwd": str(folder), "mcpServers": []}
+                new_params: dict[str, Any] = {"cwd": str(folder), "mcpServers": [tool_server.acp()] if tool_server else []}
                 append_prompt = options.get("append_system_prompt")
                 if append_prompt:
                     new_params["_meta"] = {
@@ -528,7 +529,7 @@ class AgyAdapter:
                     {
                         "sessionId": resume_id,
                         "cwd": str(folder),
-                        "mcpServers": [],
+                        "mcpServers": [tool_server.acp()] if tool_server else [],
                     },
                     on_reply=_on_load_reply,
                 )

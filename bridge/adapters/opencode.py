@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo
+from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo, ToolServer
 from bridge.adapters.acp import AcpClient, AcpError
 from bridge.adapters.agy_map import blocks_to_acp_prompt
 from bridge.adapters.held import HeldClient
@@ -445,7 +445,7 @@ class OpencodeAdapter:
         self._agent_reader = agent_reader
 
     def capabilities(self) -> Capabilities:
-        return Capabilities(images=True, deny_note=False, app_rules=False, helper_kinds=frozenset(HELPER_RULES))
+        return Capabilities(images=True, triage=True, deny_note=False, app_rules=False, helper_kinds=frozenset(HELPER_RULES))
 
     async def list_sessions(self, folder: Path) -> list[SessionInfo]:
         return []
@@ -523,6 +523,7 @@ class OpencodeAdapter:
         options: dict[str, str],
         resume_id: str | None,
         emit: Emit,
+        *, tool_server: ToolServer | None = None,
     ) -> OpencodeAdapterSession:
         folder = Path(folder)
         env, resolved, restricted, open_mode = await self._launch_env(folder, options)
@@ -587,7 +588,7 @@ class OpencodeAdapter:
             if resume_id is None:
                 res = await client.call(
                     "session/new",
-                    {"cwd": str(folder), "mcpServers": []},
+                    {"cwd": str(folder), "mcpServers": [tool_server.acp()] if tool_server else []},
                     on_reply=_on_session_reply,
                 )
                 sid = res.get("sessionId")
@@ -595,7 +596,7 @@ class OpencodeAdapter:
                     raise AdapterError("opencode session/new did not return a sessionId.")
                 session.harness_session_id = sid
             else:
-                params = {"sessionId": resume_id, "cwd": str(folder), "mcpServers": []}
+                params = {"sessionId": resume_id, "cwd": str(folder), "mcpServers": [tool_server.acp()] if tool_server else []}
                 agent_caps = init_res.get("agentCapabilities")
                 session_caps = (
                     agent_caps.get("sessionCapabilities") if isinstance(agent_caps, dict) else None

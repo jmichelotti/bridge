@@ -1288,7 +1288,7 @@ def test_probe_options_opens_no_thread(tmp_path: Path) -> None:
 def test_capabilities_and_sessions(tmp_path: Path) -> None:
     adapter = CodexAdapter(["codex", "app-server"])
     assert adapter.name == "codex"
-    assert adapter.capabilities() == Capabilities(images=True, deny_note=False, app_rules=False)
+    assert adapter.capabilities() == Capabilities(images=True, triage=True, deny_note=False, app_rules=False)
     assert asyncio.run(adapter.list_sessions(tmp_path)) == []
 
 
@@ -1336,3 +1336,15 @@ def main(): _main(); time.sleep(60)
             await asyncio.sleep(0.05)
 
     run(tmp_path, body, script)
+
+
+def test_triage_server(tmp_path: Path) -> None:
+    from bridge.adapter import ToolServer
+
+    async def body(h: Harness) -> None:
+        server = ToolServer("http://localhost/tools/test", "secret", ("look_at_tasks",), lambda: True)
+        h.session = await h.adapter.open(h.folder, OPEN, None, h.emit, tool_server=server)
+
+    h = run(tmp_path, body)
+    params = h.sent("thread/start")[0]["params"]
+    assert params["config"]["mcp_servers.bridge"]["http_headers"] == {"Authorization": "Bearer secret"}

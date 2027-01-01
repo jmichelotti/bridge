@@ -40,7 +40,7 @@ def _default_settings() -> dict[str, Any]:
         # Where tasks come from besides Bridge (ON-047). `place` is the project new tasks land in, "" for the only one at the
         # top; those in `left_out` do not show (ON-048). The address and the key lie in a file of their own (bridge/tasksource.py).
         "task_source": {"on": False, "kind": "vikunja", "place": "", "left_out": [], "first_line": FIRST_LINE},
-        "triage": {"folder": "", "model": "", "effort": "", "mode": ""},  # how the button "Triage" starts a chat; it asks the first time (ON-047)
+        "triage": {"harness": "", "folder": "", "model": "", "effort": "", "mode": ""},  # how the button "Triage" starts a chat; it asks the first time (ON-047)
     }
 
 

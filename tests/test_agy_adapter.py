@@ -88,7 +88,7 @@ def _make_manager(tmp_path: Path, adapter: AgyAdapter) -> tuple[Manager, list[di
 def test_capabilities_and_list_sessions(tmp_path: Path) -> None:
     adapter = AgyAdapter()
     assert adapter.name == "agy"
-    assert adapter.capabilities() == Capabilities(images=True, deny_note=False, app_rules=True)
+    assert adapter.capabilities() == Capabilities(images=True, triage=True, deny_note=False, app_rules=True)
     assert asyncio.run(adapter.list_sessions(tmp_path)) == []
 
 

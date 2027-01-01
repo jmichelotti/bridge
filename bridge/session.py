@@ -20,6 +20,7 @@ from bridge.adapter import Adapter, AdapterError, AdapterSession, ToolServer
 from bridge.background import WAIT_SECONDS
 from bridge.card_text import as_message, as_tool_answer, card_text, fits, whole
 from bridge.eventlog import EventLog
+from bridge.blueprints import has_bridge_tools
 from bridge.events import Event
 from bridge.foldershot import from_the_top
 from bridge.requests import Request, RequestBook, StaleAnswer, input_hash, request_payload
@@ -517,7 +518,9 @@ class Session:
             self._emit_activity(payload)
 
         extra: dict[str, Any] = {}
-        if self._tool_server is not None and self._adapter.capabilities().asks_helpers:
+        caps = self._adapter.capabilities()
+        triage = caps.triage and has_bridge_tools(self.blueprint, "triage")
+        if self._tool_server is not None and (caps.asks_helpers or triage):
             server = self._tool_server(self)
             if server is not None:
                 extra["tool_server"] = server

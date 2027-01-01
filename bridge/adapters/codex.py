@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from bridge import system
-from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo
+from bridge.adapter import AdapterError, Capabilities, Emit, SessionInfo, ToolServer
 from bridge.adapters.acp import AcpClient, AcpError
 from bridge.adapters.codex_map import (
     CodexMapState,
@@ -253,7 +253,7 @@ class CodexAdapterSession:
 
     # ---- opening ----
 
-    async def open(self, argv: list[str], options: dict[str, str], resume_id: str | None) -> None:
+    async def open(self, argv: list[str], options: dict[str, str], resume_id: str | None, tool_server: ToolServer | None = None) -> None:
         mode = self._parse_mode(options.get("mode"))
         client = CodexClient(
             argv, self._folder, self._on_notification, self._on_request, self._on_malformed
@@ -284,7 +284,7 @@ class CodexAdapterSession:
             self._models, config, options.get("model"), options.get("effort")
         )
 
-        found = await self._open_thread(options.get("append_system_prompt"), resume_id)
+        found = await self._open_thread(options.get("append_system_prompt"), resume_id, tool_server)
         self._titled = resume_id is not None and found
         if resume_id is not None and self._before_plan == "default":
             self._before_plan = "ask"  # it may have been stricter than Default, and is not known any more
@@ -308,7 +308,7 @@ class CodexAdapterSession:
             text = "This session's earlier Codex conversation was not found, so a new one was started."
             await self._send_event(Event("error", {"message": text}))
 
-    async def _open_thread(self, instructions: str | None, resume_id: str | None) -> bool:
+    async def _open_thread(self, instructions: str | None, resume_id: str | None, tool_server: ToolServer | None) -> bool:
         """Start or resume, always read-only. False when there was nothing saved to resume."""
         assert self._client is not None
         params: dict[str, Any] = {
@@ -320,6 +320,8 @@ class CodexAdapterSession:
         }
         if self._limits is not None:
             params["config"] = self._limits.config
+        elif tool_server:
+            params["config"] = {"mcp_servers.bridge": {"url": tool_server.url, "http_headers": tool_server.headers()}}
 
         async def opened(reply: dict[str, Any]) -> None:
             thread = reply.get("thread")
@@ -814,7 +816,7 @@ class CodexAdapter:
         self._argv = list(argv)
 
     def capabilities(self) -> Capabilities:
-        return Capabilities(images=True, deny_note=False, app_rules=False)
+        return Capabilities(images=True, triage=True, deny_note=False, app_rules=False)
 
     def options_signature(self) -> str | None:
         """Identify the installed codex build, so its model list is refreshed after an update."""
@@ -834,11 +836,11 @@ class CodexAdapter:
         return []
 
     async def open(
-        self, folder: Path, options: dict[str, str], resume_id: str | None, emit: Emit
+        self, folder: Path, options: dict[str, str], resume_id: str | None, emit: Emit, *, tool_server: ToolServer | None = None
     ) -> CodexAdapterSession:
         session = CodexAdapterSession(system.full_name(Path(folder)), emit)
         try:
-            await session.open(self._argv, options, resume_id)
+            await session.open(self._argv, options, resume_id, tool_server)
         except Exception as exc:
             await session.close()
             if isinstance(exc, AdapterError):

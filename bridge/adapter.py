@@ -16,7 +16,8 @@ class Capabilities:
     deny_note: bool
     app_rules: bool
     helper_kinds: frozenset[str] = frozenset()  # what a helper on this harness can be held to: "folder", "web"
-    asks_helpers: bool = False  # `open` takes Bridge's tool server
+    asks_helpers: bool = False
+    triage: bool = False  # takes a per-session server for a trusted triage blueprint
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,13 @@ class ToolServer:
     key: str = field(repr=False)
     tools: tuple[str, ...]
     seen: Callable[[], bool]  # whether its tools were asked for with this key
+
+    def headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.key}"}
+
+    def acp(self) -> dict[str, Any]:
+        return {"type": "http", "name": "bridge", "url": self.url,
+                "headers": [{"name": k, "value": v} for k, v in self.headers().items()]}
 
 
 @dataclass(frozen=True)
@@ -50,7 +58,7 @@ class AdapterSession(Protocol):
     async def close(self) -> None: ...
 
 
-# `open` also gets `tool_server: ToolServer` when `capabilities().asks_helpers` is set and Bridge has one for the session.
+# `open` also gets `tool_server: ToolServer` when Bridge supplies helper or triage tools.
 # An adapter may also have `about: about_tools.About`, what the tool is, and `ready() -> tuple[str, str | None]`, whether it
 # can be used now and a sentence, cheap and without waiting.
 class Adapter(Protocol):

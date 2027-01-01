@@ -264,19 +264,23 @@ export function offerButton(offer, ctx) {
 const isTriage = (agent) => ["builtin", "library"].includes(agent?.source) && (agent.bridge_tools || []).includes("triage");
 
 /** What a click on "Triage" does: open the newest triage chat, start one as the operator has chosen, or ask for folder, model
- * and effort first ("sheet"). null: there is no Claude Code here, and only its chats have Bridge's tools. */
+ * and effort first ("sheet"). null when no agent or harness is available. */
 export function triageAction(sessions, settings, blueprints, harnesses) {
   const agents = (blueprints || []).filter(isTriage);
   // The operator's own version comes before the built-in one.
   const agent = agents.find((a) => a.id === "library:triage") || agents.find((a) => a.source === "library") || agents[0];
-  const harness = agent?.harness || "claude";
-  if (!agent || !harnesses?.[harness]) return null;
+  if (!agent || !Object.keys(harnesses || {}).length) return null;
+  const saved = settings?.triage || {};
+  const preferred = saved.harness || agent.harness || "claude";
+  const harness = [preferred, agent.harness, store.defaultHarness].find((h) => harnesses[h]) || Object.keys(harnesses)[0];
   const newest = sessions.filter((s) => !s.helper && isTriage(s.blueprint)).sort((a, b) => (b.created_at || 0) - (a.created_at || 0))[0];
   if (newest && !["stopped", "failed"].includes(newest.state)) return { open: "chat", session: newest.session_id };
-  const { folder = "", model = "", effort = "", mode = "" } = settings?.triage || {};
-  const start = { agent, harness, folder, options: { model, effort, mode: mode || agent.mode || (agent.read_only ? "plan" : "auto") } };
+  const folder = saved.folder || "";
+  const { model = "", effort = "", mode = "" } = harness === preferred ? saved : {};
+  const defaultMode = agent.read_only ? "plan" : harness === "claude" ? "auto" : "";
+  const start = { agent, harness, folder, options: { model, effort, mode: mode || agent.mode || defaultMode } };
   const isThere = !model || defaultOptionsForHarness(harness, { model }).model === model;
-  return { open: folder && isThere ? "launch" : "sheet", ...start };
+  return { open: folder && harness === preferred && isThere ? "launch" : "sheet", ...start };
 }
 
 /** "Triage", and beside it a small menu: a new chat although one is open, and another folder, model or effort. */
@@ -284,12 +288,12 @@ export function initTriageButton(actions) {
   const el = make("div", "triage-button");
   const action = () => triageAction(Array.from(store.sessions.values()), store.settings, store.blueprints, store.harnesses);
 
-  function openSheet({ agent, folder, options }) {
+  function openSheet({ agent, harness, folder, options }) {
     const onLaunched = (chosen) => {
       const { model = "", effort = "", mode = "" } = chosen.options;
-      return actions.saveSettings({ triage: { folder: chosen.folder, model, effort, mode } });
+      return actions.saveSettings({ triage: { harness: chosen.harness, folder: chosen.folder, model, effort, mode } });
     };
-    actions.openBlueprintLaunch(agent, { folder, options, onLaunched, ...whereToOpen() });
+    actions.openBlueprintLaunch(agent, { harness, folder, options, onLaunched, ...whereToOpen() });
   }
 
   async function launch({ agent, harness, folder, options }) {
@@ -313,7 +317,7 @@ export function initTriageButton(actions) {
   menu.setAttribute("role", "menu");
   menu.append(
     button("row-menu-item", "New triage chat", () => (show(false), run(anew()))),
-    button("row-menu-item", "Folder, model and effort…", () => (show(false), openSheet(anew())))
+    button("row-menu-item", "Folder, harness, model and effort…", () => (show(false), openSheet(anew())))
   );
   el.append(main, arrow, menu);
 

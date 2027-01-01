@@ -651,7 +651,7 @@ def test_a_chat_that_is_launched_from_a_triage_chat(tmp_path):
 def test_an_agent_that_needs_the_tools(tmp_path):
     """Bridge's own tools go only to a harness that takes them, and not beside a limited list of tools (ON-047)."""
     agent = "---\nname: b1\ndescription: d\nbridge:\n  harness: fake\n  bridge_tools: triage\n---\nBe brief.\n"
-    refused = pytest.raises(Refused, match=re.escape("This agent needs Bridge's own tools. Only Claude Code gets them, and only without a limited tool list."))
+    refused = pytest.raises(Refused, match=re.escape("This agent needs Bridge's own tools. Choose a supported harness without a limited tool list."))
 
     async def run():
         repo = tmp_path / "repo"

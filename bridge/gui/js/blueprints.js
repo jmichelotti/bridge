@@ -1834,7 +1834,7 @@ export function initBlueprints(viewEl, actions) {
       if (draft.bridge_tools.includes("triage")) {
         const own = document.createElement("div");
         own.className = "settings-help";
-        own.textContent = `Has Bridge's triage tools: it can look at your tasks, keep the lists of a triage, and offer you chats. Only ${toolName("claude")} gets them, and only without a limited tool list.`;
+        own.textContent = `Has Bridge's triage tools: it can look at your tasks, keep the lists of a triage, and offer you chats. These tools require an unrestricted tool list.`;
         secExec.appendChild(own);
       }
 
@@ -2869,6 +2869,7 @@ export function initBlueprints(viewEl, actions) {
     // Harness selector
     const availableHarnesses = Object.keys(store.harnesses || {});
     let chosenHarness =
+      (context.harness && store.harnesses[context.harness] ? context.harness : "") ||
       (bp.harness && store.harnesses[bp.harness] ? bp.harness : "") ||
       (store.defaultHarness && store.harnesses[store.defaultHarness] ? store.defaultHarness : "") ||
       availableHarnesses[0] ||
@@ -2894,7 +2895,7 @@ export function initBlueprints(viewEl, actions) {
     const currentOptions = {};
     const wanted = Object.fromEntries(Object.entries(context.options || {}).filter(([, value]) => value));
     const applyBlueprintOptDefaults = (hName) => {
-      const defaults = computeBlueprintLaunchDefaults({ ...bp, ...wanted }, hName);
+      const defaults = computeBlueprintLaunchDefaults(context.harness && context.harness !== hName ? bp : { ...bp, ...wanted }, hName);
       for (const k of Object.keys(currentOptions)) delete currentOptions[k];
       Object.assign(currentOptions, defaults);
     };

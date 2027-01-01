@@ -289,7 +289,7 @@ def _turn_done(turn_id: str) -> Any:
 def test_capabilities_and_list_sessions(tmp_path: Path) -> None:
     adapter = OpencodeAdapter(["opencode", "acp"], config_reader=_reader)
     assert adapter.name == "opencode"
-    assert adapter.capabilities() == Capabilities(images=True, deny_note=False, app_rules=False, helper_kinds=frozenset({"folder", "web", "work"}))
+    assert adapter.capabilities() == Capabilities(images=True, triage=True, deny_note=False, app_rules=False, helper_kinds=frozenset({"folder", "web", "work"}))
     assert asyncio.run(adapter.list_sessions(tmp_path)) == []
 
 

@@ -1802,3 +1802,17 @@ def test_what_is_said_of_a_plan_by_each_kind_of_cost(tmp_path, monkeypatch, kind
         assert await w.triage._plans() == [f"  Acme Coder: {said}"]
 
     run(tmp_path, body, monkeypatch)
+
+
+def test_triage_on_a_harness_without_helper_access(tmp_path):
+    async def body(w: World) -> None:
+        w.opencode._caps = replace(w.opencode.capabilities(), triage=True)
+        await w.manager.create(w.root, "opencode", {})
+        assert w.opencode.sessions[-1]._tool_server is None
+        chat, _ = await w.manager.launch_blueprint("builtin:triage", w.root, "opencode", {}, auto_send=False)
+        server = w.opencode.sessions[-1]._tool_server
+        assert server.tools == triage.TOOLS
+        assert w.desk.check(chat.session_id, server.key)
+        assert {tool["name"] for tool in w.desk.tools(chat.session_id)} == set(triage.TOOLS)
+
+    run(tmp_path, body)

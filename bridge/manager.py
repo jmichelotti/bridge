@@ -454,8 +454,9 @@ class Manager:
             merged_opts["append_system_prompt"] = bp.instructions
         if bp.tools and "tools" not in override_opts:
             merged_opts["tools"] = ",".join(bp.tools)
-        if bp.bridge_tools and (merged_opts.get("tools") or not self._adapters[chosen_harness].capabilities().asks_helpers):
-            raise Refused(f"This agent needs Bridge's own tools. Only {about('claude').name} gets them, and only without a limited tool list.")
+        caps = self._adapters[chosen_harness].capabilities()
+        if bp.bridge_tools and (merged_opts.get("tools") or not (caps.asks_helpers or caps.triage)):
+            raise Refused("This agent needs Bridge's own tools. Choose a supported harness without a limited tool list.")
 
         bp_summary = session_blueprint_summary(bp)
         folder_label = target_folder.name or str(target_folder)

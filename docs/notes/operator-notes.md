@@ -1659,3 +1659,13 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Follow-up to ON-061.
   - ON-061 / ON-062, local commit “Reduce repeated permission prompts in Antigravity and OpenCode”. In a replay of the original 115 agy requests, seven sandboxed metadata scripts and one installed skill read now pass. Six other commands and seven Native Auto requests still ask. Both OpenCode requests qualify for remembering exact repeats, but the inputs differ and both need review. Grants expire on mode change or restart. No live settings changed.
   - Linux focused tests 219 passed. Fake window suite 108 passed, 8 skipped after correcting first-request handling. The earlier failure in the mid-turn mode change test did not recur. Windows unverified.
+
+### ON-063 — Choose the harness and model for Backlog Triage
+
+- **Captured:** 2026-12-31
+- **Status:** `open`
+- **Operator (verbatim):**
+  > I wan to be able to run the Bridge Backlog Triage agent with any harness+Model combo like I currently can in normal sessions. Does anything specific need to be changed or edited to achieve this or can you go ahead ad handle that now?
+- **Agent notes:**
+  - Extends ON-047.
+  - Implemented in “Let Backlog Triage use any installed harness and model (ON-063)”. See the ON-063 acceptance table in the task sources and triage design. Linux focused tests 664 passed, 4 skipped. Fake window tests 108 passed, 8 skipped. Live tool discovery passed on all four additional harnesses. Windows, live model calls and live resume remain unverified.

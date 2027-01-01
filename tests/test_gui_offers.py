@@ -302,7 +302,13 @@ def _action(*chats: dict[str, Any], settings: Any = SAVED, agents: Any = (BUILT_
 def test_what_the_button_does() -> None:
     launch = {"open": "launch", "agent": "builtin:triage", "harness": "claude", "folder": "/p/fleet", "options": {"model": "opus", "effort": "high", "mode": "auto"}}
     assert _action() == launch
-    assert _action(harnesses={"opencode": {}}) is None and _action(agents=[]) is None  # only the chats of Claude Code get the tools
+    assert _action(harnesses={}) is None and _action(agents=[]) is None
+    fallback = _action(harnesses={"opencode": {}})
+    assert fallback["open"] == "sheet" and fallback["harness"] == "opencode" and not fallback["options"]["model"]
+    saved = {"triage": {"harness": "opencode", "model": "flash", "mode": "build", "folder": "/p"}}
+    available = {"opencode": {"options": [{"name": "model", "choices": _choices("flash")}]}, **{"claude": HARNESSES["claude"]}}
+    selected = _action(settings=saved, harnesses=available)
+    assert selected["open"] == "launch" and selected["harness"] == "opencode" and selected["options"]["mode"] == "build"
     assert _action(settings={"triage": {"folder": ""}})["open"] == "sheet" == _action(settings={})["open"]
 
     stopped, idle, other = _chat("a", "stopped", 1.0), _chat("b", "working", 2.0), _chat("c", "idle", 3.0, blueprint=None)
@@ -333,7 +339,7 @@ def test_the_button_and_its_menu() -> None:
     const did = [];
     const actions = {
       openSessionInFocusedPane: (s) => did.push(["open", s]),
-      openBlueprintLaunch: (agent, context) => { did.push(["sheet", agent.id, context.folder, context.options]); context.onLaunched({ folder: "/p/new", options: { model: "sonnet", effort: "low", mode: "plan" } }); },
+      openBlueprintLaunch: (agent, context) => { did.push(["sheet", agent.id, context.folder, context.options]); context.onLaunched({ harness: "claude", folder: "/p/new", options: { model: "sonnet", effort: "low", mode: "plan" } }); },
       launchBlueprint: async (params, place) => did.push(["launch", params, place]),
       saveSettings: async (patch) => did.push(["save", patch]),
     };
@@ -354,13 +360,13 @@ def test_the_button_and_its_menu() -> None:
     await click(button.el, "New triage chat");
     const closed = labels();
     await click(button.el, "▾");
-    await click(button.el, "Folder, model and effort…");
+    await click(button.el, "Folder, harness, model and effort…");
     return { hiddenFirst, shown: !button.el.hidden, first, open, closed, did };
     """
     said = _run(code, harnesses=HARNESSES, agents=[BUILT_IN], settings=SAVED, chat=_chat("t", "idle", 1.0))
     assert (said["hiddenFirst"], said["shown"], said["first"], said["closed"]) == (True, True, ["Triage", "▾"], ["Triage", "▾"])
-    assert said["open"] == ["Triage", "▾", "New triage chat", "Folder, model and effort…"]
-    kept = ["save", {"triage": {"folder": "/p/new", "model": "sonnet", "effort": "low", "mode": "plan"}}]
+    assert said["open"] == ["Triage", "▾", "New triage chat", "Folder, harness, model and effort…"]
+    kept = ["save", {"triage": {"harness": "claude", "folder": "/p/new", "model": "sonnet", "effort": "low", "mode": "plan"}}]
     launch = ["launch", {"blueprint_id": "builtin:triage", "folder": "/p/fleet", "harness": "claude", "options": {"model": "opus", "effort": "high", "mode": "auto"}, "auto_send": True}, {"placement": "split"}]
     assert said["did"] == [
         ["sheet", "builtin:triage", "", {"model": "", "effort": "", "mode": "auto"}], kept, launch, ["open", "t"], launch,
