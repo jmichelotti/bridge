@@ -286,6 +286,14 @@ def _serve(monkeypatch, tmp_path, wanted: dict, opens=lambda _host: None):
     return data, hosts, result, thread
 
 
+def _asked(data: Path, ask: dict) -> dict:
+    """What Bridge answers. Asked again like `bridge --quit`: one that is busy for a moment does not answer."""
+    until = time.monotonic() + 15
+    while (reply := ring(data, ask, timeout=2.0)) is None:
+        assert time.monotonic() < until
+    return reply
+
+
 def _quit(data: Path, thread: threading.Thread) -> None:
     if thread.is_alive():
         until = time.monotonic() + 15
@@ -338,10 +346,7 @@ def test_the_window_is_not_closed_under_an_ask_that_is_opening_it(monkeypatch, t
         _wait_serving(data)
         threading.Thread(target=ring, args=(data, {"ask": "window", "display": {}}), daemon=True).start()
         assert entered.wait(15)
-        until = time.monotonic() + 15
-        while (reply := ring(data, {"ask": "quit", "agreed": 0}, timeout=2.0)) is None:
-            assert time.monotonic() < until
-        assert reply == {"said": "quitting"}
+        assert _asked(data, {"ask": "quit", "agreed": 0}) == {"said": "quitting"}
         time.sleep(0.5)  # a window closed wrongly would be by then
         assert hosts[0].calls == ["open"]
         release.set()
@@ -367,9 +372,9 @@ def test_quit_names_the_chats_at_work_and_reads_them_where_they_live(monkeypatch
     try:
         _wait_serving(data)
         asked_from.clear()
-        assert ring(data, {"ask": "quit", "agreed": 0}, timeout=2.0) == {"said": "working", "chats": ["one"]}
-        assert asked_from == [thread.name] and thread.is_alive()
-        assert ring(data, {"ask": "quit", "agreed": 1}, timeout=2.0) == {"said": "quitting"}
+        assert _asked(data, {"ask": "quit", "agreed": 0}) == {"said": "working", "chats": ["one"]}
+        assert set(asked_from) == {thread.name} and thread.is_alive()
+        assert _asked(data, {"ask": "quit", "agreed": 1}) == {"said": "quitting"}
         thread.join(15)
         assert result == [0]
     finally:
