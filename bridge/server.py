@@ -37,6 +37,7 @@ from bridge.ledger import Ledger
 from bridge.mailbox import Mailbox
 from bridge.manager import Manager
 from bridge.opencode_limits import OpencodeLimits
+from bridge.opencode_usage import reconcile as reconcile_opencode
 from bridge.phone_door import PhoneDoor
 from bridge.openers import OpenerError, open_file_uri
 from bridge.paths import data_dir as default_data_dir, load_settings, save_settings
@@ -99,6 +100,7 @@ class Hooks:
         self._locks: dict[web.WebSocketResponse, asyncio.Lock] = {}
         self._push_scheduled: bool = False
         self.codex_turn_done = asyncio.Event()
+        self.opencode_turn_done = asyncio.Event()
         self.deck: DeckWindows | None = None
         self.phone: PhoneDoor | None = None  # the door for a phone, where there is one
 
@@ -209,6 +211,8 @@ def make_manager(
             time.time(),
             harness_session_id=session.harness_session_id,
         )
+        if session.harness == "opencode":
+            hooks.opencode_turn_done.set()
         on_change()
 
     async def _push_sessions() -> None:
@@ -1606,10 +1610,26 @@ def build_app(
 
     async def _watch_opencode_limits(_app: web.Application) -> AsyncIterator[None]:
         assert opencode is not None
-        task = asyncio.create_task(_limits_loop(f"{about('opencode').name} Go", opencode))
+
+        async def _fill_usage() -> None:
+            await quiet_over.wait()
+            while True:
+                hooks.opencode_turn_done.clear()
+                try:
+                    if await asyncio.to_thread(reconcile_opencode, ledger, opencode.home / "opencode.db"):
+                        await _push_usage_changed()
+                except Exception:
+                    logger.exception("Reading OpenCode turn usage failed")
+                await hooks.opencode_turn_done.wait()
+
+        tasks = [
+            asyncio.create_task(_limits_loop(f"{about('opencode').name} Go", opencode)),
+            asyncio.create_task(_fill_usage()),
+        ]
         yield
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _watch_codex(_app: web.Application) -> AsyncIterator[None]:
         assert codex is not None

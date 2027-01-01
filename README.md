@@ -369,6 +369,9 @@ PATH and has no turns this month.
   what this month's use comes to at list prices (`~`), which nobody bills. For OpenCode Go the percentages come from
   [opencode's usage meter](https://opencode.ai/docs/go/), which Bridge asks about every half hour with the Go key from opencode's
   login file, and the dollars from opencode's own history on this PC. Bridge only reads both, and the key goes nowhere else.
+  On startup and after each OpenCode turn, Bridge checks that history for missing Go token counts and plan usage in
+  **Usage & Spend**. It matches existing local turns by session, model and completion time, including steps across
+  automatic context compaction. Ambiguous matches and turns that used subagents keep their original figures.
 - Any turn whose model has no price entry or that reports no token counts (such as a cancelled `agy`
   turn) is stored and displayed as **unknown** (shown as `+N?` beside the dollar total), never as
   `$0.00`.

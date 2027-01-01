@@ -1629,3 +1629,14 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 - **Agent notes:**
   - The inline screenshot includes a machine name and was unavailable as a local file. The local ledger confirms 21 turns, all without token counts, seven with $0.09 of Go usage combined. All 14 unknowns coincide with fresh adapter starts in one ongoing chat. None ran the task tool.
   - ON-024 leaves tokens blank because ACP reports only the last step, and uses the first turn after resume to establish a cost baseline. ON-042 reads opencode history separately for the status line. The history contains token counts, but the busiest chat has 21 parent IDs for 19 Bridge turns. Investigate matching before backfilling. The “All turns priced” caption excludes unknown subscription usage.
+
+### ON-060 — Handling the OpenCode usage investigation
+
+- **Captured:** 2026-12-31
+- **Status:** `open`
+- **Operator (verbatim):**
+  > do you want to go ahead and handle this yourself now or do you need to do a round table with something like GLM 5.3 through Vibe on the best solution for this first?
+- **Agent notes:**
+  - Investigated ON-059 directly. Automatic compaction and a synthetic continuation account for the two extra parent IDs.
+  - ON-059 / ON-060, 2026-12-31, implemented in “Fill missing OpenCode Go usage from local history (ON-059, ON-060)”. On startup and after each OpenCode turn, match local Go rows to completed messages in the same session within two seconds of receipt. Skip ambiguous matches, incomplete steps, other models and subagent turns. Retain existing plan amounts.
+  - A scratch ledger with the 21 timestamps recovered 1,929,249 input, 369,026,048 cache reads, 292,295 output, 552,478 thinking and $1.903329294 of Go usage. No live ledger edits. Linux targeted tests passed after rerunning the 58 server tests with explicit loopback ports because automatic ports were exhausted. Windows remains unverified.

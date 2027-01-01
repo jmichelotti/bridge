@@ -146,10 +146,14 @@ def _state(path: Path) -> tuple[bool, tuple[int, int] | None]:
     return path.with_name(f"{path.name}-wal").exists(), (file.st_size, file.st_mtime_ns)
 
 
-def _read_history(path: Path, is_open: bool, since: float) -> GoMonth:
+def history_connection(path: Path, is_open: bool) -> sqlite3.Connection:
     # Read plainly, a history that nobody has open would get two new files beside it. Read as unchangeable, an open one would lack its newest turns.
     how = "mode=ro" if is_open else "mode=ro&immutable=1"
-    with closing(sqlite3.connect(f"{path.as_uri()}?{how}", uri=True, timeout=2.0)) as con:
+    return sqlite3.connect(f"{path.as_uri()}?{how}", uri=True, timeout=2.0)
+
+
+def _read_history(path: Path, is_open: bool, since: float) -> GoMonth:
+    with closing(history_connection(path, is_open)) as con:
         dollars, turns, unpriced = con.execute(_MONTH, (int(since * 1000),)).fetchone()
     if turns and turns == unpriced:
         return GoMonth(None, turns, unpriced)

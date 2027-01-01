@@ -326,6 +326,31 @@ class Ledger:
         finally:
             conn.close()
 
+    def missing_opencode_usage(self) -> list[tuple[int, str, float, str]]:
+        conn = self._connect()
+        try:
+            return conn.execute(f"""
+                SELECT id, harness_session_id, ts, model FROM turns
+                WHERE {_HERE} AND harness = 'opencode' AND harness_session_id IS NOT NULL
+                    AND model LIKE 'opencode-go/%' AND input_tokens IS NULL
+            """).fetchall()
+        finally:
+            conn.close()
+
+    def fill_opencode_usage(self, rows: list[tuple]) -> int:
+        conn = self._connect()
+        try:
+            with conn:
+                return conn.executemany(f"""
+                    UPDATE turns SET input_tokens=?, output_tokens=?, thinking_tokens=?,
+                        cache_read_tokens=?, cache_write_tokens=?,
+                        dollars_source=CASE WHEN dollars IS NULL AND ? IS NOT NULL THEN 'subscription' ELSE dollars_source END,
+                        dollars=COALESCE(dollars, ?)
+                    WHERE id=? AND {_HERE} AND harness='opencode' AND input_tokens IS NULL
+                """, rows).rowcount
+        finally:
+            conn.close()
+
     def import_turns(self, rows: list[dict[str, Any]]) -> int:
         """Add or update turns read from another tool's logs, keyed by ``import_key``.
 

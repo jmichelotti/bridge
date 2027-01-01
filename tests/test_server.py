@@ -1679,7 +1679,7 @@ class _StubOpencodeLimits:
         return self._month
 
 
-def test_opencode_shows_the_use_of_its_plan(tmp_path):
+def test_opencode_shows_the_use_of_its_plan(tmp_path, monkeypatch):
     """ON-042: percentages from the meter, dollars from opencode's own history, which knows its turns outside Bridge too."""
     import time
     from datetime import datetime
@@ -1698,6 +1698,9 @@ def test_opencode_shows_the_use_of_its_plan(tmp_path):
             ledger.record("s-oc", "f", "opencode", "low", {"model": model, "dollars": dollars, "dollars_source": source}, now)
         limits = {"source": "live", "as_of": 1.0, "windows": [{"label": "month", "minutes": 43200, "used_percent": 4, "resets_at": None}]}
         tracker = _StubOpencodeLimits(limits, GoMonth(6.42, 80, 2))
+        tracker.home = tmp_path
+        imports = []
+        monkeypatch.setattr("bridge.server.reconcile_opencode", lambda book, path: imports.append((book, path)))
         adapters = {"claude": FakeAdapter(name="claude"), "opencode": FakeAdapter(name="opencode")}
         manager = make_manager(data_dir, adapters, ledger, hooks)
         app = build_app(manager, ledger, hooks, "secret-token", gui_dir, data_dir, claude_dir=tmp_path / "claude_home", opencode=tracker)
@@ -1710,6 +1713,10 @@ def test_opencode_shows_the_use_of_its_plan(tmp_path):
                 res = reply["result"]
                 assert res["month_by_harness"]["opencode"] == {"quota_dollars": 6.42, "unknown_turns": 2, "turns": 80, "limits": limits}
                 assert tracker.asked == [datetime.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()]
+                await _wait_for(lambda: len(imports) == 1)
+                hooks.opencode_turn_done.set()
+                await _wait_for(lambda: len(imports) == 2)
+                assert imports == [(ledger, tmp_path / "opencode.db")] * 2
                 assert (res["today"]["unknown_turns"], res["month"]["unknown_turns"]) == (1, 1)
                 assert res["month"]["dollars"] is None
                 reply, _ = await _ws_call(ws, "usage", "2", since=0.0, group_by="harness")
