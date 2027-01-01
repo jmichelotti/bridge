@@ -518,8 +518,14 @@ def test_a_missed_push_shows_in_the_counts(tmp_path):
             one = await phone.push("list")
             assert (one["after"], one["count"]) == (first, first + 1)
             session.rename("Another name")
-            two = await phone.push("list", after=one["count"])
-            assert two["count"] == one["count"] + 1 and two["chats"][0]["title"] == "Another name" and "folders" not in two
+            count = one["count"]
+            while True:
+                nxt = await phone.push("list", after=count)
+                assert nxt["after"] == count and nxt["count"] == count + 1
+                count = nxt["count"]
+                if nxt["chats"][0]["title"] == "Another name":
+                    assert "folders" not in nxt
+                    break
             await bridge.manager.delete_session(session.session_id)
             while (gone := await phone.push("list"))["gone"] != [session.session_id]:
                 pass

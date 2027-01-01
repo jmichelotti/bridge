@@ -320,7 +320,7 @@ def _write_look(data: Path, name: str, title: str) -> None:
     _png(folder / "robot.png", (200, 60, 200))
     look = {
         "name": title, "picture": "ship.png", "size": [1000, 700], "crew_size": 90, "crew": {"fake": "robot.png", "you": "robot.png"},
-        "areas": [{"seats": [{"at": [200, 200], "plate": [200, 280]}, {"at": [500, 200], "plate": [500, 280]}, {"at": [800, 200], "works": "left", "plate": [800, 280]}]}],
+        "areas": [{"seats": [{"at": [260, 200], "plate": [260, 280]}, {"at": [530, 200], "plate": [530, 280]}, {"at": [800, 200], "works": "left", "plate": [800, 280]}]}],
         "you": {"at": [500, 550], "plate": [620, 550]},
     }  # fmt: skip
     (folder / "look.json").write_text(json.dumps(look), encoding="utf-8")
@@ -352,14 +352,14 @@ def test_deck_with_a_look_of_ones_own(app, run):
             for sid, state, words in ((done, "done", ("Done",)), (asks, "needs_you", ("Needs you", "Wants to run: git push origin main"))):
                 await _state_is(app, sid, state)
                 await _says(app, _seat(sid), *words)
-            # The first seat of the look, 200 of 1000 from its left edge: its plate is 80 below it, and the figure can be clicked too.
+            # The first seat of the look, far enough from its edge that no plate is moved in to stay whole: its plate is 80 below it, and the figure can be clicked too.
             places = await app.eval(
                 f"[{json.dumps(done)}, {json.dumps(asks)}].map((sid) => {{ const b = document.querySelector(`#deck-view .deck-seat[data-agent='s:${{sid}}']`); const [p, f] = [b, b.querySelector('.deck-spot')].map((e) => e.getBoundingClientRect()); "
                 "return [p.x + p.width / 2, p.y + p.height / 2, f.x + f.width / 2, f.y + f.height / 2, f.width]; })"
             )
             (px, py, fx, fy, size), (qx, _qy, gx, gy, _) = sorted(places)
             k = size / 90
-            assert abs(px - fx) < 2 and abs(py - fy - 80 * k) < 2 and abs(gx - fx - 300 * k) < 2 and abs(gy - fy) < 2 and abs(qx - gx) < 2
+            assert abs(px - fx) < 2 and abs(py - fy - 80 * k) < 2 and abs(gx - fx - 270 * k) < 2 and abs(gy - fy) < 2 and abs(qx - gx) < 2
             ground = await app.eval("getComputedStyle(document.querySelector('#deck-view .deck-area')).backgroundColor")
             assert ground.startswith("rgba(8, 10, 13"), ground  # the ship may be light, and names must be readable on it
             green = await app.eval("Array.from(document.querySelector('#deck-view canvas').getContext('2d').getImageData(20, 60, 1, 1).data)")
