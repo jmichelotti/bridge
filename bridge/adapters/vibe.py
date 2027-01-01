@@ -596,6 +596,7 @@ class VibeAdapterSession:
         if self._turn is not None and model != self._model:
             self._turn.model, self._turn.unpriced = model, True
         self._model, self._effort = model, effort
+        self._changes += 1  # figures that were asked for before this are older than it
         await self._emit_options()
 
     def _efforts(self, model: str) -> list[str]:

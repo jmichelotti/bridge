@@ -238,7 +238,7 @@ class Harness:
         self.session = await self.adapter.open(self.folder, {**OPEN, **options}, resume_id, self.emit)
         return self.session
 
-    async def until(self, test: Callable[[], Any], timeout: float = 8.0) -> Any:
+    async def until(self, test: Callable[[], Any], timeout: float = 15.0) -> Any:
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             got = test()
@@ -695,11 +695,14 @@ def test_compact(tmp_path: Path) -> None:
 
 
 def test_interrupt_during_compaction_lets_it_finish_and_a_failed_one_is_shown(tmp_path: Path) -> None:
-    script = """
+    marker = tmp_path / "interrupted"
+    script = f"""
 n = 0
 def COMPACT(msg):
     global n; n += 1
-    if n == 1: time.sleep(0.5); reply(msg, {"summary": "s", "state": {"session": {"id": SID}}})
+    if n == 1:
+        while not os.path.exists({str(marker)!r}): time.sleep(0.01)
+        reply(msg, {{"summary": "s", "state": {{"session": {{"id": SID}}}}}})
     else: error(msg, "compaction_failed", "nothing to compact")
 """
 
@@ -708,6 +711,7 @@ def COMPACT(msg):
         await h.session.send([{"type": "text", "text": "/compact"}], "t1")
         await h.until(lambda: h.sent("session/compact"))
         await h.session.interrupt()
+        marker.write_text("go", encoding="utf-8")
         assert "compaction" in (await h.event("error")).data["message"]
         assert (await h.event("turn_done")).data["ended"] == "normal"
         assert (await h.turn("/compact", "t2")).data["ended"] == "interrupted"
@@ -717,15 +721,23 @@ def COMPACT(msg):
 
 
 def test_a_turn_vibe_starts_by_itself(tmp_path: Path) -> None:
+    marker = tmp_path / "start"
+
     async def body(h: Harness) -> None:
         await h.open()
         await h.turn("go")
+        marker.write_text("go", encoding="utf-8")
         state = await h.event("state")
         assert state.data["state"] == "working"
         done = await h.event("turn_done", 2)
         assert done.turn_id == state.turn_id != "t1"
 
-    run(tmp_path, body, "def PLAY(text, tid):\n    done(); time.sleep(0.3); t = begin(); started(t); say('by myself', 'm2'); spend(10, 0, 1); done()")
+    script = (
+        "def PLAY(text, tid):\n    done()\n"
+        f"    while not os.path.exists({str(marker)!r}): time.sleep(0.01)\n"
+        "    t = begin(); started(t); say('by myself', 'm2'); spend(10, 0, 1); done()"
+    )
+    run(tmp_path, body, script)
 
 
 def test_describing_an_image_may_take_longer_than_starting_a_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -743,14 +755,17 @@ def test_describing_an_image_may_take_longer_than_starting_a_turn(tmp_path: Path
 
 
 def test_send_while_working_is_refused(tmp_path: Path) -> None:
+    marker = tmp_path / "sent"
+
     async def body(h: Harness) -> None:
         await h.open()
         await h.session.send([{"type": "text", "text": "a"}], "t1")
         with pytest.raises(AdapterError):
             await h.session.send([{"type": "text", "text": "b"}], "t2")
+        marker.write_text("go", encoding="utf-8")
         await h.event("turn_done")
 
-    run(tmp_path, body, "def PLAY(text, tid): time.sleep(0.3); done()")
+    run(tmp_path, body, f"def PLAY(text, tid):\n    while not os.path.exists({str(marker)!r}): time.sleep(0.01)\n    done()")
 
 
 # ---- requests ----
@@ -803,29 +818,55 @@ def test_the_rules_may_judge_a_plain_command_in_the_usual_mode_only(tmp_path: Pa
 
 @pytest.mark.parametrize("status", ["cancelled", "expired"])
 def test_a_withdrawn_card_closes_once(tmp_path: Path, status: str) -> None:
+    marker = tmp_path / "opened"
+
     async def body(h: Harness) -> None:
         await h.open()
-        await h.turn("x")
+        await h.session.send([{"type": "text", "text": "x"}], "t1")
+        await h.event("request_opened")
+        marker.write_text("go", encoding="utf-8")
+        await h.event("turn_done")
         closed = h.of("request_closed")
         assert [e.data["outcome"] for e in closed] == ["lost"]
         assert closed[0].data["request_id"] == h.of("request_opened")[0].data["request_id"]
 
-    run(tmp_path, body, f"def PLAY(text, tid): c = ask(); time.sleep(0.2); withdraw(c, {status!r}); time.sleep(0.1); done()")
+    script = (
+        "def PLAY(text, tid):\n    c = ask()\n"
+        f"    while not os.path.exists({str(marker)!r}): time.sleep(0.01)\n"
+        f"    withdraw(c, {status!r}); time.sleep(0.1); done()"
+    )
+    run(tmp_path, body, script)
 
 
 def test_a_card_withdrawn_before_it_was_handled_is_never_shown(tmp_path: Path) -> None:
-    script = """
+    marker = tmp_path / "closed"
+    script = f"""
 def PLAY(text, tid):
     with lock:  # both in one write, so Bridge reads them together
         real = sys.stdout; import io; sys.stdout = buf = io.StringIO()
     withdrawn = ask(); withdraw(withdrawn)
     spawn(); c = ask(sid="kid", cid="kidcard"); child("kid", "running"); child("kid", "idle")
-    sys.stdout = real; real.write(buf.getvalue()); real.flush(); time.sleep(0.3); done()
+    sys.stdout = real; real.write(buf.getvalue()); real.flush()
+    while not os.path.exists({str(marker)!r}): time.sleep(0.01)
+    done()
 """
 
     async def body(h: Harness) -> None:
         await h.open()
-        assert (await h.turn("x")).data["ended"] == "normal"
+        await h.session.send([{"type": "text", "text": "x"}], "t1")
+        async with asyncio.timeout(15):
+            while True:
+                replies = {m.get("id") for m in h.logged()}
+                if (
+                    {"r-cb1", "r-kidcard"} <= replies
+                    and not h.session._tasks
+                    and not h.session._client._request_tasks
+                    and h.session._client._queue.empty()
+                ):
+                    break
+                await asyncio.sleep(0.01)
+        marker.write_text("go", encoding="utf-8")
+        assert (await h.event("turn_done")).data["ended"] == "normal"
         opened, closed = h.of("request_opened"), h.of("request_closed")
         assert len(opened) == len(closed)  # none left hanging
         assert (await h.turn("y", "t2")).data["ended"] == "normal"
@@ -851,7 +892,20 @@ def test_an_answer_vibe_does_not_take_ends_the_session(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("code", ["callback_closed", "not_found"])
 def test_an_answer_that_comes_too_late_closes_the_card(tmp_path: Path, code: str) -> None:
-    script = f"def PLAY(text, tid): ask(); time.sleep(0.6); done()\ndef EXTRA(msg):\n    if msg.get('method') == 'callback/result': return error(msg, {code!r}, 'gone') or True\n    return False"
+    script = f"""
+answered = threading.Event()
+_handle = handle
+def handle(msg):
+    if msg.get("method") == "callback/result":
+        error(msg, {code!r}, 'gone')
+        answered.set()
+        return
+    _handle(msg)
+def PLAY(text, tid):
+    ask()
+    answered.wait(10)
+    done()
+"""
 
     async def body(h: Harness) -> None:
         await h.open()
@@ -867,22 +921,35 @@ def test_an_answer_that_comes_too_late_closes_the_card(tmp_path: Path, code: str
 
 
 def test_a_card_still_open_when_the_turn_ends_is_closed_first(tmp_path: Path) -> None:
+    marker = tmp_path / "opened"
+
     async def body(h: Harness) -> None:
         await h.open()
-        await h.turn("x")
+        await h.session.send([{"type": "text", "text": "x"}], "t1")
+        await h.event("request_opened")
+        marker.write_text("go", encoding="utf-8")
+        await h.event("turn_done")
         kinds = [e.kind for e in h.events]
         assert kinds.index("request_closed") < kinds.index("turn_done")
 
-    run(tmp_path, body, "def PLAY(text, tid): ask(); time.sleep(0.2); done()")
+    run(tmp_path, body, f"def PLAY(text, tid):\n    ask()\n    while not os.path.exists({str(marker)!r}): time.sleep(0.01)\n    done()")
 
 
 def test_requests_bridge_does_not_know_are_refused(tmp_path: Path) -> None:
     script = """
+got_callback = threading.Event()
+def EXTRA(msg):
+    if msg.get("method") == "callback/result":
+        got_callback.set()
+    return False
 def PLAY(text, tid):
     send({"jsonrpc": "2.0", "id": "odd", "method": "clientTool/writeTextFile", "params": {"path": "x"}})
     cb = {"callbackId": "eye", "sessionId": SID, "title": "Retina", "detail": {"kind": "retina_scan"}}
     send({"jsonrpc": "2.0", "id": "r-eye", "method": "callback/call", "params": {"callback": cb}})
-    time.sleep(0.3); done()
+    with answered:
+        answered.wait_for(lambda: "odd" in answers, 10)
+    got_callback.wait(10)
+    done()
 """
 
     async def body(h: Harness) -> None:
@@ -979,19 +1046,54 @@ def EXTRA(msg):
 
 def test_a_model_change_vibe_takes_back_is_followed(tmp_path: Path) -> None:
     """Changed during a turn, it is only a promise, and Vibe may find that the conversation does not fit the new model."""
-    script = """
+    marker = tmp_path / "changed"
+    script = f"""
 def PLAY(text, tid):
-    if text == "slow": time.sleep(0.4); done(); time.sleep(0.1); now.update(model="glm", effort="low"); note("runtime/updated", runtime=runtime())
+    if text == "slow":
+        while not os.path.exists({str(marker)!r}): time.sleep(0.01)
+        done(); time.sleep(0.1); now.update(model="glm", effort="low"); note("runtime/updated", runtime=runtime())
     else: spend(100, 40, 10); done()
 """
 
     async def body(h: Harness) -> None:
         await h.open()
         await h.session.send([{"type": "text", "text": "slow"}], "t1")
+        await h.until(lambda: h.sent("turn/start"))
         await h.session.set_option("model", "medium")
+        marker.write_text("go", encoding="utf-8")
+        await h.event("turn_done")
         await h.until(lambda: h.option("model")["value"] == "glm" and h.option("effort")["value"] == "low")
         await h.turn("next", "t2")
         assert (h.usage()["model"], h.usage()["dollars"]) == ("glm", pytest.approx(100e-6))
+
+    run(tmp_path, body, script)
+
+
+def test_figures_older_than_what_vibe_took_back_do_not_bring_it_again(tmp_path: Path) -> None:
+    """Vibe says what it takes back while Bridge still waits for the figures it asked for before (ON-066)."""
+    marker = tmp_path / "changed"
+    script = f"""
+late = False
+def EXTRA(msg):
+    global late
+    if msg.get("method") != "runtime/read" or not late: return False
+    late, old = False, json.loads(json.dumps(runtime()))
+    now.update(model="glm", effort="low"); note("runtime/updated", runtime=runtime()); reply(msg, {{"runtime": old, "ready": True}})
+    return True
+def PLAY(text, tid):
+    global late
+    while not os.path.exists({str(marker)!r}): time.sleep(0.01)
+    late = True; done()
+"""
+
+    async def body(h: Harness) -> None:
+        await h.open()
+        await h.session.send([{"type": "text", "text": "x"}], "t1")
+        await h.until(lambda: h.sent("turn/start"))
+        await h.session.set_option("model", "medium")
+        marker.write_text("go", encoding="utf-8")
+        await h.event("turn_done")
+        assert (h.option("model")["value"], h.option("effort")["value"]) == ("glm", "low")
 
     run(tmp_path, body, script)
 
@@ -1008,11 +1110,14 @@ def test_a_mode_vibe_changes_by_itself_ends_the_session(tmp_path: Path) -> None:
 @pytest.mark.parametrize(("name", "value"), [("mode", "read-only"), ("model", "medium")])
 def test_a_change_made_while_the_last_figures_are_read(tmp_path: Path, name: str, value: str) -> None:
     """Those figures are older than the change, so they must not undo it, or look like Vibe's own doing."""
-    script = """
+    marker = tmp_path / "changed"
+    script = f"""
+def wait_marker():
+    while not os.path.exists({str(marker)!r}): time.sleep(0.01)
 def EXTRA(msg):
     if msg.get("method") == "session/subagents/read" and "held" not in msg:
         msg["held"] = True
-        threading.Thread(target=lambda: (time.sleep(0.4), handle(msg)), daemon=True).start(); return True
+        threading.Thread(target=lambda: (wait_marker(), handle(msg)), daemon=True).start(); return True
     return False
 def PLAY(text, tid): spawn(); child("kid", "idle"); done()
 """
@@ -1022,6 +1127,7 @@ def PLAY(text, tid): spawn(); child("kid", "idle"); done()
         await h.session.send([{"type": "text", "text": "x"}], "t1")
         await h.until(lambda: h.sent("session/subagents/read"))
         await h.session.set_option(name, value)
+        marker.write_text("go", encoding="utf-8")
         assert (await h.event("turn_done")).data["ended"] == "normal"
         assert h.option(name)["value"] == value and not h.of("error")
 
@@ -1058,11 +1164,14 @@ def test_vibe_no_longer_asking_ends_the_session(tmp_path: Path) -> None:
 
 
 def test_interrupt_in_the_first_moment(tmp_path: Path) -> None:
-    script = """
+    marker = tmp_path / "interrupted"
+    script = f"""
+def wait_marker():
+    while not os.path.exists({str(marker)!r}): time.sleep(0.01)
 def EXTRA(msg):
     if msg.get("method") == "turn/start" and "held" not in msg:
         msg["held"] = True
-        threading.Thread(target=lambda: (time.sleep(0.3), handle(msg)), daemon=True).start(); return True
+        threading.Thread(target=lambda: (wait_marker(), handle(msg)), daemon=True).start(); return True
     return False
 def PLAY(text, tid): pass
 """
@@ -1071,6 +1180,7 @@ def PLAY(text, tid): pass
         await h.open()
         await h.session.send([{"type": "text", "text": "x"}], "t1")
         await asyncio.gather(h.session.interrupt(), h.session.interrupt())
+        marker.write_text("go", encoding="utf-8")
         assert (await h.event("turn_done")).data["ended"] == "interrupted"
         assert h.usage()["dollars"] is None and h.usage()["dollars_source"] == "subscription"
         await h.session.interrupt()  # nothing to interrupt
@@ -1228,11 +1338,13 @@ def ON_CHILD_INTERRUPT():
 
 
 def test_costs_that_cannot_be_known(tmp_path: Path) -> None:
-    script = """
+    marker = tmp_path / "changed"
+    script = f"""
 PRICES["medium"] = (0.0, 0.0, None)
 def PLAY(text, tid):
-    if text == "auto": entry("ck", "checkpoint", kind="compaction", details={"trigger": "automatic"}); patch("ck", ("replace", "/generationStatus", "completed"))
-    if text == "slow": time.sleep(0.4)
+    if text == "auto": entry("ck", "checkpoint", kind="compaction", details={{"trigger": "automatic"}}); patch("ck", ("replace", "/generationStatus", "completed"))
+    if text == "slow":
+        while not os.path.exists({str(marker)!r}): time.sleep(0.01)
     if text == "agent": spawn(); child("kid", "idle")
     spend(100, 40, 10); done()
 """
@@ -1245,6 +1357,7 @@ def PLAY(text, tid):
         assert h.usage()["dollars"] is not None  # one unknown turn does not spoil the next
         await h.session.send([{"type": "text", "text": "slow"}], "t3")
         await h.session.set_option("model", "medium")
+        marker.write_text("go", encoding="utf-8")
         await h.event("turn_done", 3)
         assert h.usage()["dollars"] is None  # the model changed on the way
         await h.turn("free?", "t4")
@@ -1412,34 +1525,50 @@ def make_session(h: Harness, tmp_path: Path, on_turn: Callable[..., None] = lamb
 
 
 def test_a_queued_message_is_sent_once_when_the_turn_has_ended(tmp_path: Path) -> None:
+    marker = tmp_path / "queued"
+
     async def body(h: Harness) -> None:
         s = make_session(h, tmp_path)
         await s.start(dict(OPEN), None)
         h.session = s._adapter_session
         await s.send(1, [{"type": "text", "text": "one"}])
         await s.send(1, [{"type": "text", "text": "two"}])
+        marker.write_text("go", encoding="utf-8")
         await h.until(lambda: len(h.sent("turn/start")) == 2 and s.state == "idle")
         await s.stop()
 
-    h = run(tmp_path, body, "def PLAY(text, tid): time.sleep(0.2); say(text, 'm-' + text); spend(1, 0, 1); done()")
+    script = (
+        "def PLAY(text, tid):\n"
+        f"    while not os.path.exists({str(marker)!r}): time.sleep(0.01)\n"
+        "    say(text, 'm-' + text); spend(1, 0, 1); done()"
+    )
+    h = run(tmp_path, body, script)
     assert [m["params"]["message"][0]["text"] for m in h.sent("turn/start")] == ["one", "two"]
 
 
 def test_a_failed_turn_keeps_the_queued_message_for_the_operator(tmp_path: Path) -> None:
+    marker = tmp_path / "queued"
+
     async def body(h: Harness) -> None:
         s = make_session(h, tmp_path)
         await s.start(dict(OPEN), None)
         h.session = s._adapter_session
         await s.send(1, [{"type": "text", "text": "one"}])
         await s.send(1, [{"type": "text", "text": "two"}])
+        marker.write_text("go", encoding="utf-8")
         await h.until(lambda: s.state == "idle")
-        await asyncio.sleep(0.2)
+        await asyncio.sleep(0.2)  # a message sent wrongly would be out by then
         assert len(h.sent("turn/start")) == 1 and s._queued_blocks is not None
         await s.send_queued(1)
         await h.until(lambda: len(h.sent("turn/start")) == 2)
         await s.stop()
 
-    run(tmp_path, body, "def PLAY(text, tid): time.sleep(0.2); done('failed', err={'message': 'no'})")
+    script = (
+        "def PLAY(text, tid):\n"
+        f"    while not os.path.exists({str(marker)!r}): time.sleep(0.01)\n"
+        "    done('failed', err={'message': 'no'})"
+    )
+    run(tmp_path, body, script)
 
 
 def test_stop_with_a_card_open_then_resume(tmp_path: Path) -> None:
