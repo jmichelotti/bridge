@@ -1619,3 +1619,13 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - 2026-12-31, later: the keys of OpenCode and Vibe were on a third computer of the operator, and are now on both that run Bridge. All four tools sign in there as their own bot. Real chats of Codex, OpenCode (DeepSeek V4.1 Flash) and Vibe through Bridge's adapters, on Linux in a scratch folder, found the skill by themselves, named their own bot and read the task list; nothing was claimed or changed. Vibe asked on a card before it ran `vk.py`, OpenCode did not. On Windows only the sign-in and the finding of the skill were tried, no chat.
   - 2026-12-31, later: Antigravity is set up on Linux too, the only one of the two computers that has it. `vk.py` knows the family `agy`. One real prompt through Bridge's adapter (agy 1.6.7, `gemini-4-hydrogen` at low, about 71k tokens in, most of them cached, 1.1k out) found the skill, signed in as `bot-agy` and read the task list. In the mode Default it asked before reading the skill and before running `vk.py`; Bridge's own approval rules were not part of that check.
   - Left, both only ideas so far: Bridge gives each chat `VK_FAMILY` and `VK_SESSION`, and the phone says when a change of a Codex chat's settings applies.
+
+### ON-059 — Missing opencode tokens and cost in Usage & Spend
+
+- **Captured:** 2026-12-31
+- **Status:** `open`
+- **Operator (verbatim):**
+  > why is there no data for opencode tokens and cost, etc?
+- **Agent notes:**
+  - The inline screenshot includes a machine name and was unavailable as a local file. The local ledger confirms 21 turns, all without token counts, seven with $0.09 of Go usage combined. All 14 unknowns coincide with fresh adapter starts in one ongoing chat. None ran the task tool.
+  - ON-024 leaves tokens blank because ACP reports only the last step, and uses the first turn after resume to establish a cost baseline. ON-042 reads opencode history separately for the status line. The history contains token counts, but the busiest chat has 21 parent IDs for 19 Bridge turns. Investigate matching before backfilling. The “All turns priced” caption excludes unknown subscription usage.
