@@ -104,6 +104,14 @@ same permission requests is unverified. The model list included `gemini-4-neon`
 
 A request that never reaches Bridge cannot be approved or denied by its rules.
 
+### A mode changed during a turn (2027-01-01, ON-064)
+
+Linux, agy 1.6.7, `gemini-4-hydrogen` low, two turns. `default` was changed to native `auto` while the
+first command waited for its answer. agy confirmed the change at once, yet asked about both later
+commands of that turn, without `BypassSandbox`. In the next turn it asked about neither of two like them.
+So a new mode holds from the next turn on, and until then agy asks as before. Bridge's rules therefore stand behind
+native auto too. Not tried on Windows.
+
 ## What the spikes proved (2026-12-11, this laptop)
 
 agy 1.5.29, `agy acp` (Agent Client Protocol over stdio, newline-delimited JSON-RPC), model

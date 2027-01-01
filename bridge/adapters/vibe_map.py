@@ -544,6 +544,22 @@ def callback_event(callback: dict[str, Any], state: VibeMapState, *, request_id:
     return Event("request_opened", data, turn_id=turn_id, parent_id=parent)
 
 
+def is_plain_command(callback: dict[str, Any]) -> bool:
+    """Whether Vibe asks to run one command in the chat's folder, and for nothing else."""
+    detail = _dict(callback.get("detail"))
+    effect, needs = _dict(detail.get("effect")), detail.get("requiredPermissions")
+    given = _dict(effect.get("input"))
+    return (
+        detail.get("kind") == "approval"
+        and effect.get("kind") == "shell"
+        and not detail.get("reason")
+        and isinstance(given.get("command"), str)
+        and given.keys() <= {"command", "timeout"}
+        and isinstance(needs, list)
+        and all(_dict(p).get("scope") == "command_pattern" for p in needs)
+    )
+
+
 def _questions(detail: dict[str, Any]) -> list[dict[str, Any]]:
     return [q for q in _dict(detail.get("request")).get("questions") or [] if isinstance(q, dict)]
 

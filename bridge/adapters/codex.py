@@ -23,6 +23,7 @@ from bridge.adapters.codex_map import (
     close_open_tools,
     finish_agent,
     finish_checklists,
+    is_plain_command,
     map_notification,
     refuse_reply,
     request_event,
@@ -676,6 +677,8 @@ class CodexAdapterSession:
             text = f"Codex asked for something Bridge cannot show, so it was refused: {what}"
             await self._send_event(Event("error", {"message": text, "raw": params}, turn_id=self._turn_id()))
             return self._refuse(method)
+        if self._mode == "default" and is_plain_command(method, params, self._state.folder):
+            event.data["plain_command"] = True
 
         request = _Request(rpc_id, asyncio.get_running_loop().create_future())
         self._requests[request_id] = request
@@ -816,7 +819,7 @@ class CodexAdapter:
         self._argv = list(argv)
 
     def capabilities(self) -> Capabilities:
-        return Capabilities(images=True, triage=True, deny_note=False, app_rules=False)
+        return Capabilities(images=True, triage=True, deny_note=False, app_rules=True, plain_only=True)
 
     def options_signature(self) -> str | None:
         """Identify the installed codex build, so its model list is refreshed after an update."""

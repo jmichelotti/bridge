@@ -1669,3 +1669,15 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 - **Agent notes:**
   - Extends ON-047.
   - Implemented in “Let Backlog Triage use any installed harness and model (ON-063)”. See the ON-063 acceptance table in the task sources and triage design. Linux focused tests 664 passed, 4 skipped. Fake window tests 108 passed, 8 skipped. Live tool discovery passed on all four additional harnesses. Windows, live model calls and live resume remain unverified.
+
+### ON-064 — Fewer permission prompts in Antigravity and the other harnesses
+
+- **Captured:** 2027-01-01
+- **Status:** `open`
+- **Operator (verbatim):** Kept in gitignored `local-agy.md` because it names a local project.
+- **Agent notes:**
+  - Follows ON-055, ON-061 and ON-062. First investigated, then built on the operator's yes to all three parts.
+  - Every switch to Native Auto in two recorded agy chats was made during a turn, and each was undone before that turn ended. The requests after it carried no `BypassSandbox`, so agy probably takes a new mode only with the next turn (not tested). Bridge stops its own allowlist at once, so such a switch brings more cards, not fewer: 10 of those 11 requests pass the current rules.
+  - Built on 2027-01-01 in “Ask less in Antigravity, Codex and Vibe (ON-064)”: Bridge's rules stand behind Native Auto, new agy chats begin in it where it is offered, and the strict half of the rules answers plain commands of Codex and Vibe in their usual mode. Also found live: Vibe stopped for good after an automatic yes, as the answer was awaited inside the event that asked. It now goes out on its own.
+  - Tried live on Linux. agy 1.6.7: a mode changed during a turn holds from the next turn (design, “A mode changed during a turn”), and a new chat opens in Native Auto. Codex and Vibe: `git add` and `git commit` answered by the rules, `git push` shown as a card. Not tried: Windows, an account without Native Auto, a request of Native Auto that the rules let through.
+  - Unit suite passes but for two tests that fail without this change too: `test_no_file_but_about_tools_holds_a_tools_display_name` and `test_only_codex_sends_a_reason_with_a_permission_request`. Window suite 107 passed, 3 skipped; `test_a_change_during_a_turn_says_when_it_applies` failed once under load and then passed 4 of 4. Needs a restart of Bridge.

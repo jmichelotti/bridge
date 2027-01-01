@@ -55,7 +55,6 @@ CONFIG_OPTS = [
         "currentValue": "default",
         "options": [
             {"value": "default", "name": "Default"},
-            {"value": "auto", "name": "Auto"},
             {"value": "plan", "name": "Plan"},
         ],
     },
@@ -736,6 +735,40 @@ def test_native_auto_is_distinct_from_legacy_bridge_auto():
     assert mode["value"] == "native-auto"
     assert _normalise_agy_mode(mode["value"]) == "auto"
     assert _normalise_agy_mode("auto") == "default"
+
+
+@pytest.mark.parametrize(
+    "offered, chosen, resume, told",
+    [
+        (["default", "auto", "plan"], None, None, ["auto"]),
+        (["default", "plan"], None, None, []),
+        (["default", "auto", "plan"], None, "sid-1", []),
+        (["default", "auto", "plan"], "plan", None, ["plan"]),
+        (["default", "auto", "plan"], "default", None, ["default"]),
+    ],
+)
+def test_a_new_chat_without_a_mode_begins_in_native_auto_where_it_is_offered(tmp_path, offered, chosen, resume, told):
+    record = tmp_path / "calls.jsonl"
+    stub = f"""
+import json, sys
+options = [{{"id": "mode", "name": "Mode", "currentValue": "default", "options": [{{"value": v, "name": v}} for v in {offered!r}]}}]
+for line in sys.stdin:
+    msg = json.loads(line)
+    with open({str(record)!r}, "a", encoding="utf-8") as f: f.write(line)
+    if "id" in msg:
+        print(json.dumps({{"jsonrpc": "2.0", "id": msg["id"], "result": {{"sessionId": "sid-1", "configOptions": options}}}}), flush=True)
+"""
+
+    async def run() -> None:
+        async def emit(_ev: Event) -> None:
+            pass
+
+        session = await AgyAdapter(argv=_stub_argv(stub)).open(tmp_path, {"mode": chosen} if chosen else {}, resume, emit)
+        await session.close()
+
+    asyncio.run(run())
+    calls = [json.loads(line) for line in record.read_text(encoding="utf-8").splitlines()]
+    assert [c["params"]["value"] for c in calls if c["method"] == "session/set_config_option"] == told
 
 
 def test_cli_replacement_refreshes_the_cached_mode_list(tmp_path):

@@ -144,7 +144,7 @@ class Manager:
         if isinstance(signatures, dict):
             self._options_signatures = {str(k): str(v) for k, v in signatures.items()}
         return {
-            str(k): v
+            str(k): self._in_usual_mode(str(k), v)
             for k, v in raw.items()
             if isinstance(v, list)
         }
@@ -216,17 +216,24 @@ class Manager:
             self._record_options(harness, options, signature)
             self._push_harness_options(harness)
 
+    def _in_usual_mode(self, harness: str, options: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The options as a new chat begins with them. agy does not offer every account its Native Auto."""
+        if harness not in NEW_CHAT_IN_USUAL_MODE:
+            return list(options)
+        usual = about(harness, self._adapters.get(harness)).usual_mode
+        return [
+            {**o, "value": usual}
+            if o.get("name") == "mode" and any(c.get("value") == usual for c in o.get("choices") or [])
+            else o
+            for o in options
+        ]
+
     def _record_options(
         self, harness: str, options: list[dict[str, Any]], signature: str | None = None
     ) -> None:
         if harness == "opencode":
             options = _merge_effort_choices_by_model(self._options_cache.get(harness), options)
-        if harness in NEW_CHAT_IN_USUAL_MODE or (
-            harness == "agy" and any(o.get("name") == "mode" and o.get("value") == "native-auto" for o in options)
-        ):
-            usual = about(harness, self._adapters.get(harness)).usual_mode
-            options = [{**o, "value": usual} if o.get("name") == "mode" else o for o in options]
-        self._options_cache[harness] = list(options)
+        self._options_cache[harness] = self._in_usual_mode(harness, options)
         if signature is not None:
             self._options_signatures[harness] = signature
         self._save_options_cache()

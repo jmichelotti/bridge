@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import json
 import re
 from pathlib import Path
 
@@ -775,9 +776,17 @@ def test_the_deck_of_a_real_session(tmp_path):
     asyncio.run(run())
 
 
-def test_native_auto_does_not_become_the_next_chats_default(tmp_path):
+@pytest.mark.parametrize(
+    "offered, last, shown",
+    [(["default", "native-auto", "plan"], "default", "native-auto"), (["default", "native-auto", "plan"], "plan", "native-auto"), (["default", "plan"], "default", "default")],
+)
+def test_a_new_agy_chat_begins_in_native_auto_where_it_is_offered(tmp_path, offered, last, shown):
     manager = _make_manager(tmp_path, FakeAdapter(name="agy"))
-    options = [{"name": "mode", "value": "native-auto"}]
+    options = [{"name": "mode", "value": last, "choices": [{"value": v, "label": v} for v in offered]}]
     manager._record_options("agy", options)
-    assert manager.cached_options("agy")[0]["value"] == "default"
-    assert options[0]["value"] == "native-auto"
+    assert manager.cached_options("agy")[0]["value"] == shown
+    assert options[0]["value"] == last
+    # What an older Bridge has kept still names the last mode.
+    manager._cache_path.write_text(json.dumps({"agy": options}), encoding="utf-8")
+    assert _make_manager(tmp_path, FakeAdapter(name="agy")).cached_options("agy")[0]["value"] == shown
+

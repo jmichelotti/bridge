@@ -787,6 +787,20 @@ def PLAY(text, tid):
     assert len(acks) == 3 and all(m["result"]["accepted"] is True for m in acks)
 
 
+@pytest.mark.parametrize(("mode", "plain"), [("accept-edits", True), ("ask", False)])
+def test_the_rules_may_judge_a_plain_command_in_the_usual_mode_only(tmp_path: Path, mode: str, plain: bool) -> None:
+    async def body(h: Harness) -> None:
+        await h.open(mode=mode)
+        await h.session.send([{"type": "text", "text": "x"}], "t1")
+        card = await h.event("request_opened")
+        # Vibe has no sandbox, so only the strict half of the rules may let it through.
+        assert (card.data.get("plain_command", False), card.data["outside_sandbox"]) == (plain, plain)
+        await h.session.answer(card.data["request_id"], {"allow": False})
+        await h.event("turn_done")
+
+    run(tmp_path, body, "def PLAY(text, tid): wait_answer(ask()); done()")
+
+
 @pytest.mark.parametrize("status", ["cancelled", "expired"])
 def test_a_withdrawn_card_closes_once(tmp_path: Path, status: str) -> None:
     async def body(h: Harness) -> None:
@@ -1447,7 +1461,7 @@ def test_adapter_basics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("VIBE_HOME", str(tmp_path / "vh"))
     adapter = VibeAdapter(resolve_vibe_argv(str(exe)), tmp_path)
     assert adapter.name == "vibe"
-    assert adapter.capabilities() == Capabilities(images=True, triage=True, deny_note=False, app_rules=False, helper_kinds=frozenset({"folder", "web"}))
+    assert adapter.capabilities() == Capabilities(images=True, triage=True, deny_note=False, app_rules=True, plain_only=True, helper_kinds=frozenset({"folder", "web"}))
     assert asyncio.run(adapter.list_sessions(tmp_path)) == []
     first = adapter.options_signature()
     exe.write_text("another build")

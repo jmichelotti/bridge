@@ -679,6 +679,21 @@ def request_event(
     return Event("request_opened", data, turn_id=turn_id, parent_id=parent)
 
 
+def is_plain_command(method: str, params: dict[str, Any], folder: str) -> bool:
+    """Whether Codex asks to run one command in this folder out of its sandbox, and for nothing else."""
+    cwd = params.get("cwd")
+    return (
+        method == "item/commandExecution/requestApproval"
+        and isinstance(params.get("command"), str)
+        and params.get("kind") in (None, "command")
+        and params.get("environmentId") in (None, "local")
+        and not params.get("networkApprovalContext")
+        and not params.get("additionalPermissions")
+        and isinstance(cwd, str)
+        and os.path.normcase(os.path.normpath(cwd)) == os.path.normcase(os.path.normpath(folder))
+    )
+
+
 def _compact(value: Any) -> Any:
     """A copy without the empty parts."""
     if isinstance(value, dict):

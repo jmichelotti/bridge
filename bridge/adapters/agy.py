@@ -539,6 +539,11 @@ class AgyAdapter:
                     o["name"]: o["value"] for o in state.latest_options
                 }
 
+            # A new chat for which no mode was chosen begins in agy's own auto mode, where this account has it (ON-064).
+            offered = [c["value"] for o in state.latest_options if o["name"] == "mode" for c in o["choices"]]
+            if resume_id is None and not options.get("mode") and "native-auto" in offered:
+                options = {**options, "mode": "native-auto"}
+
             # Strictly filter to ACP config keys; never forward append_system_prompt or tools.
             ordered_keys = [
                 k for k in _OPTION_APPLY_ORDER if k in options and options[k]

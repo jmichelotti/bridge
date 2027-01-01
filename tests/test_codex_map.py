@@ -13,6 +13,7 @@ from bridge.adapters.codex_map import (
     MAPPED_NOTIFICATIONS,
     CodexMapState,
     file_diffs,
+    is_plain_command,
     map_notification,
     refuse_reply,
     request_event,
@@ -643,3 +644,24 @@ def test_tool_limits_full_list_keeps_what_it_names() -> None:
 def test_tool_limits_refuses_what_codex_cannot_enforce(tools: list[str], names: str) -> None:
     with pytest.raises(ValueError, match=names.replace("*", r"\*")):
         tool_limits(tools, SERVERS)
+
+
+@pytest.mark.parametrize(
+    ("more", "plain"),
+    [
+        ({}, True),
+        ({"kind": "command", "environmentId": "local", "reason": "May I?"}, True),
+        ({"cwd": "/w/"}, True),
+        ({"cwd": "/"}, False),
+        ({"cwd": None}, False),
+        ({"command": None}, False),
+        ({"kind": "writeStdin"}, False),
+        ({"environmentId": "elsewhere"}, False),
+        ({"networkApprovalContext": {"host": "x", "protocol": "https"}}, False),
+        ({"additionalPermissions": {"network": {"enabled": True}}}, False),
+    ],
+)
+def test_a_plain_command_is_one_in_the_folder_and_nothing_more(more: dict[str, Any], plain: bool) -> None:
+    params = {"command": "git add -A", "cwd": "/w", **more}
+    assert is_plain_command("item/commandExecution/requestApproval", params, "/w") is plain
+    assert is_plain_command("item/permissions/requestApproval", params, "/w") is False

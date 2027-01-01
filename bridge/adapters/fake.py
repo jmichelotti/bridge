@@ -691,6 +691,7 @@ class FakeAdapter:
         images: bool = True,
         deny_note: bool = True,
         app_rules: bool = True,
+        plain_only: bool = False,
         helper_kinds: frozenset[str] = frozenset(),
         asks_helpers: bool = False,
     ) -> None:
@@ -699,7 +700,7 @@ class FakeAdapter:
             self.about = About("Fake adapter", "FA", None, "dollars", "Dollars", "auto", ({"mode": "auto"}, {"mode": "default"}))
         self._script = script
         self._caps = Capabilities(
-            images=images, deny_note=deny_note, app_rules=app_rules, helper_kinds=helper_kinds, asks_helpers=asks_helpers
+            images=images, deny_note=deny_note, app_rules=app_rules, plain_only=plain_only, helper_kinds=helper_kinds, asks_helpers=asks_helpers
         )
         self.opened: list[FakeAdapterSession] = []
 

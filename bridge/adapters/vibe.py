@@ -29,6 +29,7 @@ from bridge.adapters.vibe_map import (
     describe_unknown,
     finish_checklists,
     helper_may,
+    is_plain_command,
     map_notification,
     refuse_output,
     service_error,
@@ -969,6 +970,8 @@ class VibeAdapterSession:
                 events = [] if main else self._state.adopt_child(session, turn.bridge_id)
                 card = callback_event(callback, self._state, request_id=request_id, turn_id=turn.bridge_id)
                 assert card is not None
+                if self._mode == DEFAULT_MODE and is_plain_command(callback):
+                    card.data.update(plain_command=True, outside_sandbox=True)  # Vibe has no sandbox
                 self._requests[request_id] = callback
                 await self._send_events(*events, card)
                 return
@@ -1092,7 +1095,7 @@ class VibeAdapter:
         self._limits = limits
 
     def capabilities(self) -> Capabilities:
-        return Capabilities(images=True, triage=True, deny_note=False, app_rules=False, helper_kinds=frozenset(HELPER_LIMITS))
+        return Capabilities(images=True, triage=True, deny_note=False, app_rules=True, plain_only=True, helper_kinds=frozenset(HELPER_LIMITS))
 
     def options_signature(self) -> str | None:
         """Identify the installed Vibe and its settings, so the model list is refreshed when either changes."""

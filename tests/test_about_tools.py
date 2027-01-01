@@ -39,7 +39,7 @@ def test_each_built_in_tool_says_what_it_is() -> None:
     assert seen("codex") == ("Codex", "CX", None, "plan", "Plan use", "default", [{"mode": "default"}, {"mode": "ask"}])
     assert seen("opencode") == ("OpenCode", "OC", None, "plan", "Plan use", "build", None)
     assert seen("vibe") == ("Mistral Vibe", "MV", None, "allowance", "Monthly allowance", "accept-edits", [{"mode": "accept-edits"}, {"mode": "ask"}])
-    assert seen("agy") == ("Antigravity", "AG", None, "dollars", "Dollars", "default", [{"mode": "default", "approval": "auto"}, {"mode": "default", "approval": "ask"}])
+    assert seen("agy") == ("Antigravity", "AG", None, "dollars", "Dollars", "native-auto", [{"mode": "default", "approval": "auto"}, {"mode": "default", "approval": "ask"}])
     assert dict(about("opencode").mode_notes) == {"build": "Runs commands and edits files without asking."}
     assert set(about("agy").mode_notes) == {"native-auto"}
     assert all(not about(h).mode_notes for h in NAMES if h not in {"opencode", "agy"})

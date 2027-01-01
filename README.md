@@ -305,9 +305,15 @@ or `bypassPermissions`.
   chat clears remembered approvals. Bridge still answers each request with OpenCode's one-time
   option. The phone only offers one-time decisions.
 - **Antigravity Native Auto** appears in the Mode menu when `agy` offers it. The CLI decides which
-  actions to run, including some outside its sandbox. Bridge shows you every permission request
-  the CLI still sends. Bridge’s rules cannot veto commands that run without a request. Resuming a
-  chat restores Native Auto. Selecting it leaves the default for new chats unchanged.
+  actions to run, including some outside its sandbox. What the CLI still asks goes through the same
+  Bridge approval rules as in Default mode, and you are shown the rest. Bridge’s rules cannot veto
+  commands that run without a request. A new chat begins in Native Auto wherever `agy` offers it,
+  whatever mode the last one used; choose Default for a chat in which Bridge should see every request.
+  A mode changed during a turn holds from your next message on.
+- **Codex and Mistral Vibe** have the approval menu too. Under **`auto`**, in the mode their chats
+  begin with (Default, Accept edits), Bridge answers **Allow** for a plain command: one that runs in the
+  session folder, asks for nothing more (network, extra rights, another folder) and passes checks 3 and 4
+  below as an outside-sandbox command. File edits and everything else are shown.
 - **Antigravity with Bridge approvals** uses the Default mode and the approval menu in the pane header:
   **`auto`** (default) or **`ask everything`**. Under `auto`, Bridge answers **Allow** on your
   behalf only when **all** of these fail-closed checks pass (otherwise the card is shown to you):

@@ -20,6 +20,7 @@ from bridge.adapters.vibe_map import (
     finish_checklists,
     finish_child,
     helper_may,
+    is_plain_command,
     map_notification,
     refuse_output,
 )
@@ -496,3 +497,23 @@ def test_helper_may():
     for name in ("connector_web_search.open_url", "connector_web_search.web_search_x", "web_fetch", "bash", "file_system.bash", "", None):
         assert helper_may({**effect, "toolName": name}, "web") is False  # whatever its display says
     assert helper_may({}, "web") is False
+
+
+_PATTERN = {"scope": "command_pattern", "invocationPattern": "x"}
+
+
+@pytest.mark.parametrize(
+    ("kind", "given", "more", "plain"),
+    [
+        ("shell", {"command": "git add -A"}, {"requiredPermissions": [_PATTERN]}, True),
+        ("shell", {"command": "git add -A", "timeout": 9}, {"requiredPermissions": [_PATTERN, _PATTERN]}, True),
+        ("shell", {"command": "git add -A", "cwd": "/"}, {}, False),
+        ("shell", {"command": None}, {}, False),
+        ("shell", {"command": "git add ../x"}, {"requiredPermissions": [_PATTERN, {"scope": "outside_directory"}]}, False),
+        ("shell", {"command": "git add -A"}, {"requiredPermissions": None}, False),
+        ("shell", {"command": "git add -A"}, {"reason": "It is odd."}, False),
+        ("file_write", {"filePath": ".env", "content": "x"}, {}, False),
+    ],
+)
+def test_a_plain_command_is_one_in_the_folder_and_nothing_more(kind: str, given: dict[str, Any], more: dict[str, Any], plain: bool) -> None:
+    assert is_plain_command(approval(kind, given, **more)) is plain

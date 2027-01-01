@@ -596,6 +596,19 @@ def test_ask_mode_card_is_not_marked_outside_the_sandbox(tmp_path: Path) -> None
     run(tmp_path, body, _ASK)
 
 
+@pytest.mark.parametrize(("mode", "plain"), [("default", True), ("ask", None)])
+def test_the_rules_may_judge_a_plain_command_in_the_usual_mode_only(tmp_path: Path, mode: str, plain: bool | None) -> None:
+    async def body(h: Harness) -> None:
+        await h.open(mode=mode)
+        await h.session.send([{"type": "text", "text": "push"}], "t1")
+        req = await h.event("request_opened")
+        assert req.data.get("plain_command") is plain
+        await h.session.answer(req.data["request_id"], {"allow": False})
+        await h.event("turn_done")
+
+    run(tmp_path, body, _ASK.replace('reason="Push?"', "cwd=os.getcwd()").replace("def PLAY", "import os\ndef PLAY"))
+
+
 def test_withdrawn_requests(tmp_path: Path) -> None:
     script = """
 def PLAY(text, tid):
@@ -1288,7 +1301,7 @@ def test_probe_options_opens_no_thread(tmp_path: Path) -> None:
 def test_capabilities_and_sessions(tmp_path: Path) -> None:
     adapter = CodexAdapter(["codex", "app-server"])
     assert adapter.name == "codex"
-    assert adapter.capabilities() == Capabilities(images=True, triage=True, deny_note=False, app_rules=False)
+    assert adapter.capabilities() == Capabilities(images=True, triage=True, deny_note=False, app_rules=True, plain_only=True)
     assert asyncio.run(adapter.list_sessions(tmp_path)) == []
 
 

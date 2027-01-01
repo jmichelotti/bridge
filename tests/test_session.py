@@ -147,13 +147,90 @@ def test_permission_auto_allowed_when_rule_allows(tmp_path):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("app_rules, mode", [(False, "default"), (True, "native-auto")])
-def test_permission_passed_on_when_bridge_rules_are_inactive(tmp_path, app_rules, mode):
+@pytest.mark.parametrize("text, approval, closed_by", [("sandbox", "auto", "auto"), ("perm", "auto", None), ("sandbox", "ask", None)])
+def test_bridges_rules_stand_behind_native_auto(tmp_path, text, approval, closed_by):
     async def run():
         repo = tmp_path / "repo"
         repo.mkdir()
-        mgr = _make_manager(tmp_path, FakeAdapter(app_rules=app_rules))
-        session = await mgr.create(repo, "fake", {"mode": mode})
+        mgr = _make_manager(tmp_path, FakeAdapter(app_rules=True))
+        session = await mgr.create(repo, "fake", {"mode": "native-auto"})
+        try:
+            await session.set_approval(session.incarnation, approval)
+            await session.send(session.incarnation, _tb(text))
+            await _wait_for(lambda: session.state == "waiting" or any(r["kind"] == "turn_done" for r in session.log.read()))
+            assert [r["data"]["by"] for r in session.log.read() if r["kind"] == "request_closed"] == ([closed_by] if closed_by else [])
+        finally:
+            await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "plain, command, approval, allowed",
+    [(True, "git add -A", "auto", True), (True, "git push", "auto", False), (True, "touch x", "auto", False), (True, "git add -A", "ask", False), (False, "git add -A", "auto", False)],
+)
+def test_where_only_plain_commands_are_judged(tmp_path, plain, command, approval, allowed):
+    async def ask(fake_sess, turn_id):
+        data = {"request_id": "r1", "kind": "permission", "answer_by": "request", "tool": {"name": "shell", "shape": "command", "command": command, "raw": {}}, "outside_sandbox": True}
+        await fake_sess._ask_and_wait(turn_id, data | ({"plain_command": True} if plain else {}))
+        return [Event("turn_done", {"ended": "normal"}, turn_id=turn_id)]
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, FakeAdapter(script={"go": [ask]}, app_rules=True, plain_only=True))
+        session = await mgr.create(repo, "fake", {})
+        try:
+            await session.set_approval(session.incarnation, approval)
+            await session.send(session.incarnation, _tb("go"))
+            await _wait_for(lambda: session.state == "waiting" or any(r["kind"] == "turn_done" for r in session.log.read()))
+            records = session.log.read()
+            assert any(r["kind"] == "request_closed" and r["data"]["by"] == "auto" for r in records) is allowed
+            (opened,) = [r["data"] for r in records if r["kind"] == "request_opened"]
+            assert "plain_command" not in opened and "plain_command" not in str(opened["card"])
+        finally:
+            await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_an_automatic_answer_does_not_hold_up_the_event_that_asked(tmp_path):
+    """Vibe passes on one event at a time, and its answer needs the next one to get through."""
+
+    async def ask(fake_sess, turn_id):
+        passing_on, answered = asyncio.Lock(), asyncio.Event()
+
+        async def answer(_request_id, _answer):
+            async with passing_on:
+                answered.set()
+
+        fake_sess.answer = answer
+        data = {"request_id": "r1", "kind": "permission", "answer_by": "request", "tool": {"name": "shell", "shape": "command", "command": "ls", "raw": {}}, "outside_sandbox": False}
+        async with passing_on:
+            await asyncio.wait_for(fake_sess._emit(Event("request_opened", data, turn_id=turn_id)), 1)
+        await answered.wait()
+        return [Event("turn_done", {"ended": "normal"}, turn_id=turn_id)]
+
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, FakeAdapter(script={"go": [ask]}, app_rules=True))
+        session = await mgr.create(repo, "fake", {})
+        try:
+            await session.send(session.incarnation, _tb("go"))
+            await _wait_for(lambda: any(r["kind"] == "turn_done" for r in session.log.read()))
+        finally:
+            await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_permission_passed_on_when_bridge_rules_are_inactive(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        mgr = _make_manager(tmp_path, FakeAdapter(app_rules=False))
+        session = await mgr.create(repo, "fake", {})
         await session.send(session.incarnation, _tb("sandbox"))
         await _wait_for(lambda: session.state == "waiting")
 

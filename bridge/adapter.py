@@ -17,6 +17,7 @@ class Capabilities:
     app_rules: bool
     helper_kinds: frozenset[str] = frozenset()  # what a helper on this harness can be held to: "folder", "web"
     asks_helpers: bool = False
+    plain_only: bool = False  # with app_rules: they judge only requests its adapter marks as `plain_command`, not all it asks
     triage: bool = False  # takes a per-session server for a trusted triage blueprint
 
 

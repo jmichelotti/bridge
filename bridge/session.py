@@ -622,17 +622,16 @@ class Session:
             await self._handle_turn_done(event)
             return
 
-    def _permission_decision(self, data: dict[str, Any]) -> Decision | None:
+    def _permission_decision(self, data: dict[str, Any], plain: bool) -> Decision | None:
         if self.helper is not None or data["kind"] != "permission" or self._adapter is None:
             return None
         if data.get("remember_exact"):
             if data["input_hash"] in self._remembered:
                 return Decision(True, "same request approved for this chat")
             return None
-        if not self._adapter.capabilities().app_rules:
+        can = self._adapter.capabilities()
+        if not can.app_rules or (can.plain_only and not plain):
             return None
-        if self.options.get("mode") == "native-auto":
-            return Decision(False, "Native Auto sent this request for review.")
         if self.approval != "auto":
             return Decision(False, "Ask everything is on.")
         rules = self._get_rules()
@@ -643,8 +642,9 @@ class Session:
         payload = request_payload(event.data)
         h = input_hash(payload)
         completed = dict(event.data)
+        plain = completed.pop("plain_command", False)  # the adapter's word for the rules only: not kept and not on the card
         completed["input_hash"] = h
-        decision = self._permission_decision(completed)
+        decision = self._permission_decision(completed, plain)
         if decision and not decision.allow and not completed.get("reason"):
             completed["reason"] = {
                 "cannot parse": "Bridge could not safely parse this command.",
@@ -685,7 +685,8 @@ class Session:
                 turn_id=event.turn_id, parent_id=event.parent_id,
             ))
             if answer_by == "request" and self._adapter_session is not None:
-                await self._adapter_session.answer(req_id, {"allow": True, "note": None})
+                # On its own, as for a helper: Vibe would wait for this event to be through.
+                self._on_the_side(self._answer_quietly(self._adapter_session, req_id, {"allow": True, "note": None}))
             return
 
         self._card_data[req_id] = completed
@@ -837,7 +838,7 @@ class Session:
         try:
             await adapter_session.answer(request_id, answer)
         except Exception as exc:  # the harness took the request back, or is gone, which its own events tell
-            logger.info("An answer for a helper was not taken: %s", exc)
+            logger.info("An automatic answer was not taken: %s", exc)
 
     async def _close_adapter_quietly(self, adapter_session: AdapterSession) -> None:
         try:

@@ -2289,7 +2289,7 @@ def test_one_codex_sessions_mode_is_not_the_next_ones_default(tmp_path):
     """Auto-review lets commits through without a card, so it is only ever chosen on purpose."""
     options = [
         {"name": "model", "value": "gpt-6-luna", "choices": []},
-        {"name": "mode", "value": "auto-review", "choices": [{"value": "default"}, {"value": "auto-review"}]},
+        {"name": "mode", "value": "auto-review", "choices": [{"value": "default"}, {"value": "accept-edits"}, {"value": "auto-review"}]},
     ]
     manager = make_manager(
         tmp_path / "app", {"codex": FakeAdapter(name="codex"), "claude": FakeAdapter(name="claude")},
