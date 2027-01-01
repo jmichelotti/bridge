@@ -266,6 +266,8 @@ def test_the_limits_are_read_for_a_phone_that_asks_and_not_for_one_that_does_not
     monkeypatch.setattr(server, "LIMITS_SECONDS", 0.05)
     monkeypatch.setattr(server, "PHONE_LOOK_SECONDS", 0.02)
     monkeypatch.setattr(phone_door, "USAGE_ASKED_S", 0.4)
+    clock = [1000.0]
+    monkeypatch.setattr(phone_door, "_monotonic", lambda: clock[0])
     looked = Looked()
     if which == "vibe":
         looked.changed = asyncio.Event()
@@ -280,13 +282,13 @@ def test_the_limits_are_read_for_a_phone_that_asks_and_not_for_one_that_does_not
                 await asyncio.sleep(0.2)
                 assert looked.times == 0  # a phone that asks for something else is no window
                 await phone.ask("usage", since="today")
-                await until(lambda: looked.times >= 2)
-                await asyncio.sleep(0.7)
+                await until(lambda: looked.times >= 2, timeout=15)
+                clock[0] += phone_door.USAGE_ASKED_S + 1
                 stopped = looked.times
-                await asyncio.sleep(0.3)
+                await asyncio.sleep(0.2)
                 assert looked.times == stopped
                 await phone.ask("usage", since="today")
-                await until(lambda: looked.times > stopped)
+                await until(lambda: looked.times > stopped, timeout=15)
             finally:
                 await runner.cleanup()
 

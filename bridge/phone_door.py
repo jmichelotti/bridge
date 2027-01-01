@@ -59,6 +59,7 @@ LOOK_S = 1.0  # for what changes without a word: tools' readiness, a folder that
 _FLUSH_S = 2.0
 _FIRST_LOOK_S = 3.0
 _OPS = ["hello", "list", "tools", "chat", "older", "leave", "detail", "usage", "outcome", "seen", "act"]
+_monotonic = time.monotonic  # a test can move it to end the usage window
 
 
 def keys_from(path: Path, *, guarded: bool = True) -> list[EllipticCurvePublicKey]:
@@ -333,7 +334,7 @@ class PhoneDoor:
 
     def wants_usage(self) -> bool:
         """Whether a phone has asked for the usage of late."""
-        return time.monotonic() - self._usage_asked < USAGE_ASKED_S
+        return _monotonic() - self._usage_asked < USAGE_ASKED_S
 
     # ---- connections ----
 
@@ -550,7 +551,7 @@ class PhoneDoor:
         since = args.get("since")
         if since not in ("today", "7d", "30d"):
             raise Bad("bad_request", "since is today, 7d or 30d.")
-        self._usage_asked = time.monotonic()
+        self._usage_asked = _monotonic()
         return await phone_usage.usage(self._counter, self._ledger, lambda tool: about(tool, self._manager.adapters.get(tool)), since, time.time())
 
     async def _op_act(self, _viewer: _Viewer, args: dict[str, Any]) -> dict[str, Any]:

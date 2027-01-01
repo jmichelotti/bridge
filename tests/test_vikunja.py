@@ -417,7 +417,7 @@ def test_a_change_that_is_refused(there: There, double: Double, status: int) -> 
 @pytest.mark.parametrize("how", [500, 502, 429, "hang", "drop", "rubbish", "another shape"])
 @pytest.mark.parametrize("call", ["GET /projects", "GET /tasks"])
 def test_no_answer(there: There, double: Double, monkeypatch: pytest.MonkeyPatch, how: int | str, call: str) -> None:
-    monkeypatch.setattr(vikunja, "TIMEOUT", 0.2)
+    monkeypatch.setattr(vikunja, "TIMEOUT", 0.2 if how == "hang" else 30.0)
     double.task(double.project("Dev"), title="x")
     double.fail(call, how, 9)  # a request that only reads is sent once more when the connection breaks off
     kind = NotNow if how in (500, 502) else NoAnswer  # an error of its own can be for this one request alone

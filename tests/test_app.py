@@ -805,10 +805,17 @@ def test_the_bell_does_not_answer_an_ask_it_does_not_know(monkeypatch, tmp_path)
         while ring(data, {"ask": "start"}, timeout=0.5) != {"said": "open"}:
             assert time.monotonic() < until
             time.sleep(0.05)
+
+        def said(ask):  # asked again, as whoever rings does: a Bridge that is busy for a moment does not answer
+            until = time.monotonic() + 15
+            while (reply := ring(data, ask, timeout=2.0)) is None:
+                assert time.monotonic() < until
+            return reply
+
         assert ring(data, {"ask": "something else"}, timeout=1.0) is None
-        assert ring(data, {"ask": "window", "display": {}}, timeout=1.0) == {"said": "coming"}
-        assert ring(data, {"ask": "quit", "agreed": 0}, timeout=2.0) == {"said": "quitting"}
-        thread.join(10)
+        assert said({"ask": "window", "display": {}}) == {"said": "coming"}
+        assert said({"ask": "quit", "agreed": 0}) == {"said": "quitting"}
+        thread.join(15)
         assert not thread.is_alive() and result == [0]
     finally:
         if thread.is_alive():

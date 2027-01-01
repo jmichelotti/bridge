@@ -393,24 +393,27 @@ def test_a_folder_that_is_pinned_is_known_at_once(tmp_path: Path) -> None:
 
 
 def test_a_source_that_does_not_answer_holds_up_nobody(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(vikunja, "TIMEOUT", 0.6)
+    monkeypatch.setattr(vikunja, "TIMEOUT", 30.0)
 
     async def run() -> None:
         async with _connected(tmp_path) as (_room, page, double, _made):
             double.fail("GET /projects", "hang", 99)
+            before = double.calls.count("GET /projects")
             await page.ok("tasks_look")
+            async with asyncio.timeout(15):
+                while double.calls.count("GET /projects") == before:
+                    await asyncio.sleep(0.01)
             await page._ws.send_json({"id": "slow", "op": "tasks_connect", "kind": "vikunja", "address": double.url, "key": double.key})
-            began = time.monotonic()
-            for _ in range(5):
-                await page.backlog()
-            assert time.monotonic() - began < 0.4
+            async with asyncio.timeout(15):
+                for _ in range(5):
+                    await page.backlog()
+            double._over.set()  # the hanging request breaks off now, saying nothing
             listed = await page.until(lambda b: b["source"]["kind"] == "silent")
             assert listed["source"]["said"] == "Vikunja does not answer." and listed["source"]["at"] is not None and len(listed["items"]) == 5
-            for _ in range(50):
-                if any(f.get("id") == "slow" for f in page.frames):
-                    break
-                await asyncio.sleep(0.05)
-                await page.backlog()
+            async with asyncio.timeout(15):
+                while not any(f.get("id") == "slow" for f in page.frames):
+                    await page.backlog()
+                    await asyncio.sleep(0.01)
             assert next(f for f in page.frames if f.get("id") == "slow")["error"] == "Vikunja does not answer."
 
     asyncio.run(run())

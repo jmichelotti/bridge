@@ -126,9 +126,9 @@ def test_open_while_one_is_closing_gives_a_new_one(monkeypatch, tmp_path):
     first = host._proc.pid
     closing = threading.Thread(target=host.close, daemon=True)
     closing.start()
-    time.sleep(0.1)
+    _wait(lambda: any(message.get("do") == "close" for _, message in _lines(log)), timeout=15)
     host.open({})
-    closing.join(5)
+    closing.join(15)
     try:
         assert host.is_open and host._proc.pid != first
     finally:

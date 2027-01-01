@@ -55,6 +55,10 @@ from bridge.vibe_limits import VibeLimits
 
 logger = logging.getLogger(__name__)
 
+# The quiet start's two waits, behind names so a test can decide when its time is up.
+_quiet_wait_for = asyncio.wait_for
+_quiet_sleep = asyncio.sleep
+
 DESK: web.AppKey[HelperDesk] = web.AppKey("desk", HelperDesk)
 MAILBOX: web.AppKey[Mailbox] = web.AppKey("mailbox", Mailbox)
 TRIAGE: web.AppKey[TriageDesk] = web.AppKey("triage", TriageDesk)
@@ -1460,8 +1464,8 @@ def build_app(
     async def _quiet_start(_app: web.Application) -> AsyncIterator[None]:
         async def _wait() -> None:
             try:
-                await asyncio.wait_for(window_connected.wait(), QUIET_WITHOUT_PAGE)
-                await asyncio.sleep(QUIET_SECONDS)
+                await _quiet_wait_for(window_connected.wait(), QUIET_WITHOUT_PAGE)
+                await _quiet_sleep(QUIET_SECONDS)
             except TimeoutError:
                 pass
             quiet_over.set()

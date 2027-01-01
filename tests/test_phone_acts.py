@@ -266,7 +266,13 @@ class SlowToOpen(FakeAdapter):
     delay = 0.0
 
     async def open(self, *args, **how):
-        await asyncio.sleep(self.delay)
+        if (started := getattr(self, "started", None)) is not None:
+            started.set()
+        gate = getattr(self, "gate", None)
+        if gate is not None:
+            await gate.wait()
+        else:
+            await asyncio.sleep(self.delay)
         return await super().open(*args, **how)
 
 
@@ -277,11 +283,15 @@ def test_taken_is_answered_before_the_tool_has_opened(tmp_path):
             session = await bridge.chat()
             await session.stop()
             phone = await bridge.phone()
-            adapter.delay = 2.0
-            began = time.monotonic()
-            number = await take(bridge, phone, "send", **on(session, parts=words("hi"), cards=[]))
-            assert time.monotonic() - began < 0.2
-            assert (await phone.ask("outcome", action_id=number))["state"] == "taken"
+            adapter.gate, adapter.started = asyncio.Event(), asyncio.Event()
+            opened_before = len(adapter.opened)
+            try:
+                number = await asyncio.wait_for(take(bridge, phone, "send", **on(session, parts=words("hi"), cards=[])), 15)
+                await asyncio.wait_for(adapter.started.wait(), 15)
+                assert len(adapter.opened) == opened_before
+                assert (await phone.ask("outcome", action_id=number))["state"] == "taken"
+            finally:
+                adapter.gate.set()
             assert (await outcome(phone, number))["result"] == {"queued": False}
 
     run(test)
@@ -698,12 +708,17 @@ def test_a_chat_that_is_just_starting_takes_no_message(tmp_path):
         async with Bridge(tmp_path, {"fake": adapter}) as bridge:
             session = await bridge.chat()
             await session.stop()
-            adapter.delay = 1.0
+            adapter.gate, adapter.started = asyncio.Event(), asyncio.Event()
             resuming = asyncio.create_task(bridge.manager.resume(session.session_id))
-            await until(lambda: session.state == "starting")
-            phone = await bridge.phone()
-            assert await refused(bridge, phone, "send", **on(session, parts=words("x"), cards=[])) == "not_running"
-            await resuming
+            try:
+                await asyncio.wait_for(adapter.started.wait(), 15)
+                await until(lambda: session.state == "starting", timeout=15)
+                phone = await bridge.phone()
+                code = await refused(bridge, phone, "send", **on(session, parts=words("x"), cards=[]))
+            finally:
+                adapter.gate.set()
+            await asyncio.wait_for(resuming, 15)
+            assert code == "not_running"
             assert said_to(session) == []
 
     run(test)

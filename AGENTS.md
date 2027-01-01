@@ -195,6 +195,9 @@ reads it through `CLAUDE.md`; agy and others read it directly).
 - Test first where the plan gives tests: write the failing test, see it fail, implement, see it
   pass. Run only the tests that cover a change; run the whole suite (`uv run pytest -q`) once per
   milestone.
+- A slow machine may make a test slower, never make it fail (ON-066). Wait for the event itself, never a fixed time before asserting that
+  something has happened. Where a time limit has to run out, the test sets the clock once the awaited state is there. A limit in seconds is only a guard against a hang, of 10 s or more.
+  Try a new or changed test with `uv run pytest -q -p tools.slow_tests --slow-seed 1 <test>`, and with a few more seeds. No retries: a test that fails now and then is a weak test or a bug in Bridge.
 - The plan fixes names, signatures and event shapes that other tasks rely on. Do not rename or
   reshape them. If one cannot work as written, stop and tell the operator instead of improvising.
 - If a live check contradicts the design, stop, write what was observed (with versions) into the

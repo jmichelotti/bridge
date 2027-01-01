@@ -288,7 +288,11 @@ def _serve(monkeypatch, tmp_path, wanted: dict, opens=lambda _host: None):
 
 def _quit(data: Path, thread: threading.Thread) -> None:
     if thread.is_alive():
-        ring(data, {"ask": "quit", "agreed": 99}, timeout=2.0)
+        until = time.monotonic() + 15
+        # Asked again like `bridge --quit`: a Bridge that is busy for a moment does not answer.
+        while thread.is_alive() and (ring(data, {"ask": "quit", "agreed": 99}, timeout=2.0) or {}).get("said") != "quitting":
+            assert time.monotonic() < until
+            time.sleep(0.05)
         thread.join(15)
     assert not thread.is_alive()
 

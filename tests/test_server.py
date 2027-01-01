@@ -47,7 +47,7 @@ async def _ws_call(ws, op: str, req_id: str, **params) -> tuple[dict, list[dict]
         buffered.append(msg)
 
 
-async def _recv_until(ws, pred, buffered: list[dict] | None = None, timeout: float = 3.0) -> list[dict]:
+async def _recv_until(ws, pred, buffered: list[dict] | None = None, timeout: float = 15.0) -> list[dict]:
     seen = list(buffered or [])
     deadline = asyncio.get_running_loop().time() + timeout
     while not pred(seen):
@@ -2064,7 +2064,7 @@ def test_without_vibe_nothing_mentions_it(tmp_path):
     asyncio.run(run())
 
 
-async def _wait_for(pred, timeout: float = 3.0) -> None:
+async def _wait_for(pred, timeout: float = 15.0) -> None:
     deadline = asyncio.get_running_loop().time() + timeout
     while not pred():
         assert asyncio.get_running_loop().time() < deadline, "condition not met"
@@ -2110,8 +2110,33 @@ def test_limits_lookup_only_with_a_window_connected(tmp_path, monkeypatch):
 @pytest.mark.parametrize("page", [True, False])
 def test_nothing_else_begins_before_the_page_is_there(tmp_path, monkeypatch, page):
     """What Bridge starts by itself takes its time from the window that is just opening (ON-043)."""
-    monkeypatch.setattr("bridge.server.QUIET_SECONDS", 0.3)
-    monkeypatch.setattr("bridge.server.QUIET_WITHOUT_PAGE", 30.0 if page else 0.3)
+    import bridge.server as server_mod
+
+    monkeypatch.setattr(server_mod, "QUIET_SECONDS", 0.3)
+    monkeypatch.setattr(server_mod, "QUIET_WITHOUT_PAGE", 30.0)
+    entered, sleep_entered, quiet_over = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    real_wait_for = server_mod._quiet_wait_for
+
+    if page:
+        async def wait_for(awaitable, timeout):
+            entered.set()
+            return await real_wait_for(awaitable, timeout)
+
+        async def quiet_sleep(_seconds):
+            sleep_entered.set()
+            await quiet_over.wait()
+    else:
+        async def wait_for(awaitable, timeout):
+            entered.set()
+            await quiet_over.wait()
+            awaitable.close()
+            raise TimeoutError
+
+        async def quiet_sleep(_seconds):
+            pytest.fail("there is no quiet wait after nobody came")
+
+    monkeypatch.setattr(server_mod, "_quiet_wait_for", wait_for)
+    monkeypatch.setattr(server_mod, "_quiet_sleep", quiet_sleep)
     asked = []
 
     async def branch(folder):
@@ -2135,15 +2160,18 @@ def test_nothing_else_begins_before_the_page_is_there(tmp_path, monkeypatch, pag
             return [bool(asked), bool(options), tracker.import_calls > 0, tracker.limit_calls > 0]
 
         async with test_utils.TestClient(test_utils.TestServer(app)) as client:
-            await asyncio.sleep(0.15)
+            await asyncio.wait_for(entered.wait(), 15)
             assert not any(begun())
             if page:
                 async with client.ws_connect("/ws?token=secret-token"):
-                    await asyncio.sleep(0.15)
+                    await asyncio.wait_for(sleep_entered.wait(), 15)
                     assert not any(begun())
+                    quiet_over.set()
                     await _wait_for(lambda: all(begun()))
                     assert manager.summaries()[0]["git_branch"] == "main"
             else:  # nobody looks: the rest begins all the same, except what is only for a window
+                assert not any(begun())
+                quiet_over.set()
                 await _wait_for(lambda: begun() == [True, True, True, False])
         await manager.stop_all()
 
@@ -2623,11 +2651,13 @@ def test_deck_frames(tmp_path, monkeypatch):
 def test_who_leaves_the_deck_by_themselves(tmp_path, monkeypatch):
     monkeypatch.setattr("bridge.server.DECK_SECONDS", 0.02)
     monkeypatch.setattr("bridge.deck.STAYS_AFTER_RESULT", 0.3)
+    clock = [time.time()]
 
     async def run():
         repo = tmp_path / "repo"
         repo.mkdir()
-        app, manager, _ledger, _hooks, _data = _setup(tmp_path)
+        app, manager, _ledger, hooks, _data = _setup(tmp_path)
+        monkeypatch.setattr(hooks.deck.feed, "_clock", lambda: clock[0])
         async with test_utils.TestClient(test_utils.TestServer(app)) as client:
             async with client.ws_connect("/ws?token=secret-token") as ws:
                 session = await manager.create(repo, "fake", {})
@@ -2635,6 +2665,7 @@ def test_who_leaves_the_deck_by_themselves(tmp_path, monkeypatch):
                 session._append(Event("tool_started", {"tool_id": "t1", "name": "Agent", "title": "Agent", "shape": "other", "input": {"description": "Look"}}))
                 session._append(Event("tool_updated", {"tool_id": "t1", "status": "done", "output": "ok"}))
                 await _recv_until(ws, lambda fs: any(a["id"].endswith(":t1") for m in fs if m.get("type") == "deck" for a in m["agents"]))
+                clock[0] += 1.0
                 await _recv_until(ws, lambda fs: any(g.endswith(":t1") for m in fs if m.get("type") == "deck" for g in m["gone"]))
         await manager.stop_all()
 
