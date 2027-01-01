@@ -1692,3 +1692,14 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
   - Follows ON-064. A log line names OpenCode through `about_tools` now. The other test was older than ON-061, since which OpenCode gives a reason on its cards; it now holds for Claude and Antigravity only.
   - The first push passed on Windows and failed on Linux in `test_a_change_during_a_turn_says_when_it_applies`, which also took `test_a_newer_bridge_is_offered` with it. The test looked for the change before it was through: in 48 runs under load it came late about 24 times, by 0.3 s at most, and was never lost. The test waits for it now.
   - The second push passed on Linux and failed on Windows in `test_waits_and_goes_on`, whose code had not changed. It gave a call 0.3 s in all, and the runner needed longer than that before the helper started. Reproduced by slowing that step; the test gives 1.5 s now. Bridge itself gives 270 s.
+
+### ON-066 — Tests that do not depend on how fast the machine is
+
+- **Captured:** 2027-01-01
+- **Status:** `open`
+- **Operator (verbatim):**
+  > It seems incorrect to me that we are going to need to add a retry for our tests. You are saying there is not way that we can change our code to completely avoid these timing issues and your suggestion is just to keep retrying the tests and hoping for the timing issue to not happen on one of the runs? That sounds like avoiding the problem instead of fixing it
+
+  > yes go ahead and offload as much work as possible to deepseek through opencode so you don't have to do the basic work and can just review what deepseek does for correctness
+- **Agent notes:**
+  - Follows ON-065. The rule: a slow machine may make a test slower, never make it fail. No retries. A tool slows the suite down on purpose and so finds the tests that break it; each then waits for the event itself, or sets the clock itself. Done when the suite passes several times under the slowdown, and on both systems on GitHub.
