@@ -10,6 +10,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from bridge import system
+from bridge.metadata_query import is_metadata_query
+
 _DEFAULT_RULES_FILE = Path(__file__).with_name("rules_default.json")
 
 _DELETE_CMDS = frozenset({"rm", "del", "erase", "rmdir", "rd", "remove-item", "ri"})
@@ -304,6 +307,10 @@ def decide(
             return Decision(False, f"{shape} outside session folder")
         if _is_within(resolved, app_resolved):
             return Decision(False, f"{shape} outside session folder")
+        if shape == "read" and resolved.name == "SKILL.md":
+            roots = (Path.home() / base / "skills" for base in (".agents", ".claude"))
+            if resolved.parent.parent in roots:
+                return Decision(True, "installed skill instructions")
         allowed_roots = [session_resolved, *(Path(d).resolve() for d in extra_dirs)]
         if any(_is_within(resolved, root) for root in allowed_roots):
             return Decision(True, f"{shape} inside session folder")
@@ -323,6 +330,9 @@ def decide(
     for pattern in rules.ask:
         if re.search(pattern, command_line, re.IGNORECASE):
             return Decision(False, f"ask: {pattern}")
+
+    if not outside_sandbox and system.NAME == "linux" and is_metadata_query(command_line):
+        return Decision(True, "sandboxed metadata query")
 
     # 2. safe splitting
     parts = split_parts(command_line)

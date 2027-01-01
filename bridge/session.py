@@ -23,7 +23,7 @@ from bridge.eventlog import EventLog
 from bridge.events import Event
 from bridge.foldershot import from_the_top
 from bridge.requests import Request, RequestBook, StaleAnswer, input_hash, request_payload
-from bridge.rules import Rules, decide
+from bridge.rules import Decision, Rules, decide
 from bridge.worker_rules import may_run
 
 logger = logging.getLogger(__name__)
@@ -229,6 +229,7 @@ class Session:
         self.unseen_done = False
         self.last_turn: str | None = None  # the last one that ended
         self.queue_number = 0  # rises whenever what waits is another message, or none
+        self._remembered: set[str] = set()
         self._card_data: dict[str, dict[str, Any]] = {}  # what was logged of each request, for its card on a phone
         self.state_since: float | None = None  # when it came to stand as it does, since this start of Bridge
         # The model that gets this chat's coding work: {"harness", "harness_label", "model", "model_label", "effort", "by": "words" | "card" | "setting",
@@ -492,6 +493,7 @@ class Session:
         if self._adapter is None:
             raise Refused(f"Harness '{self.harness}' is not available.")
         self._requests = RequestBook()
+        self._remembered.clear()
         self._card_data = {}
         self._current_turn_id = None
         self._send_queued_after_interrupt_turn_id = None
@@ -589,6 +591,8 @@ class Session:
             if isinstance(opts_list, list):
                 for item in opts_list:
                     if isinstance(item, dict) and "name" in item and "value" in item:
+                        if item["name"] == "mode" and item["value"] != self.options.get("mode"):
+                            self._remembered.clear()
                         self.options[str(item["name"])] = str(item["value"])
                 self._save_meta()
                 self._on_options(self.harness, opts_list)
@@ -615,11 +619,35 @@ class Session:
             await self._handle_turn_done(event)
             return
 
+    def _permission_decision(self, data: dict[str, Any]) -> Decision | None:
+        if self.helper is not None or data["kind"] != "permission" or self._adapter is None:
+            return None
+        if data.get("remember_exact"):
+            if data["input_hash"] in self._remembered:
+                return Decision(True, "same request approved for this chat")
+            return None
+        if not self._adapter.capabilities().app_rules:
+            return None
+        if self.options.get("mode") == "native-auto":
+            return Decision(False, "Native Auto sent this request for review.")
+        if self.approval != "auto":
+            return Decision(False, "Ask everything is on.")
+        rules = self._get_rules()
+        return decide(data.get("tool") or {}, bool(data.get("outside_sandbox")), self.folder,
+                      [Path(d) for d in rules.write_dirs], rules, self._app_dir)
+
     async def _handle_request_opened(self, event: Event) -> None:
         payload = request_payload(event.data)
         h = input_hash(payload)
         completed = dict(event.data)
         completed["input_hash"] = h
+        decision = self._permission_decision(completed)
+        if decision and not decision.allow and not completed.get("reason"):
+            completed["reason"] = {
+                "cannot parse": "Bridge could not safely parse this command.",
+                "read outside session folder": "Read outside the session folder.",
+                "edit outside session folder": "Edit outside the session folder.",
+            }.get(decision.rule, decision.rule)
         # Nobody answers for a helper, and it asks often: no card to write.
         card, card_hash = (None, None) if self.helper is not None else self._card_of(completed)
         self._append(
@@ -647,41 +675,15 @@ class Session:
                 self._on_the_side(self._answer_quietly(self._adapter_session, req_id, dict(answer)))
             return
 
-        if (
-            kind == "permission"
-            and self._adapter is not None
-            and self._adapter.capabilities().app_rules
-            and self.approval == "auto"
-            and self.options.get("mode") != "native-auto"
-        ):
-            rules = self._get_rules()
-            decision = decide(
-                completed.get("tool") or {},
-                bool(completed.get("outside_sandbox", False)),
-                self.folder,
-                [Path(d) for d in rules.write_dirs],
-                rules,
-                self._app_dir,
-            )
-            if decision.allow:
-                self._append(
-                    Event(
-                        "request_closed",
-                        {
-                            "request_id": req_id,
-                            "outcome": "allowed",
-                            "by": "auto",
-                            "rule": decision.rule,
-                        },
-                        turn_id=event.turn_id,
-                        parent_id=event.parent_id,
-                    )
-                )
-                if answer_by == "request" and self._adapter_session is not None:
-                    await self._adapter_session.answer(
-                        req_id, {"allow": True, "note": None}
-                    )
-                return
+        if decision and decision.allow:
+            self._append(Event(
+                "request_closed",
+                {"request_id": req_id, "outcome": "allowed", "by": "auto", "rule": decision.rule},
+                turn_id=event.turn_id, parent_id=event.parent_id,
+            ))
+            if answer_by == "request" and self._adapter_session is not None:
+                await self._adapter_session.answer(req_id, {"allow": True, "note": None})
+            return
 
         self._card_data[req_id] = completed
         self._requests.open(req_id, kind, answer_by, payload, card, card_hash)
@@ -1008,7 +1010,11 @@ class Session:
         except StaleAnswer as exc:
             raise Refused("That request is no longer open.", "card_closed") from exc
 
+        remember = answer.get("remember_exact") is True and answer.get("allow") is True
+        eligible = self._card_data.get(request_id, {}).get("remember_exact") is True
         await self._carry_out(adapter_session, req, answer)
+        if remember and eligible and self._adapter_session is adapter_session:
+            self._remembered.add(req.input_hash)
 
     async def answer_card(self, incarnation: int, card: str, hash: str, answer: dict[str, Any]) -> str:
         """Answer the card with this id and text, in the contract's form. What became of it, in the contract's word."""

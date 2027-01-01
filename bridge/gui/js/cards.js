@@ -325,7 +325,7 @@ export function renderRequestCard(entry, sessionId, ctx, options = {}) {
       appendCardShortcutBadge(denyBtn, denyKey);
       denyBtn.appendChild(document.createTextNode("Deny"));
 
-      async function sendPermission(allow, addUnsandboxed = false) {
+      async function sendPermission(allow, addUnsandboxed = false, remember = false) {
         disableButtons(actionsRow, true);
         try {
           if (addUnsandboxed && tool.command) {
@@ -338,6 +338,7 @@ export function renderRequestCard(entry, sessionId, ctx, options = {}) {
             input_hash: data.input_hash || "",
             answer: {
               allow,
+              ...(remember ? { remember_exact: true } : {}),
               note: !allow && noteInput ? (noteInput.value.trim() || null) : null,
             },
           });
@@ -352,6 +353,15 @@ export function renderRequestCard(entry, sessionId, ctx, options = {}) {
 
       actionsRow.appendChild(allowBtn);
       if (addListBtn) actionsRow.appendChild(addListBtn);
+      if (data.remember_exact) {
+        const repeat = document.createElement("button");
+        repeat.type = "button";
+        repeat.className = "btn";
+        repeat.textContent = "Allow exact repeats this chat";
+        repeat.title = "Same command, directories and inputs until the chat stops or changes mode. Files may change.";
+        repeat.addEventListener("click", () => sendPermission(true, false, true));
+        actionsRow.appendChild(repeat);
+      }
       if (noteInput) actionsRow.appendChild(noteInput);
       actionsRow.appendChild(denyBtn);
       body.appendChild(actionsRow);

@@ -1648,3 +1648,14 @@ operator's verbatim Stage 1–4+ vision and long-term roadmap).
 - **Operator (verbatim):** Kept in gitignored `local-agy.md` because it names local projects.
 - **Agent notes:**
   - Default with Bridge auto answered 94 requests. Thirteen multiline commands and one outside read needed review. Native Auto forwarded seven requests, five of which passed a read-only replay through Bridge rules. OpenCode asked twice for external directories. No permission settings changed.
+
+### ON-062 — Reduce repeated permission prompts
+
+- **Captured:** 2026-12-31
+- **Status:** `open`
+- **Operator (verbatim):**
+  > can you go ahead and get this fixed now or do you need another session for it?
+- **Agent notes:**
+  - Follow-up to ON-061.
+  - ON-061 / ON-062, local commit “Reduce repeated permission prompts in Antigravity and OpenCode”. In a replay of the original 115 agy requests, seven sandboxed metadata scripts and one installed skill read now pass. Six other commands and seven Native Auto requests still ask. Both OpenCode requests qualify for remembering exact repeats, but the inputs differ and both need review. Grants expire on mode change or restart. No live settings changed.
+  - Linux focused tests 219 passed. Fake window suite 108 passed, 8 skipped after correcting first-request handling. The earlier failure in the mid-turn mode change test did not recur. Windows unverified.

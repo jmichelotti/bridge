@@ -182,6 +182,7 @@ def test_permission_request_event() -> None:
     assert d["outside_sandbox"] is False and d["request_id"] == "r1"
     assert d["tool"]["shape"] == "other"
     assert d["tool"]["name"] == "read"
+    assert d["remember_exact"] and "outside" in d["reason"]
     assert d["tool"]["path"] == params["toolCall"]["rawInput"]["filepath"]
     assert d["tool"]["raw"] == params["toolCall"]["rawInput"]
 
@@ -189,6 +190,7 @@ def test_permission_request_event() -> None:
     d = permission_request_event(params, state, request_id="r2", turn_id="t1").data
     assert d["tool"]["shape"] == "command"
     assert d["tool"]["command"] == "cat ../outside1.txt"
+    assert d["remember_exact"] and "outside" in d["reason"]
     assert d["tool"]["name"] == "bash"
     assert "directories" in d["tool"]["raw"]
 

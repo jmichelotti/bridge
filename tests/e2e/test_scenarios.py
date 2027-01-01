@@ -1708,3 +1708,17 @@ def test_native_approval_header(app, run):
         await _says(app, pane + " .pane-approval-group", "Native approvals")
         assert await app.eval(f"!document.querySelector({selector})")
     run(scenario())
+
+
+def test_remember_exact_permission(app, run):
+    async def scenario():
+        sid, first = await app.send("external", folder=app.paths.work)
+        request = await app.wait_request(first)
+        await app.click_text("Allow exact repeats this chat", within=_card(sid, request))
+        assert await app.wait_turn_done(first) == "normal"
+        same, second = await app.send("external")
+        assert same == sid
+        assert await app.wait_turn_done(second) == "normal"
+        await _wait_chat(app, sid, "same request approved for this chat")
+
+    run(scenario())

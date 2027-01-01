@@ -281,3 +281,42 @@ def test_routine_linux_commands_in_the_sandbox(tmp_path, command):
 ])
 def test_linux_commands_still_need_permission_outside_the_sandbox(tmp_path, command):
     assert not decide(_cmd(command), True, tmp_path, [], _rules(tmp_path), tmp_path / "app").allow
+
+
+def test_skill_documents_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    for base in [".agents", ".claude"]:
+        skill = tmp_path / base / "skills" / "example"
+        skill.mkdir(parents=True)
+        def check(tool):
+            return decide(tool, False, tmp_path / "repo", [], _rules(tmp_path), tmp_path / "app").allow
+        assert check(_read(skill / "SKILL.md"))
+        assert not check(_edit(skill / "SKILL.md"))
+        assert not check(_read(skill / "secret"))
+        assert not check(_read(skill / "nested" / "SKILL.md"))
+        assert not check(_read(skill / ".." / ".." / "SKILL.md"))
+
+
+def test_metadata_heredoc(tmp_path, monkeypatch):
+    from bridge import system
+    monkeypatch.setattr(system, "NAME", "linux")
+    body = """import json, urllib.request
+data = json.load(urllib.request.urlopen("https://api.github.com/repos/example/project/releases", timeout=30))
+for item in data:
+    print(item.get("name"))"""
+    def check(src, outside=False, suffix=""):
+        command = "python3 - <<'EOF'\n" + src + "\nEOF" + suffix
+        return decide(_cmd(command), outside, tmp_path, [], _rules(tmp_path), tmp_path / "app").allow
+    assert check(body)
+    assert check(body + "\ntry:\n    print(data[0])\nexcept Exception:\n    pass")
+    assert not check(body + "\nprint(data, file=data)")
+    assert not check(body, True)
+    for extra in ["import os", "open('x','w')", "EOF\nrm -rf /", "print('git push')",
+                  "exec('pass')", "print(data.__class__)", "print = eval", "# coding: utf-7"]:
+        assert not check(body + "\n" + extra)
+    for suffix in ["\nrm file", " && echo x", "\nEOF"]:
+        assert not check(body, suffix=suffix)
+    assert not check(body.replace("api.github.com/", "api.github.com.evil/"))
+    assert not check(body.replace("timeout=30", "data=b'x'"))
+    monkeypatch.setattr(system, "NAME", "windows")
+    assert not check(body)

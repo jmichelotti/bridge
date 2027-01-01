@@ -298,6 +298,12 @@ or `bypassPermissions`.
 - **Claude Code sessions** use Claude Code's own permission modes (`auto` by default, plus `default`,
   `acceptEdits`, and `plan`), changeable in the pane header. Bridge never auto-answers a Claude
   request — every permission prompt, question, or plan approval Claude sends is shown to you.
+- **OpenCode** asks for access to paths outside the project. On eligible file reads and shell
+  requests, **Allow exact repeats this chat** remembers the displayed request in memory. The
+  command, directories and other tool inputs must match. Files and command effects may change
+  between runs. Use **Allow** for a single approval. A mode change or stopping and resuming the
+  chat clears remembered approvals. Bridge still answers each request with OpenCode's one-time
+  option. The phone only offers one-time decisions.
 - **Antigravity Native Auto** appears in the Mode menu when `agy` offers it. The CLI decides which
   actions to run, including some outside its sandbox. Bridge shows you every permission request
   the CLI still sends. Bridge’s rules cannot veto commands that run without a request. Resuming a
@@ -308,11 +314,17 @@ or `bypassPermissions`.
   1. **Known tool shape**: the tool is recognised as a shell command, file edit, or file read with
      cleanly parsed input. MCP tools, other tools, and unparseable commands are always shown.
   2. **Inside the session folder**: file edits and reads resolve inside the session folder (never
-     inside `%LOCALAPPDATA%\Bridge`).
+     inside Bridge's data folder). Bridge also allows reads of installed instructions at
+     `~/.agents/skills/<name>/SKILL.md` and `~/.claude/skills/<name>/SKILL.md` after resolving
+     links. This exception grants no edits.
   3. **No `ask` match or external delete**: shell commands must not match any `ask` regex in
      `rules.json` (`git push`, `git merge`, `git rebase`, `git pull`, `git reset --hard`,
      `--amend` other than `--amend --no-edit`, `--force`, `--no-verify`) and must not delete paths
      outside the session folder (including wildcards or variable expansions).
+     On Linux, Bridge also recognises a limited form of sandboxed `python3 -` scripts in
+     single-quoted EOF here-documents. It checks the syntax for JSON processing and metadata
+     requests to GitHub's API or Hugging Face's models API. This check relies on the sandbox.
+     It cannot verify local Python imports or where an HTTP redirect leads.
   4. **Outside-sandbox allow list (`BypassSandbox`)**: commands asking to leave `agy`'s sandbox
      must pass check 3 **and** every `;` / `&&` / `||` segment must match a full-line pattern in
      `rules.json`'s `unsandboxed` list (routine local `git` writes/reads, `uv run pytest`,

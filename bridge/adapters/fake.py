@@ -227,6 +227,8 @@ class FakeAdapterSession:
             await self._run_ask(self._tool_server, text, turn_id)
         elif self._tool_server is not None and text.startswith("tool "):
             await self._run_tool(self._tool_server, text, turn_id)
+        elif text == "external":
+            await self._run_perm(turn_id, outside_sandbox=False, command="cat ../report", tool_name="bash", external=True)
         elif text == "perm":
             await self._run_perm(turn_id, outside_sandbox=False, command="git push origin main", tool_name="Bash")
         elif text == "sandbox":
@@ -408,7 +410,7 @@ class FakeAdapterSession:
                             await self._emit(ev)
 
     async def _run_perm(
-        self, turn_id: str, *, outside_sandbox: bool, command: str, tool_name: str
+        self, turn_id: str, *, outside_sandbox: bool, command: str, tool_name: str, external: bool = False
     ) -> None:
         req_id = f"req-{uuid.uuid4().hex[:8]}"
         raw = (
@@ -420,6 +422,7 @@ class FakeAdapterSession:
             turn_id,
             {
                 "request_id": req_id,
+                **({"remember_exact": True, "reason": "Access outside the project folder"} if external else {}),
                 "kind": "permission",
                 "answer_by": "request",
                 "tool": {

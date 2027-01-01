@@ -2079,3 +2079,36 @@ def test_no_card_is_written_for_a_chat_that_nobody_answers(tmp_path):
         await mgr.stop_all()
 
     asyncio.run(run())
+
+
+def test_remember_is_exact_and_ends_on_mode_change(tmp_path):
+    async def run():
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        async def requests(fake, turn):
+            for i, (command, directory) in enumerate([
+                ("cat report", "a"), ("cat report", "a"), ("cat report", "b"),
+                ("cat other", "a"), ("cat report", "a"),
+            ]):
+                if i == 4:
+                    await fake.set_option("mode", "plan")
+                await fake._ask_and_wait(turn, {
+                    "kind": "permission", "request_id": str(i), "answer_by": "request",
+                    "remember_exact": True,
+                    "tool": {"name": "bash", "command": command, "raw": {"directories": [directory]}},
+                })
+            return [Event("turn_done", {"ended": "normal"}, turn_id=turn)]
+        mgr = _make_manager(tmp_path, FakeAdapter(script={"repeat": [requests]}, app_rules=False))
+        session = await mgr.create(repo, "fake", {})
+        await session.send(session.incarnation, _tb("repeat"))
+        for expected in ["0", "2", "3", "4"]:
+            await _wait_for(lambda: session.state == "waiting")
+            req = [r["data"] for r in session.log.read() if r["kind"] == "request_opened"][-1]
+            assert req["request_id"] == expected
+            await session.answer(session.incarnation, expected, req["input_hash"],
+                                 {"allow": True, "remember_exact": expected == "0"})
+        await _wait_for(lambda: session.state == "idle")
+        assert [r["data"]["by"] for r in session.log.read() if r["kind"] == "request_closed"] == [
+            "operator", "auto", "operator", "operator", "operator"]
+        await mgr.stop_all()
+    asyncio.run(run())

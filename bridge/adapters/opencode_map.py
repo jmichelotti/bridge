@@ -425,6 +425,17 @@ def permission_request_event(
             tool["workdir"] = state.workdirs[call_id]
     elif isinstance(raw.get("filepath"), str):
         tool["path"] = raw["filepath"]
+    details: dict[str, Any] = {}
+    directories = raw.get("directories")
+    if isinstance(directories, list) and directories and all(isinstance(d, str) and d for d in directories):
+        details["reason"] = "Access outside the project folder: " + ", ".join(directories)
+        patterns = raw.get("patterns")
+        if (tool["name"] == "bash" and isinstance(command, str) and command.strip()
+                and isinstance(patterns, list) and patterns and all(isinstance(p, str) and p for p in patterns)):
+            details["remember_exact"] = True
+    elif tool["name"] == "read" and tool.get("path") and raw.get("parentDir"):
+        details["reason"] = "Read outside the project folder."
+        details["remember_exact"] = True
     return Event(
         "request_opened",
         {
@@ -432,6 +443,7 @@ def permission_request_event(
             "kind": "permission",
             "answer_by": "request",
             "tool": tool,
+            **details,
             "outside_sandbox": False,
         },
         turn_id=turn_id,
